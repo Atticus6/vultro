@@ -1,15 +1,10 @@
 /* eslint-disable */
 /**
- * Generated `api` utility.
- *
- * `fullApi` 会把每个模块的 RegisteredQuery / RegisteredMutation /
- * RegisteredAction 转换成 Convex 的 `FunctionReference`，因此：
- * - `api.messages.list` 可以传给官方 `ConvexHttpClient` / `ConvexClient`；
- * - `internal.e2e.secret` 只能用于内部调用；
- * - 参数和返回类型来自 schema + validator。
- *
- * @module
+ * 此文件由 `vultro codegen` 生成，请勿手动修改。
+ * 重新生成：bunx vultro codegen
  */
+
+/* vultro-codegen: inference-api */
 
 import type { ApiFromModules, FilterApi, FunctionReference } from "convex/server";
 import type * as e2e from "../e2e.js";
@@ -17,9 +12,9 @@ import type * as messages from "../messages.js";
 import type * as todos from "../todos.js";
 
 declare const fullApi: ApiFromModules<{
-  messages: typeof messages;
-  e2e: typeof e2e;
-  todos: typeof todos;
+  "e2e": Pick<typeof e2e, "clear" | "clearTodos" | "explode" | "secret" | "seed" | "sendFromAction">;
+  "messages": Pick<typeof messages, "list" | "send">;
+  "todos": Pick<typeof todos, "add" | "clearCompleted" | "list" | "remove" | "toggle" | "updateText">;
 }>;
 
 /** 公开函数引用。 */

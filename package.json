@@ -5,7 +5,9 @@
   "private": true,
   "scripts": {
     "typecheck": "cd apps/play && bunx cf workers types >/dev/null && cd ../.. && bun check",
-    "test": "bun test"
+    "test": "bun test",
+    "codegen": "bun packages/cli/src/index.ts codegen apps/play",
+    "check:backend": "bun packages/cli/src/index.ts check apps/play"
   },
   "devDependencies": {
     "@types/bun": "latest"

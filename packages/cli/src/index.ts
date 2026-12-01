@@ -1,0 +1,111 @@
+#!/usr/bin/env bun
+import { readFileSync } from "node:fs";
+import { parseArgs, UsageError, type Command } from "./args.ts";
+import { runCheck } from "./check.ts";
+import { runCodegen } from "./codegen.ts";
+
+/**
+ * Vultro CLI 入口。
+ *
+ * 只做三件事：
+ * 1. 解析参数；
+ * 2. 分发到 codegen / check；
+ * 3. 把 UsageError 转成退出码 2，其它错误转成退出码 1。
+ *
+ * 具体逻辑都在 `codegen.ts` / `check.ts`，方便单元测试直接调用。
+ */
+
+async function main(argv: string[]): Promise<number> {
+  let options;
+  try {
+    options = parseArgs(argv);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      console.error(`✗ ${error.message}`);
+      console.error("运行 vultro --help 查看用法。");
+      return 2;
+    }
+    throw error;
+  }
+
+  if (options.command === "version") {
+    console.log(`@vultro/cli ${readVersion()}`);
+    return 0;
+  }
+
+  if (options.command === "help") {
+    printHelp(options.helpFor);
+    return 0;
+  }
+
+  if (options.command === "codegen") return runCodegen(options);
+  return runCheck(options);
+}
+
+/** 从 package.json 读取版本号，避免硬编码后忘记同步。 */
+function readVersion(): string {
+  try {
+    const packageJson = JSON.parse(
+      readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+    ) as { version?: string };
+    return packageJson.version ?? "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+
+/** 打印帮助。 */
+function printHelp(command?: Command): void {
+  if (command === "codegen") {
+    console.log(`用法：vultro codegen [目录] [选项]
+
+生成 convex/_generated/ 下的 TypeScript 类型。
+
+选项：
+  --static-api          生成显式的 API 模块树（默认使用 ApiFromModules 推导）
+  --static-data-model   从 schema 生成静态 DataModel（默认从 schema 推导）
+  --typecheck <mode>    enable | try | disable（默认 try）
+  --dir <path>          指定项目目录（默认当前目录，自动向上查找 convex/）
+  --verbose             显示未变化的文件
+  --json                输出机器可读结果
+  -h, --help            显示帮助`);
+    return;
+  }
+
+  if (command === "check") {
+    console.log(`用法：vultro check [目录] [选项]
+
+校验项目结构、schema、生成文件、兼容性告警与 TypeScript 类型。
+
+选项：
+  --json                输出机器可读报告
+  --fix                 安全修复：重新生成过期的 convex/_generated 文件
+  --no-typecheck        跳过 TypeScript 类型检查
+  --strict              把警告视为错误
+  --dir <path>          指定项目目录（默认当前目录，自动向上查找 convex/）
+  --static-api          按静态 API 模式比较生成文件
+  --static-data-model   按静态 DataModel 模式比较生成文件
+  -h, --help            显示帮助`);
+    return;
+  }
+
+  console.log(`Vultro CLI ${readVersion()}
+
+用法：vultro <command> [目录] [选项]
+
+命令：
+  codegen   生成 convex/_generated 下的 API / DataModel / 函数构建器类型
+  check     校验项目结构、schema、生成文件、兼容性告警与 TypeScript 类型
+
+常用示例：
+  vultro codegen
+  vultro codegen --static-api --static-data-model
+  vultro check
+  vultro check --json --strict
+  vultro check --fix
+
+运行 vultro codegen --help 或 vultro check --help 查看命令选项。`);
+}
+
+const exitCode = await main(process.argv.slice(2));
+process.exit(exitCode);

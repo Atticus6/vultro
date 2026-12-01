@@ -1,0 +1,171 @@
+/**
+ * 极简 CLI 参数解析。
+ *
+ * 这里刻意不引入 commander / yargs：
+ * - Vultro CLI 只有 `codegen` 和 `check` 两个命令；
+ * - 依赖越少，`bunx vultro` 启动越快；
+ * - 参数错误时我们希望能输出项目自己的中文提示，而不是框架默认文案。
+ *
+ * 支持的写法：
+ * - `vultro codegen`
+ * - `vultro codegen --static-api --static-data-model`
+ * - `vultro check --json --no-typecheck`
+ * - `vultro codegen --dir apps/play`
+ * - `vultro codegen --typecheck=enable`
+ */
+
+/** 当前 CLI 支持的命令。 */
+export type Command = "codegen" | "check" | "help" | "version";
+
+/** codegen 的 TypeScript 检查策略，与 Concave 的 `--typecheck` 保持一致。 */
+export type TypecheckMode = "enable" | "try" | "disable";
+
+/** 解析后的参数。 */
+export interface CliOptions {
+  command: Command;
+  /** 项目目录；未指定时使用当前工作目录，并自动向上查找 `convex/`。 */
+  dir?: string;
+  /** 当命令带有 `--help` 时，记录要展示帮助的命令（而不是立即退出）。 */
+  helpFor?: Command;
+  staticApi: boolean;
+  staticDataModel: boolean;
+  typecheck: TypecheckMode;
+  verbose: boolean;
+  json: boolean;
+  fix: boolean;
+  strict: boolean;
+}
+
+/** 参数错误；入口层会把它转成中文提示和退出码 2。 */
+export class UsageError extends Error {}
+
+/** 默认参数。 */
+export function defaultOptions(): CliOptions {
+  return {
+    command: "help",
+    staticApi: false,
+    staticDataModel: false,
+    typecheck: "try",
+    verbose: false,
+    json: false,
+    fix: false,
+    strict: false,
+  };
+}
+
+/**
+ * 解析 `process.argv.slice(2)`。
+ *
+ * 约定：
+ * - 第一个非选项参数是命令；
+ * - 第二个位置参数是项目目录（等价于 `--dir`）；
+ * - 布尔选项支持 `--flag`，也支持 `--flag=true/false`；
+ * - 需要取值的选项支持 `--typecheck enable` 与 `--typecheck=enable`。
+ */
+export function parseArgs(argv: string[]): CliOptions {
+  const options = defaultOptions();
+  const positionals: string[] = [];
+  let hasCommand = false;
+
+  for (let index = 0; index < argv.length; index++) {
+    const token = argv[index]!;
+
+    if (token === "--help" || token === "-h") {
+      options.helpFor = hasCommand ? options.command : undefined;
+      options.command = "help";
+      return options;
+    }
+
+    if (token === "--version" || token === "-v") {
+      options.command = "version";
+      return options;
+    }
+
+    if (!token.startsWith("-")) {
+      if (!hasCommand) {
+        options.command = parseCommand(token);
+        hasCommand = true;
+      } else if (options.dir === undefined) {
+        options.dir = token;
+      } else {
+        throw new UsageError(`多余的位置参数：${token}`);
+      }
+      continue;
+    }
+
+    const [name, inlineValue] = splitOption(token);
+
+    switch (name) {
+      case "--static-api":
+      case "--static":
+        options.staticApi = parseBoolean(name, inlineValue, true);
+        break;
+      case "--static-data-model":
+        options.staticDataModel = parseBoolean(name, inlineValue, true);
+        break;
+      case "--verbose":
+        options.verbose = parseBoolean(name, inlineValue, true);
+        break;
+      case "--json":
+        options.json = parseBoolean(name, inlineValue, true);
+        break;
+      case "--fix":
+        options.fix = parseBoolean(name, inlineValue, true);
+        break;
+      case "--strict":
+        options.strict = parseBoolean(name, inlineValue, true);
+        break;
+      case "--no-typecheck":
+        // 显式传 `--no-typecheck=false` 时仍保持默认的 try；只有 true 才关闭。
+        if (inlineValue === undefined || parseBoolean(name, inlineValue, true)) {
+          options.typecheck = "disable";
+        }
+        break;
+      case "--dir": {
+        const value = inlineValue ?? argv[++index];
+        if (!value || value.startsWith("-")) {
+          throw new UsageError("--dir 需要一个目录参数");
+        }
+        options.dir = value;
+        break;
+      }
+      case "--typecheck": {
+        const value = inlineValue ?? argv[++index];
+        if (value !== "enable" && value !== "try" && value !== "disable") {
+          throw new UsageError("--typecheck 只能是 enable、try 或 disable");
+        }
+        options.typecheck = value;
+        break;
+      }
+      default:
+        throw new UsageError(`未知选项：${name}`);
+    }
+  }
+
+  return options;
+}
+
+/** 把字符串转成命令枚举。 */
+function parseCommand(value: string): Command {
+  if (value === "codegen" || value === "check") return value;
+  throw new UsageError(`未知命令：${value}（可用命令：codegen、check）`);
+}
+
+/** 拆分 `--flag=value`。 */
+function splitOption(token: string): [string, string | undefined] {
+  const equals = token.indexOf("=");
+  if (equals === -1) return [token, undefined];
+  return [token.slice(0, equals), token.slice(equals + 1)];
+}
+
+/** 解析布尔选项；显式值便于脚本和测试传 `--json=false`。 */
+function parseBoolean(
+  name: string,
+  value: string | undefined,
+  defaultValue: boolean,
+): boolean {
+  if (value === undefined) return defaultValue;
+  if (value === "true" || value === "1") return true;
+  if (value === "false" || value === "0") return false;
+  throw new UsageError(`${name} 只接受 true/false`);
+}

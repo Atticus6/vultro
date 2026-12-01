@@ -8,6 +8,7 @@ Vultro 是一个在 Cloudflare Durable Objects 上实现的 **Convex 兼容后�
 
 - 核心运行时：`packages/core`（`@vultro/core`）；
 - 测试工具包：`packages/test`（`@vultro/test`）；
+- CLI：`packages/cli`（`@vultro/cli`，提供 `codegen` 与 `check`）；
 - 示例应用：`apps/play`（React + `convex/react` Todo List）；
 - 用户函数仍然写在 `apps/play/convex/`，使用标准 Convex API。
 
@@ -40,8 +41,15 @@ packages/test
 ├── src/index.ts       createTestBackend 等测试 API
 └── test/*.test.ts     测试包自身的测试
 
+packages/cli
+├── src/index.ts       vultro 命令入口（codegen / check）
+├── src/codegen.ts     生成 convex/_generated/
+├── src/check.ts       项目、schema、生成文件与兼容性检查
+└── test/*.test.ts     CLI 测试（临时项目目录）
+
 packages/core/test/*.test.ts   核心单元测试
 apps/play/convex/*.ts         业务函数
+apps/play/convex/_generated/* 由 `bun run codegen` 生成，不要手改
 apps/play/src/*.tsx           React 前端
 apps/play/scripts/e2e.ts      官方 Convex 客户端 E2E
 ```
@@ -67,6 +75,7 @@ apps/play/scripts/e2e.ts      官方 Convex 客户端 E2E
 
 - 核心：`packages/core/test/*.test.ts`
 - 测试包：`packages/test/test/*.test.ts`
+- CLI：`packages/cli/test/*.test.ts`
 - 业务函数 / 前端 helper：`apps/play/test/*.test.ts`（如需要）
 
 ### 后端测试必须使用 `@vultro/test`
@@ -147,14 +156,20 @@ E2E 覆盖 query / mutation / action、实时订阅、错误格式、internal �
 
 每次修改完代码都必须按顺序跑完，全部通过才算完成：
 
-1. **类型检查**：`bun run typecheck`
+1. **Codegen**：如果修改了 `convex/schema.ts`、`convex/*` 函数或 CLI：
+   ```bash
+   bun run codegen
+   ```
+   生成的 `apps/play/convex/_generated/*` 必须一起提交，不要手改。
+2. **后端检查**：`bun run check:backend`
+3. **类型检查**：`bun run typecheck`
    （会先生成 `apps/play/.cloudflare/types`，再执行 `bun check`）。
-2. **单元测试**：`bun test`
-3. **构建**：如果修改了前端 / Worker 组合 / 配置：
+4. **单元测试**：`bun test`
+5. **构建**：如果修改了前端 / Worker 组合 / 配置：
    ```bash
    cd apps/play && bunx cf build
    ```
-4. **E2E**：如果修改了 HTTP / WebSocket / 函数执行 / Dashboard：
+6. **E2E**：如果修改了 HTTP / WebSocket / 函数执行 / Dashboard：
    ```bash
    cd apps/play && bun scripts/e2e.ts
    ```

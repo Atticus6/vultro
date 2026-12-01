@@ -1,12 +1,7 @@
 /* eslint-disable */
 /**
- * Generated utilities for implementing server-side Convex query and mutation functions.
- *
- * 本文件原本由 concave 代码生成器生成；当前项目使用 @vultro/core 作为
- * Convex 兼容运行时，因此这里改为从 @vultro/core 导出函数构建器。
- * 用户函数的写法与 Convex 完全一致。
- *
- * @module
+ * 此文件由 `vultro codegen` 生成，请勿手动修改。
+ * 重新生成：bunx vultro codegen
  */
 
 import {
@@ -30,14 +25,16 @@ export {
 };
 
 /**
- * 定义一个表 / schema。
- * 类型与实现直接复用官方 convex 包（不是 @concavejs/*）。
+ * 表定义与 schema 完全复用官方 convex/server 的类型和实现。
+ * 本项目不依赖任何 @concavejs/* 包。
  */
-export { defineTable, defineSchema } from "convex/server";
+export { defineSchema, defineTable } from "convex/server";
 
 /**
- * 类型安全的运行时环境变量。
- * 实际环境变量来自 Worker 的 env 绑定。
+ * 用户函数可读取的环境变量。
+ *
+ * Cloudflare Worker 的 env 绑定由平台注入；这里保留 process.env 兼容层，
+ * 让本地 Bun 测试和 Worker 运行时都能读到同名变量。
  */
 export const env =
   typeof process !== "undefined" && process.env ? process.env : {};

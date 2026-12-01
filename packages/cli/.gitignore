@@ -1,0 +1,2 @@
+# CLI 测试用的临时项目目录（会动态生成 convex/ 与 _generated/）。
+.tmp/

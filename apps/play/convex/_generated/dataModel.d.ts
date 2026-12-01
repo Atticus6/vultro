@@ -1,13 +1,10 @@
 /* eslint-disable */
 /**
- * Data model 类型。
- *
- * 与标准 Convex 项目一致，从 `convex/schema.ts` 的 `defineSchema()` 推导
- * 每个表、索引、文档和 ID 的类型。这样 `ctx.db`、`api.*`、客户端调用
- * 都能拿到真实的类型，而不是 `any`。
- *
- * @module
+ * 此文件由 `vultro codegen` 生成，请勿手动修改。
+ * 重新生成：bunx vultro codegen
  */
+
+/* vultro-codegen: inference-data-model */
 
 import type {
   DataModelFromSchemaDefinition,
@@ -24,7 +21,7 @@ export type DataModel = DataModelFromSchemaDefinition<typeof schema>;
 /** 所有业务表名。 */
 export type TableNames = TableNamesInDataModel<DataModel>;
 
-/** 某个表的文档类型（含 `_id` / `_creationTime`）。 */
+/** 某个表的文档类型（含 _id / _creationTime）。 */
 export type Doc<TableName extends TableNames> = DocumentByName<DataModel, TableName>;
 
 /** 某个表（或系统表）的 ID 类型。 */

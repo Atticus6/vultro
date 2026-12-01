@@ -8,6 +8,8 @@
     "deploy": "cf deploy",
     "check": "cf workers types && vp check",
     "typecheck": "cf workers types && bun check",
+    "codegen": "vultro codegen",
+    "check:backend": "vultro check",
     "test:e2e": "bun scripts/e2e.ts"
   },
   "devDependencies": {
@@ -15,6 +17,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "@vultro/cli": "workspace:*",
     "@vultro/test": "workspace:*",
     "cf": "^1.0.0-rc.6",
     "vite": "^8.4.0"

@@ -1,0 +1,246 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import type { CliOptions } from "./args.ts";
+import {
+  renderGeneratedFiles,
+  type GeneratedFile,
+} from "./codegen-content.ts";
+import {
+  findModulePathConflicts,
+  findProjectDir,
+  loadProject,
+  ProjectError,
+} from "./project.ts";
+import { runTypecheck, type TypecheckResult } from "./typecheck.ts";
+
+/**
+ * `vultro codegen` 的实现。
+ *
+ * 流程：
+ * 1. 找到项目与 schema；
+ * 2. 加载 `convex/` 下的模块，读取函数元数据；
+ * 3. 生成 `_generated/` 下的五个文件；
+ * 4. 按 `--typecheck` 策略决定是否运行类型检查。
+ */
+
+export type FileStatus = "created" | "updated" | "unchanged";
+
+export interface GeneratedFileStatus {
+  fileName: string;
+  status: FileStatus;
+}
+
+export interface CodegenResult {
+  rootDir: string;
+  convexDir: string;
+  files: GeneratedFileStatus[];
+  typecheck?: TypecheckResult;
+}
+
+/** 执行 codegen，返回可供 check / 测试复用的结构化结果。 */
+export async function generate(options: CliOptions): Promise<CodegenResult> {
+  // 记录 bootstrap 前 server.js 是否存在：如果不存在，它其实是本次
+  // 新建的文件，输出时应该标成 created 而不是 unchanged。
+  const rootDir = findProjectDir(options.dir);
+  const serverExisted = existsSync(
+    join(rootDir, "convex", "_generated", "server.js"),
+  );
+
+  const project = await loadProject({
+    dir: rootDir,
+    // 首次 codegen 时 `_generated/server.js` 可能还不存在；先补一个最小
+    // 文件，用户模块才能被 import。
+    bootstrapGeneratedServer: true,
+  });
+
+  if (project.moduleErrors.length > 0) {
+    throw new ProjectError(
+      [
+        "以下模块加载失败，无法生成完整的 api：",
+        ...project.moduleErrors.map(
+          (error) => `  - ${error.relativePath}: ${error.message}`,
+        ),
+      ].join("\n"),
+    );
+  }
+
+  if (!project.schemaPath) {
+    throw new ProjectError(
+      "没有找到 convex/schema.ts。Vultro 运行时需要 schema 才能分配表号和索引。",
+    );
+  }
+
+  if (project.schema.tables.size === 0) {
+    throw new ProjectError(
+      "convex/schema.ts 没有定义任何表。请先使用 defineSchema({ ... }) 声明表。",
+    );
+  }
+
+  const conflicts = findModulePathConflicts(project.modules);
+  if (conflicts.length > 0) {
+    throw new ProjectError(
+      ["模块路径冲突，无法生成 api：", ...conflicts.map((line) => `  - ${line}`)].join(
+        "\n",
+      ),
+    );
+  }
+
+  const generated = renderGeneratedFiles(project, {
+    staticApi: options.staticApi,
+    staticDataModel: options.staticDataModel,
+  });
+  const files = writeGeneratedFiles(project.convexDir, generated);
+
+  if (!serverExisted) {
+    const server = files.find((file) => file.fileName === "server.js");
+    if (server) server.status = "created";
+  }
+
+  let typecheck: TypecheckResult | undefined;
+  if (options.typecheck !== "disable") {
+    typecheck = runTypecheck(project.rootDir);
+  }
+
+  return {
+    rootDir: project.rootDir,
+    convexDir: project.convexDir,
+    files,
+    typecheck,
+  };
+}
+
+/**
+ * 把生成内容写入 `convex/_generated/`。
+ *
+ * 只有内容变化时才写文件，避免每次 codegen 都触发编辑器和文件监听器。
+ */
+export function writeGeneratedFiles(
+  convexDir: string,
+  files: GeneratedFile[],
+): GeneratedFileStatus[] {
+  const generatedDir = join(convexDir, "_generated");
+  mkdirSync(generatedDir, { recursive: true });
+
+  return files.map((file) => {
+    const target = join(generatedDir, file.fileName);
+    const existed = existsSync(target);
+
+    if (existed && readFileSync(target, "utf8") === file.content) {
+      return { fileName: file.fileName, status: "unchanged" };
+    }
+
+    writeFileSync(target, file.content, "utf8");
+    return {
+      fileName: file.fileName,
+      status: existed ? "updated" : "created",
+    };
+  });
+}
+
+/** CLI 入口调用的包装：负责打印结果并返回退出码。 */
+export async function runCodegen(options: CliOptions): Promise<number> {
+  let result: CodegenResult;
+  try {
+    result = await generate(options);
+  } catch (error) {
+    if (options.json) {
+      console.log(
+        JSON.stringify(
+          {
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.error(
+        `✗ codegen 失败：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    return 1;
+  }
+
+  const changed = result.files.filter((file) => file.status !== "unchanged");
+  const created = result.files.filter((file) => file.status === "created").length;
+  const updated = result.files.filter((file) => file.status === "updated").length;
+
+  const typecheckFailed =
+    options.typecheck === "enable" &&
+    result.typecheck !== undefined &&
+    !result.typecheck.ok;
+
+  if (options.json) {
+    console.log(
+      JSON.stringify(
+        {
+          ok: !typecheckFailed,
+          rootDir: result.rootDir,
+          files: result.files,
+          typecheck: result.typecheck ?? null,
+        },
+        null,
+        2,
+      ),
+    );
+  } else {
+    const projectPath = relative(process.cwd(), result.rootDir) || ".";
+    console.log(`vultro codegen  ${projectPath}`);
+
+    for (const file of result.files) {
+      if (!options.verbose && file.status === "unchanged") continue;
+      const label =
+        file.status === "created"
+          ? "created"
+          : file.status === "updated"
+            ? "updated"
+            : "unchanged";
+      console.log(`  ${label.padEnd(9)} convex/_generated/${file.fileName}`);
+    }
+
+    if (changed.length === 0) {
+      console.log("✓ 生成文件已是最新");
+    } else {
+      console.log(
+        `✓ 生成完成：${result.files.length} 个文件（${created} 新建，${updated} 更新，${
+          result.files.length - created - updated
+        } 未变）`,
+      );
+    }
+
+    if (result.typecheck) {
+      printTypecheck(result.typecheck, options.typecheck);
+    }
+  }
+
+  // `enable` 模式下类型错误必须让 codegen 失败；`try` 只提示，方便
+  // 用户先看到生成结果，符合 Concave 的默认行为。
+  return typecheckFailed ? 1 : 0;
+}
+
+/** 打印类型检查结果（codegen 与 check 共用同一套格式）。 */
+export function printTypecheck(
+  result: TypecheckResult,
+  mode: "enable" | "try" | "disable",
+): void {
+  if (result.skipped) {
+    console.log(`- 类型检查：${result.detail}`);
+    return;
+  }
+
+  if (result.ok) {
+    console.log(`✓ 类型检查：${result.detail}`);
+    return;
+  }
+
+  const prefix = mode === "enable" ? "✗" : "!";
+  const suffix = mode === "enable" ? "" : "（try 模式不阻断）";
+  console.log(`${prefix} 类型检查失败${suffix}`);
+  for (const line of result.diagnostics.slice(0, 12)) {
+    console.log(`  ${line}`);
+  }
+  if (result.diagnostics.length > 12) {
+    console.log(`  ... 还有 ${result.diagnostics.length - 12} 行，请直接运行 bun check`);
+  }
+}

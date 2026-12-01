@@ -4,6 +4,7 @@
 
 - 核心运行时：[`packages/core`](./packages/core)（`@vultro/core`）；
 - 测试工具包：[`packages/test`](./packages/test)（`@vultro/test`，`bun:test` 内存后端）；
+- CLI：[`packages/cli`](./packages/cli)（`@vultro/cli`，生成 `convex/_generated/` 并做项目检查）；
 - 示例应用：[`apps/play`](./apps/play)（React + `convex/react` todo list + Convex 风格的 `convex/` 函数）；
 - 目标：用 Durable Object 自己实现 Convex 的文档存储、事务、查询、action 与实时订阅；
 - **0 依赖 `@concavejs/*`**。
@@ -32,10 +33,44 @@ cd apps/play
 bun scripts/e2e.ts
 ```
 
+## Codegen 与检查
+
+`@vultro/cli` 参考 `@concavejs/cli` 的 `codegen` / `check` 工作流，但完全独立实现：
+
+```bash
+bun run codegen        # 生成 apps/play/convex/_generated/
+bun run check:backend  # 校验 schema、函数模块、生成文件与 TypeScript
+```
+
+在 `apps/play` 内也可以直接使用包脚本：
+
+```bash
+cd apps/play
+bun run codegen
+bun run check:backend
+```
+
+`codegen` 会扫描 `convex/` 下的模块，生成 `api.d.ts`、`api.js`、`dataModel.d.ts`、
+`server.d.ts`、`server.js`。默认使用官方 `ApiFromModules` 与
+`DataModelFromSchemaDefinition` 推导类型；也支持：
+
+```bash
+vultro codegen --static-api --static-data-model
+```
+
+`check` 会检查项目结构、schema 表 / 索引、生成文件是否最新、明显的兼容性告警
+和 TypeScript 类型；`--fix` 可以安全重生成过期文件，`--json` / `--strict`
+适合 CI：
+
+```bash
+vultro check --json --strict
+vultro check --fix
+```
+
 ## 测试
 
 ```bash
-bun test              # packages/core + packages/test 的全部 bun:test 单元测试
+bun test              # packages/core + packages/test + packages/cli 的 bun:test 单元测试
 bun run typecheck     # 生成 Cloudflare 类型后做全仓 TypeScript 检查
 ```
 
@@ -55,4 +90,5 @@ await t.close();
 ## 文档
 
 - [核心架构与兼容性说明](./packages/core/README.md)
+- [CLI 使用说明](./packages/cli/README.md)
 - [play 应用](./apps/play)
