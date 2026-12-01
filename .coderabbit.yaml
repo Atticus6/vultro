@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit 审查配置。
+#
+# 这里只使用以 `!` 开头的排除规则：一旦出现不带 `!` 的包含规则，
+# path_filters 就会变成白名单，导致未匹配的文件（如 package.json、CI 配置）
+# 全部不再被审查。排除规则始终优先，顺序无关。
+
+reviews:
+  path_filters:
+    # 包管理器生成的锁文件（CodeRabbit 默认也会跳过，这里显式声明以防默认项变化）。
+    - "!**/bun.lock"
+    - "!**/*.lock"
+
+    # 构建 / 类型检查产物，以及本地开发缓存。
+    # 其中 .cloudflare 下是 `cf typegen` 生成的 Worker 类型；
+    # .wrangler 是本地 Durable Objects 持久化数据；
+    # coverage 是 bun test 的覆盖率报告。
+    - "!**/dist/**"
+    - "!**/out/**"
+    - "!**/build/**"
+    - "!**/coverage/**"
+    - "!**/node_modules/**"
+    - "!**/.cloudflare/**"
+    - "!**/.wrangler/**"
+
+    # Vite 自动生成的客户端类型引用文件，只有一行 reference。
+    - "!**/vite-env.d.ts"
+
+    # TypeScript 增量编译缓存。
+    - "!**/*.tsbuildinfo"
