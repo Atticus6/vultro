@@ -2,8 +2,11 @@
 	"compilerOptions": {
 		"target": "es2024",
 		"lib": [
-			"es2024"
+			"es2024",
+			"dom",
+			"dom.iterable"
 		],
+		"jsx": "react-jsx",
 		"module": "preserve",
 		"moduleResolution": "bundler",
 		"types": [],

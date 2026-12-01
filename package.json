@@ -4,10 +4,10 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "typecheck": "bun check"
+    "typecheck": "cd apps/play && bunx cf workers types >/dev/null && cd ../.. && bun check",
+    "test": "bun test packages/core/test"
   },
   "devDependencies": {
-    "@concavejs/runtime-cf": "^0.0.1-alpha.21",
     "@types/bun": "latest"
   },
   "peerDependencies": {

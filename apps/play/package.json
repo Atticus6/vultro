@@ -1,17 +1,27 @@
 {
-	"name": "play",
-	"private": true,
-	"type": "module",
-	"scripts": {
-		"dev": "cf dev",
-		"build": "cf build",
-		"deploy": "cf deploy",
-		"check": "cf workers types && vp check",
-		"typecheck": "cf workers types && bun check"
-	},
-	"devDependencies": {
-		"@cloudflare/vite-plugin": "^2.0.0-rc.0",
-		"cf": "^1.0.0-rc.6",
-		"vite": "^8.4.0"
-	}
+  "name": "play",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy": "cf deploy",
+    "check": "cf workers types && vp check",
+    "typecheck": "cf workers types && bun check",
+    "test:e2e": "bun scripts/e2e.ts"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0-rc.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "cf": "^1.0.0-rc.6",
+    "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "@vultro/core": "workspace:*",
+    "convex": "^1.49.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
 }
