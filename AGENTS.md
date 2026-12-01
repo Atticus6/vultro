@@ -9,7 +9,8 @@ Vultro 是一个在 Cloudflare Durable Objects 上实现的 **Convex 兼容后�
 - 核心运行时：`packages/core`（`@vultro/core`）；
 - 测试工具包：`packages/test`（`@vultro/test`）；
 - CLI：`packages/cli`（`@vultro/cli`，提供 `codegen` 与 `check`）；
-- 示例应用：`apps/play`（React + `convex/react` Todo List）；
+- UI 组件：`packages/ui`（`@vultro/ui`，shadcn + Tailwind v4）；
+- 示例应用：`apps/play`（React + `convex/react` Todo List，直接使用 `@vultro/ui`）；
 - 用户函数仍然写在 `apps/play/convex/`，使用标准 Convex API。
 
 ### 绝对约束
@@ -46,6 +47,12 @@ packages/cli
 ├── src/codegen.ts     生成 convex/_generated/
 ├── src/check.ts       项目、schema、生成文件与兼容性检查
 └── test/*.test.ts     CLI 测试（临时项目目录）
+
+packages/ui
+├── src/components     shadcn 组件（Button 等）
+├── src/lib            cn / 工具函数
+├── src/hooks          hooks
+└── src/styles          Tailwind v4 + shadcn 主题变量
 
 packages/core/test/*.test.ts   核心单元测试
 apps/play/convex/*.ts         业务函数

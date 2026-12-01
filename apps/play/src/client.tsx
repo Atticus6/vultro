@@ -2,6 +2,9 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ConvexProvider, ConvexReactClient } from "convex/react";
 import App from "./App";
+// 先加载 @vultro/ui 的 Tailwind / shadcn 主题，再加载 play 自己的样式，
+// 让 play 的深色主题变量可以覆盖默认值。
+import "@vultro/ui/globals.css";
 import "./styles.css";
 
 /**

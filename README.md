@@ -5,7 +5,8 @@
 - 核心运行时：[`packages/core`](./packages/core)（`@vultro/core`）；
 - 测试工具包：[`packages/test`](./packages/test)（`@vultro/test`，`bun:test` 内存后端）；
 - CLI：[`packages/cli`](./packages/cli)（`@vultro/cli`，生成 `convex/_generated/` 并做项目检查）；
-- 示例应用：[`apps/play`](./apps/play)（React + `convex/react` todo list + Convex 风格的 `convex/` 函数）；
+- UI 组件：[`packages/ui`](./packages/ui)（`@vultro/ui`，shadcn + Tailwind v4）；
+- 示例应用：[`apps/play`](./apps/play)（React + `convex/react` todo list + Convex 风格的 `convex/` 函数，并直接使用 `@vultro/ui`）；
 - 目标：用 Durable Object 自己实现 Convex 的文档存储、事务、查询、action 与实时订阅；
 - **0 依赖 `@concavejs/*`**。
 
@@ -65,6 +66,24 @@ vultro codegen --static-api --static-data-model
 ```bash
 vultro check --json --strict
 vultro check --fix
+```
+
+## UI 组件
+
+`packages/ui` 是 shadcn + Tailwind v4 组件包（`@vultro/ui`），`apps/play`
+通过 workspace 依赖直接使用：
+
+```tsx
+import { Button } from "@vultro/ui/components/button";
+```
+
+`apps/play/src/client.tsx` 会先加载 `@vultro/ui/globals.css`，再加载应用
+自己的深色样式，因此 shadcn 的主题变量和 play 的视觉风格可以共存。
+
+新增组件：
+
+```bash
+bunx --bun shadcn@latest add card input checkbox badge separator -c packages/ui
 ```
 
 ## 测试

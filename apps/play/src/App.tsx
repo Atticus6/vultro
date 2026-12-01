@@ -1,5 +1,19 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
+import { Badge } from "@vultro/ui/components/badge";
+import { Button } from "@vultro/ui/components/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@vultro/ui/components/card";
+import { Checkbox } from "@vultro/ui/components/checkbox";
+import { Input } from "@vultro/ui/components/input";
+import { Separator } from "@vultro/ui/components/separator";
+import { cn } from "@vultro/ui/lib/utils";
 import { api } from "../convex/_generated/api";
 import type { Doc } from "../convex/_generated/dataModel";
 
@@ -12,6 +26,13 @@ import type { Doc } from "../convex/_generated/dataModel";
 type Todo = Doc<"todos">;
 
 type Filter = "all" | "active" | "completed";
+
+/** 工具栏过滤器；保持顺序稳定，避免每次渲染重新创建。 */
+const FILTERS = [
+  ["all", "全部"],
+  ["active", "进行中"],
+  ["completed", "已完成"],
+] as const;
 
 function tempId(): Todo["_id"] {
   const value =
@@ -180,129 +201,176 @@ export default function App() {
   }
 
   return (
-    <main className="app">
-      <div className="glow" aria-hidden="true" />
+    <main className="relative min-h-screen overflow-hidden px-4 py-12 sm:px-6 sm:py-20">
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-96 bg-[radial-gradient(circle_at_50%_0%,rgba(249,115,22,0.16),transparent_60%)]" />
 
-      <header className="hero">
-        <div className="brand">
-          <span className="brand-mark">V</span>
-          <span className="brand-name">Vultro</span>
-        </div>
-        <span className="badge">Convex API · Durable Objects</span>
-        <h1>
-          把今天要做的事
-          <br />
-          写下来。
-        </h1>
-        <p className="hero-sub">
-          React + <code>convex/react</code> 实时订阅。每一次增删改都会通过
-          Durable Object 的事务提交，再经 WebSocket 同步回来。
-        </p>
-      </header>
+      <div className="relative mx-auto w-full max-w-2xl">
+        <header className="mb-10 space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 text-sm font-black text-orange-950 shadow-lg shadow-orange-500/20">
+              V
+            </div>
+            <span className="text-lg font-semibold tracking-tight">Vultro</span>
+            <Badge variant="secondary">Convex API · Durable Objects</Badge>
+          </div>
 
-      <section className="card">
-        <form className="composer" onSubmit={handleAdd}>
-          <input
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            placeholder="添加一条 todo，回车提交…"
-            maxLength={500}
-            aria-label="新建 todo"
-          />
-          <button type="submit" disabled={submitting || text.trim().length === 0}>
-            {submitting ? "添加中…" : "添加"}
-          </button>
-        </form>
+          <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
+            把今天要做的事
+            <br />
+            写下来。
+          </h1>
+          <p className="max-w-xl text-sm leading-7 text-muted-foreground sm:text-base">
+            React +{" "}
+            <code className="rounded bg-muted px-1.5 py-0.5 text-xs">convex/react</code>{" "}
+            实时订阅。每一次增删改都会通过 Durable Object 的事务提交，再经 WebSocket 同步回来。
+          </p>
+        </header>
 
-        {error && <div className="error">{error}</div>}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex flex-wrap items-center justify-between gap-3">
+              <span>今日清单</span>
+              <span className="flex items-center gap-2">
+                <Badge variant="secondary">{remaining} 待完成</Badge>
+                <Badge variant="outline">{completed} 已完成</Badge>
+              </span>
+            </CardTitle>
+            <CardDescription>
+              所有变更都会写入 Durable Object，并实时同步到所有客户端。
+            </CardDescription>
+          </CardHeader>
 
-        <div className="toolbar">
-          <div className="filters" role="tablist" aria-label="过滤 todo">
-            {(
-              [
-                ["all", "全部"],
-                ["active", "进行中"],
-                ["completed", "已完成"],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                className={filter === value ? "active" : ""}
-                onClick={() => setFilter(value)}
+          <CardContent className="space-y-4">
+            <form className="flex flex-col gap-2 sm:flex-row" onSubmit={handleAdd}>
+              <Input
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                placeholder="添加一条 todo，回车提交…"
+                maxLength={500}
+                aria-label="新建 todo"
+                className="h-9 flex-1"
+              />
+              <Button
+                type="submit"
+                disabled={submitting || text.trim().length === 0}
               >
-                {label}
-              </button>
-            ))}
-          </div>
-          <span className="stats">
-            {remaining} 条待完成 · {completed} 条已完成
-          </span>
-        </div>
+                {submitting ? "添加中…" : "添加"}
+              </Button>
+            </form>
 
-        {todos === undefined ? (
-          <div className="loading" aria-label="加载中">
-            <span />
-            <span />
-            <span />
-          </div>
-        ) : visible.length === 0 ? (
-          <div className="empty">
-            <div className="empty-icon">✓</div>
-            <p>
-              {filter === "all"
-                ? "还没有 todo，先写一条吧。"
-                : filter === "active"
-                  ? "没有进行中的 todo，享受一下空闲。"
-                  : "还没有完成的 todo。"}
-            </p>
-          </div>
-        ) : (
-          <ul className="todos">
-            {visible.map((todo) => (
-              <li key={todo._id} className={todo.completed ? "done" : ""}>
-                <button
-                  type="button"
-                  className="check"
-                  aria-label={todo.completed ? "标记为未完成" : "标记为已完成"}
-                  aria-pressed={todo.completed}
-                  disabled={isOptimistic(todo)}
-                  onClick={() => handleToggle(todo)}
-                >
-                  {todo.completed ? "✓" : ""}
-                </button>
-                <span className="todo-text">{todo.text}</span>
-                <button
-                  type="button"
-                  className="delete"
-                  aria-label="删除 todo"
-                  disabled={isOptimistic(todo)}
-                  onClick={() => handleRemove(todo)}
-                >
-                  ×
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+            {error && <p className="text-sm text-destructive">{error}</p>}
 
-        <footer className="card-footer">
-          <span>{all.length} 条 todo</span>
-          <button
-            type="button"
-            className="clear"
-            disabled={completed === 0}
-            onClick={handleClearCompleted}
-          >
-            清除已完成
-          </button>
+            <Separator />
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div
+                className="flex flex-wrap items-center gap-1"
+                role="group"
+                aria-label="过滤 todo"
+              >
+                {FILTERS.map(([value, label]) => (
+                  <Button
+                    key={value}
+                    type="button"
+                    variant={filter === value ? "secondary" : "ghost"}
+                    size="sm"
+                    aria-pressed={filter === value}
+                    onClick={() => setFilter(value)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              <span className="text-xs text-muted-foreground">
+                {all.length} 条 todo
+              </span>
+            </div>
+
+            {todos === undefined ? (
+              <div className="space-y-2 py-2" aria-label="加载中">
+                {[0, 1, 2].map((index) => (
+                  <div
+                    key={index}
+                    className="h-10 animate-pulse rounded-lg bg-muted"
+                  />
+                ))}
+              </div>
+            ) : visible.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-6 py-12 text-center">
+                <div className="grid size-10 place-items-center rounded-full bg-muted text-lg">
+                  ✓
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  {filter === "all"
+                    ? "还没有 todo，先写一条吧。"
+                    : filter === "active"
+                      ? "没有进行中的 todo，享受一下空闲。"
+                      : "还没有完成的 todo。"}
+                </p>
+              </div>
+            ) : (
+              <ul className="space-y-1">
+                {visible.map((todo) => (
+                  <li
+                    key={todo._id}
+                    className="group flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted/60"
+                  >
+                    <Checkbox
+                      checked={todo.completed}
+                      disabled={isOptimistic(todo)}
+                      onCheckedChange={() => handleToggle(todo)}
+                      aria-label={
+                        todo.completed ? "标记为未完成" : "标记为已完成"
+                      }
+                    />
+                    <span
+                      className={cn(
+                        "min-w-0 flex-1 break-words text-sm",
+                        todo.completed && "text-muted-foreground line-through",
+                      )}
+                    >
+                      {todo.text}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="opacity-60 transition-opacity group-hover:opacity-100"
+                      aria-label="删除 todo"
+                      disabled={isOptimistic(todo)}
+                      onClick={() => handleRemove(todo)}
+                    >
+                      ×
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+
+          <CardFooter className="justify-between gap-3 text-xs text-muted-foreground">
+            <span>
+              {completed === 0
+                ? "没有已完成项"
+                : `已完成 ${completed} / ${all.length}`}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={completed === 0}
+              onClick={handleClearCompleted}
+            >
+              清除已完成
+            </Button>
+          </CardFooter>
+        </Card>
+
+        <footer className="mt-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+          <span className="size-2 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.7)]" />
+          WebSocket 实时同步 · schema / query / mutation 全部由 @vultro/core 驱动
         </footer>
-      </section>
-
-      <footer className="page-footer">
-        <span className="pulse" />
-        WebSocket 实时同步 · schema / query / mutation 全部由 @vultro/core 驱动
-      </footer>
+      </div>
     </main>
   );
 }

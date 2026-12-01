@@ -17,10 +17,14 @@ apps/play
 ├── scripts/e2e.ts            官方 Convex 客户端验收脚本
 └── src/
     ├── App.tsx               Todo List UI（useQuery / useMutation / 乐观更新）
-    ├── client.tsx            ConvexProvider + ConvexReactClient
+    ├── client.tsx            ConvexProvider + ConvexReactClient + Tailwind/shadcn 主题
     ├── index.ts              createRuntime + 导出 DO / Worker
     └── styles.css            Todo List 样式
 ```
+
+UI 组件来自仓库根目录的 [`packages/ui`](../../packages/ui)（`@vultro/ui`，
+shadcn + Tailwind v4）。`apps/play` 通过 workspace 依赖使用这些组件，不再维护
+独立的 Next.js demo 应用。
 
 ## 本地运行
 
