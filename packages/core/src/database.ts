@@ -4,9 +4,33 @@ import {
   jsonToConvex,
   validateDocument,
 } from "./values.ts";
-import { getIndex, getTable, type IndexInfo, type SchemaInfo, type TableInfo } from "./schema.ts";
+import {
+  getIndex,
+  getSearchIndex,
+  getTable,
+  type IndexInfo,
+  type SchemaInfo,
+  type TableInfo,
+} from "./schema.ts";
+import {
+  compareSearchResults,
+  matchSearchDocument,
+  searchEntryFor,
+  searchFiltersFor,
+  searchTokenPrefixUpperBound,
+  searchTokensForTerm,
+  SearchIndexBuilder,
+  type SearchQuery,
+} from "./search.ts";
+import type { SearchIndexInfo, VectorIndexInfo } from "./schema.ts";
+import {
+  decodeVector,
+  documentVector,
+  encodeVector,
+  vectorBytes,
+} from "./vector.ts";
 import { decodeDocumentId, newDocumentId } from "./id-codec.ts";
-import type { SqlExecutor } from "./sql.ts";
+import type { SqlExecutor, SqlValue } from "./sql.ts";
 
 /**
  * ============================================================================
@@ -36,9 +60,9 @@ export interface Doc {
 }
 
 /** 一次待提交的文档写入。patch 在事务内已经合并成完整的 put。 */
-type PendingWrite =
-  | { kind: "put"; tableNumber: number; id: string; doc: Doc }
-  | { kind: "delete"; tableNumber: number; id: string };
+export type PendingWrite =
+  | { kind: "put"; tableNumber: number; id: string; doc: Doc; before?: Doc }
+  | { kind: "delete"; tableNumber: number; id: string; before: Doc };
 
 /** SQLite 中保存文档的列。`data` 是 Convex JSON 编码后的字符串。 */
 interface DocumentRow {
@@ -47,12 +71,56 @@ interface DocumentRow {
   data: string;
 }
 
+/** 一条文档变更历史。 */
+export interface HistoryEntry {
+  seq: number;
+  commitTs: number;
+  tableNumber: number;
+  tableName: string;
+  docId: string;
+  op: "insert" | "update" | "delete";
+  before: unknown;
+  after: unknown;
+}
+
+interface HistoryRow {
+  seq: number;
+  commit_ts: number;
+  table_number: number;
+  table_name: string;
+  doc_id: string;
+  op: string;
+  before_json: string | null;
+  after_json: string | null;
+}
+
+function rowToHistory(row: HistoryRow): HistoryEntry {
+  return {
+    seq: Number(row.seq),
+    commitTs: Number(row.commit_ts),
+    tableNumber: Number(row.table_number),
+    tableName: row.table_name,
+    docId: row.doc_id,
+    op: row.op === "insert" || row.op === "delete" ? row.op : "update",
+    before: row.before_json ? JSON.parse(row.before_json) : null,
+    after: row.after_json ? JSON.parse(row.after_json) : null,
+  };
+}
+
 /** SQLite 中保存索引条目的列。 */
 interface IndexEntryRow {
   doc_id: string;
 }
 
 const META_COMMIT_TS = "commit_ts";
+
+/** 动态表的默认虚拟索引；与 readSchema 的规则保持一致。 */
+function virtualIndexes(): Map<string, IndexInfo> {
+  return new Map([
+    ["by_creation_time", { name: "by_creation_time", fields: ["_creationTime"], virtual: true }],
+    ["by_id", { name: "by_id", fields: ["_id"], virtual: true }],
+  ]);
+}
 
 /**
  * 文档存储。
@@ -127,6 +195,92 @@ export class DocumentStore {
         PRIMARY KEY (table_number, index_name)
       )
     `);
+    // 全文搜索倒排索引：docs 保存原始搜索文本，tokens 保存 token 前缀，
+    // filters 保存 filterFields 的等值条件。派生数据在启动时按 schema
+    // 自动补建 / 重建。
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS _vultro_search_docs (
+        table_number INTEGER NOT NULL,
+        index_name TEXT NOT NULL,
+        doc_id TEXT NOT NULL,
+        search_text TEXT NOT NULL,
+        PRIMARY KEY (table_number, index_name, doc_id)
+      )
+    `);
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS _vultro_search_tokens (
+        table_number INTEGER NOT NULL,
+        index_name TEXT NOT NULL,
+        doc_id TEXT NOT NULL,
+        token TEXT NOT NULL,
+        PRIMARY KEY (table_number, index_name, doc_id, token)
+      )
+    `);
+    this.sql.exec(`
+      CREATE INDEX IF NOT EXISTS _vultro_search_token_lookup
+      ON _vultro_search_tokens (table_number, index_name, token, doc_id)
+    `);
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS _vultro_search_filters (
+        table_number INTEGER NOT NULL,
+        index_name TEXT NOT NULL,
+        doc_id TEXT NOT NULL,
+        field TEXT NOT NULL,
+        value_json TEXT NOT NULL,
+        PRIMARY KEY (table_number, index_name, doc_id, field)
+      )
+    `);
+    this.sql.exec(`
+      CREATE INDEX IF NOT EXISTS _vultro_search_filter_lookup
+      ON _vultro_search_filters (table_number, index_name, field, value_json, doc_id)
+    `);
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS _vultro_search_meta (
+        table_number INTEGER NOT NULL,
+        index_name TEXT NOT NULL,
+        search_field TEXT NOT NULL,
+        filter_fields_json TEXT NOT NULL,
+        PRIMARY KEY (table_number, index_name)
+      )
+    `);
+    // 本地向量索引：保存规范化后的向量 JSON，查询时计算 cosine similarity。
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS _vultro_vector_entries (
+        table_number INTEGER NOT NULL,
+        index_name TEXT NOT NULL,
+        doc_id TEXT NOT NULL,
+        vector_json TEXT NOT NULL,
+        PRIMARY KEY (table_number, index_name, doc_id)
+      )
+    `);
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS _vultro_vector_meta (
+        table_number INTEGER NOT NULL,
+        index_name TEXT NOT NULL,
+        vector_field TEXT NOT NULL,
+        dimensions INTEGER NOT NULL,
+        filter_fields_json TEXT NOT NULL,
+        PRIMARY KEY (table_number, index_name)
+      )
+    `);
+    // 文档变更历史：dashboard History 页与排障用。
+    // 只保留最近 20000 条，避免日志无限增长。
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS _vultro_history (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        commit_ts REAL NOT NULL,
+        table_number INTEGER NOT NULL,
+        table_name TEXT NOT NULL,
+        doc_id TEXT NOT NULL,
+        op TEXT NOT NULL,
+        before_json TEXT,
+        after_json TEXT
+      )
+    `);
+    this.sql.exec(`
+      CREATE INDEX IF NOT EXISTS _vultro_history_commit
+      ON _vultro_history (commit_ts DESC, seq DESC)
+    `);
 
     // ---------- 提交时间戳 ----------
     // Convex 用提交时间戳同时充当 `_creationTime` 和同步协议里的版本号。
@@ -153,6 +307,17 @@ export class DocumentStore {
       `SELECT name, number FROM _vultro_tables`,
     );
     const existing = new Map(existingRows.map((row) => [row.name, row.number]));
+    // 动态 createTable 创建的表没有写在 schema.ts 里；从持久化元数据恢复，
+    // 这样重启后数据仍然可查询。
+    for (const row of existingRows) {
+      if (this.schema.tables.has(row.name)) continue;
+      this.schema.tables.set(row.name, {
+        name: row.name,
+        number: Number(row.number),
+        indexes: virtualIndexes(),
+      });
+      this.schema.order.push(row.name);
+    }
     let nextNumber = Math.max(0, ...existing.values()) + 1;
 
     for (const tableName of this.schema.order) {
@@ -178,9 +343,45 @@ export class DocumentStore {
         if (index.virtual) continue;
         this.ensureIndex(table, index);
       }
+      for (const index of table.searchIndexes?.values() ?? []) {
+        this.ensureSearchIndex(table, index);
+      }
+      for (const index of table.vectorIndexes?.values() ?? []) {
+        this.ensureVectorIndex(table, index);
+      }
     }
 
     this.initialized = true;
+  }
+
+  /**
+   * 运行时创建一张动态表（官方 dashboard 的 Create Table）。
+   *
+   * 表定义只包含虚拟索引，文档不经过 schema validator；持久化在
+   * `_vultro_tables`，重启后 `initialize()` 会自动恢复。
+   */
+  createTable(name: string): TableInfo {
+    const tableName = name.trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(tableName)) {
+      throw new Error(`Invalid table name "${name}"`);
+    }
+    const existing = this.schema.tables.get(tableName);
+    if (existing) return existing;
+    const number =
+      Math.max(
+        0,
+        ...[...this.schema.tables.values()].map((table) => table.number),
+      ) + 1;
+    const table: TableInfo = { name: tableName, number, indexes: virtualIndexes() };
+    this.schema.tables.set(tableName, table);
+    this.schema.order.push(tableName);
+    this.sql.exec(
+      `INSERT OR IGNORE INTO _vultro_tables (name, number, created_at) VALUES (?, ?, ?)`,
+      tableName,
+      number,
+      Date.now(),
+    );
+    return table;
   }
 
   /** 当前最新提交时间戳。 */
@@ -240,6 +441,76 @@ export class DocumentStore {
       table.number,
     );
     return Number(rows[0]?.count ?? 0);
+  }
+
+  /**
+   * 文档变更历史（dashboard History 页）。
+   *
+   * `before` / `after` 使用与 dashboard 表数据相同的 Convex JSON 编码，
+   * 前端可以直接展示。
+   */
+  listHistory(
+    options: {
+      limit?: number;
+      offset?: number;
+      table?: string;
+      op?: "insert" | "update" | "delete";
+      docId?: string;
+      minTime?: number;
+      maxTime?: number;
+    } = {},
+  ): {
+    entries: HistoryEntry[];
+    total: number;
+    limit: number;
+    offset: number;
+  } {
+    const where: string[] = [];
+    const params: SqlValue[] = [];
+    if (options.table) {
+      where.push("table_name = ?");
+      params.push(options.table);
+    }
+    if (options.op) {
+      where.push("op = ?");
+      params.push(options.op);
+    }
+    if (options.docId) {
+      where.push("doc_id = ?");
+      params.push(options.docId);
+    }
+    if (options.minTime !== undefined) {
+      where.push("commit_ts >= ?");
+      params.push(options.minTime);
+    }
+    if (options.maxTime !== undefined) {
+      where.push("commit_ts <= ?");
+      params.push(options.maxTime);
+    }
+    const whereSql = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+    const totalRows = this.sql.exec<{ total: number }>(
+      `SELECT COUNT(*) AS total FROM _vultro_history ${whereSql}`,
+      ...params,
+    );
+    const total = Number(totalRows[0]?.total ?? 0);
+    const limit = Math.max(1, Math.min(options.limit ?? 50, 200));
+    const offset = Math.max(0, options.offset ?? 0);
+    const rows = this.sql.exec<HistoryRow>(
+      `SELECT * FROM _vultro_history ${whereSql}
+       ORDER BY commit_ts DESC, seq DESC
+       LIMIT ? OFFSET ?`,
+      ...params,
+      limit,
+      offset,
+    );
+    return { entries: rows.map(rowToHistory), total, limit, offset };
+  }
+
+  countHistory(): number {
+    const rows = this.sql.exec<{ total: number }>(
+      `SELECT COUNT(*) AS total FROM _vultro_history`,
+    );
+    return Number(rows[0]?.total ?? 0);
   }
 
   /** 扫描整张表（按创建时间排序）。 */
@@ -313,6 +584,11 @@ export class DocumentStore {
             write.tableNumber,
             write.id,
           );
+          const deleteTable = this.getTableByNumber(write.tableNumber);
+          if (deleteTable) {
+            this.deleteSearchEntries(deleteTable, write.id);
+            this.deleteVectorEntries(deleteTable, write.id);
+          }
           continue;
         }
 
@@ -338,6 +614,14 @@ export class DocumentStore {
           write.id,
         );
         if (table) {
+          this.deleteSearchEntries(table, write.id);
+          this.deleteVectorEntries(table, write.id);
+          for (const index of table.searchIndexes?.values() ?? []) {
+            this.insertSearchEntry(table, index, write.doc);
+          }
+          for (const index of table.vectorIndexes?.values() ?? []) {
+            this.insertVectorEntry(table, index, write.doc);
+          }
           for (const index of table.indexes.values()) {
             if (index.virtual) continue;
             for (const field of index.fields) {
@@ -354,6 +638,40 @@ export class DocumentStore {
             }
           }
         }
+      }
+
+      // 文档变更历史与数据、版本号在同一个事务里写入：
+      // mutation 回滚时历史也不会留下记录。
+      for (const write of writeList) {
+        const table = this.getTableByNumber(write.tableNumber);
+        const op = write.kind === "put" ? (write.before ? "update" : "insert") : "delete";
+        this.sql.exec(
+          `INSERT INTO _vultro_history
+             (commit_ts, table_number, table_name, doc_id, op, before_json, after_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          timestamp,
+          write.tableNumber,
+          table?.name ?? String(write.tableNumber),
+          write.id,
+          op,
+          write.before ? JSON.stringify(convexToJson(write.before)) : null,
+          write.kind === "put" ? JSON.stringify(convexToJson(write.doc)) : null,
+        );
+      }
+
+      // 控制历史表大小，只保留最近 20000 条。
+      const historyCount = Number(
+        this.sql.exec<{ total: number }>(
+          `SELECT COUNT(*) AS total FROM _vultro_history`,
+        )[0]?.total ?? 0,
+      );
+      if (historyCount > 20_000) {
+        this.sql.exec(
+          `DELETE FROM _vultro_history WHERE seq IN (
+             SELECT seq FROM _vultro_history ORDER BY seq ASC LIMIT ?
+           )`,
+          historyCount - 20_000,
+        );
       }
 
       // 版本号与数据写入必须处于同一个事务中，否则崩溃后可能出现
@@ -379,6 +697,299 @@ export class DocumentStore {
       }
     }
     this.commitTimestamp = timestamp;
+  }
+
+  /** 删除一条文档在所有搜索索引中的条目。 */
+  private deleteSearchEntries(table: TableInfo, docId: string): void {
+    for (const index of table.searchIndexes?.values() ?? []) {
+      this.sql.exec(
+        `DELETE FROM _vultro_search_docs
+         WHERE table_number = ? AND index_name = ? AND doc_id = ?`,
+        table.number,
+        index.name,
+        docId,
+      );
+      this.sql.exec(
+        `DELETE FROM _vultro_search_tokens
+         WHERE table_number = ? AND index_name = ? AND doc_id = ?`,
+        table.number,
+        index.name,
+        docId,
+      );
+      this.sql.exec(
+        `DELETE FROM _vultro_search_filters
+         WHERE table_number = ? AND index_name = ? AND doc_id = ?`,
+        table.number,
+        index.name,
+        docId,
+      );
+    }
+  }
+
+  /** 写入一条文档的搜索文本、token 和 filter 条目。 */
+  private insertSearchEntry(
+    table: TableInfo,
+    index: SearchIndexInfo,
+    doc: Doc,
+  ): void {
+    const entry = searchEntryFor(index, doc);
+    this.sql.exec(
+      `INSERT OR REPLACE INTO _vultro_search_docs
+         (table_number, index_name, doc_id, search_text)
+       VALUES (?, ?, ?, ?)`,
+      table.number,
+      index.name,
+      doc._id,
+      entry.text,
+    );
+    for (const token of entry.tokens) {
+      this.sql.exec(
+        `INSERT OR REPLACE INTO _vultro_search_tokens
+           (table_number, index_name, doc_id, token)
+         VALUES (?, ?, ?, ?)`,
+        table.number,
+        index.name,
+        doc._id,
+        token,
+      );
+    }
+    for (const filter of entry.filters) {
+      this.sql.exec(
+        `INSERT OR REPLACE INTO _vultro_search_filters
+           (table_number, index_name, doc_id, field, value_json)
+         VALUES (?, ?, ?, ?, ?)`,
+        table.number,
+        index.name,
+        doc._id,
+        filter.field,
+        filter.valueJson,
+      );
+    }
+  }
+
+  /**
+   * 确保搜索索引与 schema 声明一致。
+   *
+   * 搜索字段或 filterFields 变化时清空并重建；否则保留已有倒排表。
+   */
+  private ensureSearchIndex(table: TableInfo, index: SearchIndexInfo): void {
+    const filterFieldsJson = JSON.stringify(index.filterFields);
+    const meta = this.sql.exec<{
+      search_field: string;
+      filter_fields_json: string;
+    }>(
+      `SELECT search_field, filter_fields_json FROM _vultro_search_meta
+       WHERE table_number = ? AND index_name = ?`,
+      table.number,
+      index.name,
+    )[0];
+    if (
+      meta &&
+      meta.search_field === index.searchField &&
+      meta.filter_fields_json === filterFieldsJson
+    ) {
+      return;
+    }
+
+    this.sql.exec(
+      `DELETE FROM _vultro_search_docs WHERE table_number = ? AND index_name = ?`,
+      table.number,
+      index.name,
+    );
+    this.sql.exec(
+      `DELETE FROM _vultro_search_tokens WHERE table_number = ? AND index_name = ?`,
+      table.number,
+      index.name,
+    );
+    this.sql.exec(
+      `DELETE FROM _vultro_search_filters WHERE table_number = ? AND index_name = ?`,
+      table.number,
+      index.name,
+    );
+    this.sql.exec(
+      `INSERT INTO _vultro_search_meta
+         (table_number, index_name, search_field, filter_fields_json)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT (table_number, index_name) DO UPDATE SET
+         search_field = excluded.search_field,
+         filter_fields_json = excluded.filter_fields_json`,
+      table.number,
+      index.name,
+      index.searchField,
+      filterFieldsJson,
+    );
+    for (const doc of this.scan(table)) {
+      this.insertSearchEntry(table, index, doc);
+    }
+  }
+
+  /**
+   * 通过倒排索引查候选文档 ID。
+   *
+   * 返回 null 表示索引元数据不存在（例如刚升级 schema 尚未补建），调用方
+   * 应回退到文档扫描，保证正确性。
+   */
+  searchDocIds(
+    table: TableInfo,
+    index: SearchIndexInfo,
+    tokens: string[],
+    filters: Array<{ field: string; valueJson: string }>,
+  ): Set<string> | null {
+    const meta = this.sql.exec<{ table_number: number }>(
+      `SELECT table_number FROM _vultro_search_meta
+       WHERE table_number = ? AND index_name = ?`,
+      table.number,
+      index.name,
+    )[0];
+    if (!meta) return null;
+
+    let ids: Set<string> | null = null;
+    const intersect = (next: Set<string>) => {
+      if (ids === null) ids = next;
+      else ids = new Set([...ids].filter((id) => next.has(id)));
+    };
+
+    if (tokens.length === 0) {
+      const rows = this.sql.exec<{ doc_id: string }>(
+        `SELECT doc_id FROM _vultro_search_docs
+         WHERE table_number = ? AND index_name = ?`,
+        table.number,
+        index.name,
+      );
+      intersect(new Set(rows.map((row) => row.doc_id)));
+    } else {
+      for (const token of tokens) {
+        const rows = this.sql.exec<{ doc_id: string }>(
+          `SELECT doc_id FROM _vultro_search_tokens
+           WHERE table_number = ? AND index_name = ? AND token >= ? AND token < ?`,
+          table.number,
+          index.name,
+          token,
+          searchTokenPrefixUpperBound(token),
+        );
+        intersect(new Set(rows.map((row) => row.doc_id)));
+      }
+    }
+
+    for (const filter of filters) {
+      const rows = this.sql.exec<{ doc_id: string }>(
+        `SELECT doc_id FROM _vultro_search_filters
+         WHERE table_number = ? AND index_name = ? AND field = ? AND value_json = ?`,
+        table.number,
+        index.name,
+        filter.field,
+        filter.valueJson,
+      );
+      intersect(new Set(rows.map((row) => row.doc_id)));
+    }
+    return ids ?? new Set();
+  }
+
+  /** 删除一条文档在所有向量索引中的条目。 */
+  private deleteVectorEntries(table: TableInfo, docId: string): void {
+    for (const index of table.vectorIndexes?.values() ?? []) {
+      this.sql.exec(
+        `DELETE FROM _vultro_vector_entries
+         WHERE table_number = ? AND index_name = ? AND doc_id = ?`,
+        table.number,
+        index.name,
+        docId,
+      );
+    }
+  }
+
+  /** 写入一条文档的向量条目；字段缺失或维度不符时跳过。 */
+  private insertVectorEntry(
+    table: TableInfo,
+    index: VectorIndexInfo,
+    doc: Doc,
+  ): void {
+    const vector = documentVector(index, doc);
+    if (!vector) return;
+    this.sql.exec(
+      `INSERT OR REPLACE INTO _vultro_vector_entries
+         (table_number, index_name, doc_id, vector_json)
+       VALUES (?, ?, ?, ?)`,
+      table.number,
+      index.name,
+      doc._id,
+      encodeVector(vector),
+    );
+  }
+
+  /** 确保向量索引与 schema 声明一致；维度或字段变化时重建。 */
+  private ensureVectorIndex(table: TableInfo, index: VectorIndexInfo): void {
+    const filterFieldsJson = JSON.stringify(index.filterFields);
+    const meta = this.sql.exec<{
+      vector_field: string;
+      dimensions: number;
+      filter_fields_json: string;
+    }>(
+      `SELECT vector_field, dimensions, filter_fields_json FROM _vultro_vector_meta
+       WHERE table_number = ? AND index_name = ?`,
+      table.number,
+      index.name,
+    )[0];
+    if (
+      meta &&
+      meta.vector_field === index.vectorField &&
+      Number(meta.dimensions) === index.dimensions &&
+      meta.filter_fields_json === filterFieldsJson
+    ) {
+      return;
+    }
+
+    this.sql.exec(
+      `DELETE FROM _vultro_vector_entries WHERE table_number = ? AND index_name = ?`,
+      table.number,
+      index.name,
+    );
+    this.sql.exec(
+      `INSERT INTO _vultro_vector_meta
+         (table_number, index_name, vector_field, dimensions, filter_fields_json)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (table_number, index_name) DO UPDATE SET
+         vector_field = excluded.vector_field,
+         dimensions = excluded.dimensions,
+         filter_fields_json = excluded.filter_fields_json`,
+      table.number,
+      index.name,
+      index.vectorField,
+      index.dimensions,
+      filterFieldsJson,
+    );
+    for (const doc of this.scan(table)) {
+      this.insertVectorEntry(table, index, doc);
+    }
+  }
+
+  /**
+   * 读取持久化向量条目；返回 null 表示索引尚未建立，调用方回退到扫描。
+   */
+  vectorEntries(
+    table: TableInfo,
+    index: VectorIndexInfo,
+  ): Array<{ docId: string; vector: number[]; bytes: number }> | null {
+    const meta = this.sql.exec<{ table_number: number }>(
+      `SELECT table_number FROM _vultro_vector_meta
+       WHERE table_number = ? AND index_name = ?`,
+      table.number,
+      index.name,
+    )[0];
+    if (!meta) return null;
+    const rows = this.sql.exec<{ doc_id: string; vector_json: string }>(
+      `SELECT doc_id, vector_json FROM _vultro_vector_entries
+       WHERE table_number = ? AND index_name = ?`,
+      table.number,
+      index.name,
+    );
+    const entries: Array<{ docId: string; vector: number[]; bytes: number }> = [];
+    for (const row of rows) {
+      const vector = decodeVector(row.vector_json, index.dimensions);
+      if (!vector) continue;
+      entries.push({ docId: row.doc_id, vector, bytes: vectorBytes(vector) });
+    }
+    return entries;
   }
 
   /** 如果索引不存在或字段定义变化，重建索引条目。 */
@@ -445,11 +1056,19 @@ export function fieldValue(doc: Doc, field: string): unknown {
  * - 事务失败时直接把对象丢弃即可，不需要显式回滚。
  */
 export class Transaction {
+  readonly isAsync = false;
   private readonly overlay = new Map<
     string,
     { tableNumber: number; tableName: string; id: string; doc: Doc | null }
   >();
   private readonly writes = new Map<string, PendingWrite>();
+  /** 事务内读取 / 写入统计，供官方 dashboard 的 usageStats 展示。 */
+  private readDocuments = 0;
+  private readBytes = 0;
+  private writeDocuments = 0;
+  private writeBytes = 0;
+  private textIndexQueryBytes = 0;
+  private vectorIndexReadQueryBytes = 0;
 
   constructor(
     readonly store: DocumentStore,
@@ -468,12 +1087,62 @@ export class Transaction {
     return `${tableNumber}:${id}`;
   }
 
+  /** 单条文档的近似序列化大小；返回 0 而不是抛错，统计不应该影响主流程。 */
+  private documentBytes(doc: Doc | null): number {
+    if (!doc) return 0;
+    try {
+      return JSON.stringify(doc).length;
+    } catch {
+      return 0;
+    }
+  }
+
+  private countRead(doc: Doc | null): void {
+    if (!doc) return;
+    this.readDocuments += 1;
+    this.readBytes += this.documentBytes(doc);
+  }
+
+  /** 当前事务的 usage 统计；Runtime 会把它写进 ExecutionLog。 */
+  usageStats(): {
+    readDocuments: number;
+    readBytes: number;
+    writeDocuments: number;
+    writeBytes: number;
+    textIndexQueryBytes: number;
+    vectorIndexReadQueryBytes: number;
+  } {
+    return {
+      readDocuments: this.readDocuments,
+      readBytes: this.readBytes,
+      writeDocuments: this.writeDocuments,
+      writeBytes: this.writeBytes,
+      textIndexQueryBytes: this.textIndexQueryBytes,
+      vectorIndexReadQueryBytes: this.vectorIndexReadQueryBytes,
+    };
+  }
+
+  /** 记录一次搜索查询实际读取的搜索字段字节数（供 searchQueryGb 计量）。 */
+  countTextIndexQuery(bytes: number): void {
+    this.textIndexQueryBytes += bytes;
+  }
+
+  /** 记录一次向量查询实际读取的向量字节数。 */
+  countVectorIndexQuery(bytes: number): void {
+    this.vectorIndexReadQueryBytes += bytes;
+  }
+
   /** 读取文档（含未提交写入）。 */
   get(tableName: string, id: string): Doc | null {
     const table = this.store.getTable(tableName);
     const pending = this.overlay.get(this.key(table.number, id));
-    if (pending) return pending.doc;
-    return this.store.get(table, id);
+    if (pending) {
+      this.countRead(pending.doc);
+      return pending.doc;
+    }
+    const doc = this.store.get(table, id);
+    this.countRead(doc);
+    return doc;
   }
 
   /** 通过 ID 反查表并读取。对应 `ctx.db.get(id)` 的新版 API。 */
@@ -501,7 +1170,9 @@ export class Transaction {
       if (entry.doc === null) merged.delete(entry.id);
       else merged.set(entry.id, entry.doc);
     }
-    return [...merged.values()];
+    const docs = [...merged.values()];
+    for (const doc of docs) this.countRead(doc);
+    return docs;
   }
 
   insert(tableName: string, document: Record<string, unknown>): string {
@@ -559,6 +1230,7 @@ export class Transaction {
       tableNumber: table.number,
       id,
       doc: next,
+      before: current,
     });
   }
 
@@ -587,6 +1259,39 @@ export class Transaction {
       tableNumber: table.number,
       id,
       doc: next,
+      before: current,
+    });
+  }
+
+  /**
+   * 还原一条快照文档：保留原始 `_id` / `_creationTime`。
+   *
+   * 只用于 deployment snapshot restore；普通用户写入仍然走 insert，
+   * 由数据库生成 ID。会执行完整的 schema 校验。
+   */
+  restore(tableName: string, document: Record<string, unknown>): void {
+    this.assertWritable();
+    const table = this.store.getTable(tableName);
+    const id = typeof document._id === "string" ? document._id : "";
+    const creationTime = document._creationTime;
+    if (!id || typeof creationTime !== "number") {
+      throw new Error(`Snapshot document in "${tableName}" is missing _id or _creationTime`);
+    }
+    const decoded = decodeDocumentId(id);
+    if (decoded.tableNumber !== table.number) {
+      throw new Error(
+        `Snapshot document ${id} belongs to table number ${decoded.tableNumber}, expected ${table.number}`,
+      );
+    }
+    validateDocument(table.validator, document, table.name, this.validationContext);
+    const before = this.get(tableName, id) ?? undefined;
+    this.setOverlay(table, id, document as Doc);
+    this.writes.set(`${table.number}:${id}`, {
+      kind: "put",
+      tableNumber: table.number,
+      id,
+      doc: document as Doc,
+      ...(before ? { before } : {}),
     });
   }
 
@@ -602,12 +1307,18 @@ export class Transaction {
       kind: "delete",
       tableNumber: table.number,
       id,
+      before: current,
     });
   }
 
   /** 当前事务是否有未提交写入。查询执行器用它决定能否安全地使用索引。 */
   hasPendingWrites(): boolean {
     return this.overlay.size > 0;
+  }
+
+  /** 本次事务的写入集；提交后 Runtime 用它同步外部 Vectorize。 */
+  pendingWrites(): PendingWrite[] {
+    return [...this.writes.values()];
   }
 
   /** 把 overlay 与写入集真正提交到 SQLite。 */
@@ -622,6 +1333,8 @@ export class Transaction {
   }
 
   private setOverlay(table: TableInfo, id: string, doc: Doc | null): void {
+    this.writeDocuments += 1;
+    this.writeBytes += this.documentBytes(doc);
     this.overlay.set(this.key(table.number, id), {
       tableNumber: table.number,
       tableName: table.name,
@@ -659,15 +1372,15 @@ export class Transaction {
  *    与官方实现一致，同时避免为每个索引组合生成复杂 SQL。
  */
 
-type ComparisonOp = "eq" | "neq" | "lt" | "lte" | "gt" | "gte";
+export type ComparisonOp = "eq" | "neq" | "lt" | "lte" | "gt" | "gte";
 
-interface Constraint {
+export interface Constraint {
   field: string;
   op: ComparisonOp;
   value: unknown;
 }
 
-type Expression =
+export type Expression =
   | { kind: "value"; value: unknown }
   | { kind: "field"; path: string }
   | { kind: "op"; op: ComparisonOp; left: Expression; right: Expression }
@@ -789,7 +1502,7 @@ function toExpression(value: unknown): Expression {
   return { kind: "value", value };
 }
 
-function evaluateExpression(expression: Expression, doc: Doc): unknown {
+export function evaluateExpression(expression: Expression, doc: Doc): unknown {
   switch (expression.kind) {
     case "value":
       return expression.value;
@@ -839,6 +1552,7 @@ export interface PaginationResult<T> {
 /** 查询结果消费方式。 */
 export class QueryBuilder {
   private index?: IndexInfo;
+  private search?: SearchQuery;
   private constraints: Constraint[] = [];
   private filterExpression?: Expression;
   private orderDirection: "asc" | "desc" = "asc";
@@ -851,9 +1565,31 @@ export class QueryBuilder {
   private clone(): QueryBuilder {
     const next = new QueryBuilder(this.tx, this.tableName);
     next.index = this.index;
+    next.search = this.search;
     next.constraints = [...this.constraints];
     next.filterExpression = this.filterExpression;
     next.orderDirection = this.orderDirection;
+    return next;
+  }
+
+  /**
+   * 选择全文搜索索引。
+   *
+   * 与 `withIndex` 互斥；调用后会清除普通索引范围条件。搜索条件由
+   * `SearchIndexBuilder` 校验，避免使用未声明的字段。
+   */
+  withSearchIndex(
+    indexName: string,
+    range: (builder: SearchIndexBuilder) => SearchIndexBuilder | void,
+  ): QueryBuilder {
+    const table = this.tx.store.getTable(this.tableName);
+    const index = getSearchIndex(table, indexName);
+    const next = this.clone();
+    next.index = undefined;
+    next.constraints = [];
+    const builder = new SearchIndexBuilder(index);
+    range(builder);
+    next.search = builder.build();
     return next;
   }
 
@@ -964,6 +1700,46 @@ export class QueryBuilder {
   private execute(): Doc[] {
     const table = this.tx.store.getTable(this.tableName);
     const index = this.index;
+
+    // 全文搜索：优先走持久化倒排索引；事务内有未提交写入时回退到
+    // 文档扫描，保证 read-your-writes。
+    if (this.search) {
+      let candidates: Doc[];
+      const indexed = this.tx.hasPendingWrites()
+        ? null
+        : this.tx.store.searchDocIds(
+            table,
+            this.search.index,
+            searchTokensForTerm(this.search.term),
+            searchFiltersFor(this.search),
+          );
+      if (indexed) {
+        candidates = [];
+        for (const id of indexed) {
+          const doc = this.tx.get(this.tableName, id);
+          if (doc) candidates.push(doc);
+        }
+      } else {
+        candidates = this.tx.scan(this.tableName);
+      }
+
+      const scored: Array<{ doc: Doc; score: number }> = [];
+      let bytes = 0;
+      for (const doc of candidates) {
+        const result = matchSearchDocument(doc, this.search);
+        bytes += result.bytes;
+        if (result.matched) scored.push({ doc, score: result.score });
+      }
+      this.tx.countTextIndexQuery(bytes);
+      let docs = scored.sort(compareSearchResults).map((entry) => entry.doc);
+      if (this.filterExpression) {
+        docs = docs.filter((doc) =>
+          Boolean(evaluateExpression(this.filterExpression!, doc)),
+        );
+      }
+      return docs;
+    }
+
     let candidates: Doc[];
 
     if (index && !index.virtual && !this.tx.hasPendingWrites()) {
@@ -1050,6 +1826,12 @@ export class QueryBuilder {
     } catch {
       throw new Error("Invalid pagination cursor");
     }
+    // 搜索结果按相关度排序，游标不能按索引字段定位；直接按文档 ID
+    // 找回位置，保证 `.paginate()` 在 search 查询上也能正确翻页。
+    if (this.search) {
+      const found = all.findIndex((doc) => doc._id === payload.id);
+      return found === -1 ? all.length : found + 1;
+    }
     const expectedIndex = this.index?.name ?? null;
     if (payload.index !== expectedIndex) {
       throw new Error("Pagination cursor was created for a different query");
@@ -1092,7 +1874,7 @@ function intersect(a: Set<string>, b: Set<string>): Set<string> {
   return result;
 }
 
-function compareConstraint(value: unknown, op: ComparisonOp, expected: unknown): boolean {
+export function compareConstraint(value: unknown, op: ComparisonOp, expected: unknown): boolean {
   const compared = compareValuesSafe(value, expected);
   switch (op) {
     case "eq":
@@ -1131,4 +1913,131 @@ function base64Decode(value: string): string {
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return new TextDecoder().decode(bytes);
+}
+
+/**
+ * 组件作用域的 DocumentStore 包装器。
+ *
+ * Convex component 有独立的表命名空间，但共享同一个 Durable Object SQLite。
+ * 这里把组件内的表名映射成 `<component>/<table>`，实际读写仍然委托给父
+ * DocumentStore，从而复用同一把事务锁、同一个提交版本号和同步通知。
+ */
+export class ScopedDocumentStore {
+  constructor(
+    private readonly parent: DocumentStore,
+    private readonly componentName: string,
+  ) {}
+
+  private scopedName(name: string): string {
+    // `getTableByNumber` 返回的是已经带前缀的父表名；不要重复加前缀。
+    return name.startsWith(`${this.componentName}/`)
+      ? name
+      : `${this.componentName}/${name}`;
+  }
+
+  getTable(name: string): TableInfo {
+    return this.parent.getTable(this.scopedName(name));
+  }
+
+  findTable(name: string): TableInfo | undefined {
+    return this.parent.findTable(this.scopedName(name));
+  }
+
+  getTableByNumber(number: number): TableInfo | undefined {
+    return this.parent.getTableByNumber(number);
+  }
+
+  get(table: TableInfo, id: string): Doc | null {
+    return this.parent.get(table, id);
+  }
+
+  scan(table: TableInfo): Doc[] {
+    return this.parent.scan(table);
+  }
+
+  async getAsync(table: TableInfo, id: string): Promise<Doc | null> {
+    const loader = this.parent as unknown as {
+      getAsync?: (table: TableInfo, id: string) => Promise<Doc | null>;
+    };
+    return loader.getAsync ? loader.getAsync(table, id) : this.parent.get(table, id);
+  }
+
+  async scanAsync(table: TableInfo): Promise<Doc[]> {
+    const loader = this.parent as unknown as {
+      scanAsync?: (table: TableInfo) => Promise<Doc[]>;
+    };
+    return loader.scanAsync ? loader.scanAsync(table) : this.parent.scan(table);
+  }
+
+  async commitAsync(
+    writes: Iterable<PendingWrite>,
+    timestamp: number,
+  ): Promise<void> {
+    const writer = this.parent as unknown as {
+      commitAsync?: (writes: Iterable<PendingWrite>, timestamp: number) => Promise<void>;
+    };
+    if (writer.commitAsync) return writer.commitAsync(writes, timestamp);
+    this.parent.commit(writes, timestamp);
+  }
+
+  /** 组件 D1 向量索引：转发给父 store 的持久化向量表。 */
+  async vectorEntries(
+    table: TableInfo,
+    index: VectorIndexInfo,
+  ): Promise<
+    Array<{ docId: string; vector: number[]; bytes: number }> | null
+  > {
+    const loader = this.parent as unknown as {
+      vectorEntries?: (
+        table: TableInfo,
+        index: VectorIndexInfo,
+      ) => Promise<
+        Array<{ docId: string; vector: number[]; bytes: number }> | null
+      >;
+    };
+    return loader.vectorEntries ? loader.vectorEntries(table, index) : null;
+  }
+
+  /** 组件 D1 搜索索引：转发给父 store 的持久化倒排表。 */
+  async searchDocIds(
+    table: TableInfo,
+    index: SearchIndexInfo,
+    tokens: string[],
+    filters: Array<{ field: string; valueJson: string }>,
+  ): Promise<Set<string> | null> {
+    const loader = this.parent as unknown as {
+      searchDocIds?: (
+        table: TableInfo,
+        index: SearchIndexInfo,
+        tokens: string[],
+        filters: Array<{ field: string; valueJson: string }>,
+      ) => Promise<Set<string> | null>;
+    };
+    return loader.searchDocIds
+      ? loader.searchDocIds(table, index, tokens, filters)
+      : null;
+  }
+
+  get isAsync(): boolean {
+    return Boolean((this.parent as unknown as { isAsync?: boolean }).isAsync);
+  }
+
+  count(table: TableInfo): number {
+    return this.parent.count(table);
+  }
+
+  nextCommitTs(): number {
+    return this.parent.nextCommitTs();
+  }
+
+  get commitTs(): number {
+    return this.parent.commitTs;
+  }
+
+  commit(writes: Iterable<PendingWrite>, timestamp: number): void {
+    this.parent.commit(writes, timestamp);
+  }
+
+  /** 父 store 已经初始化过；作用域包装器不需要重复建表。 */
+  initialize(): void {}
 }

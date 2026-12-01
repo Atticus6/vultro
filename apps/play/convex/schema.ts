@@ -11,7 +11,23 @@ export default defineSchema({
   messages: defineTable({
     body: v.string(),
     author: v.optional(v.string()),
-  }).index("by_body", ["body"]),
+  })
+    .index("by_body", ["body"])
+    .searchIndex("search_body", {
+      searchField: "body",
+      filterFields: ["author"],
+    }),
+
+  // 向量搜索示例表。
+  documents: defineTable({
+    text: v.string(),
+    channel: v.string(),
+    embedding: v.array(v.number()),
+  }).vectorIndex("by_embedding", {
+    vectorField: "embedding",
+    dimensions: 32,
+    filterFields: ["channel"],
+  }),
 
   // React todo list 使用的表。
   // `by_createdAt` 让列表按创建时间稳定排序；默认 query 也支持

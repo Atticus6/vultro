@@ -34,7 +34,13 @@ packages/core/src
 ├── database.ts        文档存储、事务 overlay、索引、QueryBuilder
 ├── runtime.ts         函数执行、事务边界、ctx 注入、执行日志
 ├── durable-objects.ts VultroDO / VultroSyncDO
-├── dashboard.ts       本地 Dashboard（/_dashboard）
+├── dashboard.ts       embedded dashboard API（/_dashboard/api/*）
+├── storage.ts         ctx.storage 文件存储
+├── scheduler.ts       ctx.scheduler 计划任务
+├── crons.ts           convex/crons.ts 周期任务
+├── system.ts          官方 dashboard 的 _system/frontend/* 兼容层
+├── components.ts      Convex components 组合与表命名空间
+├── snapshots.ts       Deployment 快照导出 / 恢复
 ├── http.ts            Convex HTTP API + dashboard 路由
 └── ...                其余核心模块
 
@@ -53,6 +59,11 @@ packages/ui
 ├── src/lib            cn / 工具函数
 ├── src/hooks          hooks
 └── src/styles          Tailwind v4 + shadcn 主题变量
+
+apps/dashboard-embedded        纯前端 Dashboard（embedded page，兼容 Convex 嵌入协议）
+├── src/pages                数据 / 函数 / 日志 / 概览 / 设置
+├── src/lib                  API 客户端、postMessage 协议、格式化
+└── test/*.test.ts           协议与 API 客户端测试
 
 packages/core/test/*.test.ts   核心单元测试
 apps/play/convex/*.ts         业务函数
@@ -185,7 +196,12 @@ E2E 覆盖 query / mutation / action、实时订阅、错误格式、internal �
 
 ## Dashboard 约定
 
-- URL：`/_dashboard`；
+- UI：`apps/dashboard-embedded`（纯前端，默认 <http://localhost:5174>），
+  与 Convex 官方 <https://dashboard-embedded.convex.dev/> 使用同一套
+  postMessage 凭据协议；核心**不再**提供 `/_dashboard` 页面；
+- API：`/_dashboard/api/*`，由 `packages/core` 提供；
+- 未配置 token 时只允许 `VULTRO_DASHBOARD_ORIGINS`（默认本地 5174）跨域访问；
+  配置 `VULTRO_ADMIN_TOKEN` 后凭据本身就是权限边界；
 - Dashboard 默认只对 localhost 开放，非 localhost 请求必须配置
   `VULTRO_ADMIN_TOKEN`；
 - `VULTRO_DASHBOARD_READ_ONLY=true` 时只能读表 / 运行 query；
@@ -193,7 +209,9 @@ E2E 覆盖 query / mutation / action、实时订阅、错误格式、internal �
 - Dashboard 的表编辑必须走真实事务和 schema 校验，不能直接绕过核心写入路径；
 - 不允许把 admin token、身份 token 写入日志或长期持久化存储；Dashboard key
   仅保存在当前标签页的 `sessionStorage`，关闭标签页即清除，不能写入
-  `localStorage`、Cookie 或提交到仓库。
+  `localStorage`、Cookie 或提交到仓库；
+- 改动 Dashboard 前后都要在真实浏览器里冒烟：独立打开页面、iframe 嵌入 +
+  postMessage 凭据、数据 / 函数 / 日志页面操作。
 
 ## 提交约定
 

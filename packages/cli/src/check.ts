@@ -204,14 +204,59 @@ function validateSchema(project: ConvexProject): CheckItem {
 
     const rawTable = project.rawSchema?.tables?.[tableName];
     const exported = rawTable?.export?.();
-    const unsupported = [
+    // 搜索索引已由 Runtime 的 withSearchIndex / search 维护；这里校验
+    // searchField 与 filterFields 是否真实存在。向量索引仍未实现。
+    const searchIndexes = [
       ...(exported?.searchIndexes ?? []),
+      ...(exported?.stagedSearchIndexes ?? []),
+    ] as Array<{
+      indexDescriptor: string;
+      searchField: string;
+      filterFields?: string[];
+    }>;
+    for (const index of searchIndexes) {
+      indexCount++;
+      if (!fields.has(index.searchField)) {
+        errors.push(
+          `表 "${tableName}" 的搜索索引 "${index.indexDescriptor}" 引用了不存在的字段 "${index.searchField}"`,
+        );
+      }
+      for (const field of index.filterFields ?? []) {
+        if (!fields.has(field)) {
+          errors.push(
+            `表 "${tableName}" 的搜索索引 "${index.indexDescriptor}" 过滤字段 "${field}" 不存在`,
+          );
+        }
+      }
+    }
+    const vectorIndexes = [
       ...(exported?.vectorIndexes ?? []),
-    ];
-    if (unsupported.length > 0) {
-      warnings.push(
-        `表 "${tableName}" 定义了 ${unsupported.length} 个 search/vector 索引；当前运行时尚未维护它们`,
-      );
+      ...(exported?.stagedVectorIndexes ?? []),
+    ] as Array<{
+      indexDescriptor: string;
+      vectorField: string;
+      dimensions?: number;
+      filterFields?: string[];
+    }>;
+    for (const index of vectorIndexes) {
+      indexCount++;
+      if (!fields.has(index.vectorField)) {
+        errors.push(
+          `表 "${tableName}" 的向量索引 "${index.indexDescriptor}" 引用了不存在的字段 "${index.vectorField}"`,
+        );
+      }
+      if (!Number.isInteger(index.dimensions) || Number(index.dimensions) <= 0) {
+        errors.push(
+          `表 "${tableName}" 的向量索引 "${index.indexDescriptor}" 必须声明正整数 dimensions`,
+        );
+      }
+      for (const field of index.filterFields ?? []) {
+        if (!fields.has(field)) {
+          errors.push(
+            `表 "${tableName}" 的向量索引 "${index.indexDescriptor}" 过滤字段 "${field}" 不存在`,
+          );
+        }
+      }
     }
   }
 
@@ -320,16 +365,22 @@ function collectAdvisories(project: ConvexProject): CheckItem {
 
     if (/\bhttpAction\s*\(/.test(source)) {
       warnings.push(
-        `${displayPath} 使用了 httpAction；当前运行时还没有 HTTP 路由层`,
+        `${displayPath} 使用了 httpAction；Vultro 已支持 convex/http.ts 路由（单 Worker 下通过 /_http<path> 访问）`,
       );
     }
 
     if (/\bctx\.scheduler\b/.test(source)) {
-      warnings.push(`${displayPath} 使用了 ctx.scheduler；当前尚未实现计划任务`);
+      warnings.push(
+        `${displayPath} 使用了 ctx.scheduler；Vultro 已实现 runAfter / runAt / cancel，` +
+          "crons.ts 的周期任务由 DO alarm 执行",
+      );
     }
 
     if (/\bctx\.storage\b/.test(source)) {
-      warnings.push(`${displayPath} 使用了 ctx.storage；当前尚未实现文件存储`);
+      warnings.push(
+        `${displayPath} 使用了 ctx.storage；Vultro 已实现文件存储，` +
+          "单文件上限 25MB，内容保存在 Durable Object SQLite",
+      );
     }
   }
 

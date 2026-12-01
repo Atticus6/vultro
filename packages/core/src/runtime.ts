@@ -1,16 +1,77 @@
 import {
   DocumentStore,
+  FilterBuilder,
   QueryBuilder,
   Transaction,
+  evaluateExpression,
   type Doc,
+  type Expression,
+  type PendingWrite,
 } from "./database.ts";
 import { decodeDocumentId } from "./id-codec.ts";
-import { readSchema, type SchemaInfo } from "./schema.ts";
+import {
+  getVectorIndex,
+  readSchema,
+  type SchemaInfo,
+  type TableInfo,
+  type VectorIndexInfo,
+} from "./schema.ts";
+import {
+  buildVectorFilter,
+  compareVectorResults,
+  cosineSimilarity,
+  documentVector,
+  normalizeQueryVector,
+  vectorBytes,
+  type VectorizeIndexLike,
+} from "./vector.ts";
 import { FunctionRegistry, getFunctionName, type RegisteredFunction } from "./registry.ts";
 import type { SqlExecutor } from "./sql.ts";
+import { type TokenVerifier, type UserIdentity } from "./auth.ts";
+import { CronService, type CronJob, type CronSpec } from "./crons.ts";
+import { SchedulerService, type ScheduledJob } from "./scheduler.ts";
+import type { D1DatabaseLike } from "./d1.ts";
+import {
+  D1AsyncQueryBuilder,
+  D1AsyncTransaction,
+  type D1AsyncStoreLike,
+} from "./d1-query.ts";
+import {
+  D1CronService,
+  D1SchedulerService,
+  D1SnapshotPersistence,
+  D1StoragePersistence,
+} from "./d1-services.ts";
+import { ExecutionLogStore } from "./execution-logs.ts";
+import {
+  createHyperdriveDocumentStore,
+  type HyperdriveClientLike,
+} from "./hyperdrive.ts";
+import {
+  createMysqlDocumentStore,
+  type MysqlClientLike,
+} from "./mysql.ts";
+import { UsageLimitService } from "./usage-limits.ts";
+import {
+  ProjectService,
+  type CloudAccountConfig,
+  type CloudflareDomainConfig,
+} from "./project.ts";
+import {
+  StorageService,
+  type R2StorageOptions,
+} from "./storage.ts";
+import { SnapshotService } from "./snapshots.ts";
+import { createSystemModules } from "./system.ts";
+import {
+  captureConsole,
+  formatClientLogLine,
+  type CapturedLogLine,
+} from "./logging.ts";
 import {
   convexToJson,
   isValidator,
+  jsonToConvex,
   normalizeResult,
   validateDocument,
   validateValue,
@@ -52,6 +113,30 @@ class Mutex {
   }
 }
 
+export interface RemoteStorageLike {
+  get(storageId: string): Promise<Uint8Array | null>;
+  getUrl(storageId: string): Promise<string | null>;
+  getMetadata(
+    storageId: string,
+  ): Promise<{ size: number; contentType?: string } | null>;
+  generateUploadUrl(): Promise<string>;
+  delete(storageId: string): Promise<void>;
+  store(
+    bytes: Uint8Array,
+    options?: { contentType?: string },
+  ): Promise<string>;
+}
+
+export interface RemoteSchedulerLike {
+  runAt(
+    runAt: number,
+    path: string,
+    args: Record<string, unknown>,
+    kind: "mutation" | "action",
+  ): Promise<string>;
+  cancel(id: string): Promise<void>;
+}
+
 export interface RuntimeOptions {
   /** SQL 执行器（Durable Object SQLite 或测试用 bun:sqlite）。 */
   sql: SqlExecutor;
@@ -61,6 +146,74 @@ export interface RuntimeOptions {
   modules: Record<string, unknown>;
   /** 每次成功提交后的回调，用于通知同步层。 */
   onCommit?: (version: number) => void;
+  /**
+   * 最近一个计划任务的执行时间（Unix ms）。
+   *
+   * Durable Object 用它在 `setAlarm` 上设置定时器；测试可以忽略，
+   * 直接调用 `runDueScheduledJobs()`。
+   */
+  onSchedule?: (runAt: number) => void;
+  /**
+   * deployment 的公开地址，用于 `ctx.storage.getUrl()` /
+   * `generateUploadUrl()` 返回绝对 URL。未配置时返回相对路径。
+   */
+  deploymentUrl?: string;
+  /** 存储 / 调度器命名空间；组件 Runtime 使用组件名。 */
+  namespace?: string;
+  /** 文件内容 R2 后端；未配置时内容只存在 DO SQLite。 */
+  r2?: R2StorageOptions;
+  /**
+   * 已初始化好的 DocumentStore。
+   *
+   * 组件运行时用它来共享父 Runtime 的 SQLite/事务锁；普通运行时不需要传。
+   */
+  store?: DocumentStore;
+  /**
+   * 自定义 DocumentStore 工厂。
+   *
+   * D1 直连模式用它把 schema 交给 `D1CachedDocumentStore`；普通模式不传，
+   * Runtime 会创建默认的 DO SQLite DocumentStore。
+   */
+  storeFactory?: (schema: SchemaInfo) => DocumentStore;
+  /**
+   * 内部服务后端。`d1` 时 scheduler / cron / storage / snapshot 也使用 D1，
+   * 不再依赖 DO SQLite；文档 store 仍由 `storeFactory` 决定。
+   */
+  backend?: "sqlite" | "d1";
+  /** D1 直连模式使用的数据库绑定。 */
+  d1?: D1DatabaseLike;
+  /** Hyperdrive / Postgres 文档存储；提供 client 后不再使用 DO SQLite 文档表。 */
+  hyperdrive?: {
+    client: HyperdriveClientLike;
+  };
+  /** Hyperdrive / MySQL 文档存储。 */
+  mysql?: {
+    client: MysqlClientLike;
+  };
+  /** isolated 执行时通过 CONCAVE_SERVICE 代理 storage / scheduler。 */
+  remote?: {
+    storage?: RemoteStorageLike;
+    scheduler?: RemoteSchedulerLike;
+  };
+  /** 外部 Cloudflare Vectorize 索引；配置后 ctx.vectorSearch 优先使用它。 */
+  vectorize?: {
+    index: VectorizeIndexLike;
+    /** Vectorize namespace；默认 "vultro"。 */
+    namespace?: string;
+  };
+  /** 自定义域名验证 / Workers Custom Domains 绑定所需的 Cloudflare 配置。 */
+  cloudflare?: CloudflareDomainConfig;
+  /** 云团队 / 账单端点配置。 */
+  cloudAccount?: CloudAccountConfig;
+  /** 共享的互斥锁；组件运行时必须和父 Runtime 共用同一把锁。 */
+  lock?: { run<T>(fn: () => Promise<T> | T): Promise<T> };
+  /**
+   * JWT 校验器（例如 `createJwksVerifier`）。
+   *
+   * 未配置时 `ctx.auth.getUserIdentity()` 只会返回测试/调用方注入的身份，
+   * 不会信任任何 Authorization 头。
+   */
+  verifyToken?: TokenVerifier;
 }
 
 export interface RunResult<T = unknown> {
@@ -84,6 +237,34 @@ export interface QueryResult<T = unknown> {
 export interface RunOptions {
   /** 测试 / 自定义调用方注入的身份，`ctx.auth.getUserIdentity()` 会返回它。 */
   identity?: unknown;
+  /**
+   * 是否允许调用 `_system/*` 系统 UDF。
+   *
+   * 只有 dashboard 的 Admin 请求 / 本机 WebSocket 会设置它；普通客户端
+   * 仍然不能访问系统函数。
+   */
+  allowSystem?: boolean;
+}
+
+/** 与官方 dashboard `UsageStats` 对齐的资源使用统计。 */
+export interface ExecutionUsageStats {
+  memoryUsedMb: number | null;
+  databaseReadBytes: number;
+  databaseWriteBytes: number;
+  databaseIoReadBytes: number;
+  databaseIoWriteBytes: number;
+  databaseReadDocuments: number;
+  /** Vultro 额外记录写入文档数；官方结构没有该字段，dashboard 会忽略。 */
+  databaseWriteDocuments: number;
+  storageReadBytes: number;
+  storageWriteBytes: number;
+  vectorIndexReadBytes: number;
+  vectorIndexWriteBytes: number;
+  textIndexQueryBytes: number;
+  textIndexWriteQueryBytes: number;
+  vectorIndexReadQueryBytes: number;
+  vectorIndexWriteQueryBytes: number;
+  networkEgressBytes: number;
 }
 
 export interface ExecutionLog {
@@ -95,6 +276,37 @@ export interface ExecutionLog {
   durationMs: number;
   version?: number;
   error?: string;
+  /** 函数内部 `console.*` 产生的结构化日志。 */
+  logLines: CapturedLogLine[];
+  /** 本次调用的资源使用估算。 */
+  usageStats: ExecutionUsageStats;
+  /** 参数 / 返回值的近似大小，供 dashboard 的 drilldown 展示。 */
+  args?: string[];
+  returnBytes?: number;
+  caller: string;
+  identityType: string;
+}
+
+/** 全 0 的 usage 统计；没有事务的 action / 系统调用使用它。 */
+function emptyUsageStats(): ExecutionUsageStats {
+  return {
+    memoryUsedMb: null,
+    databaseReadBytes: 0,
+    databaseWriteBytes: 0,
+    databaseIoReadBytes: 0,
+    databaseIoWriteBytes: 0,
+    databaseReadDocuments: 0,
+    databaseWriteDocuments: 0,
+    storageReadBytes: 0,
+    storageWriteBytes: 0,
+    vectorIndexReadBytes: 0,
+    vectorIndexWriteBytes: 0,
+    textIndexQueryBytes: 0,
+    textIndexWriteQueryBytes: 0,
+    vectorIndexReadQueryBytes: 0,
+    vectorIndexWriteQueryBytes: 0,
+    networkEgressBytes: 0,
+  };
 }
 
 /** 批量 query 的输入；同步层一次广播会复用同一个只读事务。 */
@@ -118,16 +330,82 @@ export interface BatchQueryResult {
  *
  * 一个 Durable Object 实例持有一个 Runtime；测试里也可以直接创建。
  */
+/**
+ * mutation 执行期间收集的副作用。
+ *
+ * 只有事务提交成功后才把 schedule / cancel 真正写到 SQLite，保证
+ * 「mutation 失败不会留下幽灵计划任务」。
+ */
+interface MutationEffects {
+  schedules: ScheduledJob[];
+  cancels: string[];
+}
+
+function createEffects(): MutationEffects {
+  return { schedules: [], cancels: [] };
+}
+
+/** 官方 `httpRouter()` 返回对象的最小结构。 */
+interface HttpRouterLike {
+  isRouter: true;
+  lookup(
+    path: string,
+    method: string,
+  ): [unknown, string, string] | null;
+  getRoutes(): Array<[string, string, unknown]>;
+}
+
+/** 一条 HTTP action 路由匹配结果。 */
+export interface HttpActionMatch {
+  handler: unknown;
+  method: string;
+  routePath: string;
+  /** 实际用于执行 handler 的请求路径（去掉 /_http 前缀）。 */
+  requestPath: string;
+}
+
 export class Runtime {
   readonly store: DocumentStore;
   readonly schema: SchemaInfo;
   readonly registry: FunctionRegistry;
-  private readonly mutex = new Mutex();
+  /** 文件存储服务（`ctx.storage` 与 dashboard 文件页共用）。 */
+  readonly storage: StorageService;
+  /** 计划任务存储（`ctx.scheduler` 与 dashboard 计划任务页共用）。 */
+  readonly scheduler: SchedulerService | D1SchedulerService;
+  /** crons.ts 声明的周期任务。 */
+  readonly crons: CronService | D1CronService;
+  /** Deployment 快照 / 恢复。 */
+  readonly snapshots: SnapshotService;
+  /** 自托管 usage limits；D1 / SQLite 自动选择。 */
+  readonly usageLimits: UsageLimitService;
+  /** 自托管 project 元数据 / 自定义域名。 */
+  readonly project: ProjectService;
+  /** deployment 的公开地址；Dashboard 链接 / 集成页使用。 */
+  readonly deploymentUrl?: string;
+  /** 已挂载的 Convex components（名称 -> 子 Runtime）。 */
+  readonly components = new Map<string, Runtime>();
+  /** convex/http.ts 导出的 httpRouter。 */
+  private readonly httpRouters: HttpRouterLike[] = [];
+  private readonly mutex: { run<T>(fn: () => Promise<T> | T): Promise<T> };
+  private readonly schedulerMutex = new Mutex();
   private readonly onCommit?: (version: number) => void;
+  private readonly onSchedule?: (runAt: number) => void;
+  private readonly verifyToken?: TokenVerifier;
+  private readonly modules: Record<string, unknown>;
+  /** D1 全异步查询路径；SQLite 模式为 undefined。 */
+  private readonly asyncStore?: D1AsyncStoreLike;
   private readonly executionLogs: ExecutionLog[] = [];
+  private readonly executionLogStore: ExecutionLogStore;
+  private readonly vectorizeIndex?: VectorizeIndexLike;
+  private readonly vectorizeNamespace: string;
+  private readonly remoteStorage?: RemoteStorageLike;
+  private readonly remoteScheduler?: RemoteSchedulerLike;
+  private vectorizePending: Promise<void> = Promise.resolve();
   private nextLogId = 1;
 
   constructor(options: RuntimeOptions) {
+    this.mutex = options.lock ?? new Mutex();
+    this.modules = options.modules;
     this.schema =
       options.schema &&
       typeof options.schema === "object" &&
@@ -135,10 +413,156 @@ export class Runtime {
       (options.schema as { tables?: unknown }).tables instanceof Map
         ? (options.schema as SchemaInfo)
         : readSchema(options.schema as Parameters<typeof readSchema>[0]);
-    this.registry = new FunctionRegistry(options.modules);
-    this.store = new DocumentStore(options.sql, this.schema);
-    this.store.initialize();
+    // 系统模块需要回调 Runtime；用 holder 打破构造顺序上的循环。
+    const runtimeHolder: { runtime?: Runtime } = {};
+    const systemModules = createSystemModules(() => {
+      if (!runtimeHolder.runtime) throw new Error("Runtime is not initialized");
+      return runtimeHolder.runtime;
+    });
+    this.registry = new FunctionRegistry({ ...systemModules, ...options.modules });
+    this.store =
+      options.store ??
+      (options.hyperdrive
+        ? (createHyperdriveDocumentStore(
+            this.schema,
+            options.hyperdrive.client,
+          ) as unknown as DocumentStore)
+        : options.mysql
+          ? (createMysqlDocumentStore(
+              this.schema,
+              options.mysql.client,
+            ) as unknown as DocumentStore)
+          : new DocumentStore(options.sql, this.schema));
+    if (!options.store && !options.hyperdrive && !options.mysql) {
+      this.store.initialize();
+    }
+    this.asyncStore = (this.store as unknown as { isAsync?: boolean }).isAsync
+      ? (this.store as unknown as D1AsyncStoreLike)
+      : undefined;
+    const d1Backend =
+      options.backend === "d1" && options.d1 ? options.d1 : undefined;
+    // 执行日志持久化：SQLite 构造时同步恢复，D1 在 loadBackends() 异步恢复。
+    this.executionLogStore = new ExecutionLogStore(
+      options.sql,
+      options.namespace ?? "",
+      d1Backend,
+    );
+    if (!d1Backend) {
+      this.restoreExecutionLogs(this.executionLogStore.loadSync());
+    }
+    this.storage = new StorageService(
+      options.sql,
+      {
+        deploymentUrl: options.deploymentUrl,
+        namespace: options.namespace,
+        r2: options.r2,
+      },
+      d1Backend
+        ? new D1StoragePersistence(d1Backend, options.namespace ?? "")
+        : undefined,
+    );
+    this.scheduler = d1Backend
+      ? new D1SchedulerService(d1Backend, options.namespace ?? "")
+      : new SchedulerService(options.sql, options.namespace);
+    this.crons = d1Backend
+      ? new D1CronService(d1Backend, options.namespace ?? "")
+      : new CronService(options.sql, options.namespace);
+    this.snapshots = new SnapshotService(
+      this,
+      options.sql,
+      d1Backend ? new D1SnapshotPersistence(d1Backend) : undefined,
+    );
+    this.usageLimits = new UsageLimitService(options.sql, d1Backend);
+    this.project = new ProjectService(
+      options.sql,
+      options.deploymentUrl,
+      d1Backend,
+      options.cloudflare,
+      options.cloudAccount,
+    );
+    this.vectorizeIndex = options.vectorize?.index;
+    this.vectorizeNamespace = options.vectorize?.namespace ?? "vultro";
+    this.remoteStorage = options.remote?.storage;
+    this.remoteScheduler = options.remote?.scheduler;
+    this.deploymentUrl = options.deploymentUrl;
     this.onCommit = options.onCommit;
+    this.onSchedule = options.onSchedule;
+    this.verifyToken = options.verifyToken;
+    // D1 cron 表需要在 ready 阶段先 load，再把 crons.ts 声明同步进去。
+    if (!d1Backend) this.syncCronSpecs(options.modules);
+    this.collectHttpRouters(options.modules);
+    runtimeHolder.runtime = this;
+  }
+
+  /** 收集模块里的 httpRouter（默认导出）。 */
+  private collectHttpRouters(modules: Record<string, unknown>): void {
+    const seen = new Set<unknown>();
+    for (const moduleValue of Object.values(modules)) {
+      for (const candidate of [moduleValue, (moduleValue as { default?: unknown })?.default]) {
+        if (!candidate || typeof candidate !== "object" || seen.has(candidate)) continue;
+        seen.add(candidate);
+        const router = candidate as Partial<HttpRouterLike>;
+        if (router.isRouter === true && typeof router.lookup === "function") {
+          this.httpRouters.push(router as HttpRouterLike);
+        }
+      }
+    }
+  }
+
+  /**
+   * 把 crons.ts 的声明同步到数据库，并校验目标函数。
+   *
+   * 和 Convex 一样，cron 只能调度 mutation / action；配置错误应该在启动时
+   * 直接报错，而不是等到某个时间点静默失败。
+   */
+  private syncCronSpecs(modules: Record<string, unknown>): void {
+    const specs: CronSpec[] = [];
+    const seen = new Set<unknown>();
+    for (const moduleValue of Object.values(modules)) {
+      for (const candidate of [moduleValue, (moduleValue as { default?: unknown })?.default]) {
+        if (!candidate || typeof candidate !== "object" || seen.has(candidate)) continue;
+        seen.add(candidate);
+        const crons = candidate as {
+          isCrons?: boolean;
+          crons?: Record<
+            string,
+            { name?: string; args?: unknown[]; schedule?: CronSpec["schedule"] }
+          >;
+        };
+        if (!crons.isCrons || !crons.crons) continue;
+        for (const [name, entry] of Object.entries(crons.crons)) {
+          if (!entry?.name || !entry.schedule) {
+            throw new Error(`Cron "${name}" is missing a function reference or schedule`);
+          }
+          const fn = this.registry.get(entry.name);
+          if (!fn) {
+            throw new Error(`Cron "${name}" references unknown function "${entry.name}"`);
+          }
+          if (fn.kind !== "mutation" && fn.kind !== "action") {
+            throw new Error(
+              `Cron "${name}" must call a mutation or action, got ${fn.kind}`,
+            );
+          }
+          const rawArgs = Array.isArray(entry.args) ? entry.args[0] : entry.args;
+          const decoded = rawArgs === undefined ? {} : jsonToConvex(rawArgs);
+          if (typeof decoded !== "object" || decoded === null || Array.isArray(decoded)) {
+            throw new Error(`Cron "${name}" arguments must decode to an object`);
+          }
+          specs.push({
+            name,
+            path: entry.name,
+            args: decoded as Record<string, unknown>,
+            schedule: entry.schedule,
+          });
+        }
+      }
+    }
+    if (specs.length > 0) this.crons.sync(specs);
+  }
+
+  /** 共享的事务锁，组件 Runtime 需要复用。 */
+  get lock(): { run<T>(fn: () => Promise<T> | T): Promise<T> } {
+    return this.mutex;
   }
 
   /** 当前最新提交版本号。 */
@@ -149,28 +573,182 @@ export class Runtime {
   /**
    * 执行公开 query。HTTP 入口只允许调用公开函数。
    */
-  async runPublicQuery(path: string, args: Record<string, unknown>): Promise<QueryResult> {
+  async runPublicQuery(
+    path: string,
+    args: Record<string, unknown>,
+    options: RunOptions = {},
+  ): Promise<QueryResult> {
     const fn = this.registry.require(path, "query");
-    this.assertPublic(fn);
-    return this.runQuery(path, args);
+    this.assertPublic(fn, options.allowSystem);
+    return this.runQuery(path, args, options);
   }
 
   /** 执行公开 mutation。 */
   async runPublicMutation(
     path: string,
     args: Record<string, unknown>,
-    options: { notify?: boolean } = {},
+    options: { notify?: boolean; identity?: unknown; allowSystem?: boolean } = {},
   ): Promise<RunResult> {
     const fn = this.registry.require(path, "mutation");
-    this.assertPublic(fn);
+    this.assertPublic(fn, options.allowSystem);
     return this.runMutation(path, args, options);
   }
 
   /** 执行公开 action。 */
-  async runPublicAction(path: string, args: Record<string, unknown>): Promise<QueryResult> {
+  async runPublicAction(
+    path: string,
+    args: Record<string, unknown>,
+    options: RunOptions = {},
+  ): Promise<QueryResult> {
     const fn = this.registry.require(path, "action");
-    this.assertPublic(fn);
-    return this.runAction(path, args);
+    this.assertPublic(fn, options.allowSystem);
+    return this.runAction(path, args, options);
+  }
+
+  /**
+   * 处理上传 URL：token 里记录了 namespace，路由到对应组件或 app 的存储。
+   */
+  async handleStorageUpload(request: Request, token: string): Promise<Response> {
+    const namespace = token ? this.storage.consumeUploadToken(token) : null;
+    const target =
+      namespace === null
+        ? undefined
+        : namespace === ""
+          ? this.storage
+          : this.component(namespace)?.storage;
+    if (!target) {
+      return new Response(JSON.stringify({ error: "Invalid or expired upload token" }), {
+        status: 401,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "access-control-allow-origin": "*",
+        },
+      });
+    }
+    return target.handleUploadBody(request);
+  }
+
+  /** 处理下载 URL：组件文件通过 `?component=` 路由到对应 StorageService。 */
+  async handleStorageDownload(storageId: string, componentName?: string): Promise<Response> {
+    const target =
+      componentName && componentName !== ""
+        ? this.component(componentName)?.storage
+        : this.storage;
+    if (!target) {
+      return new Response(JSON.stringify({ error: "File not found" }), {
+        status: 404,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "access-control-allow-origin": "*",
+        },
+      });
+    }
+    return await target.handleDownload(storageId);
+  }
+
+  /**
+   * 按路径取组件 Runtime。
+   *
+   * 支持 `parent.child`（推荐，和 `componentPath` / Dashboard 一致），也
+   * 兼容 `parent/child`，方便内部直接使用物理表前缀查找。
+   */
+  component(name: string): Runtime | undefined {
+    const parts = name.split(/[./]/).filter(Boolean);
+    if (parts.length === 0) return undefined;
+    let current: Runtime = this;
+    for (const part of parts) {
+      const next = current.components.get(part);
+      if (!next) return undefined;
+      current = next;
+    }
+    return current === this ? undefined : current;
+  }
+
+  /** 在指定组件里执行 query。 */
+  async runComponentQuery(
+    componentName: string,
+    path: string,
+    args: Record<string, unknown>,
+    options: RunOptions = {},
+  ): Promise<QueryResult> {
+    const component = this.component(componentName);
+    if (!component) throw new Error(`Component "${componentName}" is not mounted`);
+    return component.runPublicQuery(path, args, options);
+  }
+
+  /** 在指定组件里执行 mutation。 */
+  async runComponentMutation(
+    componentName: string,
+    path: string,
+    args: Record<string, unknown>,
+    options: { notify?: boolean; identity?: unknown; allowSystem?: boolean } = {},
+  ): Promise<RunResult> {
+    const component = this.component(componentName);
+    if (!component) throw new Error(`Component "${componentName}" is not mounted`);
+    return component.runPublicMutation(path, args, options);
+  }
+
+  /** 在指定组件里执行 action。 */
+  async runComponentAction(
+    componentName: string,
+    path: string,
+    args: Record<string, unknown>,
+    options: RunOptions = {},
+  ): Promise<QueryResult> {
+    const component = this.component(componentName);
+    if (!component) throw new Error(`Component "${componentName}" is not mounted`);
+    return component.runPublicAction(path, args, options);
+  }
+
+  /** 是否配置了 JWT verifier。 */
+  get authEnabled(): boolean {
+    return this.verifyToken !== undefined;
+  }
+
+  /** 校验 Bearer token；没有配置 verifier 或 token 无效时返回 null。 */
+  async authenticate(token: string | undefined): Promise<UserIdentity | null> {
+    if (!token || !this.verifyToken) return null;
+    try {
+      return await this.verifyToken(token);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * 官方 dashboard 的系统 UDF 用 `componentId` 指定目标组件。
+   *
+   * 直接在父 Runtime 里执行会让 `ctx.db` 指向 app 的表；这里在获取事务锁
+   * 之前把整个调用转发给组件 Runtime，让 getSchemas / paginatedTableDocuments
+   * / addDocument 等天然使用组件的 scoped store 和独立事务。
+   */
+  private systemComponentTarget(
+    path: string,
+    args: Record<string, unknown>,
+  ): Runtime | undefined {
+    if (!path.startsWith("_system/")) return undefined;
+    // 只有「按组件浏览/编辑数据」的系统 UDF 需要切换到组件 Runtime。
+    // 文件、计划任务、cron、历史和 modules 列表由父 Runtime 聚合，
+    // 父实现本身已经会读取 args.componentId，不能在这里被转发掉。
+    const dataPaths = new Set([
+      "_system/frontend/getSchemas",
+      "_system/frontend/schemaValidationProgress",
+      "_system/frontend/getTableMapping",
+      "_system/frontend/indexes",
+      "_system/frontend/tableSize",
+      "_system/frontend/paginatedTableDocuments",
+      "_system/frontend/getById",
+      "_system/frontend/listById",
+      "_system/frontend/addDocument",
+      "_system/frontend/patchDocumentsFields",
+      "_system/frontend/replaceDocument",
+      "_system/frontend/deleteDocuments",
+      "_system/frontend/clearTablePage",
+    ]);
+    if (!dataPaths.has(path.split(":")[0]!)) return undefined;
+    const componentId = (args as { componentId?: unknown }).componentId;
+    if (typeof componentId !== "string" || componentId === "") return undefined;
+    return this.component(componentId);
   }
 
   /**
@@ -184,23 +762,40 @@ export class Runtime {
     args: Record<string, unknown>,
     options: RunOptions = {},
   ): Promise<QueryResult> {
+    const componentTarget = this.systemComponentTarget(path, args);
+    if (componentTarget) return componentTarget.runQuery(path, args, options);
     const fn = this.registry.require(path, "query");
     const decodedArgs = this.prepareArgs(fn, args);
     const started = Date.now();
 
     try {
-      const result = await this.mutex.run(async () => {
-        const tx = new Transaction(this.store, this.store.commitTs, true);
-        const value = await this.executeQueryHandler(fn, tx, decodedArgs, path, options.identity);
-        return { result: value, logLines: [] };
+      const outcome = await this.mutex.run(async () => {
+        const tx = this.createReadTransaction();
+        const executed = await captureConsole(() =>
+          this.executeQueryHandler(fn, tx, decodedArgs, path, options.identity),
+        );
+        return {
+          result: executed.result,
+          logLines: executed.logLines,
+          usage: this.usageFromTransaction(tx),
+        };
       });
       this.recordExecution({
         path,
         kind: "query",
         status: "success",
         durationMs: Date.now() - started,
+        logLines: outcome.logLines,
+        usageStats: outcome.usage,
+        args: this.argsForLog(decodedArgs),
+        returnBytes: this.resultBytes(outcome.result),
+        caller: options.allowSystem ? "internal" : "client",
+        identityType: options.identity ? "user" : "anonymous",
       });
-      return result;
+      return {
+        result: outcome.result,
+        logLines: outcome.logLines.map(formatClientLogLine),
+      };
     } catch (error) {
       this.recordExecution({
         path,
@@ -208,6 +803,10 @@ export class Runtime {
         status: "error",
         durationMs: Date.now() - started,
         error: messageOf(error),
+        logLines: this.logLinesFromError(error),
+        args: this.argsForLog(decodedArgs),
+        caller: options.allowSystem ? "internal" : "client",
+        identityType: options.identity ? "user" : "anonymous",
       });
       throw error;
     }
@@ -220,20 +819,44 @@ export class Runtime {
    * 获取锁，提交可能插在两条 query 之间，客户端会看到“半个事务”的结果。
    * 这里只获取一次锁、只创建一个只读事务，保证同一批结果对应同一个版本。
    */
-  async runQueryBatch(queries: BatchQuery[]): Promise<BatchQueryResult[]> {
+  async runQueryBatch(
+    queries: BatchQuery[],
+    options: { identity?: unknown; allowSystem?: boolean } = {},
+  ): Promise<BatchQueryResult[]> {
     return this.mutex.run(async () => {
-      const tx = new Transaction(this.store, this.store.commitTs, true);
+      const tx = this.createReadTransaction();
       const results: BatchQueryResult[] = [];
       for (const query of queries) {
         try {
           const fn = this.registry.require(query.path, "query");
-          if (query.publicOnly && !fn.isPublic) {
+          if (
+            query.publicOnly &&
+            !fn.isPublic &&
+            !(options.allowSystem && fn.isSystem)
+          ) {
             throw new Error(
               `Function "${query.path}" is internal and cannot be subscribed from the public API`,
             );
           }
           const args = this.prepareArgs(fn, query.args);
-          const result = await this.executeQueryHandler(fn, tx, args, fn.path);
+          // 系统 UDF 的 `componentId` 需要切换到组件 Runtime。这里复用父事务
+          // 的 commitTs，但读取组件自己的 scoped store，避免把组件表当成 app 表。
+          const target = this.systemComponentTarget(fn.path, args);
+          if (target && target !== this) {
+            const targetFn = target.registry.require(query.path, "query");
+            const targetArgs = target.prepareArgs(targetFn, query.args);
+            const targetTx = target.createReadTransaction(tx.commitTs);
+            const result = await target.executeQueryHandler(
+              targetFn,
+              targetTx,
+              targetArgs,
+              targetFn.path,
+              options.identity,
+            );
+            results.push({ path: query.path, ok: true, result });
+            continue;
+          }
+          const result = await this.executeQueryHandler(fn, tx, args, fn.path, options.identity);
           results.push({ path: query.path, ok: true, result });
         } catch (error) {
           results.push({ path: query.path, ok: false, error });
@@ -253,29 +876,70 @@ export class Runtime {
   async runMutation(
     path: string,
     args: Record<string, unknown>,
-    options: { notify?: boolean; identity?: unknown } = {},
+    options: { notify?: boolean; identity?: unknown; allowSystem?: boolean } = {},
   ): Promise<RunResult> {
+    const componentTarget = this.systemComponentTarget(path, args);
+    if (componentTarget) return componentTarget.runMutation(path, args, options);
     const fn = this.registry.require(path, "mutation");
     const decodedArgs = this.prepareArgs(fn, args);
+    if (!path.startsWith("_system/")) {
+      const disabled = this.usageLimits.checkDisabled(this.getAllExecutionLogs(5000));
+      if (disabled) {
+        throw new Error(
+          `Deployment usage limit exceeded for ${disabled.metric} (${disabled.window})`,
+        );
+      }
+    }
     const started = Date.now();
 
     try {
-      const result = await this.mutex.run(async () => {
+      const effects = createEffects();
+      const outcome = await this.mutex.run(async () => {
         const commitTs = this.store.nextCommitTs();
-        const tx = new Transaction(this.store, commitTs, false);
-        const value = await this.executeMutationHandler(fn, tx, decodedArgs, path, options.identity);
-        tx.commit();
+        const tx = this.createWriteTransaction(commitTs);
+        const executed = await captureConsole(() =>
+          this.executeMutationHandler(
+            fn,
+            tx,
+            decodedArgs,
+            path,
+            options.identity,
+            effects,
+          ),
+        );
+        await tx.commit();
+        await this.flushBackends();
         if (options.notify !== false) this.onCommit?.(commitTs);
-        return { result: value, version: commitTs, logLines: [] };
+        return {
+          result: executed.result,
+          version: commitTs,
+          logLines: executed.logLines,
+          usage: this.usageFromTransaction(tx),
+          writes: tx.pendingWrites(),
+        };
       });
+      this.applyEffects(effects);
+      this.queueVectorizeWrites(outcome.writes);
+      await this.flushVectorize();
+      await this.flushBackends();
       this.recordExecution({
         path,
         kind: "mutation",
         status: "success",
         durationMs: Date.now() - started,
-        version: result.version,
+        version: outcome.version,
+        logLines: outcome.logLines,
+        usageStats: outcome.usage,
+        args: this.argsForLog(decodedArgs),
+        returnBytes: this.resultBytes(outcome.result),
+        caller: options.allowSystem ? "internal" : "client",
+        identityType: options.identity ? "user" : "anonymous",
       });
-      return result;
+      return {
+        result: outcome.result,
+        version: outcome.version,
+        logLines: outcome.logLines.map(formatClientLogLine),
+      };
     } catch (error) {
       this.recordExecution({
         path,
@@ -283,6 +947,10 @@ export class Runtime {
         status: "error",
         durationMs: Date.now() - started,
         error: messageOf(error),
+        logLines: this.logLinesFromError(error),
+        args: this.argsForLog(decodedArgs),
+        caller: options.allowSystem ? "internal" : "client",
+        identityType: options.identity ? "user" : "anonymous",
       });
       throw error;
     }
@@ -301,18 +969,41 @@ export class Runtime {
   ): Promise<QueryResult> {
     const fn = this.registry.require(path, "action");
     const decodedArgs = this.prepareArgs(fn, args);
+    if (!path.startsWith("_system/")) {
+      const disabled = this.usageLimits.checkDisabled(this.getAllExecutionLogs(5000));
+      if (disabled) {
+        throw new Error(
+          `Deployment usage limit exceeded for ${disabled.metric} (${disabled.window})`,
+        );
+      }
+    }
     const started = Date.now();
     try {
-      const ctx = this.createActionContext(path, decodedArgs, options.identity);
-      const result = normalizeResult(await fn.handler(ctx as never, decodedArgs as never));
-      this.validateReturn(fn, result);
+      const executed = await captureConsole(async () => {
+        const ctx = this.createActionContext(path, decodedArgs, options.identity);
+        const result = normalizeResult(await fn.handler(ctx as never, decodedArgs as never));
+        this.validateReturn(fn, result);
+        return result;
+      });
       this.recordExecution({
         path,
         kind: "action",
         status: "success",
         durationMs: Date.now() - started,
+        logLines: executed.logLines,
+        usageStats: {
+          ...emptyUsageStats(),
+          networkEgressBytes: this.resultBytes(executed.result),
+        },
+        args: this.argsForLog(decodedArgs),
+        returnBytes: this.resultBytes(executed.result),
+        caller: options.allowSystem ? "internal" : "client",
+        identityType: options.identity ? "user" : "anonymous",
       });
-      return { result, logLines: [] };
+      return {
+        result: executed.result,
+        logLines: executed.logLines.map(formatClientLogLine),
+      };
     } catch (error) {
       this.recordExecution({
         path,
@@ -320,6 +1011,10 @@ export class Runtime {
         status: "error",
         durationMs: Date.now() - started,
         error: messageOf(error),
+        logLines: this.logLinesFromError(error),
+        args: this.argsForLog(decodedArgs),
+        caller: options.allowSystem ? "internal" : "client",
+        identityType: options.identity ? "user" : "anonymous",
       });
       throw error;
     }
@@ -339,15 +1034,19 @@ export class Runtime {
   ): Promise<{ result: T; version: number }> {
     const started = Date.now();
     try {
+      const effects = createEffects();
       const outcome = await this.mutex.run(async () => {
         const commitTs = this.store.nextCommitTs();
-        const tx = new Transaction(this.store, commitTs, false);
-        const ctx = this.createMutationContext(tx, "test:run", options.identity);
+        const tx = this.createWriteTransaction(commitTs);
+        const ctx = this.createMutationContext(tx, "test:run", options.identity, effects);
         const result = await handler(ctx);
-        tx.commit();
+        await tx.commit();
+        await this.flushBackends();
         this.onCommit?.(commitTs);
         return { result, version: commitTs };
       });
+      this.applyEffects(effects);
+      await this.flushBackends();
       this.recordExecution({
         path: "test:run",
         kind: "mutation",
@@ -369,6 +1068,124 @@ export class Runtime {
   }
 
   // --------------------------------------------------------------------------
+  // Deployment snapshot / restore
+  // --------------------------------------------------------------------------
+
+  /** 异步扫描一张表；D1 模式直接读 D1，不经过 mirror。 */
+  async scanTableAsync(tableName: string): Promise<Doc[]> {
+    const table = this.store.getTable(tableName);
+    return this.asyncStore
+      ? await this.asyncStore.scanAsync(table)
+      : this.store.scan(table);
+  }
+
+  async countDocumentsAsync(tableName: string): Promise<number> {
+    return (await this.scanTableAsync(tableName)).length;
+  }
+
+  /** 导出当前 Runtime 的所有表（组件 Runtime 只导出自己的表）。 */
+  async exportTables(): Promise<Array<{ name: string; docs: unknown[] }>> {
+    const result: Array<{ name: string; docs: unknown[] }> = [];
+    for (const name of this.schema.order) {
+      result.push({
+        name,
+        docs: (await this.scanTableAsync(name)).map((doc) => convexToJson(doc)),
+      });
+    }
+    return result;
+  }
+
+  /** 异步历史查询；D1 模式直接读取 `_vultro_history`。 */
+  async listHistoryAsync(options: Parameters<DocumentStore["listHistory"]>[0] = {}) {
+    const store = this.asyncStore as unknown as
+      | {
+          listHistoryAsync?: (
+            options: Parameters<DocumentStore["listHistory"]>[0],
+          ) => ReturnType<DocumentStore["listHistory"]>;
+        }
+      | undefined;
+    return store?.listHistoryAsync
+      ? await store.listHistoryAsync(options)
+      : this.store.listHistory(options);
+  }
+
+  async countHistoryAsync(): Promise<number> {
+    const store = this.asyncStore as unknown as
+      | { countHistoryAsync?: () => Promise<number> }
+      | undefined;
+    return store?.countHistoryAsync
+      ? await store.countHistoryAsync()
+      : this.store.countHistory();
+  }
+
+  /**
+   * 用快照替换当前 Runtime 的全部表。
+   *
+   * - 先校验所有表名和文档，再开启事务；
+   * - 清空现有表后按原始 ID / _creationTime 恢复；
+   * - 任何一个文档 schema 校验失败都会回滚整个事务。
+   */
+  async restoreTables(
+    tables: Array<{ name: string; docs: unknown[] }>,
+  ): Promise<{ tables: number; documents: number; version: number }> {
+    const byName = new Map<string, Record<string, unknown>[]>();
+    for (const entry of tables) {
+      if (!this.schema.tables.has(entry.name)) {
+        throw new Error(`Snapshot references unknown table "${entry.name}"`);
+      }
+      const docs = entry.docs.map((doc) => {
+        const decoded = jsonToConvex(doc);
+        if (!decoded || typeof decoded !== "object" || Array.isArray(decoded)) {
+          throw new Error(`Snapshot document in "${entry.name}" must be an object`);
+        }
+        return decoded as Record<string, unknown>;
+      });
+      byName.set(entry.name, docs);
+    }
+
+    const started = Date.now();
+    try {
+      const outcome = await this.mutex.run(async () => {
+        const commitTs = this.store.nextCommitTs();
+        const tx = this.createWriteTransaction(commitTs);
+        for (const tableName of this.schema.order) {
+          for (const doc of await tx.scan(tableName)) {
+            await tx.delete(tableName, doc._id);
+          }
+        }
+        let documents = 0;
+        for (const [tableName, docs] of byName) {
+          for (const doc of docs) {
+            await tx.restore(tableName, doc);
+            documents += 1;
+          }
+        }
+        await tx.commit();
+        await this.flushBackends();
+        this.onCommit?.(commitTs);
+        return { documents, version: commitTs };
+      });
+      this.recordExecution({
+        path: "snapshot:restore",
+        kind: "dashboard",
+        status: "success",
+        durationMs: Date.now() - started,
+        version: outcome.version,
+      });
+      return { tables: byName.size, documents: outcome.documents, version: outcome.version };
+    } catch (error) {
+      this.recordExecution({
+        path: "snapshot:restore",
+        kind: "dashboard",
+        status: "error",
+        durationMs: Date.now() - started,
+        error: messageOf(error),
+      });
+      throw error;
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // Dashboard 数据访问
   // --------------------------------------------------------------------------
 
@@ -378,14 +1195,215 @@ export class Runtime {
     return this.executionLogs.slice(-count).reverse();
   }
 
+  /**
+   * 聚合 app + 组件的执行日志，供官方 dashboard Logs 流使用。
+   *
+   * 组件日志带 `component` 字段；系统 UDF / dashboard 写操作本身不作为
+   * 用户日志展示，避免 Logs 页被系统调用淹没。
+   */
+  getAllExecutionLogs(
+    limit = 1000,
+  ): Array<ExecutionLog & { component?: string }> {
+    const collect = (
+      runtime: Runtime,
+      component?: string,
+    ): Array<ExecutionLog & { component?: string }> =>
+      runtime.executionLogs
+        .filter(
+          (entry) =>
+            !entry.path.startsWith("_system/") &&
+            entry.kind !== "dashboard" &&
+            !entry.path.startsWith("snapshot:") &&
+            !entry.path.startsWith("dashboard:"),
+        )
+        .map((entry) => ({ ...entry, ...(component ? { component } : {}) }));
+
+    const all = collect(this);
+    const walk = (owner: Runtime, prefix: string): void => {
+      for (const [name, component] of owner.components) {
+        const path = prefix ? `${prefix}.${name}` : name;
+        all.push(...collect(component, path));
+        walk(component, path);
+      }
+    };
+    walk(this, "");
+    all.sort((a, b) => b.at - a.at || b.id - a.id);
+    return all.slice(0, Math.max(1, Math.min(limit, 5000)));
+  }
+
+  /**
+   * 聚合最近执行日志的 usage 统计。
+   *
+   * 官方 dashboard 的单次调用详情直接使用 `log.usageStats`；这个汇总接口
+   * 供我方 `/ _dashboard/api/usage` 和 `/api/usage` 提供「函数调用次数 /
+   * 错误数 / 耗时 / 读写文档数」等可读指标。
+   */
+  usageStats(limit = 500): {
+    totals: {
+      invocations: number;
+      errors: number;
+      totalDurationMs: number;
+      averageDurationMs: number;
+      logLines: number;
+      databaseReadDocuments: number;
+      databaseWriteDocuments: number;
+      databaseReadBytes: number;
+      databaseWriteBytes: number;
+      networkEgressBytes: number;
+    };
+    functions: Array<{
+      path: string;
+      component: string | null;
+      invocations: number;
+      errors: number;
+      totalDurationMs: number;
+      averageDurationMs: number;
+      logLines: number;
+    }>;
+  } {
+    const entries = this.getAllExecutionLogs(limit).filter(
+      (entry) => entry.kind !== "dashboard",
+    );
+    const totals = {
+      invocations: entries.length,
+      errors: 0,
+      totalDurationMs: 0,
+      averageDurationMs: 0,
+      logLines: 0,
+      databaseReadDocuments: 0,
+      databaseWriteDocuments: 0,
+      databaseReadBytes: 0,
+      databaseWriteBytes: 0,
+      networkEgressBytes: 0,
+    };
+    const byFunction = new Map<
+      string,
+      {
+        path: string;
+        component: string | null;
+        invocations: number;
+        errors: number;
+        totalDurationMs: number;
+        averageDurationMs: number;
+        logLines: number;
+      }
+    >();
+
+    for (const entry of entries) {
+      const component = entry.component ?? null;
+      totals.errors += entry.status === "error" ? 1 : 0;
+      totals.totalDurationMs += entry.durationMs;
+      totals.logLines += entry.logLines.length;
+      totals.databaseReadDocuments += entry.usageStats.databaseReadDocuments;
+      totals.databaseWriteDocuments += entry.usageStats.databaseWriteDocuments;
+      totals.databaseReadBytes += entry.usageStats.databaseReadBytes;
+      totals.databaseWriteBytes += entry.usageStats.databaseWriteBytes;
+      totals.networkEgressBytes += entry.usageStats.networkEgressBytes;
+
+      const key = `${component ?? ""}:${entry.path}`;
+      const bucket = byFunction.get(key) ?? {
+        path: entry.path,
+        component,
+        invocations: 0,
+        errors: 0,
+        totalDurationMs: 0,
+        averageDurationMs: 0,
+        logLines: 0,
+      };
+      bucket.invocations += 1;
+      bucket.errors += entry.status === "error" ? 1 : 0;
+      bucket.totalDurationMs += entry.durationMs;
+      bucket.logLines += entry.logLines.length;
+      byFunction.set(key, bucket);
+    }
+
+    totals.averageDurationMs =
+      totals.invocations > 0
+        ? Math.round(totals.totalDurationMs / totals.invocations)
+        : 0;
+    const functions = [...byFunction.values()]
+      .map((bucket) => ({
+        ...bucket,
+        averageDurationMs:
+          bucket.invocations > 0
+            ? Math.round(bucket.totalDurationMs / bucket.invocations)
+            : 0,
+      }))
+      .sort((a, b) => b.invocations - a.invocations || a.path.localeCompare(b.path));
+    return { totals, functions };
+  }
+
   /** 清空 dashboard 的执行日志。 */
   clearExecutionLogs(): void {
     this.executionLogs.length = 0;
+    this.executionLogStore.clear();
+    this.nextLogId = 1;
+  }
+
+  /**
+   * 把持久化日志合并回内存。
+   *
+   * 恢复时可能已经有新日志写入（例如 D1 冷启动期间），用 id 去重后按时间
+   * 排序，再保留最近 500 条；`nextLogId` 取最大 id + 1，避免重启后主键冲突。
+   */
+  private restoreExecutionLogs(persisted: ExecutionLog[]): void {
+    if (persisted.length === 0) return;
+    const byId = new Map<number, ExecutionLog>();
+    for (const log of persisted) byId.set(log.id, log);
+    for (const log of this.executionLogs) byId.set(log.id, log);
+    const merged = [...byId.values()]
+      .sort((a, b) => a.id - b.id)
+      .slice(-500);
+    this.executionLogs.splice(0, this.executionLogs.length, ...merged);
+    const maxId = merged.reduce((max, log) => Math.max(max, log.id), 0);
+    this.nextLogId = Math.max(this.nextLogId, maxId + 1);
+  }
+
+  /** 等待执行日志写入完成（D1 异步队列）。 */
+  async flushExecutionLogs(): Promise<void> {
+    await this.executionLogStore.flush();
+    for (const component of this.components.values()) {
+      await component.flushExecutionLogs();
+    }
+  }
+
+  /**
+   * 动态创建表（官方 dashboard Create Table）。
+   *
+   * SQLite / D1 store 各自负责持久化表号；Runtime 再把它补进自己的 schema，
+   * 让 Dashboard API / snapshot / API 树能立即看到。
+   */
+  async createTable(name: string): Promise<void> {
+    const store = this.store as unknown as {
+      createTable?: (name: string) => { name: string; number: number; indexes: unknown };
+    };
+    if (typeof store.createTable !== "function") {
+      throw new Error("Current document store does not support dynamic tables");
+    }
+    const tableName = name.trim();
+    const table = store.createTable(tableName);
+    if (!this.schema.tables.has(tableName)) {
+      this.schema.tables.set(tableName, {
+        name: tableName,
+        number: table.number,
+        indexes: table.indexes as never,
+      });
+      this.schema.order.push(tableName);
+    }
+    await this.flushBackends();
   }
 
   /** 表内文档数量。 */
   countDocuments(tableName: string): number {
     return this.store.count(this.store.getTable(tableName));
+  }
+
+  /** 当前 Runtime 所有表的文档总数；D1 冷启动判断本地是否为空。 */
+  documentCount(): number {
+    return this.schema.order.reduce(
+      (total, tableName) => total + this.countDocuments(tableName),
+      0,
+    );
   }
 
   /**
@@ -394,12 +1412,11 @@ export class Runtime {
    * 目前实现为“扫描 + JS 过滤”。play 数据量很小，这样可以让搜索覆盖
    * 所有字段；后续可以替换成 SQL LIKE / FTS 而不影响 dashboard API。
    */
-  listDocuments(
+  async listDocuments(
     tableName: string,
     options: { limit?: number; offset?: number; search?: string } = {},
-  ): { docs: Doc[]; total: number; limit: number; offset: number } {
-    const table = this.store.getTable(tableName);
-    let docs = this.store.scan(table);
+  ): Promise<{ docs: Doc[]; total: number; limit: number; offset: number }> {
+    let docs = await this.scanTableAsync(tableName);
     const search = options.search?.trim().toLowerCase();
     if (search) {
       docs = docs.filter((doc) =>
@@ -422,7 +1439,7 @@ export class Runtime {
     document: Record<string, unknown>,
   ): Promise<{ id: string; version: number }> {
     return this.dashboardWrite(`dashboard:insert:${tableName}`, async (tx, commitTs) => {
-      const id = tx.insert(tableName, document);
+      const id = await tx.insert(tableName, document);
       return { result: { id, version: commitTs }, version: commitTs };
     });
   }
@@ -434,7 +1451,7 @@ export class Runtime {
     patch: Record<string, unknown>,
   ): Promise<{ version: number }> {
     return this.dashboardWrite(`dashboard:patch:${tableName}`, async (tx, commitTs) => {
-      tx.patch(tableName, id, patch);
+      await tx.patch(tableName, id, patch);
       return { result: { version: commitTs }, version: commitTs };
     });
   }
@@ -445,7 +1462,7 @@ export class Runtime {
     id: string,
   ): Promise<{ version: number }> {
     return this.dashboardWrite(`dashboard:delete:${tableName}`, async (tx, commitTs) => {
-      tx.delete(tableName, id);
+      await tx.delete(tableName, id);
       return { result: { version: commitTs }, version: commitTs };
     });
   }
@@ -453,8 +1470,8 @@ export class Runtime {
   /** Dashboard 清空整张表。 */
   async clearTable(tableName: string): Promise<{ deleted: number; version: number }> {
     return this.dashboardWrite(`dashboard:clear:${tableName}`, async (tx, commitTs) => {
-      const docs = tx.scan(tableName);
-      for (const doc of docs) tx.delete(tableName, doc._id);
+      const docs = await tx.scan(tableName);
+      for (const doc of docs) await tx.delete(tableName, doc._id);
       return {
         result: { deleted: docs.length, version: commitTs },
         version: commitTs,
@@ -487,15 +1504,19 @@ export class Runtime {
   /** Dashboard 写操作的共同事务逻辑。 */
   private async dashboardWrite<T>(
     logPath: string,
-    fn: (tx: Transaction, commitTs: number) => Promise<{ result: T; version: number }>,
+    fn: (
+      tx: Transaction | D1AsyncTransaction,
+      commitTs: number,
+    ) => Promise<{ result: T; version: number }>,
   ): Promise<T> {
     const started = Date.now();
     try {
       const outcome = await this.mutex.run(async () => {
         const commitTs = this.store.nextCommitTs();
-        const tx = new Transaction(this.store, commitTs, false);
+        const tx = this.createWriteTransaction(commitTs);
         const value = await fn(tx, commitTs);
-        tx.commit();
+        await tx.commit();
+        await this.flushBackends();
         this.onCommit?.(commitTs);
         return value;
       });
@@ -519,15 +1540,127 @@ export class Runtime {
     }
   }
 
-  private recordExecution(entry: Omit<ExecutionLog, "id" | "at">): void {
-    this.executionLogs.push({
+  /** D1 冷启动时加载文档与内部服务。 */
+  async loadBackends(): Promise<void> {
+    await (this.store as unknown as { load?: () => Promise<void> }).load?.();
+    // D1 store 可能在 load 时从 _vultro_tables 恢复动态表；同步到 Runtime schema。
+    const storeSchema = (this.store as unknown as { schema?: SchemaInfo }).schema;
+    if (storeSchema && storeSchema !== this.schema) {
+      for (const table of storeSchema.tables.values()) {
+        // 只同步 app 层动态表；`counter/items` 这类组件物理表属于子 Runtime。
+        if (table.name.includes("/")) continue;
+        if (this.schema.tables.has(table.name)) continue;
+        this.schema.tables.set(table.name, table);
+        this.schema.order.push(table.name);
+      }
+    }
+    await this.storage.load();
+    await this.snapshots.load();
+    await (this.scheduler as unknown as { load?: () => Promise<void> }).load?.();
+    await (this.crons as unknown as { load?: () => Promise<void> }).load?.();
+    await this.usageLimits.load();
+    await this.project.load();
+    this.restoreExecutionLogs(await this.executionLogStore.load());
+    await this.syncVectorizeAll();
+    if (this.store && (this as unknown as { crons: { load?: unknown } }).crons.load) {
+      this.syncCronSpecs(this.modules);
+      await (this.crons as unknown as { flush?: () => Promise<void> }).flush?.();
+    }
+    for (const component of this.components.values()) {
+      await component.loadBackends();
+    }
+  }
+
+  /** 等待 D1 文档 / scheduler / cron / storage / snapshot 写入完成。 */
+  private async flushBackends(): Promise<void> {
+    await this.flushStore();
+    await this.storage.flush();
+    await this.snapshots.flush();
+    await (this.scheduler as unknown as { flush?: () => Promise<void> }).flush?.();
+    await (this.crons as unknown as { flush?: () => Promise<void> }).flush?.();
+    await this.usageLimits.flush();
+    await this.project.flush();
+    await this.executionLogStore.flush();
+    for (const component of this.components.values()) {
+      await component.flushBackends();
+    }
+  }
+
+  /** D1 直连 store 的写入是异步的；提交后等待批量写入完成。 */
+  private async flushStore(): Promise<void> {
+    const store = this.store as unknown as { flush?: () => Promise<void> };
+    if (typeof store.flush === "function") await store.flush();
+  }
+
+  /** 从 Transaction 读取本次事务的读写统计，映射成官方 UsageStats。 */
+  private usageFromTransaction(
+    tx: Transaction | D1AsyncTransaction,
+  ): ExecutionUsageStats {
+    const usage = tx.usageStats();
+    return {
+      ...emptyUsageStats(),
+      databaseReadBytes: usage.readBytes,
+      databaseWriteBytes: usage.writeBytes,
+      databaseIoReadBytes: usage.readBytes,
+      databaseIoWriteBytes: usage.writeBytes,
+      databaseReadDocuments: usage.readDocuments,
+      databaseWriteDocuments: usage.writeDocuments,
+      textIndexQueryBytes: usage.textIndexQueryBytes,
+      vectorIndexReadBytes: usage.vectorIndexReadQueryBytes,
+      vectorIndexReadQueryBytes: usage.vectorIndexReadQueryBytes,
+    };
+  }
+
+  /** 把参数转成 dashboard 可展示的字符串；编码失败时不影响调用。 */
+  private argsForLog(args: Record<string, unknown>): string[] {
+    try {
+      return [JSON.stringify(convexToJson(args))];
+    } catch {
+      return [];
+    }
+  }
+
+  /** 返回值的近似字节数；循环引用等异常值回退为 0。 */
+  private resultBytes(value: unknown): number {
+    try {
+      return JSON.stringify(convexToJson(value)).length;
+    } catch {
+      return 0;
+    }
+  }
+
+  /** captureConsole 在抛错时把日志挂到 error 上，这里取回来。 */
+  private logLinesFromError(error: unknown): CapturedLogLine[] {
+    return (
+      (error as { __vultroLogLines?: CapturedLogLine[] } | null)
+        ?.__vultroLogLines ?? []
+    );
+  }
+
+  private recordExecution(
+    entry: Omit<
+      ExecutionLog,
+      "id" | "at" | "logLines" | "usageStats" | "caller" | "identityType"
+    > &
+      Partial<
+        Pick<ExecutionLog, "logLines" | "usageStats" | "caller" | "identityType">
+      >,
+  ): void {
+    const log: ExecutionLog = {
       id: this.nextLogId++,
       at: Date.now(),
+      logLines: entry.logLines ?? [],
+      usageStats: entry.usageStats ?? emptyUsageStats(),
+      caller: entry.caller ?? "client",
+      identityType: entry.identityType ?? "anonymous",
       ...entry,
-    });
+    };
+    this.executionLogs.push(log);
     if (this.executionLogs.length > 500) {
       this.executionLogs.splice(0, this.executionLogs.length - 500);
     }
+    // 先写内存再持久化：即使存储失败，Dashboard 仍能立即看到本次调用。
+    this.executionLogStore.append(log);
   }
 
   // --------------------------------------------------------------------------
@@ -539,7 +1672,7 @@ export class Runtime {
    * 不重新获取互斥锁，避免死锁。
    */
   async runQueryInTransaction(
-    tx: Transaction,
+    tx: Transaction | D1AsyncTransaction,
     path: string,
     args: Record<string, unknown>,
     _callerPath: string,
@@ -556,24 +1689,39 @@ export class Runtime {
    * mutation 内部调用 mutation：共享事务，最终一起提交。
    */
   async runMutationInTransaction(
-    tx: Transaction,
+    tx: Transaction | D1AsyncTransaction,
     path: string,
     args: Record<string, unknown>,
     _callerPath: string,
     identity?: unknown,
+    effects: MutationEffects = createEffects(),
   ): Promise<unknown> {
     const fn = this.registry.require(path, "mutation");
     const decodedArgs = this.prepareArgs(fn, args);
-    return this.executeMutationHandler(fn, tx, decodedArgs, fn.path, identity);
+    return this.executeMutationHandler(fn, tx, decodedArgs, fn.path, identity, effects);
   }
 
   // --------------------------------------------------------------------------
   // 执行器细节
   // --------------------------------------------------------------------------
 
+  /** 创建只读事务；D1 模式返回全异步事务。 */
+  private createReadTransaction(commitTs = this.store.commitTs): Transaction | D1AsyncTransaction {
+    return this.asyncStore
+      ? new D1AsyncTransaction(this.asyncStore, commitTs, true)
+      : new Transaction(this.store, commitTs, true);
+  }
+
+  /** 创建写事务；D1 模式返回全异步事务。 */
+  private createWriteTransaction(commitTs: number): Transaction | D1AsyncTransaction {
+    return this.asyncStore
+      ? new D1AsyncTransaction(this.asyncStore, commitTs, false)
+      : new Transaction(this.store, commitTs, false);
+  }
+
   private async executeQueryHandler(
     fn: RegisteredFunction,
-    tx: Transaction,
+    tx: Transaction | D1AsyncTransaction,
     args: Record<string, unknown>,
     callerPath: string,
     identity?: unknown,
@@ -587,12 +1735,13 @@ export class Runtime {
 
   private async executeMutationHandler(
     fn: RegisteredFunction,
-    tx: Transaction,
+    tx: Transaction | D1AsyncTransaction,
     args: Record<string, unknown>,
     callerPath: string,
     identity?: unknown,
+    effects: MutationEffects = createEffects(),
   ): Promise<unknown> {
-    const ctx = this.createMutationContext(tx, callerPath, identity);
+    const ctx = this.createMutationContext(tx, callerPath, identity, effects);
     const result = normalizeResult(await fn.handler(ctx as never, args as never));
     this.assertNotQueryBuilder(result);
     this.validateReturn(fn, result);
@@ -643,19 +1792,29 @@ export class Runtime {
     }
   }
 
-  private assertPublic(fn: RegisteredFunction): void {
-    if (!fn.isPublic) {
-      throw new Error(
-        `Function "${fn.path}" is internal and cannot be called from the public API`,
-      );
-    }
+  private assertPublic(fn: RegisteredFunction, allowSystem = false): void {
+    if (fn.isPublic) return;
+    if (allowSystem && fn.isSystem) return;
+    throw new Error(
+      `Function "${fn.path}" is internal and cannot be called from the public API`,
+    );
   }
 
   // --------------------------------------------------------------------------
   // Context 构造
   // --------------------------------------------------------------------------
 
-  private createQueryContext(tx: Transaction, callerPath: string, identity?: unknown) {
+  /**
+   * query 上下文。
+   *
+   * query 只能读取 storage 元数据/URL；scheduler 完全不可用，
+   * 避免在只读函数里产生副作用。
+   */
+  private createQueryContext(
+    tx: Transaction | D1AsyncTransaction,
+    callerPath: string,
+    identity?: unknown,
+  ) {
     return {
       db: this.createDatabaseReader(tx),
       auth: this.createAuthContext(identity),
@@ -668,27 +1827,64 @@ export class Runtime {
       meta: {
         getFunctionName: () => callerPath,
       },
-      storage: this.createUnsupportedStorage("ctx.storage"),
-      scheduler: this.createUnsupportedScheduler(),
+      storage: this.createStorageContext("read"),
+      scheduler: this.createQueryScheduler(),
+      vectorSearch: (
+        tableName: string,
+        indexName: string,
+        options: {
+          vector: number[];
+          limit?: number;
+          filter?: (builder: FilterBuilder) => Expression | boolean;
+        },
+      ) => this.vectorSearch(tx, tableName, indexName, options),
     };
   }
 
-  private createMutationContext(tx: Transaction, callerPath: string, identity?: unknown) {
+  /**
+   * mutation 上下文。
+   *
+   * schedule / cancel 先收集到 `effects`，事务提交后再落库；storage 写操作
+   * 直接生效（文件存储独立于文档事务，和 Convex 的语义接近）。
+   */
+  private createMutationContext(
+    tx: Transaction | D1AsyncTransaction,
+    callerPath: string,
+    identity?: unknown,
+    effects: MutationEffects = createEffects(),
+  ) {
     return {
       db: this.createDatabaseWriter(tx),
       auth: this.createAuthContext(identity),
       runQuery: async (reference: unknown, args?: Record<string, unknown>) =>
         this.runQueryInTransaction(tx, getFunctionName(reference), args ?? {}, callerPath, identity),
       runMutation: async (reference: unknown, args?: Record<string, unknown>) =>
-        this.runMutationInTransaction(tx, getFunctionName(reference), args ?? {}, callerPath, identity),
+        this.runMutationInTransaction(
+          tx,
+          getFunctionName(reference),
+          args ?? {},
+          callerPath,
+          identity,
+          effects,
+        ),
       meta: {
         getFunctionName: () => callerPath,
       },
-      storage: this.createUnsupportedStorage("ctx.storage"),
-      scheduler: this.createUnsupportedScheduler(),
+      storage: this.createStorageContext("write"),
+      scheduler: this.createMutationScheduler(effects),
+      vectorSearch: (
+        tableName: string,
+        indexName: string,
+        options: {
+          vector: number[];
+          limit?: number;
+          filter?: (builder: FilterBuilder) => Expression | boolean;
+        },
+      ) => this.vectorSearch(tx, tableName, indexName, options),
     };
   }
 
+  /** action 上下文：没有事务，storage / scheduler 都直接生效。 */
   private createActionContext(path: string, _args: Record<string, unknown>, identity?: unknown) {
     return {
       // Action 不能直接访问数据库，只能通过 runQuery / runMutation 间接访问。
@@ -702,23 +1898,897 @@ export class Runtime {
       meta: {
         getFunctionName: () => path,
       },
-      storage: this.createUnsupportedStorage("ctx.storage"),
-      scheduler: this.createUnsupportedScheduler(),
+      storage: this.createStorageContext("write"),
+      scheduler: this.createActionScheduler(),
+      // Convex 的 vectorSearch 位于 ActionCtx；每次调用创建一个只读快照。
+      vectorSearch: (
+        tableName: string,
+        indexName: string,
+        options: {
+          vector: number[];
+          limit?: number;
+          filter?: (builder: FilterBuilder) => Expression | boolean;
+        },
+      ) =>
+        this.vectorSearch(
+          this.createReadTransaction(),
+          tableName,
+          indexName,
+          options,
+        ),
     };
   }
 
-  private createDatabaseReader(tx: Transaction) {
+  /**
+   * `ctx.storage` 适配器。
+   *
+   * `mode = "read"` 用于 query：只允许 getUrl / getMetadata；其余方法抛错。
+   */
+  private createStorageContext(mode: "read" | "write") {
+    const writable = mode === "write";
+    const deny = () => {
+      throw new Error("ctx.storage writes are not allowed in queries");
+    };
+    const remote = this.remoteStorage;
+    return {
+      /** 读取文件内容；不存在返回 null。与 Convex 一样返回 Blob。 */
+      get: async (storageId: string) => {
+        const bytes = remote
+          ? await remote.get(storageId)
+          : await this.storage.get(storageId);
+        if (!bytes) return null;
+        const metadata = remote
+          ? await remote.getMetadata(storageId)
+          : this.storage.getMetadata(storageId);
+        return new Blob([bytes as BlobPart], {
+          ...(metadata?.contentType ? { type: metadata.contentType } : {}),
+        });
+      },
+      getUrl: async (storageId: string) =>
+        remote ? remote.getUrl(storageId) : this.storage.getUrl(storageId),
+      getMetadata: async (storageId: string) =>
+        remote
+          ? remote.getMetadata(storageId)
+          : this.storage.getMetadata(storageId),
+      generateUploadUrl: writable
+        ? async () =>
+            remote
+              ? remote.generateUploadUrl()
+              : this.storage.generateUploadUrl()
+        : () => deny(),
+      delete: writable
+        ? async (storageId: string) => {
+            if (remote) await remote.delete(storageId);
+            else await this.storage.delete(storageId);
+          }
+        : () => deny(),
+      store: writable
+        ? async (
+            blob: Blob | ArrayBuffer | Uint8Array,
+            options?: { contentType?: string },
+          ) =>
+            remote
+              ? remote.store(
+                  blob instanceof Blob
+                    ? new Uint8Array(await blob.arrayBuffer())
+                    : blob instanceof ArrayBuffer
+                      ? new Uint8Array(blob)
+                      : blob,
+                  options,
+                )
+              : this.storage.store(blob, options)
+        : () => deny(),
+    };
+  }
+
+  /** query 里禁止调度。 */
+  private createQueryScheduler() {
+    const fail = () => {
+      throw new Error("ctx.scheduler is not available in queries");
+    };
+    return { runAfter: fail, runAt: fail, cancel: fail };
+  }
+
+  /**
+   * mutation 的 scheduler：把任务放进事务副作用，提交后统一落库。
+   *
+   * `runAfter` / `runAt` 会立即校验函数类型与参数，错误在 mutation 阶段
+   * 就能暴露，而不是等到未来执行时才失败。
+   */
+  private createMutationScheduler(effects: MutationEffects) {
+    const remote = this.remoteScheduler;
+    return {
+      runAfter: async (
+        delayMs: number,
+        reference: unknown,
+        args?: Record<string, unknown>,
+      ) => {
+        if (!Number.isFinite(delayMs) || delayMs < 0) {
+          throw new Error("scheduler.runAfter expects a non-negative delay in milliseconds");
+        }
+        const job = this.buildScheduledJob(reference, args, Date.now() + delayMs);
+        if (remote) {
+          return remote.runAt(job.runAt, job.path, job.args, job.kind);
+        }
+        effects.schedules.push(job);
+        return job.id;
+      },
+      runAt: async (timestamp: number, reference: unknown, args?: Record<string, unknown>) => {
+        if (!Number.isFinite(timestamp)) {
+          throw new Error("scheduler.runAt expects a Unix timestamp in milliseconds");
+        }
+        const job = this.buildScheduledJob(reference, args, timestamp);
+        if (remote) {
+          return remote.runAt(job.runAt, job.path, job.args, job.kind);
+        }
+        effects.schedules.push(job);
+        return job.id;
+      },
+      cancel: async (id: string) => {
+        if (remote) return remote.cancel(id);
+        effects.cancels.push(id);
+      },
+    };
+  }
+
+  /** action 的 scheduler：没有事务，直接落库并设置 alarm。 */
+  private createActionScheduler() {
+    const remote = this.remoteScheduler;
+    return {
+      runAfter: async (
+        delayMs: number,
+        reference: unknown,
+        args?: Record<string, unknown>,
+      ) => {
+        if (!Number.isFinite(delayMs) || delayMs < 0) {
+          throw new Error("scheduler.runAfter expects a non-negative delay in milliseconds");
+        }
+        if (remote) {
+          const job = this.buildScheduledJob(reference, args, Date.now() + delayMs);
+          return remote.runAt(job.runAt, job.path, job.args, job.kind);
+        }
+        const id = this.insertScheduledJob(reference, args, Date.now() + delayMs);
+        await this.flushBackends();
+        return id;
+      },
+      runAt: async (timestamp: number, reference: unknown, args?: Record<string, unknown>) => {
+        if (!Number.isFinite(timestamp)) {
+          throw new Error("scheduler.runAt expects a Unix timestamp in milliseconds");
+        }
+        if (remote) {
+          const job = this.buildScheduledJob(reference, args, timestamp);
+          return remote.runAt(job.runAt, job.path, job.args, job.kind);
+        }
+        const id = this.insertScheduledJob(reference, args, timestamp);
+        await this.flushBackends();
+        return id;
+      },
+      cancel: async (id: string) => {
+        if (remote) return remote.cancel(id);
+        this.scheduler.cancel(id);
+        await this.flushBackends();
+      },
+    };
+  }
+
+  /** 校验被调度的函数，并构造待落库的任务。 */
+  private buildScheduledJob(
+    reference: unknown,
+    args: Record<string, unknown> | undefined,
+    runAt: number,
+  ): ScheduledJob {
+    const path = getFunctionName(reference);
+    const fn = this.registry.get(path);
+    if (!fn) throw new Error(`Function "${path}" is not registered`);
+    if (fn.kind !== "mutation" && fn.kind !== "action") {
+      throw new Error(
+        `Cannot schedule a ${fn.kind}: only mutations and actions can be scheduled`,
+      );
+    }
+    const decodedArgs = args ?? {};
+    this.prepareArgs(fn, decodedArgs);
+    return this.scheduler.create(path, decodedArgs, runAt, fn.kind);
+  }
+
+  /** 供 isolated 数据服务调用的按路径调度入口。 */
+  async cancelRemoteJob(id: string): Promise<void> {
+    this.scheduler.cancel(id);
+    await this.flushBackends();
+  }
+
+  async scheduleRemoteJob(
+    path: string,
+    args: Record<string, unknown> | undefined,
+    runAt: number,
+    kind?: "mutation" | "action",
+  ): Promise<string> {
+    const fn = this.registry.get(path);
+    if (!fn) throw new Error(`Function "${path}" is not registered`);
+    if (kind && fn.kind !== kind) {
+      throw new Error(`Scheduled function "${path}" is a ${fn.kind}, expected ${kind}`);
+    }
+    if (fn.kind !== "mutation" && fn.kind !== "action") {
+      throw new Error(`Cannot schedule a ${fn.kind}: only mutations and actions can be scheduled`);
+    }
+    const decodedArgs = this.prepareArgs(fn, args ?? {});
+    const job = this.scheduler.create(path, decodedArgs, runAt, fn.kind);
+    this.scheduler.insert(job);
+    this.onSchedule?.(job.runAt);
+    await this.flushBackends();
+    return job.id;
+  }
+
+  private insertScheduledJob(
+    reference: unknown,
+    args: Record<string, unknown> | undefined,
+    runAt: number,
+  ): string {
+    const job = this.buildScheduledJob(reference, args, runAt);
+    this.scheduler.insert(job);
+    this.onSchedule?.(job.runAt);
+    return job.id;
+  }
+
+  /** mutation 提交后应用 scheduler 副作用。 */
+  private applyEffects(effects: MutationEffects): void {
+    let earliest: number | null = null;
+    for (const job of effects.schedules) {
+      try {
+        this.scheduler.insert(job);
+        earliest = earliest === null ? job.runAt : Math.min(earliest, job.runAt);
+      } catch (error) {
+        // 事务已经提交；这里只能记录错误，不能把 mutation 判为失败。
+        this.recordExecution({
+          path: `scheduler:${job.path}`,
+          kind: "dashboard",
+          status: "error",
+          durationMs: 0,
+          error: messageOf(error),
+        });
+      }
+    }
+
+    // 先 insert 再 cancel：同一个 mutation 里「先 schedule 后 cancel」是合法用法，
+    // 如果反过来处理，cancel 会找不到刚创建的任务。
+    for (const id of effects.cancels) {
+      try {
+        this.scheduler.cancel(id);
+      } catch (error) {
+        this.recordExecution({
+          path: `scheduler:cancel:${id}`,
+          kind: "dashboard",
+          status: "error",
+          durationMs: 0,
+          error: messageOf(error),
+        });
+      }
+    }
+
+    if (earliest !== null) this.onSchedule?.(earliest);
+  }
+
+  // --------------------------------------------------------------------------
+  // HTTP actions（convex/http.ts）
+  // --------------------------------------------------------------------------
+
+  /**
+   * 查找 HTTP action。
+   *
+   * 单 Worker 部署里 SPA / API 已经占用了根路径，因此自定义 HTTP 路由同时
+   * 支持两种访问方式：
+   * - 路由本身能到达 Worker 时（例如独立 site worker）直接匹配；
+   * - 在 play 这类单 Worker 应用中通过 `/_http<path>` 访问。
+   */
+  lookupHttpAction(pathname: string, method: string): HttpActionMatch | null {
+    if (this.httpRouters.length === 0) return null;
+    const candidates: Array<{ lookupPath: string; requestPath: string }> = [
+      { lookupPath: pathname, requestPath: pathname },
+    ];
+    if (pathname.startsWith("/_http/")) {
+      candidates.push({
+        lookupPath: pathname.slice("/_http".length),
+        requestPath: pathname.slice("/_http".length),
+      });
+    } else if (pathname === "/_http") {
+      candidates.push({ lookupPath: "/", requestPath: "/" });
+    }
+
+    for (const candidate of candidates) {
+      for (const router of this.httpRouters) {
+        try {
+          const match = router.lookup(candidate.lookupPath, method);
+          if (!match) continue;
+          return {
+            handler: match[0],
+            method: match[1],
+            routePath: match[2],
+            requestPath: candidate.requestPath,
+          };
+        } catch {
+          // 某个 router 解析失败不影响其它 router。
+        }
+      }
+    }
+    return null;
+  }
+
+  /** 执行一条 HTTP action，并把返回值规范化为 Response。 */
+  async runHttpAction(match: HttpActionMatch, request: Request): Promise<Response> {
+    const started = Date.now();
+    const url = new URL(request.url);
+    const target =
+      match.requestPath === url.pathname
+        ? request
+        : new Request(new URL(match.requestPath + url.search, url.origin), request);
+    const handler = match.handler as
+      | { handler?: (ctx: unknown, request: Request) => Response | Promise<Response> }
+      | ((ctx: unknown, request: Request) => Response | Promise<Response>);
+    const fn = typeof handler === "function" ? handler : handler.handler;
+    if (typeof fn !== "function") {
+      throw new Error(`HTTP route ${match.routePath} has no handler`);
+    }
+
+    try {
+      const ctx = this.createActionContext(`http:${match.routePath}`, {});
+      const response = await fn(ctx, target);
+      if (!(response instanceof Response)) {
+        throw new Error(`HTTP route ${match.routePath} must return a Response`);
+      }
+      this.recordExecution({
+        path: `http:${match.routePath}`,
+        kind: "action",
+        status: "success",
+        durationMs: Date.now() - started,
+      });
+      // HEAD 复用 GET handler，但按 HTTP 语义去掉响应体。
+      if (request.method === "HEAD") {
+        return new Response(null, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        });
+      }
+      return response;
+    } catch (error) {
+      this.recordExecution({
+        path: `http:${match.routePath}`,
+        kind: "action",
+        status: "error",
+        durationMs: Date.now() - started,
+        error: messageOf(error),
+      });
+      throw error;
+    }
+  }
+
+  /** Dashboard / 诊断：列出所有 HTTP 路由。 */
+  listHttpRoutes(): Array<{ path: string; method: string }> {
+    return this.httpRouters.flatMap((router) =>
+      router.getRoutes().map(([path, method]) => ({ path, method })),
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // 计划任务执行
+  // --------------------------------------------------------------------------
+
+  /** 最近一个待执行任务的时间（任务 / cron / 组件），供 DO 恢复 alarm。 */
+  nextScheduledRun(): number | null {
+    const values: number[] = [];
+    const jobAt = this.scheduler.nextPendingAt();
+    const cronAt = this.crons.nextRun();
+    if (jobAt !== null) values.push(jobAt);
+    if (cronAt !== null) values.push(cronAt);
+    for (const component of this.components.values()) {
+      const childAt = component.nextScheduledRun();
+      if (childAt !== null) values.push(childAt);
+    }
+    return values.length > 0 ? Math.min(...values) : null;
+  }
+
+  /** Dashboard 计划任务列表。 */
+  listScheduledJobs(
+    options: Parameters<SchedulerService["list"]>[0] = {},
+  ): ReturnType<SchedulerService["list"]> {
+    return this.scheduler.list(options);
+  }
+
+  /** Dashboard cron 列表。 */
+  listCrons(): CronJob[] {
+    return this.crons.list();
+  }
+
+  /**
+   * 聚合 app + 所有组件的计划任务。
+   *
+   * 组件任务带 `component` 字段，Dashboard 和系统 UDF 用它展示/过滤。
+   */
+  listAllScheduledJobs(
+    options: Parameters<SchedulerService["list"]>[0] = {},
+  ): {
+    jobs: Array<ReturnType<SchedulerService["get"]> & { component?: string }>;
+    total: number;
+    limit: number;
+    offset: number;
+  } {
+    const collect = (
+      runtime: Runtime,
+      component?: string,
+    ): Array<NonNullable<ReturnType<SchedulerService["get"]>> & { component?: string }> =>
+      runtime.scheduler
+        .list({ ...options, limit: 200, offset: 0 })
+        .jobs.map((job) => ({ ...job, ...(component ? { component } : {}) }));
+
+    const all = collect(this);
+    const walk = (owner: Runtime, prefix: string): void => {
+      for (const [name, component] of owner.components) {
+        const path = prefix ? `${prefix}.${name}` : name;
+        all.push(...collect(component, path));
+        walk(component, path);
+      }
+    };
+    walk(this, "");
+    all.sort((a, b) => b.runAt - a.runAt || b.createdAt - a.createdAt);
+    const total = all.length;
+    const limit = Math.max(1, Math.min(options.limit ?? 50, 200));
+    const offset = Math.max(0, options.offset ?? 0);
+    return { jobs: all.slice(offset, offset + limit), total, limit, offset };
+  }
+
+  /** 按 id 找到任务所在的 Runtime（app 或组件）。 */
+  private findScheduledJobRuntime(id: string): Runtime | undefined {
+    if (this.scheduler.get(id)) return this;
+    for (const component of this.components.values()) {
+      const found = component.findScheduledJobRuntime(id);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  /** 取消任务（自动路由到组件）。 */
+  async cancelScheduledJob(id: string): Promise<boolean> {
+    const target = this.findScheduledJobRuntime(id);
+    if (!target) return false;
+    const cancelled = target.scheduler.cancel(id);
+    await target.flushBackends();
+    return cancelled;
+  }
+
+  /** 删除任务（自动路由到组件）。 */
+  async removeScheduledJob(id: string): Promise<boolean> {
+    const target = this.findScheduledJobRuntime(id);
+    if (!target) return false;
+    const removed = target.scheduler.remove(id);
+    await target.flushBackends();
+    return removed;
+  }
+
+  /**
+   * 执行所有到点的任务。
+   *
+   * Durable Object 的 `alarm()` 与测试都调用这个入口。返回执行数量和下一个
+   * 待执行时间，方便调用方重新设置 alarm。
+   */
+  async runDueScheduledJobs(
+    now = Date.now(),
+    limit = 10,
+  ): Promise<{ executed: number; executedCrons: number; nextRunAt: number | null }> {
+    return this.schedulerMutex.run(async () => {
+      let executed = 0;
+      let executedCrons = 0;
+
+      const dueJobs = this.scheduler.listDue(now, limit);
+      for (const job of dueJobs) {
+        if (!this.scheduler.claim(job.id, Date.now())) continue;
+        try {
+          await this.executeScheduledJob(job);
+          this.scheduler.finish(job.id, "success");
+        } catch (error) {
+          this.scheduler.finish(job.id, "error", messageOf(error));
+        }
+        executed += 1;
+      }
+
+      // 组件有独立的 scheduler namespace，逐个运行它们自己的到期任务。
+      for (const component of this.components.values()) {
+        const child = await component.runDueScheduledJobs(now, limit);
+        executed += child.executed;
+        executedCrons += child.executedCrons;
+      }
+
+      const dueCrons = this.crons.listDue(now, limit);
+      for (const cron of dueCrons) {
+        try {
+          await this.executeCronJob(cron);
+          this.crons.finish(cron, Date.now());
+        } catch (error) {
+          this.crons.finish(cron, Date.now(), messageOf(error));
+        }
+        executedCrons += 1;
+      }
+
+      await this.flushBackends();
+      const nextRunAt = this.nextScheduledRun();
+      if (nextRunAt !== null) this.onSchedule?.(nextRunAt);
+      return { executed, executedCrons, nextRunAt };
+    });
+  }
+
+  private async executeCronJob(job: CronJob): Promise<unknown> {
+    const fn = this.registry.get(job.path);
+    if (!fn) throw new Error(`Cron function "${job.path}" is not registered`);
+    if (fn.kind === "mutation") {
+      return (await this.runMutation(job.path, job.args)).result;
+    }
+    if (fn.kind === "action") {
+      return (await this.runAction(job.path, job.args)).result;
+    }
+    throw new Error(`Cron function "${job.path}" is a ${fn.kind}, not a mutation/action`);
+  }
+
+  /** Dashboard 上「立即执行」一个 pending 任务。 */
+  async runScheduledJobNow(id: string): Promise<ScheduledJob> {
+    const target = this.findScheduledJobRuntime(id);
+    if (!target) throw new Error(`Scheduled job "${id}" not found`);
+    const job = target.scheduler.get(id);
+    if (!job) throw new Error(`Scheduled job "${id}" not found`);
+    if (job.state !== "pending") {
+      throw new Error(`Scheduled job "${id}" is ${job.state}, not pending`);
+    }
+    if (!target.scheduler.claim(id, Date.now())) {
+      throw new Error(`Scheduled job "${id}" could not be claimed`);
+    }
+    try {
+      await target.executeScheduledJob(job);
+      target.scheduler.finish(id, "success");
+    } catch (error) {
+      target.scheduler.finish(id, "error", messageOf(error));
+      throw error;
+    } finally {
+      await target.flushBackends();
+    }
+    return target.scheduler.get(id) ?? job;
+  }
+
+  private async executeScheduledJob(job: ScheduledJob): Promise<unknown> {
+    const fn = this.registry.get(job.path);
+    if (!fn) throw new Error(`Function "${job.path}" is not registered`);
+    if (fn.kind === "mutation") {
+      return (await this.runMutation(job.path, job.args)).result;
+    }
+    if (fn.kind === "action") {
+      return (await this.runAction(job.path, job.args)).result;
+    }
+    throw new Error(`Scheduled function "${job.path}" is a ${fn.kind}, not a mutation/action`);
+  }
+
+  /** 外部 Vectorize 中一个向量索引的稳定前缀。 */
+  private vectorizeKey(table: TableInfo, index: VectorIndexInfo): string {
+    return `${table.name}/${index.name}`;
+  }
+
+  /** Vectorize 向量 ID：表 / 索引 / 文档 ID，避免不同索引互相覆盖。 */
+  private vectorizeId(
+    table: TableInfo,
+    index: VectorIndexInfo,
+    docId: string,
+  ): string {
+    return `${this.vectorizeKey(table, index)}:${docId}`;
+  }
+
+  /** 从 Vectorize metadata 中恢复文档 ID。 */
+  private vectorizeDocId(
+    table: TableInfo,
+    index: VectorIndexInfo,
+    id: string,
+  ): string | null {
+    const prefix = `${this.vectorizeKey(table, index)}:`;
+    return id.startsWith(prefix) ? id.slice(prefix.length) : null;
+  }
+
+  /** filterFields 中可写入 Vectorize metadata 的简单值。 */
+  private vectorizeMetadata(
+    table: TableInfo,
+    index: VectorIndexInfo,
+    doc: Doc,
+  ): Record<string, string | number | boolean> {
+    const metadata: Record<string, string | number | boolean> = {
+      vultroIndex: this.vectorizeKey(table, index),
+    };
+    for (const field of index.filterFields) {
+      const value = doc[field];
+      if (
+        typeof value === "string" ||
+        typeof value === "number" ||
+        typeof value === "boolean"
+      ) {
+        metadata[field] = value;
+      }
+    }
+    return metadata;
+  }
+
+  /**
+   * 把 `q.eq(...)` 表达式翻译成 Vectorize metadata filter。
+   *
+   * 目前只支持 eq 与 and；遇到 or/not/范围比较时返回 null，调用方回退到
+   * 本地向量索引，保证语义正确而不是悄悄丢过滤条件。
+   */
+  private vectorizeFilter(
+    expression: Expression | undefined,
+  ): Record<string, unknown> | null {
+    if (!expression) return {};
+    if (expression.kind === "op") {
+      if (
+        expression.op !== "eq" ||
+        expression.left.kind !== "field" ||
+        expression.right.kind !== "value"
+      ) {
+        return null;
+      }
+      return { [expression.left.path]: { $eq: expression.right.value } };
+    }
+    if (expression.kind === "and") {
+      const merged: Record<string, unknown> = {};
+      for (const child of expression.expressions) {
+        const filter = this.vectorizeFilter(child);
+        if (!filter) return null;
+        Object.assign(merged, filter);
+      }
+      return merged;
+    }
+    return null;
+  }
+
+  /** 把 mutation 写入同步到外部 Vectorize；失败只记日志，不阻塞业务事务。 */
+  private queueVectorizeWrites(writes: PendingWrite[]): void {
+    if (!this.vectorizeIndex || writes.length === 0) return;
+    const upserts: Array<{
+      id: string;
+      values: number[];
+      metadata: Record<string, string | number | boolean>;
+      namespace?: string;
+    }> = [];
+    const deletes: string[] = [];
+    for (const write of writes) {
+      const table = this.store.getTableByNumber(write.tableNumber);
+      if (!table) continue;
+      for (const index of table.vectorIndexes?.values() ?? []) {
+        deletes.push(this.vectorizeId(table, index, write.id));
+        if (write.kind !== "put") continue;
+        const vector = documentVector(index, write.doc);
+        if (!vector) continue;
+        upserts.push({
+          id: this.vectorizeId(table, index, write.id),
+          values: vector,
+          metadata: this.vectorizeMetadata(table, index, write.doc),
+          namespace: this.vectorizeNamespace,
+        });
+      }
+    }
+    if (upserts.length === 0 && deletes.length === 0) return;
+    const index = this.vectorizeIndex;
+    this.vectorizePending = this.vectorizePending.then(async () => {
+      try {
+        if (deletes.length > 0) await index.deleteByIds(deletes);
+        for (let i = 0; i < upserts.length; i += 100) {
+          await index.upsert(upserts.slice(i, i + 100));
+        }
+      } catch (error) {
+        console.error("[vultro] Vectorize write failed:", error);
+      }
+    });
+  }
+
+  /**
+   * 启动时把已有文档全量同步到 Vectorize。
+   *
+   * 这是外部索引的首次填充 / 修复路径；之后每次 mutation 只增量 upsert /
+   * delete。向量索引不改变时重复 upsert 是幂等的。
+   */
+  private async syncVectorizeAll(): Promise<void> {
+    if (!this.vectorizeIndex) return;
+    const vectors: Array<{
+      id: string;
+      values: number[];
+      metadata: Record<string, string | number | boolean>;
+      namespace?: string;
+    }> = [];
+    for (const table of this.schema.tables.values()) {
+      const indexes = [...(table.vectorIndexes?.values() ?? [])];
+      if (indexes.length === 0) continue;
+      const docs = this.asyncStore
+        ? await this.asyncStore.scanAsync(table)
+        : this.store.scan(table);
+      for (const doc of docs) {
+        for (const index of indexes) {
+          const vector = documentVector(index, doc);
+          if (!vector) continue;
+          vectors.push({
+            id: this.vectorizeId(table, index, doc._id),
+            values: vector,
+            metadata: this.vectorizeMetadata(table, index, doc),
+            namespace: this.vectorizeNamespace,
+          });
+        }
+      }
+    }
+    for (let i = 0; i < vectors.length; i += 100) {
+      try {
+        await this.vectorizeIndex.upsert(vectors.slice(i, i + 100));
+      } catch (error) {
+        console.error("[vultro] Vectorize initial sync failed:", error);
+        break;
+      }
+    }
+  }
+
+  /** 等待所有 Vectorize 增量写入完成。 */
+  async flushVectorize(): Promise<void> {
+    await this.vectorizePending;
+    for (const component of this.components.values()) {
+      await component.flushVectorize();
+    }
+  }
+
+  /**
+   * 实现 `ctx.vectorSearch(table, index, { vector, limit, filter })`。
+   *
+   * 默认读取本地持久化向量索引；没有索引元数据时回退到文档扫描。
+   * 返回 Convex 形状的 `{ _id, _score }`，按 cosine similarity 降序。
+   */
+  private async vectorSearch(
+    tx: Transaction | D1AsyncTransaction,
+    tableName: string,
+    indexName: string,
+    options: {
+      vector: number[];
+      limit?: number;
+      filter?: (builder: FilterBuilder) => Expression | boolean;
+    },
+  ): Promise<Array<{ _id: string; _score: number }>> {
+    const table = this.store.getTable(tableName);
+    const index = getVectorIndex(table, indexName);
+    const queryVector = normalizeQueryVector(index, options?.vector);
+    const limit = options?.limit ?? 10;
+    if (!Number.isInteger(limit) || limit <= 0) {
+      throw new Error(`vectorSearch limit must be a positive integer, got ${limit}`);
+    }
+    if (limit > 256) {
+      throw new Error(`vectorSearch limit must be <= 256, got ${limit}`);
+    }
+
+    let filterExpression: Expression | undefined;
+    if (options?.filter) {
+      const result = buildVectorFilter(options.filter);
+      if (typeof result === "boolean") {
+        if (!result) return [];
+      } else {
+        filterExpression = result;
+      }
+    }
+
+    const matchesFilter = (doc: Doc) =>
+      !filterExpression || Boolean(evaluateExpression(filterExpression, doc));
+
+    // 配置了外部 Vectorize 时优先使用它；filter 无法翻译成 Vectorize
+    // metadata filter 时回退到本地索引，避免语义变化。
+    if (this.vectorizeIndex && !tx.hasPendingWrites()) {
+      const userFilter = this.vectorizeFilter(filterExpression);
+      if (userFilter) {
+        try {
+          const response = await this.vectorizeIndex.query(queryVector, {
+            topK: limit,
+            returnMetadata: true,
+            namespace: this.vectorizeNamespace,
+            filter: {
+              ...userFilter,
+              vultroIndex: {
+                $eq: this.vectorizeKey(table, index),
+              },
+            },
+          });
+          const results: Array<{ _id: string; _score: number }> = [];
+          for (const match of response.matches ?? []) {
+            const docId = this.vectorizeDocId(table, index, match.id);
+            if (!docId) continue;
+            results.push({ _id: docId, _score: match.score });
+          }
+          tx.countVectorIndexQuery(
+            vectorBytes(queryVector) * Math.max(1, results.length),
+          );
+          return results.sort(compareVectorResults).slice(0, limit);
+        } catch (error) {
+          console.error("[vultro] Vectorize query failed; falling back to local index:", error);
+        }
+      }
+    }
+
+    type Entry = { docId: string; vector: number[]; bytes: number };
+    let entries: Entry[] | null = null;
+    if (!tx.hasPendingWrites()) {
+      if (tx.isAsync) {
+        const asyncStore = tx.store as unknown as {
+          vectorEntries?: (
+            table: TableInfo,
+            index: VectorIndexInfo,
+          ) => Promise<Entry[] | null>;
+        };
+        if (asyncStore.vectorEntries) {
+          entries = await asyncStore.vectorEntries(table, index);
+        }
+      } else {
+        const syncStore = tx.store as DocumentStore;
+        entries = syncStore.vectorEntries(table, index);
+      }
+    }
+
+    const candidates: Array<{ doc: Doc; vector: number[]; bytes: number }> = [];
+    if (entries) {
+      for (const entry of entries) {
+        const doc = await tx.get(tableName, entry.docId);
+        if (!doc || !matchesFilter(doc)) continue;
+        candidates.push({ doc, vector: entry.vector, bytes: entry.bytes });
+      }
+    } else {
+      for (const doc of await tx.scan(tableName)) {
+        if (!matchesFilter(doc)) continue;
+        const vector = documentVector(index, doc);
+        if (!vector) continue;
+        candidates.push({ doc, vector, bytes: vectorBytes(vector) });
+      }
+    }
+
+    let bytes = 0;
+    const results = candidates.map((candidate) => {
+      bytes += candidate.bytes;
+      return {
+        _id: candidate.doc._id,
+        _score: cosineSimilarity(queryVector, candidate.vector),
+      };
+    });
+    tx.countVectorIndexQuery(bytes);
+    return results.sort(compareVectorResults).slice(0, limit);
+  }
+
+  private createDatabaseReader(tx: Transaction | D1AsyncTransaction) {
+    if (tx.isAsync) {
+      const asyncTx = tx as D1AsyncTransaction;
+      const get = (tableOrId: string, maybeId?: string) =>
+        maybeId === undefined
+          ? asyncTx.getById(tableOrId)
+          : asyncTx.get(tableOrId, maybeId);
+      return {
+        get,
+        query: (tableName: string) => new D1AsyncQueryBuilder(asyncTx, tableName),
+        normalizeId: (tableName: string, id: string) => {
+          try {
+            const table = this.store.getTable(tableName);
+            const decoded = decodeDocumentId(id);
+            return decoded.tableNumber === table.number ? id : null;
+          } catch {
+            return null;
+          }
+        },
+        system: {
+          get,
+          query: (tableName: string) => new D1AsyncQueryBuilder(asyncTx, tableName),
+          normalizeId: (tableName: string, id: string) => id,
+        },
+      };
+    }
+
+    const syncTx = tx as Transaction;
     const get = (tableOrId: string, maybeId?: string) => {
       const value =
         maybeId === undefined
-          ? tx.getById(tableOrId)
-          : tx.get(tableOrId, maybeId);
+          ? syncTx.getById(tableOrId)
+          : syncTx.get(tableOrId, maybeId);
       return Promise.resolve(value);
     };
-
     return {
       get,
-      query: (tableName: string) => new QueryBuilder(tx, tableName),
+      query: (tableName: string) => new QueryBuilder(syncTx, tableName),
       normalizeId: (tableName: string, id: string) => {
         try {
           const table = this.store.getTable(tableName);
@@ -730,55 +2800,52 @@ export class Runtime {
       },
       system: {
         get,
-        query: (tableName: string) => new QueryBuilder(tx, tableName),
+        query: (tableName: string) => new QueryBuilder(syncTx, tableName),
         normalizeId: (tableName: string, id: string) => id,
       },
     };
   }
 
-  private createDatabaseWriter(tx: Transaction) {
+  private createDatabaseWriter(tx: Transaction | D1AsyncTransaction) {
     const reader = this.createDatabaseReader(tx);
 
-    const insert = (tableName: string, document: Record<string, unknown>) =>
-      Promise.resolve(tx.insert(tableName, document));
+    const insert = async (tableName: string, document: Record<string, unknown>) =>
+      tx.insert(tableName, document);
 
     // 同时支持 Convex 新版 `patch(id, patch)` 与旧版 `patch(table, id, patch)`。
-    const patch = (
+    const patch = async (
       tableOrId: string,
       idOrPatch: string | Record<string, unknown>,
       maybePatch?: Record<string, unknown>,
     ) => {
       if (maybePatch === undefined) {
         const table = this.tableNameForId(tableOrId);
-        tx.patch(table, tableOrId, idOrPatch as Record<string, unknown>);
+        await tx.patch(table, tableOrId, idOrPatch as Record<string, unknown>);
       } else {
-        tx.patch(tableOrId, idOrPatch as string, maybePatch);
+        await tx.patch(tableOrId, idOrPatch as string, maybePatch);
       }
-      return Promise.resolve();
     };
 
-    const replace = (
+    const replace = async (
       tableOrId: string,
       idOrDocument: string | Record<string, unknown>,
       maybeDocument?: Record<string, unknown>,
     ) => {
       if (maybeDocument === undefined) {
         const table = this.tableNameForId(tableOrId);
-        tx.replace(table, tableOrId, idOrDocument as Record<string, unknown>);
+        await tx.replace(table, tableOrId, idOrDocument as Record<string, unknown>);
       } else {
-        tx.replace(tableOrId, idOrDocument as string, maybeDocument);
+        await tx.replace(tableOrId, idOrDocument as string, maybeDocument);
       }
-      return Promise.resolve();
     };
 
-    const remove = (tableOrId: string, maybeId?: string) => {
+    const remove = async (tableOrId: string, maybeId?: string) => {
       if (maybeId === undefined) {
         const table = this.tableNameForId(tableOrId);
-        tx.delete(table, tableOrId);
+        await tx.delete(table, tableOrId);
       } else {
-        tx.delete(tableOrId, maybeId);
+        await tx.delete(tableOrId, maybeId);
       }
-      return Promise.resolve();
     };
 
     return {
@@ -804,30 +2871,6 @@ export class Runtime {
       // 生产 HTTP 路径目前不做 JWT 验签，默认返回 null；
       // 测试包 / 自定义调用方可以通过 RunOptions.identity 注入身份。
       getUserIdentity: async () => identity ?? null,
-    };
-  }
-
-  private createUnsupportedStorage(name: string) {
-    const fail = () => {
-      throw new Error(`${name} is not implemented in @vultro/core yet`);
-    };
-    return {
-      getUrl: fail,
-      getMetadata: fail,
-      generateUploadUrl: fail,
-      delete: fail,
-      store: fail,
-    };
-  }
-
-  private createUnsupportedScheduler() {
-    const fail = () => {
-      throw new Error("ctx.scheduler is not implemented in @vultro/core yet");
-    };
-    return {
-      runAfter: fail,
-      runAt: fail,
-      cancel: fail,
     };
   }
 }

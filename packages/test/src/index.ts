@@ -1,7 +1,9 @@
 import { Database } from "bun:sqlite";
 import {
   Runtime,
+  createRuntimeGraph,
   getFunctionName,
+  type ComponentDefinitionInput,
   type RunResult,
   type QueryResult,
 } from "@vultro/core";
@@ -61,6 +63,8 @@ export interface CreateTestBackendOptions {
   identity?: TestIdentity;
   /** 每次提交后的回调，方便断言版本号。 */
   onCommit?: (version: number) => void;
+  /** 挂载的 Convex components。 */
+  components?: Record<string, ComponentDefinitionInput>;
 }
 
 export interface TestBackend {
@@ -114,10 +118,11 @@ export function createTestBackend(options: CreateTestBackendOptions): TestBacken
   }
 
   const db = new Database(":memory:");
-  const runtime = new Runtime({
+  const runtime = createRuntimeGraph({
     sql: createSqlExecutor(db),
     schema: extractSchema(options.modules, options.schema),
     modules: options.modules,
+    components: options.components,
     onCommit: options.onCommit,
   });
 

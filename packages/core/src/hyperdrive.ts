@@ -1,0 +1,163 @@
+/**
+ * ============================================================================
+ * Hyperdrive / Postgres 文档存储适配器
+ * ============================================================================
+ *
+ * Cloudflare Hyperdrive 本身只提供连接字符串；真正的 SQL 客户端由应用选择
+ * （例如 `pg` 或 `postgres`）。这里定义一个最小的异步 client 接口，并把
+ * D1 风格的 SQL 适配到 Postgres：
+ *
+ * - `?` 占位符 → `$1..$n`；
+ * - `INTEGER PRIMARY KEY AUTOINCREMENT` → `BIGSERIAL PRIMARY KEY`；
+ * - `REAL` → `DOUBLE PRECISION`；
+ * - `INSERT OR IGNORE/REPLACE` → `INSERT ... ON CONFLICT DO NOTHING`。
+ *
+ * 复用 `D1CachedDocumentStore` 的文档 / 搜索 / 向量索引逻辑，避免两套存储
+ * 语义分叉。应用只需提供 Hyperdrive client：
+ *
+ * ```ts
+ * const concave = createRuntime({
+ *   ...
+ *   hyperdrive: { client: new Client({ connectionString: env.HYPERDRIVE.connectionString }) },
+ * });
+ * ```
+ */
+
+import type {
+  D1DatabaseLike,
+  D1PreparedStatementLike,
+  D1ResultLike,
+} from "./d1.ts";
+import { D1CachedDocumentStore } from "./d1.ts";
+import type { SchemaInfo } from "./schema.ts";
+
+/** Hyperdrive 背后的 SQL client 最小接口；`pg` / `postgres` 都可适配。 */
+export interface HyperdriveClientLike {
+  query<T = Record<string, unknown>>(
+    text: string,
+    values?: unknown[],
+  ): Promise<{ rows: T[]; rowCount?: number | null }>;
+  transaction?<T>(
+    callback: (client: HyperdriveClientLike) => Promise<T>,
+  ): Promise<T>;
+}
+
+/** 把 D1/SQLite 风格 SQL 转成 Postgres 可执行 SQL。 */
+export function translatePostgresSql(text: string): string {
+  let sql = text
+    .replace(/INTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT/gi, "BIGSERIAL PRIMARY KEY")
+    .replace(/\bREAL\b/g, "DOUBLE PRECISION");
+
+  if (/^\s*INSERT\s+OR\s+(REPLACE|IGNORE)\s+INTO/i.test(sql)) {
+    sql = sql.replace(
+      /^\s*INSERT\s+OR\s+(REPLACE|IGNORE)\s+INTO/i,
+      "INSERT INTO",
+    );
+    if (!/\bON\s+CONFLICT\b/i.test(sql)) {
+      sql = `${sql.trimEnd()} ON CONFLICT DO NOTHING`;
+    }
+  }
+
+  // 把 ? 转成 $1..$n；跳过单引号字符串里的问号。
+  let result = "";
+  let index = 0;
+  let inString = false;
+  for (let i = 0; i < sql.length; i++) {
+    const char = sql[i]!;
+    if (char === "'") {
+      // Postgres 用 '' 表示字符串内的单引号，连续两个引号不切换状态。
+      if (inString && sql[i + 1] === "'") {
+        result += "''";
+        i++;
+        continue;
+      }
+      inString = !inString;
+      result += char;
+      continue;
+    }
+    if (!inString && char === "?") {
+      index += 1;
+      result += `$${index}`;
+      continue;
+    }
+    result += char;
+  }
+  return result;
+}
+
+class PostgresPreparedStatement implements D1PreparedStatementLike {
+  constructor(
+    private readonly database: PostgresD1Database,
+    private readonly sql: string,
+    private readonly params: unknown[] = [],
+  ) {}
+
+  bind(...values: unknown[]): D1PreparedStatementLike {
+    return new PostgresPreparedStatement(this.database, this.sql, values);
+  }
+
+  async first<T = Record<string, unknown>>(): Promise<T | null> {
+    const rows = await this.database.rows<T>(this.sql, this.params);
+    return rows[0] ?? null;
+  }
+
+  async all<T = Record<string, unknown>>(): Promise<D1ResultLike<T>> {
+    const rows = await this.database.rows<T>(this.sql, this.params);
+    return { results: rows };
+  }
+
+  async run(): Promise<unknown> {
+    await this.database.execute(this.sql, this.params);
+    return { success: true };
+  }
+
+  /** batch 内部使用。 */
+  raw(): { sql: string; params: unknown[] } {
+    return { sql: this.sql, params: this.params };
+  }
+}
+
+/** 把 Hyperdrive client 包装成 D1DatabaseLike，供 D1CachedDocumentStore 复用。 */
+export class PostgresD1Database implements D1DatabaseLike {
+  constructor(private readonly client: HyperdriveClientLike) {}
+
+  prepare(sql: string): D1PreparedStatementLike {
+    return new PostgresPreparedStatement(this, translatePostgresSql(sql));
+  }
+
+  async rows<T>(sql: string, params: unknown[]): Promise<T[]> {
+    const result = await this.client.query<T>(sql, params);
+    return result.rows ?? [];
+  }
+
+  async execute(sql: string, params: unknown[]): Promise<void> {
+    await this.client.query(sql, params);
+  }
+
+  async batch(statements: D1PreparedStatementLike[]): Promise<unknown> {
+    const run = async (client: HyperdriveClientLike) => {
+      for (const statement of statements) {
+        const { sql, params } = (statement as PostgresPreparedStatement).raw();
+        await client.query(sql, params);
+      }
+    };
+    if (this.client.transaction) return this.client.transaction(run);
+    await this.client.query("BEGIN");
+    try {
+      await run(this.client);
+      await this.client.query("COMMIT");
+    } catch (error) {
+      await this.client.query("ROLLBACK");
+      throw error;
+    }
+    return { success: true };
+  }
+}
+
+/** 创建 Hyperdrive/Postgres 文档存储。 */
+export function createHyperdriveDocumentStore(
+  schema: SchemaInfo,
+  client: HyperdriveClientLike,
+): D1CachedDocumentStore {
+  return new D1CachedDocumentStore(schema, new PostgresD1Database(client));
+}

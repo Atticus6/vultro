@@ -6,6 +6,8 @@
 @source "../**/*.{ts,tsx}";
 @source "../../../../apps/play/src/**/*.{ts,tsx}";
 @source "../../../../apps/play/index.html";
+@source "../../../../apps/dashboard-embedded/src/**/*.{ts,tsx}";
+@source "../../../../apps/dashboard-embedded/index.html";
 
 @theme inline {
     --font-heading: var(--font-sans);

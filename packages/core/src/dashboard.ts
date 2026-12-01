@@ -1,14 +1,18 @@
+import { listComponentInfo } from "./components.ts";
 import type { Runtime } from "./runtime.ts";
 import { convexToJson, jsonToConvex, serializeError, type AnyValidator } from "./values.ts";
+import { currentUsageFromLogs } from "./usage-limits.ts";
 
 /**
  * ============================================================================
- * Local Dashboard
+ * Embedded Dashboard API
  * ============================================================================
  *
- * 一个自包含的本地开发面板，路由与 Concave 的本地 dashboard 对齐：
+ * 这个文件只提供 dashboard API，不再内嵌任何 HTML 或本地页面：
+ * 唯一的 UI 是纯前端应用 `apps/dashboard-embedded`，它兼容 Convex 的
+ * `https://dashboard-embedded.convex.dev/` 嵌入协议（postMessage 凭据），
+ * 可以独立打开，也可以被宿主页面用 iframe 嵌入。
  *
- *   GET  /_dashboard                 -> 控制台页面
  *   GET  /_dashboard/api/session     -> 是否需要 admin key / 是否只读
  *   GET  /_dashboard/api/schema      -> 表、字段校验器、索引
  *   GET  /_dashboard/api/tables      -> 表列表 + 文档数量
@@ -18,14 +22,21 @@ import { convexToJson, jsonToConvex, serializeError, type AnyValidator } from ".
  *   POST /_dashboard/api/functions/run
  *   GET  /_dashboard/api/logs        -> 最近执行日志
  *   GET  /_dashboard/api/analytics
- *   GET  /_dashboard/api/schedules|storage|components（占位）
+ *   GET  /_dashboard/api/schedules                 -> ctx.scheduler 任务
+ *   GET  /_dashboard/api/storage                   -> ctx.storage 文件
+ *   GET  /_dashboard/api/components（占位）
  *
- * 安全策略与 Concave 的思路一致：
+ * 安全策略：
  * - 本地开发默认不需要 token，拥有完整读写权限；
- * - 配置 `adminToken` 后，除页面本身和 `/session` 外的 API 都要求
+ * - 配置 `adminToken` 后，除 `/session` 外的 API 都要求
  *   `x-vultro-admin-key` / `Authorization: Bearer <token>`；
- * - `readOnly: true` 时只允许查询和读表，写入与 mutation/action 被拒绝。
+ * - `readOnly: true` 时只允许查询和读表，写入与 mutation/action 被拒绝；
+ * - 跨域访问：配置了 token 时允许任意前端来源（token 是权限边界），
+ *   未配置 token 时只允许 `allowedOrigins` 白名单，避免任意网页读取本地数据。
  */
+
+/** 默认允许跨域访问的开发前端（`apps/dashboard-embedded` 的 Vite dev server）。 */
+const DEFAULT_DASHBOARD_ORIGINS = ["http://localhost:5174", "http://127.0.0.1:5174"];
 
 export interface DashboardOptions {
   /** 是否启用 dashboard；默认 true。 */
@@ -34,6 +45,24 @@ export interface DashboardOptions {
   adminToken?: string;
   /** 只读模式：禁止写表、清空表、运行 mutation/action。 */
   readOnly?: boolean;
+  /**
+   * 允许跨域访问 dashboard API 的前端 origin 列表。
+   *
+   * 默认只包含本地 dashboard dev server（`http://localhost:5174`）。
+   * 部署独立前端后，通过 `VULTRO_DASHBOARD_ORIGINS`（逗号分隔）或这个选项
+   * 加入实际 origin；配置了 `adminToken` 时不再限制来源。
+   */
+  allowedOrigins?: string[];
+  /** 是否返回 CORS 头；默认 true。 */
+  cors?: boolean;
+  /** 存储后端状态（SQLite / R2 / D1），由 Cloudflare 入口注入。 */
+  backends?: () => Promise<Record<string, unknown>> | Record<string, unknown>;
+  /** 立即把当前 deployment 写穿到 D1。 */
+  persistD1?: () => Promise<unknown>;
+  /** 从 D1 恢复当前 deployment（破坏性）。 */
+  restoreD1?: () => Promise<unknown>;
+  /** SyncDO 分片状态（shard 数、每个 shard 的版本 / 连接数）。 */
+  syncShards?: () => Promise<Record<string, unknown>> | Record<string, unknown>;
 }
 
 export class DashboardService {
@@ -60,40 +89,115 @@ export class DashboardService {
     const url = new URL(request.url);
     const path = url.pathname;
 
-    // 页面本身不需要认证，未登录时由前端弹出 token 输入框。
-    if (path === "/_dashboard" || path === "/_dashboard/") {
-      return new Response(DASHBOARD_HTML, {
-        headers: {
-          "content-type": "text/html; charset=utf-8",
-          "cache-control": "no-store",
-        },
-      });
-    }
-
+    // 不再提供 `/_dashboard` 本地页面：唯一入口是独立前端；
+    // 这里只处理 API，未知路径返回 JSON 404。
     if (!path.startsWith("/_dashboard/api/")) {
       return jsonResponse({ error: "Not found" }, 404);
     }
 
+    // 跨域前端（例如 dashboard-embedded 部署在 Pages 上）先发 OPTIONS 预检，
+    // 这里只放行白名单来源，具体数据请求仍然要过 token / localhost 检查。
+    if (request.method === "OPTIONS") return this.corsPreflight(request);
+
     const route = path.slice("/_dashboard/api/".length);
     try {
-      if (route === "session") {
-        return await this.handleSession(request);
-      }
-      if (!this.isAuthorized(request)) {
-        return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
-      }
-      return await this.handleApi(request, route, url);
+      const response =
+        route === "session"
+          ? await this.handleSession(request)
+          : !this.isAuthorized(request)
+            ? jsonResponse({ ok: false, error: "Unauthorized" }, 401)
+            : await this.handleApi(request, route, url);
+      return this.withCors(request, response);
     } catch (error) {
       const serialized = serializeError(error);
-      return jsonResponse(
-        {
-          ok: false,
-          error: serialized.errorMessage,
-          ...(serialized.errorData !== undefined ? { errorData: serialized.errorData } : {}),
-        },
-        400,
+      return this.withCors(
+        request,
+        jsonResponse(
+          {
+            ok: false,
+            error: serialized.errorMessage,
+            ...(serialized.errorData !== undefined ? { errorData: serialized.errorData } : {}),
+          },
+          400,
+        ),
       );
     }
+  }
+
+  // --------------------------------------------------------------------------
+  // CORS：供独立前端 / 嵌入页面跨域调用
+  // --------------------------------------------------------------------------
+
+  /**
+   * 判断是否给该请求返回 CORS 头，并返回允许的 origin。
+   *
+   * 这里不直接返回 `*`：未配置 adminToken 时 dashboard 只信任 localhost 后端，
+   * 如果对任意来源开放 CORS，任何网页都能读取本地开发者的数据。因此：
+   * - 配置了 token：token 本身就是权限边界，允许任意前端来源（包括自托管 UI）；
+   * - 未配置 token：只允许配置的 UI 来源（默认本地 5174 dev server）。
+   */
+  private allowedCorsOrigin(request: Request): string | null {
+    if (this.options.cors === false) return null;
+    const origin = request.headers.get("origin");
+    if (!origin) return null;
+    if (this.authRequired) return origin;
+
+    const allowed = this.options.allowedOrigins ?? DEFAULT_DASHBOARD_ORIGINS;
+    let normalized: string;
+    try {
+      normalized = new URL(origin).origin;
+    } catch {
+      return null;
+    }
+    const permitted = allowed.some((value) => {
+      try {
+        return new URL(value).origin === normalized;
+      } catch {
+        return false;
+      }
+    });
+    return permitted ? origin : null;
+  }
+
+  /** 给 API 响应补上 CORS 头；不允许的来源保持原样。 */
+  private withCors(request: Request, response: Response): Response {
+    const origin = this.allowedCorsOrigin(request);
+    if (!origin) return response;
+
+    const headers = new Headers(response.headers);
+    headers.set("access-control-allow-origin", origin);
+    headers.set("access-control-expose-headers", "content-type");
+    headers.append("vary", "Origin");
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  }
+
+  /** 处理 OPTIONS 预检；不允许的来源返回 403，不泄露任何数据。 */
+  private corsPreflight(request: Request): Response {
+    const origin = this.allowedCorsOrigin(request);
+    if (!origin) return new Response(null, { status: 403 });
+
+    const headers: Record<string, string> = {
+      "access-control-allow-origin": origin,
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+      "access-control-allow-headers":
+        "authorization, content-type, x-vultro-admin-key, convex-client",
+      "access-control-max-age": "600",
+      vary: "Origin",
+    };
+
+    // Chrome 的 Private Network Access：公网页面（例如 Convex 官方的
+    // dashboard-embedded.convex.dev）访问 localhost 时必须显式允许，
+    // 否则预检会以 “loopback address space” 失败。生产部署通常不需要，
+    // 但加上这个响应头可以支持本地对比测试。
+    if (request.headers.get("access-control-request-private-network") === "true") {
+      headers["access-control-allow-private-network"] = "true";
+    }
+
+    return new Response(null, { status: 204, headers });
   }
 
   // --------------------------------------------------------------------------
@@ -103,8 +207,8 @@ export class DashboardService {
   /**
    * 是否需要认证。
    *
-   * 默认只允许本机访问未设 token 的 dashboard；非 localhost 请求必须
-   * 配置 `adminToken`，否则 API 一律 401（页面可以打开，但没有数据权限）。
+   * 默认只允许本机访问未设 token 的 dashboard API；非 localhost 请求必须
+   * 配置 `adminToken`，否则 API 一律 401。
    */
   private authRequiredFor(request: Request): boolean {
     if (this.authRequired) return true;
@@ -171,7 +275,10 @@ export class DashboardService {
       if (segments.length === 1 && request.method === "GET") {
         return jsonResponse({
           ok: true,
-          functions: this.runtime.registry.list().map((fn) => ({
+          functions: this.runtime.registry
+            .list()
+            .filter((fn) => !fn.isSystem)
+            .map((fn) => ({
             path: fn.path,
             module: fn.module,
             exportName: fn.exportName,
@@ -197,34 +304,161 @@ export class DashboardService {
     }
 
     if (segments[0] === "analytics" && request.method === "GET") {
-      return jsonResponse({ ok: true, ...this.analyticsSnapshot() });
+      return jsonResponse({ ok: true, ...(await this.analyticsSnapshot()) });
     }
 
-    if (segments[0] === "schedules" && request.method === "GET") {
-      return jsonResponse({
-        ok: true,
-        supported: false,
-        items: [],
-        note: "@vultro/core 当前没有实现 ctx.scheduler；此处仅保留 dashboard 视图。",
-      });
+    if (segments[0] === "snapshots") {
+      return await this.handleSnapshots(request, segments);
     }
 
-    if (segments[0] === "storage" && request.method === "GET") {
-      return jsonResponse({
-        ok: true,
-        supported: false,
-        items: [],
-        note: "@vultro/core 当前没有实现 ctx.storage；此处仅保留 dashboard 视图。",
+    if (segments[0] === "history" && request.method === "GET") {
+      const table = url.searchParams.get("table") ?? undefined;
+      const op = url.searchParams.get("op") ?? undefined;
+      const docId = url.searchParams.get("docId") ?? undefined;
+      const limit = Number(url.searchParams.get("limit") ?? 50);
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      const result = await this.runtime.listHistoryAsync({
+        ...(table ? { table } : {}),
+        ...(op === "insert" || op === "update" || op === "delete" ? { op } : {}),
+        ...(docId ? { docId } : {}),
+        limit: Number.isFinite(limit) ? limit : 50,
+        offset: Number.isFinite(offset) ? offset : 0,
       });
+      return jsonResponse({ ok: true, ...result });
+    }
+
+    if (segments[0] === "schedules") {
+      return await this.handleSchedules(request, segments, url);
+    }
+
+    if (segments[0] === "storage") {
+      return await this.handleStorage(request, segments);
     }
 
     if (segments[0] === "components" && request.method === "GET") {
       return jsonResponse({
         ok: true,
-        supported: false,
-        items: [],
-        note: "@vultro/core 当前没有实现组件系统。",
+        supported: true,
+        items: listComponentInfo(this.runtime),
       });
+    }
+
+    if (segments[0] === "backends" && request.method === "GET") {
+      return jsonResponse({
+        ok: true,
+        ...(this.options.backends ? await this.options.backends() : {
+          sql: { kind: "durable-object-sqlite", configured: true },
+          r2: { configured: false },
+          d1: { configured: false },
+        }),
+      });
+    }
+
+    if (segments[0] === "backends" && segments[1] === "d1") {
+      this.requireWritable();
+      if (segments[2] === "persist" && request.method === "POST") {
+        const summary = await this.options.persistD1?.();
+        return jsonResponse({ ok: true, summary });
+      }
+      if (segments[2] === "restore" && request.method === "POST") {
+        const result = await this.options.restoreD1?.();
+        return jsonResponse({ ok: true, result });
+      }
+    }
+
+    if (segments[0] === "sync-shards" && request.method === "GET") {
+      return jsonResponse({
+        ok: true,
+        ...(this.options.syncShards
+          ? await this.options.syncShards()
+          : { shards: 1, configured: false, items: [] }),
+      });
+    }
+
+    if (segments[0] === "project") {
+      if (segments.length === 1 && request.method === "GET") {
+        return jsonResponse({ ok: true, project: this.runtime.project.getSettings() });
+      }
+      if (segments.length === 1 && request.method === "PATCH") {
+        this.requireWritable();
+        const body = await readBody(request);
+        const project = await this.runtime.project.updateSettings({
+          name: typeof body.name === "string" ? body.name : undefined,
+          projectName:
+            typeof body.projectName === "string" ? body.projectName : undefined,
+          teamName: typeof body.teamName === "string" ? body.teamName : undefined,
+        });
+        return jsonResponse({ ok: true, project });
+      }
+      if (segments[1] === "usage" && segments[2] === "cloud" && request.method === "GET") {
+        return jsonResponse({ ok: true, ...(await this.runtime.project.fetchCloudUsage()) });
+      }
+      if (segments[1] === "cloud-account" && request.method === "GET") {
+        return jsonResponse({
+          ok: true,
+          ...(await this.runtime.project.fetchCloudAccount()),
+        });
+      }
+      if (segments[1] === "usage" && segments.length === 2 && request.method === "GET") {
+        return jsonResponse({
+          ok: true,
+          project: this.runtime.project.getSettings(),
+          usage: this.runtime.usageStats(500).totals,
+          current: currentUsageFromLogs(this.runtime.getAllExecutionLogs(5000)),
+          limits: this.runtime.usageLimits.list(),
+          disabled: this.runtime.usageLimits.checkDisabled(
+            this.runtime.getAllExecutionLogs(5000),
+          ),
+        });
+      }
+      if (segments[1] === "domains") {
+        if (segments.length === 2 && request.method === "GET") {
+          return jsonResponse({
+            ok: true,
+            domains: this.runtime.project.listDomains(),
+          });
+        }
+        if (segments.length === 2 && request.method === "POST") {
+          this.requireWritable();
+          const body = await readBody(request);
+          if (typeof body.domain !== "string") {
+            return jsonResponse({ error: "Missing domain" }, 400);
+          }
+          try {
+            const domain = await this.runtime.project.addDomain(body.domain);
+            return jsonResponse({ ok: true, domain });
+          } catch (error) {
+            return jsonResponse(
+              { error: error instanceof Error ? error.message : String(error) },
+              400,
+            );
+          }
+        }
+        if (segments.length === 3 && segments[2] === "config" && request.method === "GET") {
+          return jsonResponse({
+            ok: true,
+            config: this.runtime.project.getCloudflareConfig(),
+          });
+        }
+        if (segments.length === 4 && segments[3] === "verify" && request.method === "POST") {
+          this.requireWritable();
+          const domain = decodeURIComponent(segments[2] ?? "");
+          const result = await this.runtime.project.verifyDomain(domain);
+          return jsonResponse({ ok: result.ok, result }, result.ok ? 200 : 202);
+        }
+        if (segments.length === 4 && segments[3] === "delete" && request.method === "POST") {
+          this.requireWritable();
+          const domain = decodeURIComponent(segments[2] ?? "");
+          const removed = await this.runtime.project.removeDomain(domain);
+          return removed
+            ? jsonResponse({ ok: true })
+            : jsonResponse({ ok: false, error: "Domain not found" }, 404);
+        }
+      }
+    }
+
+    if (segments[0] === "usage" && request.method === "GET") {
+      return jsonResponse({ ok: true, ...this.runtime.usageStats(500) });
     }
 
     if (segments[0] === "tables") {
@@ -232,6 +466,194 @@ export class DashboardService {
     }
 
     return jsonResponse({ error: `Unknown dashboard route: ${route}` }, 404);
+  }
+
+  /**
+   * Deployment 快照 API。
+   *
+   * GET  /_dashboard/api/snapshots                 快照列表
+   * POST /_dashboard/api/snapshots                 创建快照 { label? }
+   * GET  /_dashboard/api/snapshots/:id             下载快照 JSON
+   * POST /_dashboard/api/snapshots/:id/restore     恢复快照
+   * POST /_dashboard/api/snapshots/:id/delete      删除快照
+   * POST /_dashboard/api/snapshots/import          上传并恢复快照
+   */
+  private async handleSnapshots(
+    request: Request,
+    segments: string[],
+  ): Promise<Response> {
+    if (segments.length === 1 && request.method === "GET") {
+      return jsonResponse({ ok: true, snapshots: this.runtime.snapshots.list() });
+    }
+
+    if (segments.length === 1 && request.method === "POST") {
+      this.requireWritable();
+      const body = await readBody(request);
+      const label = typeof body.label === "string" ? body.label.trim() : "";
+      const snapshot = await this.runtime.snapshots.create(label);
+      return jsonResponse({ ok: true, snapshot });
+    }
+
+    if (segments[1] === "import" && request.method === "POST") {
+      this.requireWritable();
+      const body = await readBody(request);
+      const result = await this.runtime.snapshots.restore(body as never);
+      return jsonResponse({ ok: true, result });
+    }
+
+    const id = segments[1] ? decodeURIComponent(segments[1]) : "";
+    if (!id) return jsonResponse({ error: "Missing snapshot id" }, 400);
+    const action = segments[2];
+
+    if (request.method === "GET" && !action) {
+      const raw = this.runtime.snapshots.raw(id);
+      if (raw === null) {
+        return jsonResponse({ ok: false, error: "Snapshot not found" }, 404);
+      }
+      return new Response(raw, {
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "content-disposition": `attachment; filename="vultro-snapshot-${id}.json"`,
+          "cache-control": "no-store",
+        },
+      });
+    }
+
+    if (request.method !== "POST") {
+      return jsonResponse({ error: "Method not allowed" }, 405);
+    }
+    this.requireWritable();
+
+    if (action === "restore") {
+      const result = await this.runtime.snapshots.restore(id);
+      return jsonResponse({ ok: true, result });
+    }
+    if (action === "delete") {
+      const removed = this.runtime.snapshots.remove(id);
+      if (!removed) return jsonResponse({ ok: false, error: "Snapshot not found" }, 404);
+      return jsonResponse({ ok: true });
+    }
+
+    return jsonResponse({ error: "Unknown snapshot action" }, 404);
+  }
+
+  /**
+   * 计划任务 API。
+   *
+   * GET  /_dashboard/api/schedules?state=&limit=&offset=
+   * POST /_dashboard/api/schedules/:id/cancel
+   * POST /_dashboard/api/schedules/:id/run
+   * POST /_dashboard/api/schedules/:id/delete
+   */
+  private async handleSchedules(
+    request: Request,
+    segments: string[],
+    url: URL,
+  ): Promise<Response> {
+    if (segments.length === 1 && request.method === "GET") {
+      const state = url.searchParams.get("state") ?? undefined;
+      const limit = Number(url.searchParams.get("limit") ?? 50);
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      const result = this.runtime.listAllScheduledJobs({
+        ...(state ? { state: state as never } : {}),
+        limit: Number.isFinite(limit) ? limit : 50,
+        offset: Number.isFinite(offset) ? offset : 0,
+      });
+      return jsonResponse({ ok: true, ...result, crons: this.runtime.listCrons() });
+    }
+
+    const id = segments[1] ? decodeURIComponent(segments[1]) : "";
+    const action = segments[2];
+    if (!id) return jsonResponse({ error: "Missing scheduled job id" }, 400);
+
+    if (request.method !== "POST") {
+      return jsonResponse({ error: "Method not allowed" }, 405);
+    }
+    this.requireWritable();
+
+    if (action === "cancel") {
+      const cancelled = await this.runtime.cancelScheduledJob(id);
+      if (!cancelled) {
+        return jsonResponse({ ok: false, error: "Job is not pending" }, 409);
+      }
+      return jsonResponse({ ok: true });
+    }
+    if (action === "run") {
+      const existing = this.runtime.scheduler.get(id);
+      if (!existing) return jsonResponse({ ok: false, error: "Job not found" }, 404);
+      if (existing.state !== "pending") {
+        return jsonResponse(
+          { ok: false, error: `Job is ${existing.state}, not pending` },
+          409,
+        );
+      }
+      const job = await this.runtime.runScheduledJobNow(id);
+      return jsonResponse({ ok: true, job });
+    }
+    if (action === "delete") {
+      const removed = await this.runtime.removeScheduledJob(id);
+      if (!removed) return jsonResponse({ ok: false, error: "Job not found" }, 404);
+      return jsonResponse({ ok: true });
+    }
+
+    return jsonResponse({ error: "Unknown schedules action" }, 404);
+  }
+
+  /**
+   * 文件存储 API。
+   *
+   * GET  /_dashboard/api/storage?limit=&offset=
+   * POST /_dashboard/api/storage/upload           （raw body）
+   * GET  /_dashboard/api/storage/:id              元数据 + URL
+   * GET  /_dashboard/api/storage/:id/raw          文件内容
+   * POST /_dashboard/api/storage/:id/delete
+   */
+  private async handleStorage(request: Request, segments: string[]): Promise<Response> {
+    if (segments.length === 1 && request.method === "GET") {
+      return jsonResponse({ ok: true, ...this.runtime.storage.list() });
+    }
+
+    if (segments[1] === "upload" && request.method === "POST") {
+      this.requireWritable();
+      const body = await request.arrayBuffer();
+      if (body.byteLength === 0) {
+        return jsonResponse({ ok: false, error: "Upload body is empty" }, 400);
+      }
+      const storageId = await this.runtime.storage.store(new Uint8Array(body), {
+        contentType: request.headers.get("content-type") ?? undefined,
+      });
+      return jsonResponse({
+        ok: true,
+        file: {
+          ...this.runtime.storage.getMetadata(storageId),
+          url: this.runtime.storage.getUrl(storageId),
+        },
+      });
+    }
+
+    const id = segments[1] ? decodeURIComponent(segments[1]) : "";
+    if (!id) return jsonResponse({ error: "Missing storage id" }, 400);
+    const action = segments[2];
+
+    if (request.method === "GET" && action === "raw") {
+      return await this.runtime.storage.handleDownload(id);
+    }
+    if (request.method === "GET" && !action) {
+      const metadata = this.runtime.storage.getMetadata(id);
+      if (!metadata) return jsonResponse({ ok: false, error: "File not found" }, 404);
+      return jsonResponse({
+        ok: true,
+        file: { ...metadata, url: this.runtime.storage.getUrl(id) },
+      });
+    }
+    if (request.method === "POST" && action === "delete") {
+      this.requireWritable();
+      const deleted = await this.runtime.storage.delete(id);
+      if (!deleted) return jsonResponse({ ok: false, error: "File not found" }, 404);
+      return jsonResponse({ ok: true });
+    }
+
+    return jsonResponse({ error: "Unknown storage action" }, 404);
   }
 
   private async handleTables(
@@ -243,15 +665,17 @@ export class DashboardService {
       const tables = this.runtime.schema.tables.size;
       return jsonResponse({
         ok: true,
-        tables: [...this.runtime.schema.tables.values()].map((table) => ({
-          name: table.name,
-          count: this.runtime.countDocuments(table.name),
-          indexes: [...table.indexes.values()].map((index) => ({
-            name: index.name,
-            fields: index.fields,
-            virtual: index.virtual === true,
+        tables: await Promise.all(
+          [...this.runtime.schema.tables.values()].map(async (table) => ({
+            name: table.name,
+            count: await this.runtime.countDocumentsAsync(table.name),
+            indexes: [...table.indexes.values()].map((index) => ({
+              name: index.name,
+              fields: index.fields,
+              virtual: index.virtual === true,
+            })),
           })),
-        })),
+        ),
         totalTables: tables,
       });
     }
@@ -267,7 +691,11 @@ export class DashboardService {
       const limit = Number(url.searchParams.get("limit") ?? 50);
       const offset = Number(url.searchParams.get("offset") ?? 0);
       const search = url.searchParams.get("search") ?? "";
-      const result = this.runtime.listDocuments(tableName, { limit, offset, search });
+      const result = await this.runtime.listDocuments(tableName, {
+        limit,
+        offset,
+        search,
+      });
       return jsonResponse({
         ok: true,
         table: tableName,
@@ -370,17 +798,22 @@ export class DashboardService {
     };
   }
 
-  private analyticsSnapshot() {
-    const tables = [...this.runtime.schema.tables.values()].map((table) => ({
-      name: table.name,
-      count: this.runtime.countDocuments(table.name),
-    }));
+  private async analyticsSnapshot() {
+    const tables = await Promise.all(
+      [...this.runtime.schema.tables.values()].map(async (table) => ({
+        name: table.name,
+        count: await this.runtime.countDocumentsAsync(table.name),
+      })),
+    );
     return {
       version: this.runtime.version,
       tables,
       totalDocuments: tables.reduce((sum, table) => sum + table.count, 0),
-      totalFunctions: this.runtime.registry.size,
+      totalFunctions: this.runtime.registry.list().filter((fn) => !fn.isSystem).length,
       logCount: this.runtime.getExecutionLogs(500).length,
+      storageFiles: this.runtime.storage.count(),
+      scheduledJobs: this.runtime.scheduler.count(),
+      historyEntries: await this.runtime.countHistoryAsync(),
     };
   }
 }
@@ -481,769 +914,3 @@ function describeValidator(validator: AnyValidator | undefined): string {
   }
   return optional ? `${text}?` : text;
 }
-
-/**
- * 控制台页面。
- *
- * 这是刻意写成单文件、无构建依赖的 HTML：Worker 直接返回它，
- * 不增加前端构建产物体积，也不需要额外的静态资源路由。
- * 所有数据通过 `/_dashboard/api/*` 访问，和本地/远端后端解耦。
- */
-const DASHBOARD_HTML = `<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Vultro Dashboard</title>
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #090b0e;
-      --panel: #11151a;
-      --panel-2: #151a20;
-      --border: #252c35;
-      --text: #e9eef4;
-      --muted: #8c98a5;
-      --accent: #f97316;
-      --accent-soft: rgba(249, 115, 22, 0.12);
-      --green: #34d399;
-      --red: #fb7185;
-      --blue: #60a5fa;
-      font-family: "Inter", "SF Pro Display", "Segoe UI", system-ui, -apple-system, sans-serif;
-    }
-    * { box-sizing: border-box; }
-    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
-    body { display: flex; min-height: 100vh; }
-    button, input, textarea, select { font: inherit; }
-    button { cursor: pointer; }
-    code, pre, textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .app { display: flex; width: 100%; min-height: 100vh; }
-    .sidebar {
-      width: 228px; flex: 0 0 228px; background: #0c0f13;
-      border-right: 1px solid var(--border); display: flex; flex-direction: column;
-      padding: 18px 14px; gap: 20px;
-    }
-    .brand { display: flex; align-items: center; gap: 10px; padding: 2px 8px; }
-    .brand-mark {
-      width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
-      background: linear-gradient(135deg, #fb923c, #ea580c); color: #1a0c02;
-      font-weight: 800; font-size: 17px;
-    }
-    .brand-text { display: flex; flex-direction: column; line-height: 1.25; }
-    .brand-text strong { font-size: 14px; letter-spacing: -0.01em; }
-    .brand-text span { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
-    .nav { display: grid; gap: 3px; }
-    .nav button {
-      border: 0; background: transparent; color: var(--muted); text-align: left;
-      padding: 9px 10px; border-radius: 8px; font-size: 13px;
-    }
-    .nav button:hover { color: var(--text); background: #171c22; }
-    .nav button.active { color: #fdba74; background: var(--accent-soft); }
-    .sidebar-footer { margin-top: auto; padding: 10px 8px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; line-height: 1.7; }
-    .sidebar-footer .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--green); margin-right: 6px; }
-    .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-    .topbar {
-      height: 58px; border-bottom: 1px solid var(--border); background: #0b0e12;
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 0 22px; gap: 16px;
-    }
-    .crumb { font-size: 13px; color: var(--muted); }
-    .crumb strong { color: var(--text); font-weight: 600; }
-    .top-actions { display: flex; align-items: center; gap: 8px; }
-    .btn {
-      border: 1px solid var(--border); background: #141920; color: var(--text);
-      border-radius: 8px; padding: 7px 12px; font-size: 12.5px;
-    }
-    .btn:hover { border-color: #3b4552; background: #1a2028; }
-    .btn-primary { border-color: #ea580c; background: linear-gradient(180deg, #fb923c, #f97316); color: #200f02; font-weight: 650; }
-    .btn-primary:hover { background: #fb923c; }
-    .btn-danger { color: #fecdd3; border-color: rgba(251,113,133,.4); background: rgba(251,113,133,.08); }
-    .btn:disabled { opacity: .45; cursor: default; }
-    .content { padding: 22px; overflow: auto; flex: 1; }
-    .muted { color: var(--muted); }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .split { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 16px; min-height: 420px; }
-    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
-    .panel-head { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-    .panel-title { font-size: 13px; font-weight: 650; }
-    .table-list { padding: 8px; display: grid; gap: 3px; align-content: start; }
-    .table-item {
-      display: flex; justify-content: space-between; align-items: center; gap: 8px;
-      border: 0; background: transparent; color: var(--muted); text-align: left;
-      border-radius: 7px; padding: 8px 10px; font-size: 12.5px;
-    }
-    .table-item:hover { background: #171c22; color: var(--text); }
-    .table-item.active { background: var(--accent-soft); color: #fdba74; }
-    .count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-    .table-main { min-width: 0; display: flex; flex-direction: column; }
-    .toolbar { display: flex; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
-    .toolbar input[type=text] { flex: 1; min-width: 160px; background: #0b0f14; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; color: var(--text); outline: none; }
-    .toolbar input[type=text]:focus { border-color: var(--accent); }
-    .table-wrap { overflow: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #1c222a; vertical-align: top; }
-    th { color: var(--muted); font-weight: 600; background: #0d1116; position: sticky; top: 0; z-index: 1; }
-    td { max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    tr:hover td { background: #12171d; }
-    .cell-id { color: #7dd3fc; cursor: pointer; }
-    .empty { padding: 50px 20px; text-align: center; color: var(--muted); font-size: 13px; }
-    .pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; color: var(--muted); font-size: 11.5px; border-top: 1px solid var(--border); }
-    .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 10px; line-height: 1.4; font-weight: 600; }
-    .badge-query { background: rgba(96,165,250,.14); color: #93c5fd; }
-    .badge-mutation { background: rgba(52,211,153,.12); color: #6ee7b7; }
-    .badge-action { background: rgba(249,115,22,.14); color: #fdba74; }
-    .badge-dashboard { background: rgba(167,139,250,.14); color: #c4b5fd; }
-    .badge-success { background: rgba(52,211,153,.12); color: #6ee7b7; }
-    .badge-error { background: rgba(251,113,133,.12); color: #fecdd3; }
-    .fn-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; }
-    .fn-list { padding: 8px; display: grid; gap: 3px; align-content: start; max-height: 70vh; overflow: auto; }
-    .fn-item { border: 0; background: transparent; color: var(--muted); text-align: left; border-radius: 7px; padding: 8px 10px; font-size: 12px; display: flex; align-items: center; gap: 8px; }
-    .fn-item:hover { background: #171c22; color: var(--text); }
-    .fn-item.active { background: var(--accent-soft); color: #fdba74; }
-    .fn-body { padding: 16px; display: grid; gap: 12px; }
-    .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-    textarea { width: 100%; min-height: 150px; resize: vertical; background: #0b0f14; border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 10px 12px; outline: none; font-size: 12px; line-height: 1.6; }
-    textarea:focus { border-color: var(--accent); }
-    .result { background: #0b0f14; border: 1px solid var(--border); border-radius: 8px; padding: 12px; min-height: 60px; max-height: 380px; overflow: auto; font-size: 12px; white-space: pre-wrap; color: #bfe3d0; }
-    .error-box { background: rgba(251,113,133,.08); border: 1px solid rgba(251,113,133,.3); color: #fecdd3; border-radius: 8px; padding: 10px 12px; font-size: 12px; white-space: pre-wrap; }
-    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
-    .stat { padding: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
-    .stat .value { font-size: 26px; font-weight: 700; letter-spacing: -0.03em; margin-top: 4px; }
-    .stat .caption { color: var(--muted); font-size: 11.5px; }
-    .schema-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
-    .schema-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
-    .schema-card h3 { margin: 0 0 4px; font-size: 14px; }
-    .field { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid #1c222a; font-size: 11.5px; }
-    .field:last-child { border-bottom: 0; }
-    .field code { color: #fdba74; }
-    .log-row { display: grid; grid-template-columns: 82px 70px minmax(0, 1fr) 60px 60px; gap: 8px; align-items: center; padding: 7px 10px; border-bottom: 1px solid #1c222a; font-size: 11.5px; }
-    .log-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .log-time { color: var(--muted); font-variant-numeric: tabular-nums; }
-    .log-error { grid-column: 1 / -1; color: #fecdd3; padding: 2px 10px 8px; font-size: 11px; }
-    .notice { padding: 14px 16px; border: 1px dashed var(--border); border-radius: 10px; color: var(--muted); font-size: 12.5px; line-height: 1.7; }
-    .modal { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 20; }
-    .modal.hidden { display: none; }
-    .modal-card { width: min(720px, 100%); max-height: 86vh; background: var(--panel); border: 1px solid #3a4350; border-radius: 14px; box-shadow: 0 30px 90px rgba(0,0,0,.6); display: flex; flex-direction: column; }
-    .modal-head { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
-    .modal-body { padding: 16px; overflow: auto; }
-    .modal-actions { padding: 12px 16px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
-    .login { position: fixed; inset: 0; background: rgba(4,6,9,.85); z-index: 30; display: flex; align-items: center; justify-content: center; padding: 24px; }
-    .login.hidden { display: none; }
-    .login-card { width: min(380px, 100%); background: var(--panel); border: 1px solid #3a4350; border-radius: 14px; padding: 22px; box-shadow: 0 30px 90px rgba(0,0,0,.6); }
-    .login-card h1 { margin: 0 0 6px; font-size: 20px; }
-    .login-card p { color: var(--muted); font-size: 12.5px; line-height: 1.6; margin: 0 0 16px; }
-    .login-card input { width: 100%; background: #0b0f14; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; color: var(--text); outline: none; margin-bottom: 10px; }
-    .login-card input:focus { border-color: var(--accent); }
-    .readonly { color: #fdba74; border: 1px solid rgba(249,115,22,.3); background: var(--accent-soft); border-radius: 999px; padding: 3px 8px; font-size: 10px; }
-    @media (max-width: 760px) {
-      .sidebar { width: 170px; flex-basis: 170px; }
-      .split, .fn-layout { grid-template-columns: 1fr; }
-      .table-list, .fn-list { max-height: 180px; overflow: auto; }
-      .content { padding: 14px; }
-    }
-  </style>
-</head>
-<body>
-  <div class="app">
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-mark">V</div>
-        <div class="brand-text"><strong>Vultro</strong><span>Dashboard</span></div>
-      </div>
-      <nav class="nav" id="nav">
-        <button data-tab="tables">表</button>
-        <button data-tab="functions">函数</button>
-        <button data-tab="schema">Schema</button>
-        <button data-tab="logs">日志</button>
-        <button data-tab="analytics">分析</button>
-        <button data-tab="schedules">计划任务</button>
-        <button data-tab="storage">存储</button>
-        <button data-tab="components">组件</button>
-      </nav>
-      <div class="sidebar-footer" id="sidebar-footer">
-        <div><span class="dot"></span><span id="conn-state">连接中…</span></div>
-        <div id="version-line">version -</div>
-      </div>
-    </aside>
-    <main class="main">
-      <div class="topbar">
-        <div class="crumb" id="crumb"><strong>表</strong> <span>· 浏览数据库文档</span></div>
-        <div class="top-actions">
-          <span id="readonly-badge"></span>
-          <button class="btn" data-action="refresh">刷新</button>
-          <button class="btn" data-action="logout" id="logout-btn" style="display:none">退出</button>
-        </div>
-      </div>
-      <div class="content" id="content"></div>
-    </main>
-  </div>
-
-  <div class="modal hidden" id="modal">
-    <div class="modal-card">
-      <div class="modal-head">
-        <strong id="modal-title">编辑文档</strong>
-        <button class="btn" data-action="close-modal">关闭</button>
-      </div>
-      <div class="modal-body">
-        <div class="label" style="margin-bottom:6px">JSON</div>
-        <textarea id="modal-json" spellcheck="false"></textarea>
-        <div id="modal-error" class="error-box" style="display:none;margin-top:10px"></div>
-      </div>
-      <div class="modal-actions">
-        <button class="btn btn-danger" id="modal-delete" data-action="delete-row">删除</button>
-        <button class="btn" data-action="close-modal">取消</button>
-        <button class="btn btn-primary" data-action="save-row">保存</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="login hidden" id="login">
-    <div class="login-card">
-      <h1>需要 Admin Key</h1>
-      <p>该 dashboard 配置了访问令牌。输入服务端设置的 <code>VULTRO_ADMIN_TOKEN</code> 后即可继续。</p>
-      <form id="login-form">
-        <input id="login-key" type="password" placeholder="Admin key" autocomplete="off" />
-        <button class="btn btn-primary" style="width:100%" type="submit">进入 Dashboard</button>
-      </form>
-      <div id="login-error" class="error-box" style="display:none;margin-top:10px"></div>
-    </div>
-  </div>
-
-  <script>
-    (function () {
-      "use strict";
-
-      var state = {
-        tab: "tables",
-        tables: [],
-        schema: [],
-        functions: [],
-        analytics: null,
-        logs: [],
-        currentTable: null,
-        docs: [],
-        total: 0,
-        offset: 0,
-        limit: 50,
-        search: "",
-        selectedFunction: null,
-        functionArgs: "{}",
-        functionResult: "",
-        functionError: "",
-        editing: null,
-        adminKey: sessionStorage.getItem("vultro_dashboard_key") || "",
-        authRequired: false,
-        readOnly: false,
-        version: 0
-      };
-
-      var content = document.getElementById("content");
-      var modal = document.getElementById("modal");
-      var modalJson = document.getElementById("modal-json");
-      var modalTitle = document.getElementById("modal-title");
-      var modalError = document.getElementById("modal-error");
-      var login = document.getElementById("login");
-      var loginError = document.getElementById("login-error");
-      var nav = document.getElementById("nav");
-
-      function esc(value) {
-        return String(value == null ? "" : value).replace(/[&<>"']/g, function (char) {
-          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char];
-        });
-      }
-
-      function pretty(value) {
-        try { return JSON.stringify(value, null, 2); } catch (error) { return String(value); }
-      }
-
-      function time(ts) {
-        try { return new Date(ts).toLocaleTimeString(); } catch (error) { return String(ts); }
-      }
-
-      function badge(kind) {
-        return '<span class="badge badge-' + esc(kind) + '">' + esc(kind) + "</span>";
-      }
-
-      function api(path, options) {
-        options = options || {};
-        var headers = { "content-type": "application/json" };
-        if (state.adminKey) headers["x-vultro-admin-key"] = state.adminKey;
-        options.headers = Object.assign(headers, options.headers || {});
-        return fetch("/_dashboard/api/" + path, options).then(function (response) {
-          return response.text().then(function (text) {
-            var data = {};
-            try { data = text ? JSON.parse(text) : {}; } catch (error) { data = { error: text }; }
-            if (response.status === 401) {
-              showLogin();
-              throw new Error("Unauthorized");
-            }
-            if (!response.ok || data.ok === false) {
-              throw new Error(data.error || data.errorMessage || response.statusText);
-            }
-            return data;
-          });
-        });
-      }
-
-      function showLogin() {
-        login.classList.remove("hidden");
-      }
-
-      function hideLogin() {
-        login.classList.add("hidden");
-      }
-
-      async function boot() {
-        var session = await fetch("/_dashboard/api/session", { headers: { "accept": "application/json" } })
-          .then(function (response) { return response.json(); });
-        state.authRequired = !!session.authRequired;
-        state.readOnly = !!session.readOnly;
-        state.version = session.version || 0;
-        if (state.authRequired && !state.adminKey) {
-          showLogin();
-          return;
-        }
-        hideLogin();
-        document.getElementById("logout-btn").style.display = state.authRequired ? "" : "none";
-        document.getElementById("readonly-badge").innerHTML = state.readOnly
-          ? '<span class="readonly">read-only</span>'
-          : "";
-        document.getElementById("version-line").textContent = "version " + state.version;
-        document.getElementById("conn-state").textContent = "已连接";
-        await loadMetadata();
-        if (state.tab === "tables" && state.tables.length > 0 && !state.currentTable) {
-          state.currentTable = state.tables[0].name;
-          await loadTable(state.currentTable);
-        }
-        render();
-      }
-
-      async function loadMetadata() {
-        var results = await Promise.all([
-          api("tables"),
-          api("schema"),
-          api("functions"),
-          api("analytics")
-        ]);
-        state.tables = results[0].tables || [];
-        state.schema = results[1].tables || [];
-        state.functions = results[2].functions || [];
-        state.analytics = results[3];
-      }
-
-      async function loadTable(name) {
-        state.currentTable = name;
-        var params = "limit=" + state.limit + "&offset=" + state.offset + "&search=" + encodeURIComponent(state.search);
-        var data = await api("tables/" + encodeURIComponent(name) + "?" + params);
-        state.docs = data.documents || [];
-        state.total = data.total || 0;
-        state.offset = data.offset || 0;
-        state.limit = data.limit || state.limit;
-      }
-
-      function setCrumb(html) {
-        document.getElementById("crumb").innerHTML = html;
-      }
-
-      function render() {
-        var buttons = nav.querySelectorAll("button[data-tab]");
-        buttons.forEach(function (button) {
-          button.classList.toggle("active", button.getAttribute("data-tab") === state.tab);
-        });
-        if (state.tab === "tables") return renderTables();
-        if (state.tab === "functions") return renderFunctions();
-        if (state.tab === "schema") return renderSchema();
-        if (state.tab === "logs") return renderLogs();
-        if (state.tab === "analytics") return renderAnalytics();
-        if (state.tab === "schedules") return renderPlaceholder("计划任务", "当前运行时没有实现 ctx.scheduler，计划任务视图为空。");
-        if (state.tab === "storage") return renderPlaceholder("存储", "当前运行时没有实现 ctx.storage，文件存储视图为空。");
-        if (state.tab === "components") return renderPlaceholder("组件", "当前运行时没有实现组件系统，组件视图为空。");
-      }
-
-      function renderTables() {
-        setCrumb('<strong>表</strong> <span>· 浏览和编辑数据库文档</span>');
-        var list = state.tables.map(function (table) {
-          return '<button class="table-item' + (state.currentTable === table.name ? " active" : "") + '" data-action="select-table" data-table="' + esc(table.name) + '">' +
-            "<span>" + esc(table.name) + "</span><span class='count'>" + table.count + "</span></button>";
-        }).join("");
-
-        var body;
-        if (!state.currentTable) {
-          body = '<div class="empty">选择左侧的一张表开始浏览。</div>';
-        } else if (state.docs.length === 0) {
-          body = '<div class="empty">没有匹配的文档。' + (state.search ? "试试清空搜索。" : "") + "</div>";
-        } else {
-          var keys = ["_id", "_creationTime"];
-          state.docs.forEach(function (doc) {
-            Object.keys(doc).forEach(function (key) { if (keys.indexOf(key) === -1) keys.push(key); });
-          });
-          var head = keys.map(function (key) { return "<th>" + esc(key) + "</th>"; }).join("");
-          var rows = state.docs.map(function (doc) {
-            return "<tr>" + keys.map(function (key) {
-              var value = doc[key];
-              if (key === "_id") {
-                return '<td class="cell-id" data-action="edit-row" data-id="' + esc(doc._id) + '" title="' + esc(doc._id) + '">' + esc(String(doc._id).slice(0, 12)) + "…</td>";
-              }
-              var text = typeof value === "string" ? value : JSON.stringify(value);
-              return '<td title="' + esc(text) + '">' + esc(text) + "</td>";
-            }).join("") + "</tr>";
-          }).join("");
-          body = '<div class="table-wrap"><table><thead><tr>' + head + "</tr></thead><tbody>" + rows + "</tbody></table></div>";
-        }
-
-        var start = state.total === 0 ? 0 : state.offset + 1;
-        var end = Math.min(state.offset + state.docs.length, state.total);
-        var pager = '<div class="pager"><span>' + start + "–" + end + " / " + state.total + "</span>" +
-          '<span><button class="btn" data-action="prev-page"' + (state.offset <= 0 ? " disabled" : "") + '>上一页</button> ' +
-          '<button class="btn" data-action="next-page"' + (state.offset + state.limit >= state.total ? " disabled" : "") + '>下一页</button></span></div>';
-
-        content.innerHTML =
-          '<div class="split">' +
-            '<div class="panel"><div class="panel-head"><span class="panel-title">表</span><span class="count">' + state.tables.length + '</span></div><div class="table-list">' + list + "</div></div>" +
-            '<div class="panel table-main">' +
-              '<div class="toolbar">' +
-                '<form id="table-search" style="display:flex;gap:8px;flex:1">' +
-                  '<input id="table-search-input" type="text" placeholder="搜索所有字段…" value="' + esc(state.search) + '" />' +
-                  '<button class="btn" type="submit">搜索</button>' +
-                "</form>" +
-                '<button class="btn" data-action="insert-row"' + (state.readOnly ? " disabled" : "") + '>新增</button>' +
-                '<button class="btn btn-danger" data-action="clear-table"' + (state.readOnly ? " disabled" : "") + '>清空表</button>' +
-              "</div>" + body + pager +
-            "</div>" +
-          "</div>";
-        bindTableForm();
-      }
-
-      function bindTableForm() {
-        var form = document.getElementById("table-search");
-        if (!form) return;
-        form.addEventListener("submit", function (event) {
-          event.preventDefault();
-          state.search = document.getElementById("table-search-input").value;
-          state.offset = 0;
-          loadTable(state.currentTable).then(render).catch(showError);
-        });
-      }
-
-      function renderFunctions() {
-        setCrumb('<strong>函数</strong> <span>· 运行 query / mutation / action</span>');
-        var list = state.functions.map(function (fn) {
-          return '<button class="fn-item' + (state.selectedFunction === fn.path ? " active" : "") + '" data-action="select-function" data-path="' + esc(fn.path) + '">' +
-            badge(fn.kind) + '<span class="mono" style="overflow:hidden;text-overflow:ellipsis">' + esc(fn.path) + "</span></button>";
-        }).join("");
-        if (state.functions.length === 0) list = '<div class="empty">没有注册函数。</div>';
-
-        var selected = state.functions.filter(function (fn) { return fn.path === state.selectedFunction; })[0];
-        var body;
-        if (!selected) {
-          body = '<div class="empty">从左侧选择一个函数开始运行。</div>';
-        } else {
-          var disabled = state.readOnly && selected.kind !== "query";
-          body = '<div class="fn-body">' +
-            "<div><div class='label'>函数</div><div class='mono' style='margin-top:5px'>" + esc(selected.path) + " " + badge(selected.kind) + " <span class='muted'>" + (selected.public ? "public" : "internal") + "</span></div></div>" +
-            "<div><div class='label' style='margin-bottom:6px'>参数 JSON</div><textarea id='function-args' spellcheck='false'>" + esc(state.functionArgs) + "</textarea></div>" +
-            '<div style="display:flex;gap:8px;align-items:center"><button class="btn btn-primary" data-action="run-function"' + (disabled ? " disabled" : "") + ">运行</button>" +
-            (selected.kind === "mutation" || selected.kind === "action" ? '<span class="muted">会真实修改数据库</span>' : "") + "</div>" +
-            (state.functionError ? '<div class="error-box">' + esc(state.functionError) + "</div>" : "") +
-            (state.functionResult ? '<div><div class="label" style="margin-bottom:6px">结果</div><pre class="result">' + esc(state.functionResult) + "</pre></div>" : "") +
-            "</div>";
-        }
-
-        content.innerHTML = '<div class="fn-layout">' +
-          '<div class="panel"><div class="panel-head"><span class="panel-title">函数</span><span class="count">' + state.functions.length + '</span></div><div class="fn-list">' + list + "</div></div>" +
-          '<div class="panel">' + body + "</div>" +
-          "</div>";
-
-        var args = document.getElementById("function-args");
-        if (args) args.addEventListener("input", function () { state.functionArgs = args.value; });
-      }
-
-      function renderSchema() {
-        setCrumb('<strong>Schema</strong> <span>· 表、字段校验器与索引</span>');
-        var cards = state.schema.map(function (table) {
-          var fields = String(table.validator || "any")
-            .replace(/^\\{ /, "").replace(/ \\}$/, "")
-            .split(", ")
-            .filter(Boolean)
-            .map(function (field) {
-              var idx = field.indexOf(":");
-              if (idx === -1) return "<div class='field'><code>" + esc(field) + "</code></div>";
-              return "<div class='field'><code>" + esc(field.slice(0, idx)) + "</code><span class='muted'>" + esc(field.slice(idx + 1)) + "</span></div>";
-            }).join("");
-          var indexes = (table.indexes || []).map(function (index) {
-            return "<div class='field'><span>" + esc(index.name) + "</span><span class='muted mono'>" + esc((index.fields || []).join(", ")) + (index.virtual ? " · virtual" : "") + "</span></div>";
-          }).join("");
-          return '<div class="schema-card"><h3>' + esc(table.name) + '</h3><div class="muted mono" style="font-size:11px;margin-bottom:10px">table #' + table.number + "</div>" +
-            '<div class="label" style="margin-bottom:4px">Fields</div>' + fields +
-            '<div class="label" style="margin:10px 0 4px">Indexes</div>' + (indexes || '<div class="muted" style="font-size:11.5px">无索引</div>') +
-            "</div>";
-        }).join("");
-        content.innerHTML = '<div class="schema-grid">' + cards + "</div>";
-      }
-
-      async function renderLogs() {
-        setCrumb('<strong>日志</strong> <span>· 最近的函数执行记录</span>');
-        try {
-          var data = await api("logs?limit=200");
-          state.logs = data.logs || [];
-        } catch (error) {
-          content.innerHTML = '<div class="error-box">' + esc(error.message) + "</div>";
-          return;
-        }
-        var rows = state.logs.map(function (log) {
-          return '<div class="log-row">' +
-            '<span class="log-time">' + esc(time(log.at)) + "</span>" +
-            badge(log.kind) +
-            '<span class="log-path mono">' + esc(log.path) + "</span>" +
-            '<span class="badge badge-' + (log.status === "success" ? "success" : "error") + '">' + esc(log.status) + "</span>" +
-            '<span class="muted">' + log.durationMs + "ms</span>" +
-            (log.error ? '<div class="log-error">' + esc(log.error) + "</div>" : "") +
-            "</div>";
-        }).join("");
-        content.innerHTML = '<div class="panel"><div class="panel-head"><span class="panel-title">执行日志</span>' +
-          '<button class="btn btn-danger" data-action="clear-logs"' + (state.readOnly ? " disabled" : "") + ">清空</button></div>" +
-          '<div class="notice" style="margin:12px;padding:10px 12px">保留当前 Durable Object 实例最近 500 条执行元数据；用户函数的 console 输出在 Worker 日志中。</div>' +
-          (rows || '<div class="empty">还没有执行记录。</div>') + "</div>";
-      }
-
-      function renderAnalytics() {
-        setCrumb('<strong>分析</strong> <span>· 文档与执行概览</span>');
-        var analytics = state.analytics || { tables: [], totalDocuments: 0, totalFunctions: 0, logCount: 0 };
-        var cards =
-          stat(analytics.totalDocuments, "文档总数") +
-          stat(analytics.tables.length, "表数量") +
-          stat(analytics.totalFunctions, "函数数量") +
-          stat(analytics.logCount, "最近日志");
-        var rows = analytics.tables.map(function (table) {
-          return '<div class="field"><span class="mono">' + esc(table.name) + '</span><span class="muted">' + table.count + " 条</span></div>";
-        }).join("");
-        content.innerHTML = '<div class="cards">' + cards + "</div>" +
-          '<div class="panel" style="margin-top:14px"><div class="panel-head"><span class="panel-title">表数据量</span></div><div style="padding:8px 14px">' + rows + "</div></div>";
-      }
-
-      function stat(value, caption) {
-        return '<div class="stat"><div class="caption">' + esc(caption) + '</div><div class="value">' + esc(value) + "</div></div>";
-      }
-
-      function renderPlaceholder(title, text) {
-        setCrumb("<strong>" + esc(title) + "</strong>");
-        content.innerHTML = '<div class="notice">' + esc(text) + "</div>";
-      }
-
-      // ----------------------------------------------------------------------
-      // 文档编辑
-      // ----------------------------------------------------------------------
-
-      function stripSystem(doc) {
-        var out = {};
-        Object.keys(doc || {}).forEach(function (key) {
-          if (key !== "_id" && key !== "_creationTime") out[key] = doc[key];
-        });
-        return out;
-      }
-
-      function openEditor(doc) {
-        state.editing = doc ? { mode: "edit", doc: doc } : { mode: "insert", doc: {} };
-        modalTitle.textContent = doc ? "编辑文档" : "新增文档";
-        modalJson.value = pretty(doc ? doc : {});
-        modalError.style.display = "none";
-        document.getElementById("modal-delete").style.display =
-          doc && !state.readOnly ? "" : "none";
-        document.querySelector('button[data-action="save-row"]').disabled = state.readOnly;
-        modal.classList.remove("hidden");
-      }
-
-      function closeEditor() {
-        modal.classList.add("hidden");
-        state.editing = null;
-      }
-
-      async function saveEditor() {
-        var parsed;
-        try { parsed = JSON.parse(modalJson.value); } catch (error) {
-          modalError.textContent = "JSON 解析失败：" + error.message;
-          modalError.style.display = "";
-          return;
-        }
-        try {
-          if (state.editing.mode === "insert") {
-            await api("tables/" + encodeURIComponent(state.currentTable) + "/insert", {
-              method: "POST",
-              body: JSON.stringify({ document: stripSystem(parsed) })
-            });
-          } else {
-            await api("tables/" + encodeURIComponent(state.currentTable) + "/patch", {
-              method: "POST",
-              body: JSON.stringify({ id: state.editing.doc._id, patch: stripSystem(parsed) })
-            });
-          }
-          closeEditor();
-          await loadMetadata();
-          await loadTable(state.currentTable);
-          render();
-        } catch (error) {
-          modalError.textContent = error.message;
-          modalError.style.display = "";
-        }
-      }
-
-      async function deleteEditor() {
-        if (!state.editing || state.editing.mode !== "edit") return;
-        if (!confirm("确定删除这条文档？此操作不可撤销。")) return;
-        try {
-          await api("tables/" + encodeURIComponent(state.currentTable) + "/delete", {
-            method: "POST",
-            body: JSON.stringify({ id: state.editing.doc._id })
-          });
-          closeEditor();
-          await loadMetadata();
-          await loadTable(state.currentTable);
-          render();
-        } catch (error) {
-          modalError.textContent = error.message;
-          modalError.style.display = "";
-        }
-      }
-
-      async function clearTable() {
-        if (!state.currentTable) return;
-        if (!confirm("清空表 " + state.currentTable + " 的所有文档？")) return;
-        try {
-          await api("tables/" + encodeURIComponent(state.currentTable) + "/clear", { method: "POST", body: "{}" });
-          await loadMetadata();
-          await loadTable(state.currentTable);
-          render();
-        } catch (error) {
-          alert(error.message);
-        }
-      }
-
-      // ----------------------------------------------------------------------
-      // 事件
-      // ----------------------------------------------------------------------
-
-      document.addEventListener("click", function (event) {
-        var target = event.target.closest("[data-action]");
-        if (!target) return;
-        var action = target.getAttribute("data-action");
-        if (action === "refresh") {
-          void (async function () {
-            await loadMetadata();
-            if (state.tab === "tables" && state.currentTable) await loadTable(state.currentTable);
-            render();
-          })();
-          return;
-        }
-        if (action === "logout") {
-          state.adminKey = "";
-          sessionStorage.removeItem("vultro_dashboard_key");
-          location.reload();
-          return;
-        }
-        if (action === "select-table") {
-          state.offset = 0;
-          state.search = "";
-          void loadTable(target.getAttribute("data-table")).then(render).catch(showError);
-          return;
-        }
-        if (action === "insert-row") { openEditor(null); return; }
-        if (action === "edit-row") {
-          var id = target.getAttribute("data-id");
-          var doc = state.docs.filter(function (item) { return item._id === id; })[0];
-          if (doc) openEditor(doc);
-          return;
-        }
-        if (action === "clear-table") { void clearTable(); return; }
-        if (action === "prev-page") { state.offset = Math.max(0, state.offset - state.limit); void loadTable(state.currentTable).then(render).catch(showError); return; }
-        if (action === "next-page") { state.offset += state.limit; void loadTable(state.currentTable).then(render).catch(showError); return; }
-        if (action === "select-function") {
-          state.selectedFunction = target.getAttribute("data-path");
-          state.functionArgs = "{}";
-          state.functionResult = "";
-          state.functionError = "";
-          render();
-          return;
-        }
-        if (action === "run-function") { void runFunction(); return; }
-        if (action === "close-modal") { closeEditor(); return; }
-        if (action === "save-row") { void saveEditor(); return; }
-        if (action === "delete-row") { void deleteEditor(); return; }
-        if (action === "clear-logs") { void clearLogs(); return; }
-      });
-
-      async function runFunction() {
-        if (!state.selectedFunction) return;
-        var args;
-        try { args = JSON.parse(state.functionArgs || "{}"); } catch (error) {
-          state.functionError = "JSON 解析失败：" + error.message;
-          renderFunctions();
-          return;
-        }
-        state.functionError = "";
-        state.functionResult = "";
-        renderFunctions();
-        try {
-          var data = await api("functions/run", {
-            method: "POST",
-            body: JSON.stringify({ path: state.selectedFunction, args: args })
-          });
-          state.functionResult = pretty({
-            kind: data.kind,
-            value: data.value,
-            ...(data.version !== undefined ? { version: data.version } : {})
-          });
-        } catch (error) {
-          state.functionError = error.message;
-        }
-        renderFunctions();
-      }
-
-      async function clearLogs() {
-        if (!confirm("清空 dashboard 的执行日志？")) return;
-        try {
-          await api("logs/clear", { method: "POST", body: "{}" });
-          renderLogs();
-        } catch (error) {
-          alert(error.message);
-        }
-      }
-
-      function showError(error) {
-        content.innerHTML = '<div class="error-box">' + esc(error.message || error) + "</div>";
-      }
-
-      nav.addEventListener("click", function (event) {
-        var button = event.target.closest("button[data-tab]");
-        if (!button) return;
-        state.tab = button.getAttribute("data-tab");
-        render();
-      });
-
-      document.getElementById("login-form").addEventListener("submit", function (event) {
-        event.preventDefault();
-        var key = document.getElementById("login-key").value;
-        fetch("/_dashboard/api/session", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ adminKey: key })
-        }).then(function (response) {
-          return response.json().then(function (data) {
-            if (!response.ok || data.ok === false) throw new Error(data.error || "登录失败");
-            state.adminKey = key;
-            sessionStorage.setItem("vultro_dashboard_key", key);
-            loginError.style.display = "none";
-            boot().catch(function (error) { showError(error); });
-          });
-        }).catch(function (error) {
-          loginError.textContent = error.message;
-          loginError.style.display = "";
-        });
-      });
-
-      boot().catch(function (error) {
-        content.innerHTML = '<div class="error-box">Dashboard 加载失败：' + esc(error.message || error) + "</div>";
-      });
-    })();
-  </script>
-</body>
-</html>`;

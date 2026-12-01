@@ -1,0 +1,710 @@
+import type { SqlExecutor } from "./sql.ts";
+
+/**
+ * ============================================================================
+ * 文件存储（ctx.storage）
+ * ============================================================================
+ *
+ * Convex 的 `ctx.storage` 是「先拿上传地址，再上传文件，最后把 storageId 写进
+ * 文档」的流程。这里用 Durable Object 的 SQLite 作为唯一的持久化后端：
+ *
+ * - 元数据、文件内容都在同一个 SQLite 数据库里，DO 重启不会丢文件；
+ * - 文件内容以 base64 文本保存，兼容 `SqlValue = string | number | null`
+ *   的最小抽象（生产是 DO SQLite，测试是 bun:sqlite）；
+ * - 上传 token 单独一张表，一次性使用并带过期时间，避免任意人往 deployment
+ *   里写文件；
+ * - 下载 URL 默认返回相对路径 `/_storage/file/<id>`，同源前端可以直接放进
+ *   `<img src>`；如果配置了 `deploymentUrl`，则返回绝对地址。
+ *
+ * 限制：
+ * - 单文件默认 25MB（和 Convex 的文件大小限制同一量级）；
+ * - 文件内容存在 DO SQLite 里，适合中小文件；大文件应换 R2（后续可以只替换
+ *   StorageService 的字节读写实现，不动 ctx.storage 的接口）。
+ */
+
+/** 单个文件的大小上限（25MB）。 */
+export const MAX_STORAGE_BYTES = 25 * 1024 * 1024;
+
+/** 上传 token 的有效期（1 小时）。 */
+const UPLOAD_TOKEN_TTL_MS = 60 * 60 * 1000;
+
+/** `ctx.storage.getMetadata()` / dashboard 返回的文件元数据。 */
+export interface FileMetadata {
+  _id: string;
+  _creationTime: number;
+  contentType?: string;
+  sha256: string;
+  size: number;
+}
+
+/** 文件列表项：元数据 + 可直接访问的 URL。 */
+export interface StorageFile extends FileMetadata {
+  url: string;
+}
+
+export interface StorageListOptions {
+  limit?: number;
+  offset?: number;
+}
+
+export interface StorageListResult {
+  files: StorageFile[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+/** 快照中的文件内容（base64）。 */
+export interface StorageSnapshotFile {
+  id: string;
+  createdAt: number;
+  contentType?: string;
+  sha256: string;
+  size: number;
+  dataBase64: string;
+}
+
+/**
+ * R2 bucket 的最小结构化类型。
+ *
+ * 只依赖对象存储真正需要的 put/get/delete/head，不引入 workers-types，
+ * 这样测试可以用内存 fake，生产直接传 `env.VULTRO_R2`。
+ */
+export interface R2ObjectBodyLike {
+  arrayBuffer(): Promise<ArrayBuffer>;
+  httpMetadata?: { contentType?: string };
+  size?: number;
+}
+
+export interface R2BucketLike {
+  put(
+    key: string,
+    value: ArrayBuffer | Uint8Array | Blob | string,
+    options?: { httpMetadata?: { contentType?: string } },
+  ): Promise<unknown>;
+  get(key: string): Promise<R2ObjectBodyLike | null>;
+  delete(key: string): Promise<void>;
+  head?(key: string): Promise<unknown>;
+}
+
+export interface R2StorageOptions {
+  bucket: R2BucketLike;
+  /** 对象 key 前缀，便于同一 bucket 放多个 deployment。 */
+  prefix?: string;
+}
+
+export interface StorageServiceOptions {
+  /**
+   * deployment 的公开地址，例如 `https://play.example.workers.dev`。
+   *
+   * - 配置后 `getUrl` / `generateUploadUrl` 返回绝对地址；
+   * - 未配置时返回相对路径，适合同源前端与本地开发。
+   */
+  deploymentUrl?: string;
+  /** 组件命名空间；空字符串表示 app。 */
+  namespace?: string;
+  /**
+   * 配置后文件内容双写 R2：元数据和快照仍保留在 SQLite，读优先走 R2，
+   * R2 不可用 / 本地对象被清理时回退到 SQLite base64。
+   */
+  r2?: R2StorageOptions;
+}
+
+export interface StorageRow {
+  id: string;
+  sha256: string;
+  size: number;
+  content_type: string | null;
+  created_at: number;
+}
+
+/** 文件元数据 + 内容的持久化行。 */
+export interface StorageRowRecord extends StorageRow {
+  data: string;
+  namespace: string;
+}
+
+/**
+ * StorageService 的持久化后端。
+ *
+ * SQLite 实现直接执行 SQL；D1 直连模式使用内存镜像 + 异步批量写入，
+ * 这样 `list/getMetadata` 等同步 dashboard 方法不需要改成 async。
+ */
+export interface StoragePersistence {
+  initialize(): void;
+  load?(): Promise<void>;
+  flush?(): Promise<void>;
+  insertFile(row: StorageRowRecord): void;
+  getFile(id: string, namespace: string): StorageRowRecord | undefined;
+  listFiles(namespace: string, limit: number, offset: number): StorageRowRecord[];
+  countFiles(namespace: string): number;
+  deleteFile(id: string, namespace: string): boolean;
+  allFiles(namespace: string): StorageRowRecord[];
+  replaceAll(files: StorageSnapshotFile[], namespace: string): void | Promise<void>;
+  insertUpload(token: string, createdAt: number, expiresAt: number, namespace: string): void;
+  cleanExpiredUploads(now: number): void;
+  consumeUpload(
+    token: string,
+    now: number,
+  ): { token: string; namespace: string } | null;
+}
+
+/** 默认 SQLite 持久化实现，逻辑与旧版 StorageService 完全一致。 */
+export class SqlStoragePersistence implements StoragePersistence {
+  constructor(private readonly sql: SqlExecutor) {}
+
+  initialize(): void {
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS _vultro_storage_files (
+        id TEXT PRIMARY KEY,
+        sha256 TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        content_type TEXT,
+        created_at REAL NOT NULL,
+        data TEXT NOT NULL,
+        namespace TEXT NOT NULL DEFAULT ''
+      )
+    `);
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS _vultro_storage_uploads (
+        token TEXT PRIMARY KEY,
+        created_at REAL NOT NULL,
+        expires_at REAL NOT NULL,
+        namespace TEXT NOT NULL DEFAULT ''
+      )
+    `);
+    this.ensureNamespaceColumn("_vultro_storage_files");
+    this.ensureNamespaceColumn("_vultro_storage_uploads");
+    this.sql.exec(`
+      CREATE INDEX IF NOT EXISTS _vultro_storage_created_ns
+      ON _vultro_storage_files (namespace, created_at DESC, id)
+    `);
+  }
+
+  private ensureNamespaceColumn(table: string): void {
+    const columns = this.sql.exec<{ name: string }>(`PRAGMA table_info(${table})`);
+    if (!columns.some((column) => column.name === "namespace")) {
+      this.sql.exec(
+        `ALTER TABLE ${table} ADD COLUMN namespace TEXT NOT NULL DEFAULT ''`,
+      );
+    }
+  }
+
+  insertFile(row: StorageRowRecord): void {
+    this.sql.exec(
+      `INSERT INTO _vultro_storage_files
+         (id, sha256, size, content_type, created_at, data, namespace)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      row.id,
+      row.sha256,
+      row.size,
+      row.content_type,
+      row.created_at,
+      row.data,
+      row.namespace,
+    );
+  }
+
+  getFile(id: string, namespace: string): StorageRowRecord | undefined {
+    return this.sql.exec<StorageRowRecord>(
+      `SELECT id, sha256, size, content_type, created_at, data, namespace
+       FROM _vultro_storage_files WHERE id = ? AND namespace = ?`,
+      id,
+      namespace,
+    )[0];
+  }
+
+  listFiles(namespace: string, limit: number, offset: number): StorageRowRecord[] {
+    return this.sql.exec<StorageRowRecord>(
+      `SELECT id, sha256, size, content_type, created_at, data, namespace
+       FROM _vultro_storage_files
+       WHERE namespace = ?
+       ORDER BY created_at DESC, id
+       LIMIT ? OFFSET ?`,
+      namespace,
+      limit,
+      offset,
+    );
+  }
+
+  countFiles(namespace: string): number {
+    const rows = this.sql.exec<{ total: number }>(
+      `SELECT COUNT(*) AS total FROM _vultro_storage_files WHERE namespace = ?`,
+      namespace,
+    );
+    return Number(rows[0]?.total ?? 0);
+  }
+
+  deleteFile(id: string, namespace: string): boolean {
+    const existing = this.getFile(id, namespace);
+    if (!existing) return false;
+    this.sql.exec(
+      `DELETE FROM _vultro_storage_files WHERE id = ? AND namespace = ?`,
+      id,
+      namespace,
+    );
+    return true;
+  }
+
+  allFiles(namespace: string): StorageRowRecord[] {
+    return this.sql.exec<StorageRowRecord>(
+      `SELECT id, sha256, size, content_type, created_at, data, namespace
+       FROM _vultro_storage_files WHERE namespace = ? ORDER BY created_at, id`,
+      namespace,
+    );
+  }
+
+  insertUpload(token: string, createdAt: number, expiresAt: number, namespace: string): void {
+    this.sql.exec(
+      `INSERT INTO _vultro_storage_uploads
+         (token, created_at, expires_at, namespace) VALUES (?, ?, ?, ?)`,
+      token,
+      createdAt,
+      expiresAt,
+      namespace,
+    );
+  }
+
+  cleanExpiredUploads(now: number): void {
+    this.sql.exec(`DELETE FROM _vultro_storage_uploads WHERE expires_at < ?`, now);
+  }
+
+  consumeUpload(token: string, now: number): { token: string; namespace: string } | null {
+    const rows = this.sql.exec<{ token: string; namespace: string }>(
+      `SELECT token, namespace FROM _vultro_storage_uploads
+       WHERE token = ? AND expires_at >= ?`,
+      token,
+      now,
+    );
+    const row = rows[0];
+    if (!row) return null;
+    this.sql.exec(`DELETE FROM _vultro_storage_uploads WHERE token = ?`, token);
+    return row;
+  }
+
+  replaceAll(files: StorageSnapshotFile[], namespace: string): void {
+    const apply = () => {
+      this.sql.exec(`DELETE FROM _vultro_storage_files WHERE namespace = ?`, namespace);
+      for (const file of files) {
+        if (!file.id || !file.dataBase64) {
+          throw new Error("Snapshot storage entry is missing id or data");
+        }
+        const bytes = base64ToBytes(file.dataBase64);
+        if (bytes.byteLength !== file.size) {
+          throw new Error(`Snapshot file ${file.id} size mismatch`);
+        }
+        this.sql.exec(
+          `INSERT INTO _vultro_storage_files
+             (id, sha256, size, content_type, created_at, data, namespace)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          file.id,
+          file.sha256,
+          file.size,
+          file.contentType ?? null,
+          file.createdAt,
+          file.dataBase64,
+          namespace,
+        );
+      }
+    };
+    if (this.sql.transactionSync) {
+      this.sql.transactionSync(apply);
+    } else {
+      this.sql.exec("BEGIN IMMEDIATE");
+      try {
+        apply();
+        this.sql.exec("COMMIT");
+      } catch (error) {
+        this.sql.exec("ROLLBACK");
+        throw error;
+      }
+    }
+  }
+}
+
+/**
+ * 纯 JS 的 base64 编码。
+ *
+ * `String.fromCharCode(...bytes)` 在文件较大时会超过调用栈参数上限，
+ * 因此按 32KB 分块拼接；Bun 与 Cloudflare Workers 都提供 btoa。
+ */
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(value: string): Uint8Array {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+/** 把 Blob / ArrayBuffer / Uint8Array 统一成字节数组，并保留可用的 contentType。 */
+async function readBytes(
+  value: Blob | ArrayBuffer | Uint8Array,
+): Promise<{ bytes: Uint8Array; contentType?: string }> {
+  if (value instanceof Uint8Array) {
+    return { bytes: value };
+  }
+  if (value instanceof ArrayBuffer) {
+    return { bytes: new Uint8Array(value) };
+  }
+  if (typeof Blob !== "undefined" && value instanceof Blob) {
+    return {
+      bytes: new Uint8Array(await value.arrayBuffer()),
+      ...(value.type ? { contentType: value.type } : {}),
+    };
+  }
+  throw new Error("ctx.storage.store expects a Blob, ArrayBuffer or Uint8Array");
+}
+
+/** 计算 SHA-256，用于去重/校验和元数据展示。 */
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/**
+ * 文件存储服务。
+ *
+ * Runtime 持有一个实例；HTTP 层（上传 / 下载）和 dashboard API 都复用它，
+ * 保证「ctx.storage 写入的文件」和「Dashboard 里看到的文件」是同一份数据。
+ */
+export class StorageService {
+  private readonly deploymentUrl?: string;
+  private readonly namespace: string;
+  private readonly r2?: R2StorageOptions;
+  private readonly persistence: StoragePersistence;
+
+  constructor(
+    sql: SqlExecutor,
+    options: StorageServiceOptions = {},
+    persistence?: StoragePersistence,
+  ) {
+    this.deploymentUrl = options.deploymentUrl?.replace(/\/+$/, "") || undefined;
+    this.namespace = options.namespace ?? "";
+    this.r2 = options.r2;
+    this.persistence = persistence ?? new SqlStoragePersistence(sql);
+    this.persistence.initialize();
+  }
+
+  /** D1 直连模式加载元数据；SQLite 模式是 no-op。 */
+  async load(): Promise<void> {
+    await this.persistence.load?.();
+  }
+
+  /** 等待异步持久化（D1 模式）完成。 */
+  async flush(): Promise<void> {
+    await this.persistence.flush?.();
+  }
+
+  /** R2 对象 key：`prefix + namespace/id`，组件之间不会互相覆盖。 */
+  /** Dashboard / 运维脚本用于判断当前是否启用 R2 内容后端。 */
+  get r2Enabled(): boolean {
+    return this.r2 !== undefined;
+  }
+
+  private objectKey(storageId: string): string {
+    const prefix = this.r2?.prefix?.replace(/^\/+|\/+$/g, "");
+    const namespace = this.namespace ? `${this.namespace}/` : "";
+    return `${prefix ? `${prefix}/` : ""}${namespace}objects/${storageId}`;
+  }
+
+  /**
+   * 保存文件并返回 storageId。
+   *
+   * mutation / action 都可以调用；query 只能读取（Runtime 会在 context 层
+   * 拦截写操作）。
+   */
+  async store(
+    value: Blob | ArrayBuffer | Uint8Array,
+    options: { contentType?: string } = {},
+  ): Promise<string> {
+    const { bytes, contentType: blobContentType } = await readBytes(value);
+    if (bytes.byteLength === 0) {
+      throw new Error("Cannot store an empty file");
+    }
+    if (bytes.byteLength > MAX_STORAGE_BYTES) {
+      throw new Error(
+        `File is too large (${bytes.byteLength} bytes); limit is ${MAX_STORAGE_BYTES} bytes`,
+      );
+    }
+
+    const id = crypto.randomUUID().replaceAll("-", "");
+    const now = Date.now();
+    const contentType = options.contentType ?? blobContentType;
+    const sha256 = await sha256Hex(bytes);
+    const dataBase64 = bytesToBase64(bytes);
+
+    // 先写 R2，再写元数据；R2 成功后 SQL 失败会清理对象，避免孤儿文件。
+    if (this.r2) {
+      await this.r2.bucket.put(this.objectKey(id), bytes, {
+        httpMetadata: { contentType: contentType ?? "application/octet-stream" },
+      });
+    }
+    try {
+      this.persistence.insertFile({
+        id,
+        sha256,
+        size: bytes.byteLength,
+        content_type: contentType ?? null,
+        created_at: now,
+        data: dataBase64,
+        namespace: this.namespace,
+      });
+    } catch (error) {
+      if (this.r2) {
+        await this.r2.bucket.delete(this.objectKey(id)).catch(() => undefined);
+      }
+      throw error;
+    }
+
+    return id;
+  }
+
+  /** 读取文件字节；优先 R2，失败或对象不存在时回退 SQLite。 */
+  async get(storageId: string): Promise<Uint8Array | null> {
+    if (this.r2) {
+      try {
+        const object = await this.r2.bucket.get(this.objectKey(storageId));
+        if (object) return new Uint8Array(await object.arrayBuffer());
+      } catch {
+        // R2 短暂不可用时继续尝试本地副本，保证文件仍可下载。
+      }
+    }
+    const row = this.persistence.getFile(storageId, this.namespace);
+    return row ? base64ToBytes(row.data) : null;
+  }
+
+  /** 读取元数据（不会加载文件内容）。 */
+  getMetadata(storageId: string): FileMetadata | null {
+    const row = this.persistence.getFile(storageId, this.namespace);
+    return row ? rowToMetadata(row) : null;
+  }
+
+  /** 删除文件；返回是否真的删掉了数据。 */
+  async delete(storageId: string): Promise<boolean> {
+    const deleted = this.persistence.deleteFile(storageId, this.namespace);
+    if (!deleted) return false;
+    if (this.r2) {
+      await this.r2.bucket.delete(this.objectKey(storageId)).catch(() => undefined);
+    }
+    return true;
+  }
+
+  /** 生成下载 URL；文件不存在时返回 null（与 Convex 行为一致）。 */
+  getUrl(storageId: string): string | null {
+    if (!this.getMetadata(storageId)) return null;
+    return this.fileUrl(storageId);
+  }
+
+  private fileUrl(storageId: string): string {
+    const suffix =
+      this.namespace === ""
+        ? ""
+        : `?component=${encodeURIComponent(this.namespace)}`;
+    const path = `/_storage/file/${encodeURIComponent(storageId)}${suffix}`;
+    return this.deploymentUrl ? `${this.deploymentUrl}${path}` : path;
+  }
+
+  /**
+   * 生成一次性上传地址。
+   *
+   * Convex 的客户端会先调用 mutation 里的 `ctx.storage.generateUploadUrl()`，
+   * 然后 `fetch(url, { method: "POST", body: file })`，最后把返回的 storageId
+   * 写回文档。这里用随机 token + 过期时间实现同样的流程。
+   */
+  generateUploadUrl(): string {
+    const token = crypto.randomUUID().replaceAll("-", "");
+    const now = Date.now();
+    this.persistence.insertUpload(
+      token,
+      now,
+      now + UPLOAD_TOKEN_TTL_MS,
+      this.namespace,
+    );
+    // 顺手清理过期 token，避免长期积累。
+    this.persistence.cleanExpiredUploads(now);
+
+    const path = `/_storage/upload?token=${encodeURIComponent(token)}`;
+    return this.deploymentUrl ? `${this.deploymentUrl}${path}` : path;
+  }
+
+  /**
+   * 校验并消费上传 token；成功返回它所属的 namespace，失败返回 null。
+   *
+   * 父 Runtime 用这个返回值把 token 路由到对应组件的 StorageService。
+   */
+  consumeUploadToken(token: string): string | null {
+    const row = this.persistence.consumeUpload(token, Date.now());
+    return row ? row.namespace ?? "" : null;
+  }
+
+  /**
+   * 处理 `POST /_storage/upload?token=...`。
+   *
+   * 返回 JSON `{ storageId }`，与 Convex 的上传接口一致。
+   */
+  async handleUpload(request: Request, token: string): Promise<Response> {
+    const namespace = token ? this.consumeUploadToken(token) : null;
+    if (namespace === null || namespace !== this.namespace) {
+      return new Response(JSON.stringify({ error: "Invalid or expired upload token" }), {
+        status: 401,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "access-control-allow-origin": "*",
+        },
+      });
+    }
+    return this.handleUploadBody(request);
+  }
+
+  /**
+   * 已消费 token 后写入文件内容。
+   *
+   * Runtime 路由 token 时会先 consume，再调用目标 namespace 的这个方法。
+   */
+  async handleUploadBody(request: Request): Promise<Response> {
+    const body = await request.arrayBuffer();
+    if (body.byteLength === 0) {
+      return new Response(JSON.stringify({ error: "Upload body is empty" }), {
+        status: 400,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "access-control-allow-origin": "*",
+        },
+      });
+    }
+
+    const contentType = request.headers.get("content-type") ?? undefined;
+    try {
+      const storageId = await this.store(new Uint8Array(body), { contentType });
+      return new Response(JSON.stringify({ storageId }), {
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "access-control-allow-origin": "*",
+        },
+      });
+    } catch (error) {
+      return new Response(
+        JSON.stringify({ error: error instanceof Error ? error.message : String(error) }),
+        {
+          status: 400,
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            "access-control-allow-origin": "*",
+          },
+        },
+      );
+    }
+  }
+
+  /** 处理 `GET /_storage/file/<id>`。 */
+  async handleDownload(storageId: string): Promise<Response> {
+    const metadata = this.getMetadata(storageId);
+    if (!metadata) {
+      return new Response(JSON.stringify({ error: "File not found" }), {
+        status: 404,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "access-control-allow-origin": "*",
+        },
+      });
+    }
+    const bytes = await this.get(storageId);
+    if (!bytes) {
+      return new Response(JSON.stringify({ error: "File not found" }), {
+        status: 404,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "access-control-allow-origin": "*",
+        },
+      });
+    }
+
+    return new Response(bytes as BodyInit, {
+      headers: {
+        "content-type": metadata.contentType ?? "application/octet-stream",
+        "content-length": String(metadata.size),
+        etag: `"${metadata.sha256}"`,
+        "cache-control": "private, max-age=3600",
+        "access-control-allow-origin": "*",
+      },
+    });
+  }
+
+  /** Dashboard 文件列表。 */
+  list(options: StorageListOptions = {}): StorageListResult {
+    const total = this.persistence.countFiles(this.namespace);
+    const limit = Math.max(1, Math.min(options.limit ?? 50, 200));
+    const offset = Math.max(0, options.offset ?? 0);
+    const rows = this.persistence.listFiles(this.namespace, limit, offset);
+
+    return {
+      files: rows.map((row) => ({ ...rowToMetadata(row), url: this.fileUrl(row.id) })),
+      total,
+      limit,
+      offset,
+    };
+  }
+
+  /** 导出全部文件内容，供 deployment snapshot 使用。 */
+  exportAll(): StorageSnapshotFile[] {
+    const rows = this.persistence.allFiles(this.namespace);
+    return rows.map((row) => ({
+      id: row.id,
+      createdAt: Number(row.created_at),
+      ...(row.content_type ? { contentType: row.content_type } : {}),
+      sha256: row.sha256,
+      size: Number(row.size),
+      dataBase64: row.data,
+    }));
+  }
+
+  /**
+   * 用快照替换全部文件。
+   *
+   * 和文档恢复一样，删除 + 插入在同一个 SQLite 事务里完成，避免恢复一半。
+   */
+  async replaceAll(files: StorageSnapshotFile[]): Promise<void> {
+    // 先把内容写入 R2，再整体替换持久化元数据；这样恢复后下载 URL 立即有效。
+    if (this.r2) {
+      const existing = this.persistence.allFiles(this.namespace);
+      for (const row of existing) {
+        await this.r2.bucket.delete(this.objectKey(row.id)).catch(() => undefined);
+      }
+      for (const file of files) {
+        await this.r2.bucket.put(
+          this.objectKey(file.id),
+          base64ToBytes(file.dataBase64),
+          { httpMetadata: { contentType: file.contentType ?? "application/octet-stream" } },
+        );
+      }
+    }
+    await this.persistence.replaceAll(files, this.namespace);
+  }
+
+  /** 文件总数，dashboard 概览用。 */
+  count(): number {
+    return this.persistence.countFiles(this.namespace);
+  }
+}
+
+function rowToMetadata(row: StorageRow): FileMetadata {
+  return {
+    _id: row.id,
+    _creationTime: Number(row.created_at),
+    ...(row.content_type ? { contentType: row.content_type } : {}),
+    sha256: row.sha256,
+    size: Number(row.size),
+  };
+}

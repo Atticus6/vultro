@@ -9,6 +9,7 @@ import {
   mutation,
   query,
 } from "../src/index.ts";
+import { Runtime } from "../src/runtime.ts";
 import { createTestRuntime } from "./helpers.ts";
 
 const schema = defineSchema({
@@ -400,6 +401,41 @@ describe("Runtime 函数执行", () => {
     expect((batch[0]!.result as any[])[0]).toMatchObject({ body: "batch" });
     expect(batch[1]).toMatchObject({ ok: false });
     expect((batch[1]!.error as Error).message).toContain("internal");
+    db.close();
+  });
+
+  test("执行日志持久化，重建 Runtime 后 usage 不归零", async () => {
+    const { runtime, db, sql } = setup();
+    await runtime.runPublicMutation("messages:send", {
+      body: "persisted",
+      channel: "general",
+    });
+    await runtime.runPublicQuery("messages:list", {});
+    await runtime.flushExecutionLogs();
+
+    const before = runtime.getAllExecutionLogs();
+    expect(before).toHaveLength(2);
+    expect(before.map((entry) => entry.path)).toEqual([
+      "messages:list",
+      "messages:send",
+    ]);
+
+    // 用同一个 SQLite 连接重建 Runtime，模拟 Durable Object 重启。
+    const restarted = new Runtime({ sql, schema, modules });
+    const after = restarted.getAllExecutionLogs();
+    expect(after).toHaveLength(2);
+    expect(after.map((entry) => entry.path)).toEqual(
+      before.map((entry) => entry.path),
+    );
+    expect(restarted.usageStats().totals.invocations).toBe(2);
+    expect(
+      after.find((entry) => entry.path === "messages:send")?.usageStats
+        .databaseWriteDocuments,
+    ).toBe(1);
+
+    restarted.clearExecutionLogs();
+    const cleared = new Runtime({ sql, schema, modules });
+    expect(cleared.getAllExecutionLogs()).toHaveLength(0);
     db.close();
   });
 

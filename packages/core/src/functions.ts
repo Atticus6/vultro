@@ -43,6 +43,8 @@ export interface AnyFunction {
   isMutation?: boolean;
   isAction?: boolean;
   isHttpAction?: boolean;
+  /** 与 Convex `PublicHttpAction` 对齐，便于直接传给 `httpRouter.route`。 */
+  isHttp?: boolean;
   isPublic?: boolean;
   isInternal?: boolean;
   /**
@@ -116,7 +118,10 @@ function defineFunction(
   if (kind === "query") callable.isQuery = true;
   if (kind === "mutation") callable.isMutation = true;
   if (kind === "action") callable.isAction = true;
-  if (kind === "httpAction") callable.isHttpAction = true;
+  if (kind === "httpAction") {
+    callable.isHttpAction = true;
+    callable.isHttp = true;
+  }
 
   // 允许外部工具（例如未来的 codegen）读取参数/返回值校验器。
   callable.exportArgs = () => JSON.stringify(argsValidator);
@@ -196,15 +201,30 @@ export function internalAction<Ctx = GenericCtx, Args = any, Result = any>(
 }
 
 /**
+ * HTTP action 的上下文。
+ *
+ * `convex/http.ts` 里的 handler 通过它调用 query / mutation / action、
+ * 读取身份或使用 storage / scheduler（action 语义，独立事务）。
+ */
+export interface HttpActionCtx extends GenericCtx {
+  runQuery: (reference: unknown, args?: Record<string, unknown>) => Promise<any>;
+  runMutation: (reference: unknown, args?: Record<string, unknown>) => Promise<any>;
+  runAction: (reference: unknown, args?: Record<string, unknown>) => Promise<any>;
+  auth: { getUserIdentity: () => Promise<unknown> };
+  storage: Record<string, (...args: any[]) => any>;
+  scheduler: Record<string, (...args: any[]) => any>;
+}
+
+/**
  * HTTP action 构建器。
  *
- * 保留了 Convex 的函数描述形状，但当前运行时还没有实现 `httpRouter`
- * 路由层；如果用户真的调用了 HTTP action，会得到一个明确的错误。
+ * 返回值带有 `isHttp: true`，可以直接传给官方 `httpRouter().route(...)`；
+ * Runtime 的 `lookupHttpAction` 会执行它。
  */
-export function httpAction(
-  handler: (ctx: unknown, request: Request) => Response | Promise<Response>,
-): AnyFunction {
+export function httpAction<Ctx extends GenericCtx = HttpActionCtx>(
+  handler: (ctx: Ctx, request: Request) => Response | Promise<Response>,
+): AnyFunction & { isHttp: true } {
   return defineFunction("httpAction", "public", {
     handler: handler as never,
-  });
+  }) as AnyFunction & { isHttp: true };
 }

@@ -7,16 +7,20 @@
     "typecheck": "cd apps/play && bunx cf workers types >/dev/null && cd ../.. && bun check",
     "test": "bun test",
     "codegen": "bun packages/cli/src/index.ts codegen apps/play",
-    "check:backend": "bun packages/cli/src/index.ts check apps/play"
+    "check:backend": "bun packages/cli/src/index.ts check apps/play",
+    "dev:dashboard": "bun --cwd apps/dashboard-embedded run dev",
+    "build:dashboard": "bun --cwd apps/dashboard-embedded run build"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "latest",
+    "pg-mem": "^3.0.14"
   },
   "peerDependencies": {
     "typescript": "^7"
   },
   "workspaces": [
     "packages/*",
-    "apps/play"
+    "apps/play",
+    "apps/dashboard-embedded"
   ]
 }

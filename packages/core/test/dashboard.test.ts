@@ -38,12 +38,16 @@ function request(
 
 const auth = { "x-vultro-admin-key": "secret" };
 
-describe("Local Dashboard", () => {
-  test("页面与 session 探针", async () => {
+describe("Embedded Dashboard API", () => {
+  test("只提供 API，不再返回本地页面", async () => {
     const { dashboard, db } = setup();
-    const page = await request(dashboard, "/_dashboard");
-    expect(page.status).toBe(200);
-    expect(await page.text()).toContain("Vultro Dashboard");
+
+    // `/_dashboard` 页面已经移除，唯一 UI 是 apps/dashboard-embedded。
+    for (const path of ["/_dashboard", "/_dashboard/data", "/_dashboard/api"]) {
+      const response = await request(dashboard, path);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ error: "Not found" });
+    }
 
     const session = await request(dashboard, "/_dashboard/api/session");
     expect(await session.json()).toMatchObject({
@@ -54,9 +58,94 @@ describe("Local Dashboard", () => {
     db.close();
   });
 
-  test("admin token 保护 API，页面本身仍可加载", async () => {
+  test("allowedOrigins 可以覆盖默认的前端来源", async () => {
+    const { dashboard, db } = setup({ allowedOrigins: ["https://dash.example.com"] });
+
+    const trusted = await request(dashboard, "/_dashboard/api/tables", {
+      method: "OPTIONS",
+      headers: { origin: "https://dash.example.com" },
+    });
+    expect(trusted.status).toBe(204);
+    expect(trusted.headers.get("access-control-allow-origin")).toBe("https://dash.example.com");
+
+    // 默认的本地 5174 不在自定义白名单里。
+    const untrusted = await request(dashboard, "/_dashboard/api/tables", {
+      method: "OPTIONS",
+      headers: { origin: "http://localhost:5174" },
+    });
+    expect(untrusted.status).toBe(403);
+    db.close();
+  });
+
+  test("cors: false 时不返回任何 CORS 头", async () => {
+    const { dashboard, db } = setup({ cors: false });
+    const read = await request(dashboard, "/_dashboard/api/tables", {
+      headers: { origin: "http://localhost:5174" },
+    });
+    expect(read.status).toBe(200);
+    expect(read.headers.get("access-control-allow-origin")).toBeNull();
+
+    const preflight = await request(dashboard, "/_dashboard/api/tables", {
+      method: "OPTIONS",
+      headers: { origin: "http://localhost:5174" },
+    });
+    expect(preflight.status).toBe(403);
+    db.close();
+  });
+
+  test("跨域预检只放行受信任的前端来源", async () => {
+    const { dashboard, db } = setup();
+
+    const trusted = await request(dashboard, "/_dashboard/api/tables", {
+      method: "OPTIONS",
+      headers: { origin: "http://localhost:5174" },
+    });
+    expect(trusted.status).toBe(204);
+    expect(trusted.headers.get("access-control-allow-origin")).toBe("http://localhost:5174");
+    expect(trusted.headers.get("access-control-allow-headers")).toContain("x-vultro-admin-key");
+
+    const untrusted = await request(dashboard, "/_dashboard/api/tables", {
+      method: "OPTIONS",
+      headers: { origin: "https://evil.example.com" },
+    });
+    expect(untrusted.status).toBe(403);
+
+    const read = await request(dashboard, "/_dashboard/api/tables", {
+      headers: { origin: "http://localhost:5174" },
+    });
+    expect(read.headers.get("access-control-allow-origin")).toBe("http://localhost:5174");
+    db.close();
+  });
+
+  test("配置 adminToken 后允许任意嵌入来源（token 是权限边界）", async () => {
     const { dashboard, db } = setup({ adminToken: "secret" });
-    expect((await request(dashboard, "/_dashboard")).status).toBe(200);
+    const preflight = await request(dashboard, "/_dashboard/api/tables", {
+      method: "OPTIONS",
+      headers: { origin: "https://host.example.com" },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(
+      "https://host.example.com",
+    );
+
+    const unauthorized = await request(dashboard, "/_dashboard/api/tables", {
+      headers: { origin: "https://host.example.com" },
+    });
+    expect(unauthorized.status).toBe(401);
+    expect(unauthorized.headers.get("access-control-allow-origin")).toBe(
+      "https://host.example.com",
+    );
+
+    const authorized = await request(dashboard, "/_dashboard/api/tables", {
+      headers: { origin: "https://host.example.com", ...auth },
+    });
+    expect(authorized.status).toBe(200);
+    db.close();
+  });
+
+  test("admin token 保护 API", async () => {
+    const { dashboard, db } = setup({ adminToken: "secret" });
+    expect((await request(dashboard, "/_dashboard")).status).toBe(404);
     expect((await request(dashboard, "/_dashboard/api/tables")).status).toBe(401);
 
     const authorized = await request(dashboard, "/_dashboard/api/tables", {

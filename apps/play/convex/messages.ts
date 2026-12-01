@@ -27,3 +27,22 @@ export const list = query({
     return ctx.db.query("messages").order("desc").take(50);
   },
 });
+
+/**
+ * 全文搜索消息。
+ *
+ * 使用 schema 中声明的 `search_body` 搜索索引；`author` 命中
+ * filterFields 时可以做等值过滤。搜索结果按相关度返回。
+ */
+export const search = query({
+  args: { term: v.string(), author: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const builder = ctx.db
+      .query("messages")
+      .withSearchIndex("search_body", (q) => {
+        const searched = q.search("body", args.term);
+        return args.author ? searched.eq("author", args.author) : searched;
+      });
+    return builder.take(50);
+  },
+});

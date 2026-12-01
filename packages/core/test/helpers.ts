@@ -1,6 +1,15 @@
 import { Database } from "bun:sqlite";
+import type { TokenVerifier } from "../src/auth.ts";
+import { createRuntimeGraph } from "../src/components.ts";
+import type { ComponentDefinitionInput } from "../src/components.ts";
 import { Runtime } from "../src/runtime.ts";
 import { createSqlExecutorFromQueryable } from "../src/sql.ts";
+import type { R2StorageOptions } from "../src/storage.ts";
+import type {
+  CloudAccountConfig,
+  CloudflareDomainConfig,
+} from "../src/project.ts";
+import type { VectorizeIndexLike } from "../src/vector.ts";
 
 /**
  * 测试辅助：用内存 SQLite 模拟 Durable Object 的 SQLite 存储。
@@ -10,16 +19,28 @@ import { createSqlExecutorFromQueryable } from "../src/sql.ts";
 export function createTestRuntime(options: {
   schema: unknown;
   modules: Record<string, unknown>;
+  verifyToken?: TokenVerifier;
+  components?: Record<string, ComponentDefinitionInput>;
+  r2?: R2StorageOptions;
+  cloudflare?: CloudflareDomainConfig;
+  cloudAccount?: CloudAccountConfig;
+  vectorize?: { index: VectorizeIndexLike; namespace?: string };
 }) {
   const db = new Database(":memory:");
   const sql = createSqlExecutorFromQueryable({
     query: (text: string) => db.query(text),
     run: (text: string, ...params) => db.run(text, ...(params as never[])),
   });
-  const runtime = new Runtime({
+  const runtime = createRuntimeGraph({
     sql,
     schema: options.schema,
     modules: options.modules,
+    components: options.components,
+    verifyToken: options.verifyToken,
+    r2: options.r2,
+    cloudflare: options.cloudflare,
+    cloudAccount: options.cloudAccount,
+    vectorize: options.vectorize,
   });
   return { db, sql, runtime };
 }

@@ -7,13 +7,17 @@
 /* vultro-codegen: inference-api */
 
 import type { ApiFromModules, FilterApi, FunctionReference } from "convex/server";
+import type * as demo from "../demo.js";
+import type * as documents from "../documents.js";
 import type * as e2e from "../e2e.js";
 import type * as messages from "../messages.js";
 import type * as todos from "../todos.js";
 
 declare const fullApi: ApiFromModules<{
+  "demo": Pick<typeof demo, "logDemo" | "readText" | "saveText" | "scheduleTodo">;
+  "documents": Pick<typeof documents, "add" | "clear" | "search">;
   "e2e": Pick<typeof e2e, "clear" | "clearTodos" | "explode" | "secret" | "seed" | "sendFromAction">;
-  "messages": Pick<typeof messages, "list" | "send">;
+  "messages": Pick<typeof messages, "list" | "search" | "send">;
   "todos": Pick<typeof todos, "add" | "clearCompleted" | "list" | "remove" | "toggle" | "updateText">;
 }>;
 

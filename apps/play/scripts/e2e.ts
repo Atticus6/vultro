@@ -247,6 +247,50 @@ async function main() {
   assert(todos.length === 0, "remove 后 todo 列表应为空");
   console.log("  add / list / toggle / updateText / clearCompleted / remove 全部通过");
 
+  step("全文搜索（withSearchIndex）");
+  const searched = (await http.query(api.messages.search, {
+    term: "hello",
+  })) as Array<{ body: string }>;
+  assert(searched.length > 0, "搜索 hello 应返回消息");
+  assert(
+    searched.every((message) => message.body.toLowerCase().includes("hello")),
+    "搜索结果应包含搜索词",
+  );
+  const noMatch = (await http.query(api.messages.search, {
+    term: "does-not-exist",
+  })) as Array<{ body: string }>;
+  assert(noMatch.length === 0, "不存在的词应返回空结果");
+  console.log(`  搜索 hello 返回 ${searched.length} 条`);
+
+  step("向量搜索（ctx.vectorSearch）");
+  const embedding = (axis: number): number[] =>
+    Array.from({ length: 32 }, (_, index) => (index === axis ? 1 : 0));
+  await http.mutation(api.documents.clear, {});
+  await http.mutation(api.documents.add, {
+    text: "e2e x axis",
+    channel: "general",
+    embedding: embedding(0),
+  });
+  await http.mutation(api.documents.add, {
+    text: "e2e y axis",
+    channel: "news",
+    embedding: embedding(1),
+  });
+  const vectorResults = (await http.action(api.documents.search, {
+    vector: embedding(0),
+    limit: 1,
+  })) as Array<{ _id: string; _score: number }>;
+  assert(vectorResults.length === 1, "向量搜索应返回 1 条");
+  assert(vectorResults[0]!._score > 0.99, "最相似向量分数应接近 1");
+  const vectorFiltered = (await http.action(api.documents.search, {
+    vector: embedding(0),
+    limit: 10,
+    channel: "news",
+  })) as Array<{ _id: string; _score: number }>;
+  assert(vectorFiltered.length === 1, "channel 过滤后应只剩 1 条");
+  assert(vectorFiltered[0]!._score < 0.01, "y 轴向量与 x 轴查询不相似");
+  console.log(`  向量搜索返回 ${vectorResults.length} 条，filter 生效`);
+
   step("最终一致性检查");
   const finalList = (await http.query(api.messages.list, {})) as Array<{ body: string }>;
   const bodies = new Set(finalList.map((message) => message.body));

@@ -27,6 +27,8 @@ export interface RegisteredFunction {
   exportName: string;
   kind: FunctionKind;
   isPublic: boolean;
+  /** `_system/*` 系统 UDF：只有受信任的 dashboard 请求可以调用。 */
+  isSystem: boolean;
   argsValidator?: AnyValidator;
   returnsValidator?: AnyValidator;
   handler: (ctx: never, args: never) => unknown;
@@ -143,17 +145,28 @@ export class FunctionRegistry {
   ): void {
     // Convex 的默认导出函数路径不带 `:default` 后缀。
     const path = exportName === "default" ? moduleName : `${moduleName}:${exportName}`;
-    this.functions.set(path, {
+    const registered: RegisteredFunction = {
       path,
       module: moduleName,
       exportName,
       kind,
       isPublic: definition.isPublic !== false && definition.isInternal !== true,
+      isSystem: moduleName.startsWith("_system/"),
       argsValidator: definition.argsValidator,
       returnsValidator: definition.returnsValidator,
       handler: definition.handler as RegisteredFunction["handler"],
       definition,
-    });
+    };
+    this.functions.set(path, registered);
+    // 官方 dashboard 通过生成的 udfs 引用 default export 时使用
+    // `module:default` 形式的路径；为用户模块保留 `module` 的简写，
+    // 同时给系统模块注册 `:default` 别名。
+    if (moduleName.startsWith("_system/") && exportName === "default") {
+      this.functions.set(`${moduleName}:default`, {
+        ...registered,
+        path: `${moduleName}:default`,
+      });
+    }
   }
 
   get(path: string): RegisteredFunction | undefined {

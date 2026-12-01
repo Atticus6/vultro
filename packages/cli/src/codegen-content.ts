@@ -1,5 +1,6 @@
+import { join, relative, sep } from "node:path";
 import type { SchemaInfo, TableInfo } from "@vultro/core";
-import type { ConvexModule, ConvexProject } from "./project.ts";
+import type { ConvexModule, ConvexProject, ProjectComponent } from "./project.ts";
 
 /**
  * 生成 `convex/_generated/` 下的文件内容。
@@ -153,6 +154,92 @@ function moduleImports(modules: ConvexModule[]): ModuleImport[] {
     used.add(variable);
     return { module, variable };
   });
+}
+
+/**
+ * 生成 components.ts：把 `convex.config.ts` 中 mount 的组件转成运行时注册。
+ *
+ * 运行时不需要 Convex 的构建期 metadata；这里直接 import 组件的 schema 和
+ * 函数模块，导出 `createRuntime({ components })` 需要的对象。
+ */
+export function renderComponentsTs(
+  components: ProjectComponent[],
+  convexDir: string,
+): string {
+  if (components.length === 0) {
+    return `${GENERATED_HEADER}
+/* vultro-codegen: components */
+
+export const components = {};
+`;
+  }
+
+  const generatedDir = join(convexDir, "_generated");
+  const imports: string[] = [];
+  let importIndex = 0;
+  const importPath = (filePath: string): string => {
+    let relativePath = relative(generatedDir, filePath).split(sep).join("/");
+    relativePath = relativePath.replace(/\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/, "");
+    return relativePath.startsWith(".") ? relativePath : `./${relativePath}`;
+  };
+
+  /**
+   * 递归渲染一个组件条目。
+   *
+   * `depth` 控制缩进，`importIndex` 保证每个 schema / 模块的 import 变量名
+   * 唯一；嵌套组件通过 `components: { ... }` 继续递归。
+   */
+  const renderEntry = (component: ProjectComponent, depth: number): string => {
+    const pad = "  ".repeat(depth);
+    const schemaVar = `__component_${importIndex}_schema`;
+    importIndex += 1;
+    if (component.schemaPath) {
+      imports.push(
+        `import * as ${schemaVar} from ${JSON.stringify(importPath(component.schemaPath))};`,
+      );
+    } else {
+      imports.push(`const ${schemaVar}: undefined = undefined;`);
+    }
+
+    const moduleVars: string[] = [];
+    for (const module of component.modules) {
+      const moduleVar = `__component_${importIndex}_module_${moduleVars.length}`;
+      imports.push(
+        `import * as ${moduleVar} from ${JSON.stringify(importPath(module.filePath))};`,
+      );
+      moduleVars.push(`${JSON.stringify(module.name)}: ${moduleVar}`);
+    }
+
+    const schemaExpression = component.schemaPath
+      ? `${schemaVar}.${component.schemaExportName ?? "default"}`
+      : "undefined";
+    const lines = [
+      `${pad}${JSON.stringify(component.name)}: {`,
+      `${pad}  schema: ${schemaExpression},`,
+      `${pad}  modules: { ${moduleVars.join(", ")} },`,
+    ];
+    if (component.children.length > 0) {
+      lines.push(`${pad}  components: {`);
+      for (const child of component.children) {
+        lines.push(renderEntry(child, depth + 2));
+      }
+      lines.push(`${pad}  },`);
+    }
+    lines.push(`${pad}},`);
+    return lines.join("\n");
+  };
+
+  const entries = components.map((component) => renderEntry(component, 1));
+
+  return `${GENERATED_HEADER}
+/* vultro-codegen: components */
+
+${imports.join("\n")}
+
+export const components = {
+${entries.join("\n")}
+};
+`;
 }
 
 /**
@@ -570,7 +657,10 @@ function propertyKey(key: string): string {
 
 /** 生成全部五个文件。 */
 export function renderGeneratedFiles(
-  project: Pick<ConvexProject, "schema" | "modules" | "schemaExportName">,
+  project: Pick<
+    ConvexProject,
+    "schema" | "modules" | "schemaExportName" | "components" | "convexDir"
+  >,
   options: { staticApi: boolean; staticDataModel: boolean },
 ): GeneratedFile[] {
   return [
@@ -588,6 +678,10 @@ export function renderGeneratedFiles(
         options.staticDataModel,
         project.schemaExportName ?? "default",
       ),
+    },
+    {
+      fileName: "components.ts",
+      content: renderComponentsTs(project.components, project.convexDir),
     },
   ];
 }

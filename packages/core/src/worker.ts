@@ -1,4 +1,17 @@
 import type { DurableObjectNamespaceLike, RuntimeEnv } from "./platform.ts";
+import {
+  DEFAULT_SYNC_SHARDS,
+  resolveSyncRegions,
+  resolveSyncRouting,
+  resolveSyncShardCount,
+  resolveSyncShardMapFromEnv,
+  selectSyncShard,
+  selectSyncShardFromMap,
+  syncShardName,
+  syncShardRegion,
+  type SyncRegionHint,
+  type SyncRoutingConfig,
+} from "./sync-topology.ts";
 
 /**
  * ============================================================================
@@ -6,9 +19,10 @@ import type { DurableObjectNamespaceLike, RuntimeEnv } from "./platform.ts";
  * ============================================================================
  *
  * 路由规则：
- * - `WS /api/<clientVersion>/sync` -> VultroSyncDO（官方 Convex 客户端的固定路径）
+ * - `WS /api/<clientVersion>/sync` -> VultroSyncDO（按 `?shard=` 或客户端哈希选 shard）
  * - `POST /api/query|mutation|action|function` -> VultroDO
- * - `GET /_dashboard` + `/_dashboard/api/*` -> VultroDO 的本地控制台
+ * - `/_dashboard/api/*` -> VultroDO 的 embedded dashboard API
+ *   （页面本身是独立的 apps/dashboard-embedded 前端）
  * - `GET /health` -> VultroDO（诊断用）
  * - `GET /` -> 静态资源缺失时的兜底页（正常由 Cloudflare Assets 服务 React）
  *
@@ -18,10 +32,17 @@ import type { DurableObjectNamespaceLike, RuntimeEnv } from "./platform.ts";
  * - Worker 本身不持有数据库，所有状态都在 Durable Object 中，
  *   因此 Worker 可以水平扩展，事务仍然由单个 VultroDO 串行化。
  */
-export function createRuntimeWorker() {
+export function createRuntimeWorker(
+  defaultShards = DEFAULT_SYNC_SHARDS,
+  defaultRegions: readonly SyncRegionHint[] = [],
+  defaultRouting: SyncRoutingConfig = {},
+) {
   return {
     async fetch(request: Request, env: RuntimeEnv, _ctx?: unknown): Promise<Response> {
       const url = new URL(request.url);
+      const shardCount = resolveSyncShardCount(env.VULTRO_SYNC_SHARDS, defaultShards);
+      const regions = resolveSyncRegions(env.VULTRO_SYNC_REGIONS, defaultRegions);
+      const routing = resolveSyncRouting(env, defaultRouting);
 
       // WebSocket 同步：Convex 客户端固定连接 /api/<version>/sync。
       if (url.pathname === "/sync" || url.pathname.endsWith("/sync")) {
@@ -29,7 +50,45 @@ export function createRuntimeWorker() {
         if (!namespace) {
           return jsonError("VULTRO_SYNC_DO binding is missing", 500);
         }
-        return namespace.get(namespace.idFromName("global")).fetch(request);
+        const target = await resolveSyncTarget(
+          request,
+          env,
+          shardCount,
+          regions,
+          routing,
+        );
+        const headers = new Headers(request.headers);
+        headers.set("x-vultro-sync-shard", String(target.shard));
+        if (target.region) headers.set("x-vultro-sync-region", target.region);
+        const routed = new Request(request, { headers });
+        return namespace
+          .get(namespace.idFromName(target.name), {
+            ...(target.region ? { locationHint: target.region } : {}),
+          })
+          .fetch(routed);
+      }
+
+      // 直接探活指定 shard；VultroDO 的 dashboard 也会 fan-out 到所有 shard。
+      if (url.pathname === "/_sync/health") {
+        const namespace = env.VULTRO_SYNC_DO as DurableObjectNamespaceLike | undefined;
+        if (!namespace) {
+          return jsonError("VULTRO_SYNC_DO binding is missing", 500);
+        }
+        const target = await resolveSyncTarget(
+          request,
+          env,
+          shardCount,
+          regions,
+          routing,
+        );
+        const headers = new Headers(request.headers);
+        headers.set("x-vultro-sync-shard", String(target.shard));
+        if (target.region) headers.set("x-vultro-sync-region", target.region);
+        return namespace
+          .get(namespace.idFromName(target.name), {
+            ...(target.region ? { locationHint: target.region } : {}),
+          })
+          .fetch(new Request("https://sync.internal/health", { headers }));
       }
 
       // 公开 HTTP API、本地 dashboard 与诊断路由交给事务 DO。
@@ -38,6 +97,10 @@ export function createRuntimeWorker() {
         url.pathname.startsWith("/api/") ||
         url.pathname === "/_dashboard" ||
         url.pathname.startsWith("/_dashboard/") ||
+        url.pathname.startsWith("/_storage/") ||
+        url.pathname.startsWith("/_http/") ||
+        url.pathname === "/_http" ||
+        isSettingsApiPath(url.pathname) ||
         url.pathname === "/health"
       ) {
         const namespace = env.VULTRO_DO as DurableObjectNamespaceLike | undefined;
@@ -60,6 +123,50 @@ export function createRuntimeWorker() {
       return new Response("Not found", { status: 404 });
     },
   };
+}
+
+/** 解析 global-auto map 或静态拓扑，返回最终路由目标。 */
+async function resolveSyncTarget(
+  request: Request,
+  env: RuntimeEnv,
+  shardCount: number,
+  regions: readonly SyncRegionHint[],
+  routing: SyncRoutingConfig,
+): Promise<{ shard: number; name: string; region?: SyncRegionHint }> {
+  const map = await resolveSyncShardMapFromEnv(env as Record<string, unknown>);
+  if (map) {
+    const entry = selectSyncShardFromMap(request, map, routing);
+    return {
+      shard: entry.shard,
+      name: entry.name,
+      ...(entry.region ? { region: entry.region } : {}),
+    };
+  }
+  const shard = selectSyncShard(request, shardCount, regions, routing);
+  const region = syncShardRegion(regions, shard);
+  return {
+    shard,
+    name: syncShardName(shard),
+    ...(region ? { region } : {}),
+  };
+}
+
+/** 与 http.ts 保持一致：官方 dashboard 根路径 API 转发给 VultroDO。 */
+function isSettingsApiPath(pathname: string): boolean {
+  const path = pathname.replace(/^\/api\/v1(?=\/|$)/, "");
+  return (
+    path === "/pause_deployment" ||
+    path === "/unpause_deployment" ||
+    path === "/list_usage_limits" ||
+    path === "/get_current_usage" ||
+    path === "/create_usage_limit" ||
+    path.startsWith("/update_usage_limit/") ||
+    path.startsWith("/delete_usage_limit/") ||
+    path === "/create_log_stream" ||
+    path.startsWith("/update_log_stream/") ||
+    path.startsWith("/delete_log_stream/") ||
+    path.startsWith("/data/")
+  );
 }
 
 function jsonError(message: string, status: number): Response {

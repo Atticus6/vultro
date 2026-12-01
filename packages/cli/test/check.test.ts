@@ -216,3 +216,133 @@ export const count = query({ args: {}, handler: async () => 0 });
     expect(readFileSync(apiPath, "utf8")).toContain("ApiFromModules");
   });
 });
+
+describe("vultro check: search index", () => {
+  test("校验 searchField / filterFields 并计入索引数", async () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+    writeProjectFile(
+      rootDir,
+      "convex/schema.ts",
+      `import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export default defineSchema({
+  messages: defineTable({
+    body: v.string(),
+    author: v.optional(v.string()),
+  })
+    .index("by_body", ["body"])
+    .searchIndex("search_body", {
+      searchField: "body",
+      filterFields: ["author"],
+    }),
+  todos: defineTable({
+    text: v.string(),
+    completed: v.boolean(),
+    createdAt: v.number(),
+  }).index("by_createdAt", ["createdAt"]),
+});
+`,
+    );
+    await generateStandard(rootDir);
+    const report = await collectCheckReport(testOptions(rootDir));
+    expect(report.ok).toBe(true);
+    expect(report.checks.find((check) => check.id === "schema")?.detail).toContain(
+      "2 张表，7 个索引",
+    );
+  });
+
+  test("不存在的 filterFields 会让 schema 检查失败", async () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+    writeProjectFile(
+      rootDir,
+      "convex/schema.ts",
+      `import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export default defineSchema({
+  messages: defineTable({
+    body: v.string(),
+  }).searchIndex("search_body", {
+    searchField: "body",
+    filterFields: ["missing"],
+  }),
+  todos: defineTable({
+    text: v.string(),
+  }),
+});
+`,
+    );
+    await generateStandard(rootDir);
+    const report = await collectCheckReport(testOptions(rootDir));
+    const schemaCheck = report.checks.find((check) => check.id === "schema");
+    expect(report.ok).toBe(false);
+    expect(schemaCheck?.status).toBe("fail");
+    expect(schemaCheck?.diagnostics?.join("\n")).toContain(
+      '过滤字段 "missing" 不存在',
+    );
+  });
+});
+
+describe("vultro check: vector index", () => {
+  test("校验 vectorField / dimensions / filterFields", async () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+    writeProjectFile(
+      rootDir,
+      "convex/schema.ts",
+      `import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export default defineSchema({
+  messages: defineTable({
+    body: v.string(),
+    embedding: v.array(v.number()),
+  }).vectorIndex("by_embedding", {
+    vectorField: "embedding",
+    dimensions: 3,
+  }),
+  todos: defineTable({ text: v.string() }),
+});
+`,
+    );
+    await generateStandard(rootDir);
+    const report = await collectCheckReport(testOptions(rootDir));
+    expect(report.ok).toBe(true);
+    expect(report.checks.find((check) => check.id === "schema")?.detail).toContain(
+      "2 张表，5 个索引",
+    );
+  });
+
+  test("不存在的 vectorField 会让 schema 检查失败", async () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+    writeProjectFile(
+      rootDir,
+      "convex/schema.ts",
+      `import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export default defineSchema({
+  messages: defineTable({
+    body: v.string(),
+  }).vectorIndex("by_embedding", {
+    vectorField: "missing",
+    dimensions: 3,
+  }),
+  todos: defineTable({ text: v.string() }),
+});
+`,
+    );
+    await generateStandard(rootDir);
+    const report = await collectCheckReport(testOptions(rootDir));
+    const schemaCheck = report.checks.find((check) => check.id === "schema");
+    expect(report.ok).toBe(false);
+    expect(schemaCheck?.status).toBe("fail");
+    expect(schemaCheck?.diagnostics?.join("\n")).toContain(
+      '引用了不存在的字段 "missing"',
+    );
+  });
+});

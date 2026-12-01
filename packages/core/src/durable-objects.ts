@@ -1,3 +1,4 @@
+import { createJwksVerifier, type TokenVerifier } from "./auth.ts";
 import { DashboardService, type DashboardOptions } from "./dashboard.ts";
 import { createHttpApi, type HttpApi } from "./http.ts";
 import { createRuntimeWorker } from "./worker.ts";
@@ -8,6 +9,11 @@ import type {
 } from "./platform.ts";
 import type { RuntimeOptions } from "./runtime.ts";
 import { Runtime } from "./runtime.ts";
+import { HttpVectorizeIndex, type VectorizeIndexLike } from "./vector.ts";
+import { createRuntimeGraph, type ComponentDefinitionInput } from "./components.ts";
+import { ShardedAsyncDocumentStore } from "./d1-sharded.ts";
+import type { HyperdriveClientLike } from "./hyperdrive.ts";
+import type { MysqlClientLike } from "./mysql.ts";
 import { createDurableObjectSqlExecutor } from "./sql.ts";
 import {
   decodeU64,
@@ -23,6 +29,23 @@ import {
   type TransitionMessage,
 } from "./sync-protocol.ts";
 import { serializeError } from "./values.ts";
+import {
+  resolveSyncRegions,
+  resolveSyncShardCount,
+  resolveSyncShardMapFromEnv,
+  syncShardName,
+  syncShardNames,
+  syncShardRegion,
+  type SyncRegionHint,
+} from "./sync-topology.ts";
+import type { R2BucketLike, R2StorageOptions } from "./storage.ts";
+import {
+  D1CachedDocumentStore,
+  D1DeploymentStore,
+  type D1DatabaseLike,
+  type D1DeploymentSummary,
+} from "./d1.ts";
+import type { DocumentStore } from "./database.ts";
 
 /**
  * ============================================================================
@@ -51,6 +74,8 @@ import { serializeError } from "./values.ts";
  */
 
 /** 一个 WebSocket 连接对应的内存状态。 */
+type AuthErrorServerMessage = Extract<ServerMessage, { type: "AuthError" }>;
+
 interface SyncConnection {
   id: string;
   ws: any;
@@ -59,8 +84,17 @@ interface SyncConnection {
   sessionId?: string;
   /** 该连接当前已知的同步版本。 */
   version: SyncVersion;
+  /** 通过 JWT 验签得到的身份；匿名连接为 undefined。 */
+  identity?: unknown;
+  /** 是否允许调用 `_system/*`（Admin 连接 + localhost / 正确 token）。 */
+  allowSystem: boolean;
+  /** 连接是否来自 localhost（用于本地 dashboard 的 Admin 授权）。 */
+  local?: boolean;
   /** 该连接订阅的 query：queryId -> 描述。 */
-  queries: Map<number, { queryId: number; path: string; args: unknown[] }>;
+  queries: Map<
+    number,
+    { queryId: number; path: string; args: unknown[]; componentPath?: string }
+  >;
   /** 客户端消息串行队列，防止并发修改同一个连接状态。 */
   messageQueue: Promise<void>;
   /** 发送队列，保证 Transition / Response 的发送顺序。 */
@@ -73,9 +107,82 @@ interface VultroDOOptions {
   modules: Record<string, unknown>;
   /** Dashboard 配置；默认启用、无 token、非只读。 */
   dashboard?: DashboardOptions;
+  /**
+   * deployment 的公开地址，用于存储 URL / 上传 URL。
+   * 未配置时读取 `VULTRO_DEPLOYMENT_URL`，再退化为相对路径。
+   */
+  deploymentUrl?: string;
+  /** 挂载的 Convex components（显式传入 schema + modules）。 */
+  components?: Record<string, ComponentDefinitionInput>;
+  /** R2 文件内容后端；未配置时读取 `VULTRO_R2` 绑定。 */
+  r2?: R2StorageOptions;
+  /** D1 deployment 持久化；未配置时读取 `VULTRO_D1` 绑定。 */
+  d1?: { database: D1DatabaseLike; key?: string };
+  /** sharded docstore 的 D1 数据库列表；也可通过 VULTRO_D1_SHARD_COUNT 推导。 */
+  d1Shards?: D1DatabaseLike[];
+  /** sharded docstore 的 shard 数量；绑定名为 VULTRO_D1_0..N-1。 */
+  d1ShardCount?: number;
+  /** Hyperdrive / Postgres 文档存储；client 或按 env 懒创建。 */
+  hyperdrive?: {
+    client?: HyperdriveClientLike;
+    createClient?: (env: RuntimeEnv) => HyperdriveClientLike;
+  };
+  /** Hyperdrive / MySQL 文档存储。 */
+  mysql?: {
+    client?: MysqlClientLike;
+    createClient?: (env: RuntimeEnv) => MysqlClientLike;
+  };
+  /**
+   * 文档存储后端：`sqlite`（默认）或 `d1`。
+   *
+   * `d1` 模式把文档直接保存在 D1（内存读缓存 + 异步批量写），不再写穿
+   * deployment 快照；scheduler / storage 仍使用 DO SQLite。
+   */
+  docstore?: "sqlite" | "d1" | "sharded" | "hyperdrive" | "mysql";
+  /** SyncDO 分片 / 区域亲和配置。 */
+  sync?: {
+    shards?: number;
+    regions?: SyncRegionHint[];
+    /** `single` / `global-auto`；global-auto 需要 Coordinator + shard-map KV。 */
+    topology?: "single" | "global-auto";
+    shardsPerRegion?: number;
+    targetConnectionsPerShard?: number;
+    countryMap?: Record<string, string>;
+    regionMap?: Record<string, string>;
+    defaultRegion?: string;
+    useColoAsRegion?: boolean;
+  };
+  /** 外部 Cloudflare Vectorize；未配置时读取 VULTRO_VECTORIZE 绑定。 */
+  vectorize?: {
+    index: VectorizeIndexLike;
+    namespace?: string;
+  };
+  /** 自定义域名验证 / 绑定的 Cloudflare 配置；默认读取 VULTRO_CLOUDFLARE_*。 */
+  cloudflare?: {
+    apiToken?: string;
+    accountId?: string;
+    zoneId?: string;
+    workerName?: string;
+    databaseId?: string;
+    aiGatewayId?: string;
+    apiBase?: string;
+  };
+  /** 云团队 / 账单端点；默认读取 VULTRO_CLOUD_*。 */
+  cloudAccount?: {
+    teamName?: string;
+    projectName?: string;
+    billingUrl?: string;
+    apiToken?: string;
+  };
+  /** JWT 校验配置；未配置时 ctx.auth.getUserIdentity() 返回 null。 */
+  auth?: {
+    jwksUri?: string;
+    domain?: string;
+    issuer?: string;
+    audience?: string | string[];
+  };
 }
 
-const SYNC_INSTANCE_NAME = "global";
 const TRANSACTOR_INSTANCE_NAME = "global";
 
 /**
@@ -101,10 +208,38 @@ export function createRuntime(options: VultroDOOptions) {
     private readonly http: HttpApi;
     private readonly state: DurableObjectStateLike;
     private readonly env: RuntimeEnv;
+    private readonly d1?: D1DeploymentStore;
+    private readonly d1Direct?: D1CachedDocumentStore | ShardedAsyncDocumentStore;
+    private readonly d1Mode: "none" | "snapshot" | "document";
+    private readonly hyperdriveMode: boolean;
+    /** 当前 deployment 的 SyncDO shard 数量。 */
+    private readonly syncShardCount: number;
+    /** shard 索引对应的 Cloudflare locationHint。 */
+    private readonly syncRegions: SyncRegionHint[];
+    /** 最近一次 fan-out 的 shard 状态；dashboard 展示用。 */
+    private syncShardStatus: Array<{
+      shard: number;
+      name: string;
+      ok: boolean;
+      latestVersion?: number;
+      connections?: number;
+      error?: string;
+    }> = [];
+    /** D1 初始化 / 冷启动恢复完成的 Promise；fetch 前必须等待。 */
+    private readonly ready: Promise<void>;
+    private persistQueue: Promise<void> = Promise.resolve();
+    private d1Summary: D1DeploymentSummary | null = null;
 
     constructor(state: DurableObjectStateLike, env: RuntimeEnv) {
       this.state = state;
       this.env = env;
+      this.syncShardCount = resolveSyncShardCount(
+        options.sync?.shards ?? env.VULTRO_SYNC_SHARDS,
+      );
+      this.syncRegions = resolveSyncRegions(
+        env.VULTRO_SYNC_REGIONS,
+        options.sync?.regions ?? [],
+      );
 
       if (!state.storage.sql) {
         throw new Error(
@@ -120,16 +255,279 @@ export function createRuntime(options: VultroDOOptions) {
 
       const sql = createDurableObjectSqlExecutor(state.storage.sql, transactionSync);
 
-      this.runtime = new Runtime({
+      const deploymentUrl =
+        options.deploymentUrl ??
+        (typeof env.VULTRO_DEPLOYMENT_URL === "string" && env.VULTRO_DEPLOYMENT_URL.trim()
+          ? env.VULTRO_DEPLOYMENT_URL
+          : undefined);
+
+      // R2 绑定是可选的：没有配置时文件仍然存 DO SQLite，保持本地开发零配置。
+      const r2 =
+        options.r2 ??
+        (env.VULTRO_R2 && typeof env.VULTRO_R2 === "object"
+          ? {
+              bucket: env.VULTRO_R2 as R2BucketLike,
+              prefix:
+                typeof env.VULTRO_R2_PREFIX === "string"
+                  ? env.VULTRO_R2_PREFIX
+                  : undefined,
+            }
+          : undefined);
+
+      const authConfig =
+        options.auth ??
+        (typeof env.VULTRO_AUTH_JWKS_URI === "string" && env.VULTRO_AUTH_JWKS_URI.trim() !== "" ||
+          typeof env.VULTRO_AUTH_DOMAIN === "string" && env.VULTRO_AUTH_DOMAIN.trim() !== ""
+          ? {
+              jwksUri:
+                typeof env.VULTRO_AUTH_JWKS_URI === "string" &&
+                env.VULTRO_AUTH_JWKS_URI.trim() !== ""
+                  ? env.VULTRO_AUTH_JWKS_URI
+                  : undefined,
+              domain:
+                typeof env.VULTRO_AUTH_DOMAIN === "string" &&
+                env.VULTRO_AUTH_DOMAIN.trim() !== ""
+                  ? env.VULTRO_AUTH_DOMAIN
+                  : undefined,
+              issuer:
+                typeof env.VULTRO_AUTH_ISSUER === "string"
+                  ? env.VULTRO_AUTH_ISSUER
+                  : undefined,
+              audience: typeof env.VULTRO_AUTH_AUDIENCE === "string" ? env.VULTRO_AUTH_AUDIENCE : undefined,
+            }
+          : undefined);
+      const verifyToken: TokenVerifier | undefined = authConfig
+        ? createJwksVerifier(authConfig)
+        : undefined;
+
+      const d1Config =
+        options.d1 ??
+        (env.VULTRO_D1 && typeof env.VULTRO_D1 === "object"
+          ? {
+              database: env.VULTRO_D1 as D1DatabaseLike,
+              key:
+                typeof env.VULTRO_D1_KEY === "string" ? env.VULTRO_D1_KEY : undefined,
+            }
+          : undefined);
+      const docstoreMode =
+        options.docstore ??
+        (typeof env.VULTRO_DOCSTORE === "string" ? env.VULTRO_DOCSTORE : undefined);
+      const d1ShardCount =
+        options.d1ShardCount ??
+        (typeof env.VULTRO_D1_SHARD_COUNT === "string"
+          ? Number(env.VULTRO_D1_SHARD_COUNT)
+          : 0);
+      const d1Shards =
+        options.d1Shards ??
+        Array.from({ length: Math.max(0, d1ShardCount) }, (_, index) => {
+          const binding = env[`VULTRO_D1_${index}`];
+          return binding && typeof binding === "object"
+            ? (binding as D1DatabaseLike)
+            : undefined;
+        }).filter((database): database is D1DatabaseLike => Boolean(database));
+      const shardedD1 = docstoreMode === "sharded" && d1Shards.length > 0;
+      const hyperdriveClient =
+        options.hyperdrive?.client ?? options.hyperdrive?.createClient?.(env);
+      const mysqlClient =
+        options.mysql?.client ?? options.mysql?.createClient?.(env);
+      const directD1 =
+        (d1Config !== undefined || shardedD1) &&
+        (docstoreMode === "d1" || shardedD1);
+      const hyperdriveMode =
+        docstoreMode === "hyperdrive" && hyperdriveClient !== undefined;
+      const mysqlMode = docstoreMode === "mysql" && mysqlClient !== undefined;
+      this.hyperdriveMode = hyperdriveMode || mysqlMode;
+
+      // Vectorize 优先使用 Worker binding；本地 cf dev 无法运行远程 binding
+      // 时，可用 VULTRO_VECTORIZE_* + Cloudflare API token 走 HTTP 适配器。
+      const vectorize =
+        options.vectorize ??
+        (env.VULTRO_VECTORIZE && typeof env.VULTRO_VECTORIZE === "object"
+          ? {
+              index: env.VULTRO_VECTORIZE as VectorizeIndexLike,
+              namespace:
+                typeof env.VULTRO_VECTORIZE_NAMESPACE === "string"
+                  ? env.VULTRO_VECTORIZE_NAMESPACE
+                  : undefined,
+            }
+          : typeof env.VULTRO_VECTORIZE_INDEX_NAME === "string" &&
+              env.VULTRO_VECTORIZE_INDEX_NAME !== "" &&
+              typeof (env.VULTRO_VECTORIZE_API_TOKEN ??
+                env.VULTRO_CLOUDFLARE_API_TOKEN) === "string" &&
+              typeof (env.VULTRO_VECTORIZE_ACCOUNT_ID ??
+                env.VULTRO_CLOUDFLARE_ACCOUNT_ID) === "string"
+            ? {
+                index: new HttpVectorizeIndex({
+                  indexName: env.VULTRO_VECTORIZE_INDEX_NAME,
+                  apiToken: (env.VULTRO_VECTORIZE_API_TOKEN ??
+                    env.VULTRO_CLOUDFLARE_API_TOKEN) as string,
+                  accountId: (env.VULTRO_VECTORIZE_ACCOUNT_ID ??
+                    env.VULTRO_CLOUDFLARE_ACCOUNT_ID) as string,
+                  apiBase:
+                    typeof env.VULTRO_VECTORIZE_API_BASE === "string"
+                      ? env.VULTRO_VECTORIZE_API_BASE
+                      : undefined,
+                }),
+                namespace:
+                  typeof env.VULTRO_VECTORIZE_NAMESPACE === "string"
+                    ? env.VULTRO_VECTORIZE_NAMESPACE
+                    : undefined,
+              }
+            : undefined);
+
+      this.runtime = createRuntimeGraph({
         sql,
         schema: options.schema,
         modules: options.modules,
-        onCommit: (version) => this.notifySync(version),
-      } satisfies RuntimeOptions);
+        components: options.components,
+        ...(directD1
+          ? {
+              storeFactory: (schema) => {
+                if (shardedD1) {
+                  const store = new ShardedAsyncDocumentStore(schema, d1Shards);
+                  (this as unknown as {
+                    d1Direct?: D1CachedDocumentStore | ShardedAsyncDocumentStore;
+                  }).d1Direct = store;
+                  return store as unknown as DocumentStore;
+                }
+                const store = new D1CachedDocumentStore(schema, d1Config!.database);
+                (this as unknown as { d1Direct?: D1CachedDocumentStore }).d1Direct = store;
+                return store as unknown as DocumentStore;
+              },
+            }
+          : {}),
+        onCommit: (version) => {
+          this.notifySync(version);
+          // 快照模式才需要额外写穿；D1 直连模式已经由 store.flush() 落库。
+          if (!directD1) this.scheduleD1Persist();
+        },
+        onSchedule: (runAt) => this.scheduleAlarm(runAt),
+        deploymentUrl,
+        r2,
+        verifyToken,
+        backend: directD1 ? "d1" : "sqlite",
+        d1: directD1
+          ? shardedD1
+            ? d1Shards[0]
+            : d1Config!.database
+          : undefined,
+        vectorize,
+        hyperdrive:
+          docstoreMode === "hyperdrive" && hyperdriveClient
+            ? { client: hyperdriveClient }
+            : undefined,
+        mysql:
+          docstoreMode === "mysql" && mysqlClient
+            ? { client: mysqlClient }
+            : undefined,
+        cloudAccount: {
+          teamName:
+            options.cloudAccount?.teamName ??
+            (typeof env.VULTRO_CLOUD_TEAM_NAME === "string"
+              ? env.VULTRO_CLOUD_TEAM_NAME
+              : undefined),
+          projectName:
+            options.cloudAccount?.projectName ??
+            (typeof env.VULTRO_CLOUD_PROJECT_NAME === "string"
+              ? env.VULTRO_CLOUD_PROJECT_NAME
+              : undefined),
+          billingUrl:
+            options.cloudAccount?.billingUrl ??
+            (typeof env.VULTRO_CLOUD_BILLING_URL === "string"
+              ? env.VULTRO_CLOUD_BILLING_URL
+              : undefined),
+          apiToken:
+            options.cloudAccount?.apiToken ??
+            (typeof env.VULTRO_CLOUD_BILLING_TOKEN === "string"
+              ? env.VULTRO_CLOUD_BILLING_TOKEN
+              : undefined),
+        },
+        cloudflare: {
+          apiToken:
+            options.cloudflare?.apiToken ??
+            (typeof env.VULTRO_CLOUDFLARE_API_TOKEN === "string"
+              ? env.VULTRO_CLOUDFLARE_API_TOKEN
+              : undefined),
+          accountId:
+            options.cloudflare?.accountId ??
+            (typeof env.VULTRO_CLOUDFLARE_ACCOUNT_ID === "string"
+              ? env.VULTRO_CLOUDFLARE_ACCOUNT_ID
+              : undefined),
+          zoneId:
+            options.cloudflare?.zoneId ??
+            (typeof env.VULTRO_CLOUDFLARE_ZONE_ID === "string"
+              ? env.VULTRO_CLOUDFLARE_ZONE_ID
+              : undefined),
+          workerName:
+            options.cloudflare?.workerName ??
+            (typeof env.VULTRO_CLOUDFLARE_WORKER_NAME === "string"
+              ? env.VULTRO_CLOUDFLARE_WORKER_NAME
+              : typeof env.VULTRO_DEPLOYMENT_URL === "string"
+                ? new URL(env.VULTRO_DEPLOYMENT_URL).hostname.split(".")[0]
+                : undefined),
+          databaseId:
+            options.cloudflare?.databaseId ??
+            (typeof env.VULTRO_CLOUDFLARE_D1_DATABASE_ID === "string"
+              ? env.VULTRO_CLOUDFLARE_D1_DATABASE_ID
+              : undefined),
+          aiGatewayId:
+            options.cloudflare?.aiGatewayId ??
+            (typeof env.VULTRO_CLOUDFLARE_AI_GATEWAY_ID === "string"
+              ? env.VULTRO_CLOUDFLARE_AI_GATEWAY_ID
+              : undefined),
+          apiBase:
+            options.cloudflare?.apiBase ??
+            (typeof env.VULTRO_CLOUDFLARE_API_BASE === "string"
+              ? env.VULTRO_CLOUDFLARE_API_BASE
+              : undefined),
+        },
+      });
+
+      if (directD1 || hyperdriveMode || mysqlMode) {
+        this.d1Mode = "document";
+        const hydrate = () => this.hydrateFromD1();
+        this.ready = this.state.blockConcurrencyWhile
+          ? this.state.blockConcurrencyWhile(hydrate)
+          : hydrate();
+      } else if (d1Config) {
+        this.d1Mode = "snapshot";
+        this.d1 = new D1DeploymentStore(d1Config.database, d1Config.key ?? "global");
+        const hydrate = () => this.hydrateFromD1();
+        this.ready = this.state.blockConcurrencyWhile
+          ? this.state.blockConcurrencyWhile(hydrate)
+          : hydrate();
+      } else {
+        this.d1Mode = "none";
+        // SQLite 模式同样需要恢复 usage limits / project settings /
+        // execution logs 等内存缓存；这些服务的 load 在 SQLite 下是同步读，
+        // 放进 ready 不会引入网络等待。
+        const hydrateSqlite = async () => {
+          try {
+            await this.runtime.loadBackends();
+          } catch (error) {
+            console.error("[vultro] SQLite backend load failed:", error);
+          }
+        };
+        this.ready = this.state.blockConcurrencyWhile
+          ? this.state.blockConcurrencyWhile(hydrateSqlite)
+          : hydrateSqlite();
+      }
+
+      // DO 可能在有 pending 任务的情况下被唤醒/重启：构造完成后恢复 alarm。
+      this.scheduleAlarm(this.runtime.nextScheduledRun() ?? undefined);
 
       // Dashboard 配置优先级：显式 options > 环境变量 > 默认值。
       // 生产环境建议设置 VULTRO_ADMIN_TOKEN，或设置
       // VULTRO_DASHBOARD_READ_ONLY=true 只暴露只读视图。
+      // VULTRO_DASHBOARD_ORIGINS 用逗号分隔独立前端的 origin；未配置时
+      // 只允许本地 dev server（http://localhost:5174）。
+      const dashboardOrigins =
+        typeof env.VULTRO_DASHBOARD_ORIGINS === "string"
+          ? env.VULTRO_DASHBOARD_ORIGINS.split(",")
+              .map((origin) => origin.trim())
+              .filter(Boolean)
+          : undefined;
+
       const envDashboard: DashboardOptions = {
         adminToken:
           typeof env.VULTRO_ADMIN_TOKEN === "string"
@@ -137,10 +535,18 @@ export function createRuntime(options: VultroDOOptions) {
             : undefined,
         readOnly: env.VULTRO_DASHBOARD_READ_ONLY === "true",
         enabled: env.VULTRO_DASHBOARD !== "false",
+        allowedOrigins: dashboardOrigins,
       };
       const dashboardOptions = { ...envDashboard, ...options.dashboard };
       this.http = createHttpApi(this.runtime, {
-        dashboard: new DashboardService(this.runtime, dashboardOptions),
+        dashboard: new DashboardService(this.runtime, {
+          ...dashboardOptions,
+          backends: () => this.backendStatus(),
+          syncShards: () => this.syncShardsStatus(),
+          persistD1: () => this.persistD1Now(),
+          restoreD1: () => this.restoreD1Now(),
+        }),
+        adminToken: dashboardOptions.adminToken,
       });
     }
 
@@ -152,7 +558,136 @@ export function createRuntime(options: VultroDOOptions) {
      * - 内部路由只由 VultroSyncDO 通过 Service Binding / DO stub 调用。
      */
     async fetch(request: Request): Promise<Response> {
-      return this.http(request);
+      await this.ready;
+      const response = await this.http(request);
+      // query 不触发 flushBackends；在返回响应前统一把执行日志写入
+      // SQLite / D1，保证 DO 重启后 Project Usage 和 usage limits 不归零。
+      await this.runtime.flushExecutionLogs();
+      return response;
+    }
+
+    /**
+     * DO alarm：执行到点的计划任务，并设置下一个 alarm。
+     *
+     * Cloudflare 会在 alarm() resolve 后按 setAlarm 的设置继续调度；这里必须
+     * 显式等待 setAlarm 完成，否则可能在任务还没写回前就进入空闲。
+     */
+    async alarm(): Promise<void> {
+      await this.ready;
+      const { nextRunAt } = await this.runtime.runDueScheduledJobs();
+      await this.runtime.flushExecutionLogs();
+      if (nextRunAt !== null) await this.setAlarmAt(nextRunAt);
+    }
+
+    /**
+     * D1 冷启动恢复：只有本地 DO SQLite 没有任何文档时才覆盖，
+     * 避免旧快照回滚已经更新的本地事务。
+     */
+    private async hydrateFromD1(): Promise<void> {
+      if (this.d1Direct || this.hyperdriveMode) {
+        try {
+          await this.runtime.loadBackends();
+        } catch (error) {
+          console.error("[vultro] D1 backend load failed:", error);
+        }
+        return;
+      }
+      if (!this.d1) return;
+      try {
+        await this.d1.initialize();
+        this.d1Summary = await this.d1.summary();
+        if (this.runtime.documentCount() > 0) return;
+        const snapshot = await this.d1.load();
+        if (!snapshot) return;
+        await this.runtime.snapshots.restore(snapshot);
+      } catch (error) {
+        // D1 短暂不可用时不要阻止 DO 启动；本地 SQLite 仍然可以服务请求。
+        console.error("[vultro] D1 hydrate failed:", error);
+      }
+    }
+
+    /** 每次提交后把最新快照写穿到 D1，串行执行避免旧快照覆盖新快照。 */
+    private scheduleD1Persist(): void {
+      if (!this.d1) return;
+      const task = this.persistQueue.then(async () => {
+        const snapshot = await this.runtime.snapshots.export("d1");
+        this.d1Summary = await this.d1!.save(snapshot);
+      });
+      this.persistQueue = task.catch(() => undefined);
+      this.state.waitUntil?.(task);
+    }
+
+    /** Dashboard / 运维脚本调用：立即写一次 D1。 */
+    async persistD1Now(): Promise<unknown> {
+      await this.ready;
+      if (this.d1Direct) {
+        await this.d1Direct.flush();
+        return {
+          mode: "document-store",
+          commitTs: this.runtime.version,
+        };
+      }
+      if (!this.d1) return null;
+      const snapshot = await this.runtime.snapshots.export("d1-manual");
+      this.d1Summary = await this.d1.save(snapshot);
+      return this.d1Summary;
+    }
+
+    /** 从 D1 恢复当前 deployment（破坏性，仅 dashboard 写模式开放）。 */
+    async restoreD1Now(): Promise<{
+      restored: boolean;
+      summary: D1DeploymentSummary | null;
+      documents?: number;
+      mode?: string;
+    }> {
+      await this.ready;
+      if (this.d1Direct) {
+        await this.d1Direct.load();
+        return { restored: true, summary: null, mode: "document-store" };
+      }
+      if (!this.d1) return { restored: false, summary: null };
+      const snapshot = await this.d1.load();
+      if (!snapshot) return { restored: false, summary: this.d1Summary };
+      const result = await this.runtime.snapshots.restore(snapshot);
+      return { restored: true, summary: this.d1Summary, documents: result.documents };
+    }
+
+    /** Dashboard backend 状态：SQLite 永远可用，R2 / D1 取决于绑定。 */
+    async backendStatus(): Promise<Record<string, unknown>> {
+      await this.ready;
+      this.d1Summary = this.d1 ? await this.d1.summary() : null;
+      return {
+        sql: { kind: "durable-object-sqlite", configured: true },
+        r2: { configured: this.runtime.storage.r2Enabled },
+        d1: {
+          configured: this.d1Mode !== "none",
+          mode: this.d1Mode,
+          summary: this.d1Summary,
+        },
+      };
+    }
+
+    /** 设置 alarm；未提供 runAt 时什么都不做。 */
+    private scheduleAlarm(runAt: number | undefined): void {
+      if (runAt === undefined) return;
+      const promise = this.setAlarmAt(runAt);
+      this.state.waitUntil?.(promise);
+    }
+
+    private async setAlarmAt(runAt: number): Promise<void> {
+      const storage = this.state.storage;
+      if (!storage.setAlarm) return;
+      try {
+        // 已经有一个更早的 alarm 时不要把它推迟。
+        if (storage.getAlarm) {
+          const existing = await storage.getAlarm.call(storage);
+          if (existing !== null && existing <= runAt) return;
+        }
+        await storage.setAlarm.call(storage, Math.max(runAt, Date.now()));
+      } catch (error) {
+        // alarm 设置失败不应该影响 mutation 本身；下次 DO 启动会再次恢复。
+        console.error("Failed to schedule VultroDO alarm:", error);
+      }
     }
 
     /**
@@ -165,20 +700,168 @@ export function createRuntime(options: VultroDOOptions) {
     private notifySync(version: number): void {
       const namespace = this.env.VULTRO_SYNC_DO as DurableObjectNamespaceLike | undefined;
       if (!namespace) return;
-      const stub = namespace.get(namespace.idFromName(SYNC_INSTANCE_NAME));
-      const promise = stub
-        .fetch(
-          new Request("https://sync.internal/notify", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ version }),
+      const promise = (async () => {
+        const map = await resolveSyncShardMapFromEnv(
+          this.env as Record<string, unknown>,
+        );
+        const targets =
+          map?.shards ??
+          syncShardNames(this.syncShardCount).map((name, shard) => ({
+            shard,
+            name,
+            region: syncShardRegion(this.syncRegions, shard),
+          }));
+        const items = await Promise.all(
+          targets.map(async ({ shard, name, region }) => {
+            try {
+              const stub = namespace.get(namespace.idFromName(name), {
+                ...(region ? { locationHint: region } : {}),
+              });
+              const response = await stub.fetch(
+                new Request("https://sync.internal/notify", {
+                  method: "POST",
+                  headers: {
+                    "content-type": "application/json",
+                    ...(region ? { "x-vultro-sync-region": region } : {}),
+                  },
+                  body: JSON.stringify({ version, shard, region }),
+                }),
+              );
+              const body = (await response.json().catch(() => ({}))) as {
+                latestVersion?: number;
+                connections?: number;
+              };
+              return {
+                shard,
+                name,
+                region: region ?? null,
+                ok: response.ok,
+                latestVersion: Number(body.latestVersion ?? version),
+                connections: Number(body.connections ?? 0),
+              };
+            } catch (error) {
+              return {
+                shard,
+                name,
+                region: region ?? null,
+                ok: false,
+                latestVersion: version,
+                connections: 0,
+                error: error instanceof Error ? error.message : String(error),
+              };
+            }
           }),
-        )
-        .catch((error) => {
-          // 同步层不可用时不应该影响写入本身；客户端会在下次订阅时恢复。
-          console.error("Failed to notify VultroSyncDO:", error);
-        });
+        );
+        this.syncShardStatus = items;
+        await this.reportSyncToCoordinator(items);
+      })();
       this.state.waitUntil?.(promise);
+    }
+
+    /**
+     * 把每个 shard 的连接数上报给 global-auto Coordinator。
+     *
+     * Coordinator 会写入 KV shard map；Worker 下一次同步请求就会使用新 map。
+     */
+    private async reportSyncToCoordinator(
+      items: Array<{
+        shard: number;
+        name: string;
+        region?: string | null;
+        connections: number;
+        ok: boolean;
+      }>,
+    ): Promise<void> {
+      const namespace = this.env.VULTRO_SYNC_COORDINATOR as
+        | DurableObjectNamespaceLike
+        | undefined;
+      if (!namespace) return;
+      await Promise.all(
+        items.map(async (item) => {
+          try {
+            const stub = namespace.get(namespace.idFromName("global"));
+            await stub.fetch(
+              new Request("https://sync-coordinator.internal/report", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  shard: item.shard,
+                  name: item.name,
+                  region: item.region ?? undefined,
+                  connections: item.connections,
+                }),
+              }),
+            );
+          } catch (error) {
+            console.error("Failed to report sync shard:", error);
+          }
+        }),
+      );
+    }
+
+    /** Dashboard：查询每个 shard 的 /health，确认版本是否已经传播。 */
+    async syncShardsStatus(): Promise<Record<string, unknown>> {
+      const namespace = this.env.VULTRO_SYNC_DO as DurableObjectNamespaceLike | undefined;
+      const map = await resolveSyncShardMapFromEnv(
+        this.env as Record<string, unknown>,
+      );
+      const targets =
+        map?.shards ??
+        syncShardNames(this.syncShardCount).map((name, shard) => ({
+          shard,
+          name,
+          region: syncShardRegion(this.syncRegions, shard),
+        }));
+      if (!namespace) {
+        return {
+          shards: targets.length,
+          configured: false,
+          items: [],
+        };
+      }
+      const items = await Promise.all(
+        targets.map(async ({ shard, name, region }) => {
+          try {
+            const stub = namespace.get(namespace.idFromName(name), {
+              ...(region ? { locationHint: region } : {}),
+            });
+            const response = await stub.fetch(
+              new Request("https://sync.internal/health", {
+                headers: {
+                  "x-vultro-sync-shard": String(shard),
+                  ...(region ? { "x-vultro-sync-region": region } : {}),
+                },
+              }),
+            );
+            const body = (await response.json()) as {
+              latestVersion?: number;
+              connections?: number;
+              shard?: number;
+              region?: string;
+            };
+            return {
+              shard,
+              name,
+              ok: response.ok,
+              latestVersion: Number(body.latestVersion ?? 0),
+              connections: Number(body.connections ?? 0),
+              region: body.region ?? null,
+            };
+          } catch (error) {
+            return {
+              shard,
+              name,
+              ok: false,
+              error: error instanceof Error ? error.message : String(error),
+            };
+          }
+        }),
+      );
+      return {
+        shards: targets.length,
+        configured: true,
+        items,
+      };
     }
   }
 
@@ -196,19 +879,24 @@ export function createRuntime(options: VultroDOOptions) {
     private latestVersion = 0;
     private versionPromise?: Promise<number>;
     private nextConnectionId = 1;
+    private readonly adminToken?: string;
     /** 保活定时器；连接全部关闭后会清理。 */
     private pingTimer: ReturnType<typeof setInterval> | undefined;
 
     constructor(state: DurableObjectStateLike, env: RuntimeEnv) {
       this.state = state;
       this.env = env;
+      this.adminToken =
+        typeof env.VULTRO_ADMIN_TOKEN === "string" && env.VULTRO_ADMIN_TOKEN
+          ? env.VULTRO_ADMIN_TOKEN
+          : undefined;
     }
 
     async fetch(request: Request): Promise<Response> {
       const url = new URL(request.url);
 
       if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-        return this.acceptWebSocket();
+        return this.acceptWebSocket(request);
       }
 
       if (url.pathname === "/notify") {
@@ -216,12 +904,21 @@ export function createRuntime(options: VultroDOOptions) {
         const version = Number(body.version ?? 0);
         if (version > this.latestVersion) this.latestVersion = version;
         await this.broadcast(version);
-        return Response.json({ ok: true, connections: this.connections.size });
+        return Response.json({
+          ok: true,
+          connections: this.connections.size,
+          latestVersion: this.latestVersion,
+        });
       }
 
       if (url.pathname === "/health") {
+        const shardHeader = request.headers.get("x-vultro-sync-shard");
         return Response.json({
           ok: true,
+          shard: shardHeader === null ? null : Number(shardHeader),
+          region:
+            request.headers.get("x-vultro-sync-region") ??
+            (typeof this.env.VULTRO_REGION === "string" ? this.env.VULTRO_REGION : null),
           connections: this.connections.size,
           latestVersion: this.latestVersion,
         });
@@ -242,7 +939,7 @@ export function createRuntime(options: VultroDOOptions) {
     // WebSocket 生命周期
     // ------------------------------------------------------------------------
 
-    private acceptWebSocket(): Response {
+    private acceptWebSocket(request: Request): Response {
       const pair = new (globalThis as any).WebSocketPair();
       const client = pair[0];
       const server = pair[1];
@@ -258,6 +955,8 @@ export function createRuntime(options: VultroDOOptions) {
         messageQueue: Promise.resolve(),
         sendQueue: Promise.resolve(),
         lastSeen: Date.now(),
+        allowSystem: false,
+        local: isLocalHost(new URL(request.url).hostname),
       };
       this.connections.set(connection.id, connection);
       this.ensurePingTimer();
@@ -406,7 +1105,12 @@ export function createRuntime(options: VultroDOOptions) {
     ): Promise<void> {
       const startVersion = { ...connection.version };
       const modifications: QueryResultModification[] = [];
-      const added: Array<{ queryId: number; path: string; args: unknown[] }> = [];
+      const added: Array<{
+        queryId: number;
+        path: string;
+        args: unknown[];
+        componentPath?: string;
+      }> = [];
 
       for (const modification of message.modifications) {
         if (modification.type === "Add") {
@@ -414,6 +1118,9 @@ export function createRuntime(options: VultroDOOptions) {
             queryId: modification.queryId,
             path: modification.udfPath,
             args: Array.isArray(modification.args) ? modification.args : [],
+            ...(modification.componentPath
+              ? { componentPath: modification.componentPath }
+              : {}),
           };
           connection.queries.set(modification.queryId, entry);
           added.push(entry);
@@ -425,7 +1132,11 @@ export function createRuntime(options: VultroDOOptions) {
 
       // 新增的 query 只需执行一次；已有的 query 会在下一次 broadcast 时刷新。
       if (added.length > 0) {
-        const results = await this.runQueries(added);
+        const results = await this.runQueries(
+          added,
+          connection.identity,
+          connection.allowSystem,
+        );
         for (const result of results) {
           if (result.ok) {
             modifications.push({
@@ -473,10 +1184,17 @@ export function createRuntime(options: VultroDOOptions) {
       try {
         // 走公开 mutation 路由，确保客户端不能通过 WebSocket 调用 internal 函数。
         // `x-vultro-notify: false` 表示由 SyncDO 自己广播，避免重复通知。
-        const result = await this.callTransactor("/api/mutation", {
-          path: message.udfPath,
-          args: message.args,
-        }, { "x-vultro-notify": "false" });
+        const result = await this.callTransactor(
+          "/internal/public-mutation",
+          {
+            path: message.udfPath,
+            args: message.args,
+            componentPath: message.componentPath,
+            identity: connection.identity,
+            allowSystem: connection.allowSystem,
+          },
+          { "x-vultro-notify": "false" },
+        );
 
         const body = (await result.json()) as {
           status: "success" | "error";
@@ -484,6 +1202,7 @@ export function createRuntime(options: VultroDOOptions) {
           version?: number;
           errorMessage?: string;
           errorData?: unknown;
+          logLines?: string[];
         };
 
         if (body.status === "success") {
@@ -494,7 +1213,7 @@ export function createRuntime(options: VultroDOOptions) {
             requestId: message.requestId,
             success: true,
             result: body.value,
-            logLines: [],
+            logLines: body.logLines ?? [],
             ts: encodeU64(version),
           };
           await this.enqueueSend(connection, () => this.send(connection, response));
@@ -507,7 +1226,7 @@ export function createRuntime(options: VultroDOOptions) {
             success: false,
             result: body.errorMessage ?? "Mutation failed",
             errorData: body.errorData,
-            logLines: [],
+            logLines: body.logLines ?? [],
           };
           await this.enqueueSend(connection, () => this.send(connection, response));
         }
@@ -531,15 +1250,19 @@ export function createRuntime(options: VultroDOOptions) {
     ): Promise<void> {
       try {
         // 同样走公开 action 路由，internal action 不可从客户端触发。
-        const result = await this.callTransactor("/api/action", {
+        const result = await this.callTransactor("/internal/public-action", {
           path: message.udfPath,
           args: message.args,
+          componentPath: message.componentPath,
+          identity: connection.identity,
+          allowSystem: connection.allowSystem,
         });
         const body = (await result.json()) as {
           status: "success" | "error";
           value?: unknown;
           errorMessage?: string;
           errorData?: unknown;
+          logLines?: string[];
         };
         const response: ActionResponseMessage =
           body.status === "success"
@@ -548,7 +1271,7 @@ export function createRuntime(options: VultroDOOptions) {
                 requestId: message.requestId,
                 success: true,
                 result: body.value,
-                logLines: [],
+                logLines: body.logLines ?? [],
               }
             : {
                 type: "ActionResponse",
@@ -556,7 +1279,7 @@ export function createRuntime(options: VultroDOOptions) {
                 success: false,
                 result: body.errorMessage ?? "Action failed",
                 errorData: body.errorData,
-                logLines: [],
+                logLines: body.logLines ?? [],
               };
         await this.enqueueSend(connection, () => this.send(connection, response));
       } catch (error) {
@@ -584,7 +1307,75 @@ export function createRuntime(options: VultroDOOptions) {
       message: Extract<ClientMessage, { type: "Authenticate" }>,
     ): Promise<void> {
       const latest = await this.getLatestVersion();
-      const identity = Math.max(
+      let identity: unknown;
+
+      if (message.tokenType === "Admin") {
+        connection.identity = undefined;
+        connection.allowSystem =
+          connection.local === true ||
+          (this.adminToken !== undefined && message.value === this.adminToken);
+        const identityVersion = Math.max(
+          connection.version.identity,
+          message.baseVersion + 1,
+        );
+        await this.enqueueSend(connection, () =>
+          this.sendTransition(
+            connection,
+            [],
+            latest,
+            connection.version.querySet,
+            identityVersion,
+          ),
+        );
+        return;
+      }
+      connection.allowSystem = false;
+
+      if (message.tokenType === "User" && typeof message.value === "string") {
+        try {
+          const response = await this.callTransactor("/internal/authenticate", {
+            token: message.value,
+          });
+          const body = (await response.json()) as {
+            identity?: unknown;
+            authEnabled?: boolean;
+          };
+          identity = body.identity ?? undefined;
+          if (body.authEnabled === false) {
+            // 服务端没有配置 auth：按匿名连接处理，不向客户端抛 AuthError。
+            connection.identity = undefined;
+            const identityVersion = Math.max(
+              connection.version.identity,
+              message.baseVersion + 1,
+            );
+            await this.enqueueSend(connection, () =>
+              this.sendTransition(
+                connection,
+                [],
+                latest,
+                connection.version.querySet,
+                identityVersion,
+              ),
+            );
+            return;
+          }
+        } catch {
+          identity = undefined;
+        }
+        if (!identity) {
+          const error: AuthErrorServerMessage = {
+            type: "AuthError",
+            error: "Invalid authentication token",
+            baseVersion: message.baseVersion,
+            authUpdateAttempted: true,
+          };
+          await this.enqueueSend(connection, () => this.send(connection, error));
+          return;
+        }
+      }
+
+      connection.identity = identity;
+      const identityVersion = Math.max(
         connection.version.identity,
         message.baseVersion + 1,
       );
@@ -594,7 +1385,7 @@ export function createRuntime(options: VultroDOOptions) {
           [],
           latest,
           connection.version.querySet,
-          identity,
+          identityVersion,
         ),
       );
     }
@@ -619,7 +1410,11 @@ export function createRuntime(options: VultroDOOptions) {
 
         if (queries.length > 0) {
           try {
-            const results = await this.runQueries(queries);
+            const results = await this.runQueries(
+              queries,
+              connection.identity,
+              connection.allowSystem,
+            );
             for (const result of results) {
               if (result.ok) {
                 modifications.push({
@@ -695,7 +1490,14 @@ export function createRuntime(options: VultroDOOptions) {
     // ------------------------------------------------------------------------
 
     private async runQueries(
-      queries: Array<{ queryId: number; path: string; args: unknown[] }>,
+      queries: Array<{
+        queryId: number;
+        path: string;
+        args: unknown[];
+        componentPath?: string;
+      }>,
+      identity?: unknown,
+      allowSystem?: boolean,
     ): Promise<
       Array<{
         id: number;
@@ -706,10 +1508,13 @@ export function createRuntime(options: VultroDOOptions) {
       }>
     > {
       const response = await this.callTransactor("/internal/query-batch", {
+        identity,
+        allowSystem: allowSystem ?? false,
         queries: queries.map((query) => ({
           id: query.queryId,
           path: query.path,
           args: query.args,
+          componentPath: query.componentPath,
         })),
       });
       const body = (await response.json()) as {
@@ -795,7 +1600,16 @@ export function createRuntime(options: VultroDOOptions) {
     VultroDO,
     VultroSyncDO,
     /** Worker 默认导出，见 worker.ts。 */
-    worker: createRuntimeWorker(),
+    worker: createRuntimeWorker(
+      resolveSyncShardCount(options.sync?.shards, 1),
+      options.sync?.regions ?? [],
+      {
+        countryMap: options.sync?.countryMap,
+        regionMap: options.sync?.regionMap,
+        defaultRegion: options.sync?.defaultRegion,
+        useColoAsRegion: options.sync?.useColoAsRegion,
+      },
+    ),
   };
 }
 
@@ -809,4 +1623,15 @@ function dataToString(data: unknown): string {
     );
   }
   return String(data);
+}
+
+/** 判断 hostname 是否为本机；本地 dashboard 的 Admin 连接默认受信。 */
+function isLocalHost(hostname: string): boolean {
+  return (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "0.0.0.0" ||
+    hostname === "::1" ||
+    hostname.endsWith(".localhost")
+  );
 }

@@ -28,9 +28,133 @@
 
 // Cloudflare 组合入口：返回 VultroDO / VultroSyncDO / Worker
 export { createRuntime } from "./durable-objects.ts";
+export {
+  defineConcave,
+  type ConcaveComposition,
+  type ConcaveRequiredBinding,
+  type ConcaveWranglerFragment,
+  type DefineConcaveOptions,
+} from "./define.ts";
+export {
+  createConcaveDataServiceRpc,
+  createSyncTransportRpc,
+  createUdfExecutorRpc,
+  PlainRpcEntrypoint,
+  type RpcBindingNames,
+  type RpcEntrypointOptions,
+} from "./rpc.ts";
+export {
+  createHyperdriveDocumentStore,
+  PostgresD1Database,
+  translatePostgresSql,
+  type HyperdriveClientLike,
+} from "./hyperdrive.ts";
+export {
+  createMysqlDocumentStore,
+  MysqlD1Database,
+  translateMysqlSql,
+  type MysqlClientLike,
+} from "./mysql.ts";
+export { ShardedAsyncDocumentStore } from "./d1-sharded.ts";
+export {
+  createIsolatedUdfExecutor,
+  RemoteDocumentStore,
+  type IsolatedDataServiceLike,
+  type IsolatedUdfExecutorOptions,
+} from "./isolated.ts";
+export {
+  createSyncCoordinatorDO,
+  type SyncCoordinatorOptions,
+} from "./sync-coordinator.ts";
+export {
+  buildSyncShardMap,
+  continentToRegion,
+  parseSyncShardMap,
+  resolveRequestRegion,
+  resolveSyncRouting,
+  resolveSyncShardMapFromEnv,
+  selectSyncShardFromMap,
+  syncShardMapKey,
+  type SyncShardMap,
+  type SyncShardMapEntry,
+  type SyncShardMapKvLike,
+  type SyncShardReport,
+  type SyncRoutingConfig,
+} from "./sync-topology.ts";
 
-// 本地 Dashboard（/_dashboard）
+// Worker 入口（测试 / 自定义路由可单独使用）
+export { createRuntimeWorker } from "./worker.ts";
+export {
+  DEFAULT_SYNC_REGIONS,
+  DEFAULT_SYNC_SHARDS,
+  MAX_SYNC_SHARDS,
+  SYNC_REGION_HINTS,
+  resolveSyncRegions,
+  resolveSyncShardCount,
+  selectSyncShard,
+  shardForRegion,
+  syncShardName,
+  syncShardNames,
+  syncShardRegion,
+  type SyncRegionHint,
+} from "./sync-topology.ts";
+
+// Convex HTTP API（含 /_storage 与自定义 httpRouter）
+export { createHttpApi, type HttpApi, type HttpApiOptions } from "./http.ts";
+
+// Embedded Dashboard API（/_dashboard/api/*）
 export { DashboardService, type DashboardOptions } from "./dashboard.ts";
+
+// 身份（ctx.auth）
+export {
+  createJwksVerifier,
+  type JwksVerifierOptions,
+  type TokenVerifier,
+  type UserIdentity,
+} from "./auth.ts";
+
+// 文件存储 / 计划任务 / cron
+export {
+  StorageService,
+  MAX_STORAGE_BYTES,
+  type FileMetadata,
+  type StorageFile,
+  type StorageListOptions,
+  type StorageListResult,
+  type R2BucketLike,
+  type R2ObjectBodyLike,
+  type R2StorageOptions,
+} from "./storage.ts";
+export {
+  D1DeploymentStore,
+  type D1DatabaseLike,
+  type D1PreparedStatementLike,
+  type D1DeploymentSummary,
+} from "./d1.ts";
+export {
+  SchedulerService,
+  type ScheduledJob,
+  type ScheduledJobKind,
+  type ScheduledJobState,
+  type ScheduledJobListOptions,
+  type ScheduledJobListResult,
+} from "./scheduler.ts";
+export {
+  CronService,
+  computeNextRun,
+  parseCron,
+  type CronJob,
+  type CronSchedule,
+  type CronSpec,
+} from "./crons.ts";
+
+// Convex components（显式 schema + modules 注册）
+export {
+  createRuntimeGraph,
+  listComponentInfo,
+  type ComponentDefinitionInput,
+  type RuntimeGraphOptions,
+} from "./components.ts";
 
 // 运行时核心（单元测试与高级用法可直接使用）
 export {
@@ -44,12 +168,14 @@ export {
 // 存储 / 事务 / 查询
 export {
   DocumentStore,
+  ScopedDocumentStore,
   Transaction,
   QueryBuilder,
   IndexRangeBuilder,
   FilterBuilder,
   fieldValue,
   type Doc,
+  type HistoryEntry,
   type PaginationOptions,
   type PaginationResult,
 } from "./database.ts";

@@ -32,9 +32,14 @@ export interface DurableObjectStubLike {
   fetch(request: Request | string, init?: RequestInit): Promise<Response>;
 }
 
+export interface DurableObjectGetOptions {
+  /** Cloudflare location hint，例如 enam / weur / apac / eeur。 */
+  locationHint?: string;
+}
+
 export interface DurableObjectNamespaceLike {
   idFromName(name: string): unknown;
-  get(id: unknown): DurableObjectStubLike;
+  get(id: unknown, options?: DurableObjectGetOptions): DurableObjectStubLike;
 }
 
 /** Worker / Durable Object 的 env 形状。 */

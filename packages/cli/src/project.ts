@@ -4,7 +4,7 @@ import {
   readFileSync,
   statSync,
 } from "node:fs";
-import { dirname, extname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   readSchema,
@@ -67,12 +67,37 @@ interface RawTableLike {
   validator?: AnyValidator;
   export?: () => {
     indexes?: Array<{ indexDescriptor: string; fields: string[] }>;
+    stagedDbIndexes?: Array<{ indexDescriptor: string; fields: string[] }>;
     searchIndexes?: unknown[];
+    stagedSearchIndexes?: unknown[];
     vectorIndexes?: unknown[];
+    stagedVectorIndexes?: unknown[];
   };
 }
 
 /** 加载后的项目。 */
+/** 通过 `convex/convex.config.ts` 发现的一个组件。 */
+export interface ProjectComponent {
+  /** 当前层级内的挂载名（`app.use(component, { name })` 或默认名）。 */
+  name: string;
+  /** 完整组件路径，例如 `counter` 或 `counter.notes`。 */
+  path: string;
+  /** defineComponent("...") 中的默认名称。 */
+  defaultName: string;
+  /** 组件自身的 `convex.config.ts`。 */
+  configPath: string;
+  /** 组件包根目录（包含 convex/ 的目录）。 */
+  rootDir: string;
+  /** 组件的 convex/ 目录。 */
+  convexDir: string;
+  schemaPath?: string;
+  schemaExportName?: "default" | "schema";
+  /** 组件的函数模块（不含 schema / _generated）。 */
+  modules: Array<{ name: string; filePath: string }>;
+  /** 组件继续 mount 的子组件。 */
+  children: ProjectComponent[];
+}
+
 export interface ConvexProject {
   /** 包含 `convex/` 的项目根目录（绝对路径）。 */
   rootDir: string;
@@ -92,6 +117,8 @@ export interface ConvexProject {
   sourceFiles: string[];
   /** 加载失败的模块；check 会逐条报告，codegen 则直接拒绝生成。 */
   moduleErrors: ModuleLoadError[];
+  /** `convex/convex.config.ts` 中 mount 的组件。 */
+  components: ProjectComponent[];
 }
 
 /** 单个模块的加载错误。 */
@@ -160,6 +187,9 @@ export function discoverSourceFiles(convexDir: string): string[] {
       const extension = extname(entry.name);
       if (!SOURCE_EXTENSIONS.has(extension)) continue;
       if (entry.name.endsWith(".d.ts")) continue;
+      // 应用 / 组件的 convex.config.ts 由 CLI 静态解析；直接 import 会触发
+      // defineApp().use() 对构建期元数据的依赖。
+      if (/^convex\.config\.[^.]+$/.test(entry.name)) continue;
       // 测试文件不是 Convex 模块，加载它们会引入 bun:test 等副作用。
       if (/\.(test|spec)\.[^.]+$/.test(entry.name)) continue;
 
@@ -236,6 +266,8 @@ export async function loadProject(
 
   modules.sort((left, right) => left.name.localeCompare(right.name));
 
+  const components = await loadComponentRegistrations(convexDir, rootDir);
+
   return {
     rootDir,
     convexDir,
@@ -246,7 +278,170 @@ export async function loadProject(
     modules,
     sourceFiles,
     moduleErrors,
+    components,
   };
+}
+
+/**
+ * 静态解析 `convex/convex.config.ts` 的 `defineApp()` / `app.use(...)`。
+ *
+ * 不执行配置模块（`defineApp().use()` 依赖 Convex 构建期注入的
+ * `componentDefinitionPath`），只解析 import 与 use 声明，然后回到组件
+ * 包目录读取它自己的 schema / 函数模块。
+ *
+ * 解析是递归的：组件配置里的 `.use(...)` 会生成 `parent.child` 子组件。
+ * 循环 mount（A 使用 B、B 又使用 A）会被检测并报错，避免生成无限嵌套。
+ */
+async function loadComponentRegistrations(
+  convexDir: string,
+  rootDir: string,
+): Promise<ProjectComponent[]> {
+  const configPath = findConfigPath(convexDir);
+  if (!configPath) return [];
+  return loadConfigRegistrations(configPath, rootDir, "", []);
+}
+
+/** 在目录中寻找 convex.config.*。 */
+function findConfigPath(directory: string): string | undefined {
+  return [
+    "convex.config.ts",
+    "convex.config.mts",
+    "convex.config.js",
+    "convex.config.mjs",
+  ]
+    .map((name) => join(directory, name))
+    .find((candidate) => existsSync(candidate));
+}
+
+/** 递归解析一个 config 文件中的 `.use(...)`。 */
+async function loadConfigRegistrations(
+  configPath: string,
+  rootDir: string,
+  prefix: string,
+  stack: string[],
+): Promise<ProjectComponent[]> {
+  const absoluteConfig = resolve(configPath);
+  if (stack.includes(absoluteConfig)) {
+    const chain = [...stack, absoluteConfig]
+      .map((path) => relative(rootDir, path).split(sep).join("/"))
+      .join(" -> ");
+    throw new ProjectError(`组件循环 mount：${chain}`);
+  }
+  const source = readFileSync(configPath, "utf8");
+
+  const imports = new Map<string, string>();
+  for (const match of source.matchAll(
+    /import\s+([A-Za-z_$][\w$]*)\s+from\s+["']([^"']+)["']/g,
+  )) {
+    imports.set(match[1]!, match[2]!);
+  }
+
+  const registrations: ProjectComponent[] = [];
+  const seen = new Set<string>();
+  for (const match of source.matchAll(
+    /\.use\(\s*([A-Za-z_$][\w$]*)\s*(?:,\s*\{([^}]*)\})?\s*\)/g,
+  )) {
+    const identifier = match[1]!;
+    const spec = imports.get(identifier);
+    if (!spec) {
+      throw new ProjectError(
+        `${relative(rootDir, configPath)} 使用了 ${identifier}，但没有找到对应的 import`,
+      );
+    }
+    const componentConfigPath = resolveComponentSpec(spec, dirname(configPath));
+    if (!componentConfigPath) {
+      throw new ProjectError(
+        `无法解析组件 "${spec}"；当前只支持相对路径的 convex.config 导入`,
+      );
+    }
+    const componentRoot = dirname(componentConfigPath);
+    const componentConvexDir = join(componentRoot, "convex");
+    if (!existsSync(componentConvexDir)) {
+      throw new ProjectError(
+        `组件 ${spec} 缺少 convex/ 目录：${relative(rootDir, componentConvexDir)}`,
+      );
+    }
+
+    const componentSource = readFileSync(componentConfigPath, "utf8");
+    const definedName =
+      /defineComponent(?:<[^>]*>)?\(\s*["'`]([^"'`]+)["'`]\s*\)/.exec(
+        componentSource,
+      )?.[1] ?? basename(componentRoot);
+    const aliasMatch = /name\s*:\s*["'`]([^"'`]+)["'`]/.exec(match[2] ?? "");
+    const name = aliasMatch?.[1] ?? definedName;
+    if (name.includes(".") || name.includes("/")) {
+      throw new ProjectError(
+        `组件挂载名 "${name}" 不能包含 "." 或 "/"；嵌套组件请使用组件自己的 convex.config.ts`,
+      );
+    }
+    if (seen.has(name)) {
+      throw new ProjectError(`组件挂载名重复：${name}`);
+    }
+    seen.add(name);
+    const path = prefix ? `${prefix}.${name}` : name;
+
+    const componentFiles = discoverSourceFiles(componentConvexDir);
+    const schemaPath = componentFiles.find((file) =>
+      /(^|\/)schema\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(file),
+    );
+    let schemaExportName: "default" | "schema" | undefined;
+    if (schemaPath) {
+      const loaded = await importModule(schemaPath, rootDir);
+      schemaExportName = loaded.default !== undefined ? "default" : "schema";
+    }
+
+    const modules = componentFiles
+      .filter((file) => file !== schemaPath)
+      .map((file) => ({
+        name: moduleName(componentConvexDir, file),
+        filePath: file,
+      }))
+      .filter((module) => module.name.length > 0)
+      .sort((left, right) => left.name.localeCompare(right.name));
+
+    const children = await loadConfigRegistrations(
+      componentConfigPath,
+      rootDir,
+      path,
+      [...stack, absoluteConfig],
+    );
+
+    registrations.push({
+      name,
+      path,
+      defaultName: definedName,
+      configPath: componentConfigPath,
+      rootDir: componentRoot,
+      convexDir: componentConvexDir,
+      schemaPath,
+      schemaExportName,
+      modules,
+      children,
+    });
+  }
+
+  return registrations;
+}
+
+/** 解析组件 import spec；支持相对路径与省略扩展名 / index。 */
+function resolveComponentSpec(spec: string, baseDir: string): string | undefined {
+  if (!spec.startsWith(".")) return undefined;
+  const absolute = resolve(baseDir, spec);
+  const candidates = [
+    absolute,
+    `${absolute}.ts`,
+    `${absolute}.tsx`,
+    `${absolute}.mts`,
+    `${absolute}.cts`,
+    `${absolute}.js`,
+    `${absolute}.mjs`,
+    `${absolute}.cjs`,
+    join(absolute, "convex.config.ts"),
+    join(absolute, "convex.config.js"),
+    join(absolute, "index.ts"),
+    join(absolute, "index.js"),
+  ];
+  return candidates.find((candidate) => existsSync(candidate) && statSync(candidate).isFile());
 }
 
 /**
