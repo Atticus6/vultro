@@ -8,6 +8,7 @@ import type { DurableObjectNamespaceLike, RuntimeEnv } from "./platform.ts";
  * 路由规则：
  * - `WS /api/<clientVersion>/sync` -> VultroSyncDO（官方 Convex 客户端的固定路径）
  * - `POST /api/query|mutation|action|function` -> VultroDO
+ * - `GET /_dashboard` + `/_dashboard/api/*` -> VultroDO 的本地控制台
  * - `GET /health` -> VultroDO（诊断用）
  * - `GET /` -> 静态资源缺失时的兜底页（正常由 Cloudflare Assets 服务 React）
  *
@@ -31,9 +32,14 @@ export function createRuntimeWorker() {
         return namespace.get(namespace.idFromName("global")).fetch(request);
       }
 
-      // 公开 HTTP API 与诊断路由交给事务 DO。
+      // 公开 HTTP API、本地 dashboard 与诊断路由交给事务 DO。
       // 注意：`/internal/*` 不在这里转发，只有 SyncDO 能通过 DO binding 访问。
-      if (url.pathname.startsWith("/api/") || url.pathname === "/health") {
+      if (
+        url.pathname.startsWith("/api/") ||
+        url.pathname === "/_dashboard" ||
+        url.pathname.startsWith("/_dashboard/") ||
+        url.pathname === "/health"
+      ) {
         const namespace = env.VULTRO_DO as DurableObjectNamespaceLike | undefined;
         if (!namespace) {
           return jsonError("VULTRO_DO binding is missing", 500);

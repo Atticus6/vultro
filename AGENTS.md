@@ -1,0 +1,189 @@
+# vultro 项目规范
+
+本文件是面向 AI / 人类贡献者的项目约定。**所有新增或修改的代码都必须遵守这里的规则。**
+
+## 项目定位
+
+Vultro 是一个在 Cloudflare Durable Objects 上实现的 **Convex 兼容后端运行时**：
+
+- 核心运行时：`packages/core`（`@vultro/core`）；
+- 测试工具包：`packages/test`（`@vultro/test`）；
+- 示例应用：`apps/play`（React + `convex/react` Todo List）；
+- 用户函数仍然写在 `apps/play/convex/`，使用标准 Convex API。
+
+### 绝对约束
+
+1. **禁止新增任何 `@concavejs/*` 依赖。**
+   运行时、测试包和示例应用都不能 import `@concavejs/*`。
+   如果需要参考 Concave 的行为，下载 npm 包阅读实现即可，但不要把依赖加回来。
+2. **保持 Convex API 兼容。**
+   用户的 `convex/` 代码应继续使用 `convex/server`、`convex/values`、
+   `convex/_generated/*` 等官方路径；不要为了内部实现重命名应用代码。
+3. **核心逻辑放在 `packages/core`。**
+   Durable Object、事务、查询引擎、索引、同步协议、Dashboard API 都属于核心；
+   `apps/play` 只负责组合和业务函数。
+4. **不要提交凭据。**
+   `VULTRO_ADMIN_TOKEN`、Cloudflare token、`.dev.vars`、`.env*` 不得出现在提交中。
+
+## 目录结构
+
+```text
+packages/core/src
+├── database.ts        文档存储、事务 overlay、索引、QueryBuilder
+├── runtime.ts         函数执行、事务边界、ctx 注入、执行日志
+├── durable-objects.ts VultroDO / VultroSyncDO
+├── dashboard.ts       本地 Dashboard（/_dashboard）
+├── http.ts            Convex HTTP API + dashboard 路由
+└── ...                其余核心模块
+
+packages/test
+├── src/index.ts       createTestBackend 等测试 API
+└── test/*.test.ts     测试包自身的测试
+
+packages/core/test/*.test.ts   核心单元测试
+apps/play/convex/*.ts         业务函数
+apps/play/src/*.tsx           React 前端
+apps/play/scripts/e2e.ts      官方 Convex 客户端 E2E
+```
+
+## 中文注释规范
+
+所有**新增或修改**的代码都必须写尽可能完善的中文注释：
+
+- 每个导出的函数、组件、hook、类型、常量都要有 JSDoc 风格块注释，
+  说明「是什么 / 解决什么问题 / 为什么这样设计」，不要只重复函数名。
+- 关键业务逻辑、事务边界、鉴权判断、并发/回滚、协议版本、索引维护、
+  schema 变更等非显而易见之处，必须在代码旁用中文解释原因和背景。
+- 注释解释「为什么」，而不是机械复述代码；复杂算法或协议要分步说明。
+- 环境变量、配置项、部署脚本要注明用途、取值来源和修改影响范围。
+- 修改逻辑时同步更新相关注释，禁止留下过时、误导性的说明。
+- 临时调试代码（`console.log` 等）用完立即删除，不要以注释形式残留。
+
+## 测试规范（bun:test）
+
+统一使用 `bun:test`，**不要引入 vitest / jest / @concavejs/test**。
+
+### 放置位置
+
+- 核心：`packages/core/test/*.test.ts`
+- 测试包：`packages/test/test/*.test.ts`
+- 业务函数 / 前端 helper：`apps/play/test/*.test.ts`（如需要）
+
+### 后端测试必须使用 `@vultro/test`
+
+`@vultro/test` 提供与 `@concavejs/test` 类似的内存测试后端，直接运行真实
+`Runtime` / 事务 / 查询引擎，不启动 server。
+
+> `packages/core/test/helpers.ts` 是核心内部的低层测试辅助，用于直接测试
+> DocumentStore / Transaction / QueryBuilder；业务函数（convex/ 下的 query、
+> mutation、action）测试统一使用 `@vultro/test`。
+
+```ts
+import { describe, expect, test } from "bun:test";
+import { createTestBackend } from "@vultro/test";
+import { api } from "../convex/_generated/api";
+import * as messages from "../convex/messages";
+import schema from "../convex/schema";
+
+describe("messages", () => {
+  test("send and list", async () => {
+    const t = createTestBackend({
+      modules: { "messages.ts": messages, "schema.ts": schema },
+      // schema 也可以显式传：schema
+    });
+    try {
+      await t.mutation(api.messages.send, { body: "hi" });
+      expect(await t.query(api.messages.list)).toHaveLength(1);
+    } finally {
+      await t.close();
+    }
+  });
+});
+```
+
+主要 API：
+
+- `t.query(ref, args?)` / `t.mutation(ref, args?)` / `t.action(ref, args?)`
+  - 支持 `api.messages.send` 引用或 `"messages:send"` 字符串；
+  - 测试调用者受信，可以直接调用 internal 函数。
+- `t.run(async (ctx) => ...)`
+  - 在真实写事务中执行；正常返回提交，抛错整个事务回滚。
+- `t.withIdentity({ subject, email, ... })`
+  - 返回同一后端、不同身份的视图；
+  - `ctx.auth.getUserIdentity()` 会返回它，默认 issuer 为
+    `https://vultro-test.example`。
+- `t.close()`
+  - 关闭内存数据库；每个测试结束必须调用。
+- `t.runtime` / `t.db`
+  - 高级调试用途，普通测试优先使用上面的公共 API。
+
+### 测试覆盖要求
+
+每个业务逻辑至少覆盖：
+
+1. 正常路径；
+2. 空值 / 边界输入；
+3. 未登录 / 无权限（如适用）；
+4. 参数校验失败；
+5. 错误分支与事务回滚。
+
+关键 CRUD、权限、索引、分页、internal 函数、并发限制、Dashboard 写操作
+必须有测试。修 bug 时先补一个能复现该 bug 的测试，再修复代码。
+
+### 端到端测试
+
+HTTP + WebSocket 的完整链路用官方 Convex 客户端验证：
+
+```bash
+cd apps/play
+bunx cf dev --port 8787
+bun scripts/e2e.ts
+```
+
+E2E 覆盖 query / mutation / action、实时订阅、错误格式、internal 隔离和 Todo CRUD。
+涉及前端改动时，还应在浏览器中实际操作页面（添加、切换、删除、过滤等）。
+
+## 修改后的验证流程
+
+每次修改完代码都必须按顺序跑完，全部通过才算完成：
+
+1. **类型检查**：`bun run typecheck`
+   （会先生成 `apps/play/.cloudflare/types`，再执行 `bun check`）。
+2. **单元测试**：`bun test`
+3. **构建**：如果修改了前端 / Worker 组合 / 配置：
+   ```bash
+   cd apps/play && bunx cf build
+   ```
+4. **E2E**：如果修改了 HTTP / WebSocket / 函数执行 / Dashboard：
+   ```bash
+   cd apps/play && bun scripts/e2e.ts
+   ```
+
+顺序不可颠倒。任何一步失败都要先修复，再重新从失败的那一步跑完整流程。
+
+## Dashboard 约定
+
+- URL：`/_dashboard`；
+- Dashboard 默认只对 localhost 开放，非 localhost 请求必须配置
+  `VULTRO_ADMIN_TOKEN`；
+- `VULTRO_DASHBOARD_READ_ONLY=true` 时只能读表 / 运行 query；
+- `VULTRO_DASHBOARD=false` 完全关闭；
+- Dashboard 的表编辑必须走真实事务和 schema 校验，不能直接绕过核心写入路径；
+- 不允许把 admin token、身份 token 写入日志或长期持久化存储；Dashboard key
+  仅保存在当前标签页的 `sessionStorage`，关闭标签页即清除，不能写入
+  `localStorage`、Cookie 或提交到仓库。
+
+## 提交约定
+
+- 提交信息使用清晰的前缀：`feat:` / `fix:` / `docs:` / `test:` / `refactor:`；
+- 提交前确认 `bun test` 与 `bun run typecheck` 通过；
+- 不要把 `node_modules`、`.cloudflare`、`.wrangler`、`.dev.vars`、构建产物提交；
+- 一次提交聚焦一个主题，避免把无关格式化混进功能提交。
+
+## 禁止事项
+
+- 不引入 `@concavejs/*`；
+- 不删除或绕过 `packages/core` 的事务、schema 校验、Dashboard 鉴权；
+- 不把 `ctx.auth.getUserIdentity()` 的业务鉴权建立在未经验签的 JWT 上；
+- 不在生产环境默认开放无 token 的 Dashboard；
+- 不在测试中依赖真实网络、真实 Cloudflare 账号或外部服务。

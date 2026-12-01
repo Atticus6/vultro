@@ -1,3 +1,4 @@
+import { DashboardService, type DashboardOptions } from "./dashboard.ts";
 import { createHttpApi, type HttpApi } from "./http.ts";
 import { createRuntimeWorker } from "./worker.ts";
 import type {
@@ -70,6 +71,8 @@ interface SyncConnection {
 interface VultroDOOptions {
   schema?: unknown;
   modules: Record<string, unknown>;
+  /** Dashboard 配置；默认启用、无 token、非只读。 */
+  dashboard?: DashboardOptions;
 }
 
 const SYNC_INSTANCE_NAME = "global";
@@ -124,7 +127,21 @@ export function createRuntime(options: VultroDOOptions) {
         onCommit: (version) => this.notifySync(version),
       } satisfies RuntimeOptions);
 
-      this.http = createHttpApi(this.runtime);
+      // Dashboard 配置优先级：显式 options > 环境变量 > 默认值。
+      // 生产环境建议设置 VULTRO_ADMIN_TOKEN，或设置
+      // VULTRO_DASHBOARD_READ_ONLY=true 只暴露只读视图。
+      const envDashboard: DashboardOptions = {
+        adminToken:
+          typeof env.VULTRO_ADMIN_TOKEN === "string"
+            ? env.VULTRO_ADMIN_TOKEN
+            : undefined,
+        readOnly: env.VULTRO_DASHBOARD_READ_ONLY === "true",
+        enabled: env.VULTRO_DASHBOARD !== "false",
+      };
+      const dashboardOptions = { ...envDashboard, ...options.dashboard };
+      this.http = createHttpApi(this.runtime, {
+        dashboard: new DashboardService(this.runtime, dashboardOptions),
+      });
     }
 
     /**

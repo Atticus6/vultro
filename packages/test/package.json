@@ -1,0 +1,20 @@
+{
+  "name": "@vultro/test",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "In-memory bun:test harness for @vultro/core",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@vultro/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}

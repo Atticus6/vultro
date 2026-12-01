@@ -24,6 +24,7 @@
         "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
         "@vitejs/plugin-react": "^6.3.0",
+        "@vultro/test": "workspace:*",
         "cf": "^1.0.0-rc.6",
         "vite": "^8.4.0",
       },
@@ -33,6 +34,16 @@
       "version": "0.0.0",
       "dependencies": {
         "convex": "^1.49.0",
+      },
+      "devDependencies": {
+        "@types/bun": "latest",
+      },
+    },
+    "packages/test": {
+      "name": "@vultro/test",
+      "version": "0.0.0",
+      "dependencies": {
+        "@vultro/core": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "latest",
@@ -273,6 +284,8 @@
     "@vitejs/plugin-react": ["@vitejs/plugin-react@6.3.0", "https://registry.npmmirror.com/@vitejs/plugin-react/-/plugin-react-6.3.0.tgz", { "dependencies": { "@rolldown/pluginutils": "^1.0.1" }, "peerDependencies": { "@rolldown/plugin-babel": "^0.1.7 || ^0.2.0 || ^0.3.0", "babel-plugin-react-compiler": "^1.0.0", "oxc-transform-react": ">=0.152.0 <0.157.0", "vite": "^8.0.0" }, "optionalPeers": ["@rolldown/plugin-babel", "babel-plugin-react-compiler", "oxc-transform-react"] }, "sha512-H9E955aVvD2F4zNHCw4eIZbIfF6xKldlh7MNu+hSU7xwQzh65lI/N+CJWqmfhi0PEjDXIt/H7T7J/4wU63KJiw=="],
 
     "@vultro/core": ["@vultro/core@workspace:packages/core"],
+
+    "@vultro/test": ["@vultro/test@workspace:packages/test"],
 
     "blake3-wasm": ["blake3-wasm@2.1.5", "https://registry.npmmirror.com/blake3-wasm/-/blake3-wasm-2.1.5.tgz", {}, "sha512-F1+K8EbfOZE49dtoPtmxUQrpXaBIl3ICvasLh+nJta0xkz+9kF/7uet9fLnwKqhDrmj6g+6K3Tw9yQPUg2ka5g=="],
 

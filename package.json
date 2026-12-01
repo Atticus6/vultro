@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "typecheck": "cd apps/play && bunx cf workers types >/dev/null && cd ../.. && bun check",
-    "test": "bun test packages/core/test"
+    "test": "bun test"
   },
   "devDependencies": {
     "@types/bun": "latest"

@@ -29,6 +29,9 @@
 // Cloudflare 组合入口：返回 VultroDO / VultroSyncDO / Worker
 export { createRuntime } from "./durable-objects.ts";
 
+// 本地 Dashboard（/_dashboard）
+export { DashboardService, type DashboardOptions } from "./dashboard.ts";
+
 // 运行时核心（单元测试与高级用法可直接使用）
 export {
   Runtime,

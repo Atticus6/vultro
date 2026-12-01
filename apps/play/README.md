@@ -31,11 +31,33 @@ bunx cf dev --port 8787
 ```
 
 - Todo List：<http://localhost:8787/>
+- 本地 Dashboard：<http://localhost:8787/_dashboard>
 - 健康检查：<http://localhost:8787/health>
 
 页面会通过 WebSocket 连接 `/api/<version>/sync`。`useQuery(api.todos.list)`
 会自动订阅 `todos` 表；任何 mutation 提交后，SyncDO 都会重新执行订阅并
 把结果推回 React。
+
+`/_dashboard` 是内置的本地开发面板：可以浏览 `messages` / `todos` 表、
+搜索和编辑文档、运行任意 query / mutation / action、查看 Schema、执行日志
+与分析数据。默认只允许 localhost 访问；生产环境可设置
+`VULTRO_ADMIN_TOKEN`，或用 `VULTRO_DASHBOARD_READ_ONLY=true` 启用只读模式。
+
+## 测试
+
+业务函数的单元测试使用 [`@vultro/test`](../packages/test/README.md)：
+
+```ts
+import { createTestBackend } from "@vultro/test";
+
+const t = createTestBackend({
+  modules: { "todos.ts": todos, "schema.ts": schema },
+});
+await t.mutation("todos:add", { text: "写测试" });
+await t.close();
+```
+
+在仓库根目录运行 `bun test` 即可执行全部 `bun:test` 用例。
 
 ## 验收
 

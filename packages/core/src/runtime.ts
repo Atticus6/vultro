@@ -9,6 +9,7 @@ import { readSchema, type SchemaInfo } from "./schema.ts";
 import { FunctionRegistry, getFunctionName, type RegisteredFunction } from "./registry.ts";
 import type { SqlExecutor } from "./sql.ts";
 import {
+  convexToJson,
   isValidator,
   normalizeResult,
   validateDocument,
@@ -73,6 +74,29 @@ export interface QueryResult<T = unknown> {
   logLines: string[];
 }
 
+/**
+ * 仪表盘使用的执行日志。
+ *
+ * 当前记录函数执行的元数据（路径、类型、耗时、成功/失败、版本号），
+ * 不拦截 `console.log`；用户函数的 console 输出仍然进入 Worker 日志。
+ */
+/** 单次执行的额外选项（测试身份等）。 */
+export interface RunOptions {
+  /** 测试 / 自定义调用方注入的身份，`ctx.auth.getUserIdentity()` 会返回它。 */
+  identity?: unknown;
+}
+
+export interface ExecutionLog {
+  id: number;
+  at: number;
+  path: string;
+  kind: "query" | "mutation" | "action" | "dashboard";
+  status: "success" | "error";
+  durationMs: number;
+  version?: number;
+  error?: string;
+}
+
 /** 批量 query 的输入；同步层一次广播会复用同一个只读事务。 */
 export interface BatchQuery {
   path: string;
@@ -100,6 +124,8 @@ export class Runtime {
   readonly registry: FunctionRegistry;
   private readonly mutex = new Mutex();
   private readonly onCommit?: (version: number) => void;
+  private readonly executionLogs: ExecutionLog[] = [];
+  private nextLogId = 1;
 
   constructor(options: RuntimeOptions) {
     this.schema =
@@ -156,15 +182,35 @@ export class Runtime {
   async runQuery(
     path: string,
     args: Record<string, unknown>,
+    options: RunOptions = {},
   ): Promise<QueryResult> {
     const fn = this.registry.require(path, "query");
     const decodedArgs = this.prepareArgs(fn, args);
+    const started = Date.now();
 
-    return this.mutex.run(async () => {
-      const tx = new Transaction(this.store, this.store.commitTs, true);
-      const result = await this.executeQueryHandler(fn, tx, decodedArgs, path);
-      return { result, logLines: [] };
-    });
+    try {
+      const result = await this.mutex.run(async () => {
+        const tx = new Transaction(this.store, this.store.commitTs, true);
+        const value = await this.executeQueryHandler(fn, tx, decodedArgs, path, options.identity);
+        return { result: value, logLines: [] };
+      });
+      this.recordExecution({
+        path,
+        kind: "query",
+        status: "success",
+        durationMs: Date.now() - started,
+      });
+      return result;
+    } catch (error) {
+      this.recordExecution({
+        path,
+        kind: "query",
+        status: "error",
+        durationMs: Date.now() - started,
+        error: messageOf(error),
+      });
+      throw error;
+    }
   }
 
   /**
@@ -207,19 +253,39 @@ export class Runtime {
   async runMutation(
     path: string,
     args: Record<string, unknown>,
-    options: { notify?: boolean } = {},
+    options: { notify?: boolean; identity?: unknown } = {},
   ): Promise<RunResult> {
     const fn = this.registry.require(path, "mutation");
     const decodedArgs = this.prepareArgs(fn, args);
+    const started = Date.now();
 
-    return this.mutex.run(async () => {
-      const commitTs = this.store.nextCommitTs();
-      const tx = new Transaction(this.store, commitTs, false);
-      const result = await this.executeMutationHandler(fn, tx, decodedArgs, path);
-      tx.commit();
-      if (options.notify !== false) this.onCommit?.(commitTs);
-      return { result, version: commitTs, logLines: [] };
-    });
+    try {
+      const result = await this.mutex.run(async () => {
+        const commitTs = this.store.nextCommitTs();
+        const tx = new Transaction(this.store, commitTs, false);
+        const value = await this.executeMutationHandler(fn, tx, decodedArgs, path, options.identity);
+        tx.commit();
+        if (options.notify !== false) this.onCommit?.(commitTs);
+        return { result: value, version: commitTs, logLines: [] };
+      });
+      this.recordExecution({
+        path,
+        kind: "mutation",
+        status: "success",
+        durationMs: Date.now() - started,
+        version: result.version,
+      });
+      return result;
+    } catch (error) {
+      this.recordExecution({
+        path,
+        kind: "mutation",
+        status: "error",
+        durationMs: Date.now() - started,
+        error: messageOf(error),
+      });
+      throw error;
+    }
   }
 
   /**
@@ -228,13 +294,240 @@ export class Runtime {
    * Action 不持有事务，也不保证原子性；它通过 ctx.runMutation 触发
    * 一个或多个独立事务。这与 Convex 的 action 语义一致。
    */
-  async runAction(path: string, args: Record<string, unknown>): Promise<QueryResult> {
+  async runAction(
+    path: string,
+    args: Record<string, unknown>,
+    options: RunOptions = {},
+  ): Promise<QueryResult> {
     const fn = this.registry.require(path, "action");
     const decodedArgs = this.prepareArgs(fn, args);
-    const ctx = this.createActionContext(path, decodedArgs);
-    const result = normalizeResult(await fn.handler(ctx as never, decodedArgs as never));
-    this.validateReturn(fn, result);
-    return { result, logLines: [] };
+    const started = Date.now();
+    try {
+      const ctx = this.createActionContext(path, decodedArgs, options.identity);
+      const result = normalizeResult(await fn.handler(ctx as never, decodedArgs as never));
+      this.validateReturn(fn, result);
+      this.recordExecution({
+        path,
+        kind: "action",
+        status: "success",
+        durationMs: Date.now() - started,
+      });
+      return { result, logLines: [] };
+    } catch (error) {
+      this.recordExecution({
+        path,
+        kind: "action",
+        status: "error",
+        durationMs: Date.now() - started,
+        error: messageOf(error),
+      });
+      throw error;
+    }
+  }
+
+  /**
+   * 直接在一个写事务里执行回调。
+   *
+   * 这是测试包 `@vultro/test` 的 `t.run()` 的底层实现：
+   * - 回调收到真实的 mutation ctx（含 `db` / `auth` / `runQuery` 等）；
+   * - 正常返回则提交，抛错则整个事务回滚；
+   * - 返回 `{ result, version }`。
+   */
+  async runDirect<T>(
+    handler: (ctx: any) => T | Promise<T>,
+    options: RunOptions = {},
+  ): Promise<{ result: T; version: number }> {
+    const started = Date.now();
+    try {
+      const outcome = await this.mutex.run(async () => {
+        const commitTs = this.store.nextCommitTs();
+        const tx = new Transaction(this.store, commitTs, false);
+        const ctx = this.createMutationContext(tx, "test:run", options.identity);
+        const result = await handler(ctx);
+        tx.commit();
+        this.onCommit?.(commitTs);
+        return { result, version: commitTs };
+      });
+      this.recordExecution({
+        path: "test:run",
+        kind: "mutation",
+        status: "success",
+        durationMs: Date.now() - started,
+        version: outcome.version,
+      });
+      return outcome;
+    } catch (error) {
+      this.recordExecution({
+        path: "test:run",
+        kind: "mutation",
+        status: "error",
+        durationMs: Date.now() - started,
+        error: messageOf(error),
+      });
+      throw error;
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Dashboard 数据访问
+  // --------------------------------------------------------------------------
+
+  /** 最近的执行日志，最新在前。 */
+  getExecutionLogs(limit = 100): ExecutionLog[] {
+    const count = Math.max(1, Math.min(limit, 500));
+    return this.executionLogs.slice(-count).reverse();
+  }
+
+  /** 清空 dashboard 的执行日志。 */
+  clearExecutionLogs(): void {
+    this.executionLogs.length = 0;
+  }
+
+  /** 表内文档数量。 */
+  countDocuments(tableName: string): number {
+    return this.store.count(this.store.getTable(tableName));
+  }
+
+  /**
+   * 读取表数据供 dashboard 展示。
+   *
+   * 目前实现为“扫描 + JS 过滤”。play 数据量很小，这样可以让搜索覆盖
+   * 所有字段；后续可以替换成 SQL LIKE / FTS 而不影响 dashboard API。
+   */
+  listDocuments(
+    tableName: string,
+    options: { limit?: number; offset?: number; search?: string } = {},
+  ): { docs: Doc[]; total: number; limit: number; offset: number } {
+    const table = this.store.getTable(tableName);
+    let docs = this.store.scan(table);
+    const search = options.search?.trim().toLowerCase();
+    if (search) {
+      docs = docs.filter((doc) =>
+        JSON.stringify(convexToJson(doc)).toLowerCase().includes(search),
+      );
+    }
+    docs.sort(
+      (a, b) =>
+        a._creationTime - b._creationTime || a._id.localeCompare(b._id),
+    );
+    const total = docs.length;
+    const limit = Math.max(1, Math.min(options.limit ?? 50, 200));
+    const offset = Math.max(0, options.offset ?? 0);
+    return { docs: docs.slice(offset, offset + limit), total, limit, offset };
+  }
+
+  /** Dashboard 插入文档：走与 mutation 相同的事务和 schema 校验。 */
+  async insertDocument(
+    tableName: string,
+    document: Record<string, unknown>,
+  ): Promise<{ id: string; version: number }> {
+    return this.dashboardWrite(`dashboard:insert:${tableName}`, async (tx, commitTs) => {
+      const id = tx.insert(tableName, document);
+      return { result: { id, version: commitTs }, version: commitTs };
+    });
+  }
+
+  /** Dashboard 更新文档（浅合并）。 */
+  async patchDocument(
+    tableName: string,
+    id: string,
+    patch: Record<string, unknown>,
+  ): Promise<{ version: number }> {
+    return this.dashboardWrite(`dashboard:patch:${tableName}`, async (tx, commitTs) => {
+      tx.patch(tableName, id, patch);
+      return { result: { version: commitTs }, version: commitTs };
+    });
+  }
+
+  /** Dashboard 删除文档。 */
+  async deleteDocument(
+    tableName: string,
+    id: string,
+  ): Promise<{ version: number }> {
+    return this.dashboardWrite(`dashboard:delete:${tableName}`, async (tx, commitTs) => {
+      tx.delete(tableName, id);
+      return { result: { version: commitTs }, version: commitTs };
+    });
+  }
+
+  /** Dashboard 清空整张表。 */
+  async clearTable(tableName: string): Promise<{ deleted: number; version: number }> {
+    return this.dashboardWrite(`dashboard:clear:${tableName}`, async (tx, commitTs) => {
+      const docs = tx.scan(tableName);
+      for (const doc of docs) tx.delete(tableName, doc._id);
+      return {
+        result: { deleted: docs.length, version: commitTs },
+        version: commitTs,
+      };
+    });
+  }
+
+  /** Dashboard 可以运行 internal 函数，便于调试。 */
+  async runDashboardFunction(
+    path: string,
+    args: Record<string, unknown>,
+  ): Promise<{ kind: string; result: unknown; version?: number }> {
+    const fn = this.registry.get(path);
+    if (!fn) throw new Error(`Function "${path}" is not registered`);
+    if (fn.kind === "query") {
+      const result = await this.runQuery(path, args);
+      return { kind: "query", result: result.result };
+    }
+    if (fn.kind === "mutation") {
+      const result = await this.runMutation(path, args);
+      return { kind: "mutation", result: result.result, version: result.version };
+    }
+    if (fn.kind === "action") {
+      const result = await this.runAction(path, args);
+      return { kind: "action", result: result.result };
+    }
+    throw new Error(`Function "${path}" is a ${fn.kind} and cannot be run from the dashboard`);
+  }
+
+  /** Dashboard 写操作的共同事务逻辑。 */
+  private async dashboardWrite<T>(
+    logPath: string,
+    fn: (tx: Transaction, commitTs: number) => Promise<{ result: T; version: number }>,
+  ): Promise<T> {
+    const started = Date.now();
+    try {
+      const outcome = await this.mutex.run(async () => {
+        const commitTs = this.store.nextCommitTs();
+        const tx = new Transaction(this.store, commitTs, false);
+        const value = await fn(tx, commitTs);
+        tx.commit();
+        this.onCommit?.(commitTs);
+        return value;
+      });
+      this.recordExecution({
+        path: logPath,
+        kind: "dashboard",
+        status: "success",
+        durationMs: Date.now() - started,
+        version: outcome.version,
+      });
+      return outcome.result;
+    } catch (error) {
+      this.recordExecution({
+        path: logPath,
+        kind: "dashboard",
+        status: "error",
+        durationMs: Date.now() - started,
+        error: messageOf(error),
+      });
+      throw error;
+    }
+  }
+
+  private recordExecution(entry: Omit<ExecutionLog, "id" | "at">): void {
+    this.executionLogs.push({
+      id: this.nextLogId++,
+      at: Date.now(),
+      ...entry,
+    });
+    if (this.executionLogs.length > 500) {
+      this.executionLogs.splice(0, this.executionLogs.length - 500);
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -250,12 +543,13 @@ export class Runtime {
     path: string,
     args: Record<string, unknown>,
     _callerPath: string,
+    identity?: unknown,
   ): Promise<unknown> {
     const fn = this.registry.require(path, "query");
     const decodedArgs = this.prepareArgs(fn, args);
     // 嵌套 query 的 `ctx.meta.getFunctionName()` 应该返回它自己的路径，
     // 而不是调用者的路径。
-    return this.executeQueryHandler(fn, tx, decodedArgs, fn.path);
+    return this.executeQueryHandler(fn, tx, decodedArgs, fn.path, identity);
   }
 
   /**
@@ -266,10 +560,11 @@ export class Runtime {
     path: string,
     args: Record<string, unknown>,
     _callerPath: string,
+    identity?: unknown,
   ): Promise<unknown> {
     const fn = this.registry.require(path, "mutation");
     const decodedArgs = this.prepareArgs(fn, args);
-    return this.executeMutationHandler(fn, tx, decodedArgs, fn.path);
+    return this.executeMutationHandler(fn, tx, decodedArgs, fn.path, identity);
   }
 
   // --------------------------------------------------------------------------
@@ -281,8 +576,9 @@ export class Runtime {
     tx: Transaction,
     args: Record<string, unknown>,
     callerPath: string,
+    identity?: unknown,
   ): Promise<unknown> {
-    const ctx = this.createQueryContext(tx, callerPath);
+    const ctx = this.createQueryContext(tx, callerPath, identity);
     const result = normalizeResult(await fn.handler(ctx as never, args as never));
     this.assertNotQueryBuilder(result);
     this.validateReturn(fn, result);
@@ -294,8 +590,9 @@ export class Runtime {
     tx: Transaction,
     args: Record<string, unknown>,
     callerPath: string,
+    identity?: unknown,
   ): Promise<unknown> {
-    const ctx = this.createMutationContext(tx, callerPath);
+    const ctx = this.createMutationContext(tx, callerPath, identity);
     const result = normalizeResult(await fn.handler(ctx as never, args as never));
     this.assertNotQueryBuilder(result);
     this.validateReturn(fn, result);
@@ -358,12 +655,12 @@ export class Runtime {
   // Context 构造
   // --------------------------------------------------------------------------
 
-  private createQueryContext(tx: Transaction, callerPath: string) {
+  private createQueryContext(tx: Transaction, callerPath: string, identity?: unknown) {
     return {
       db: this.createDatabaseReader(tx),
-      auth: this.createAuthContext(),
+      auth: this.createAuthContext(identity),
       runQuery: async (reference: unknown, args?: Record<string, unknown>) =>
-        this.runQueryInTransaction(tx, getFunctionName(reference), args ?? {}, callerPath),
+        this.runQueryInTransaction(tx, getFunctionName(reference), args ?? {}, callerPath, identity),
       // Convex 的 query ctx 没有 runMutation，这里显式报错，帮助用户尽早发现问题。
       runMutation: () => {
         throw new Error("Mutations cannot be called from a query");
@@ -376,14 +673,14 @@ export class Runtime {
     };
   }
 
-  private createMutationContext(tx: Transaction, callerPath: string) {
+  private createMutationContext(tx: Transaction, callerPath: string, identity?: unknown) {
     return {
       db: this.createDatabaseWriter(tx),
-      auth: this.createAuthContext(),
+      auth: this.createAuthContext(identity),
       runQuery: async (reference: unknown, args?: Record<string, unknown>) =>
-        this.runQueryInTransaction(tx, getFunctionName(reference), args ?? {}, callerPath),
+        this.runQueryInTransaction(tx, getFunctionName(reference), args ?? {}, callerPath, identity),
       runMutation: async (reference: unknown, args?: Record<string, unknown>) =>
-        this.runMutationInTransaction(tx, getFunctionName(reference), args ?? {}, callerPath),
+        this.runMutationInTransaction(tx, getFunctionName(reference), args ?? {}, callerPath, identity),
       meta: {
         getFunctionName: () => callerPath,
       },
@@ -392,16 +689,16 @@ export class Runtime {
     };
   }
 
-  private createActionContext(path: string, _args: Record<string, unknown>) {
+  private createActionContext(path: string, _args: Record<string, unknown>, identity?: unknown) {
     return {
       // Action 不能直接访问数据库，只能通过 runQuery / runMutation 间接访问。
-      auth: this.createAuthContext(),
+      auth: this.createAuthContext(identity),
       runQuery: async (reference: unknown, args?: Record<string, unknown>) =>
-        (await this.runQuery(getFunctionName(reference), args ?? {})).result,
+        (await this.runQuery(getFunctionName(reference), args ?? {}, { identity })).result,
       runMutation: async (reference: unknown, args?: Record<string, unknown>) =>
-        (await this.runMutation(getFunctionName(reference), args ?? {})).result,
+        (await this.runMutation(getFunctionName(reference), args ?? {}, { identity })).result,
       runAction: async (reference: unknown, args?: Record<string, unknown>) =>
-        (await this.runAction(getFunctionName(reference), args ?? {})).result,
+        (await this.runAction(getFunctionName(reference), args ?? {}, { identity })).result,
       meta: {
         getFunctionName: () => path,
       },
@@ -502,11 +799,11 @@ export class Runtime {
     return table.name;
   }
 
-  private createAuthContext() {
+  private createAuthContext(identity?: unknown) {
     return {
-      // 当前运行时不做 JWT 验签；身份信息统一返回 null。
-      // 需要认证时可以在 VultroDO 层校验 Authorization 后注入 identity。
-      getUserIdentity: async () => null,
+      // 生产 HTTP 路径目前不做 JWT 验签，默认返回 null；
+      // 测试包 / 自定义调用方可以通过 RunOptions.identity 注入身份。
+      getUserIdentity: async () => identity ?? null,
     };
   }
 
@@ -545,3 +842,8 @@ export function looksLikeValidator(value: unknown): value is AnyValidator {
 
 /** 重新导出文档校验函数，方便单元测试直接验证 schema。 */
 export { validateDocument };
+
+/** 把未知错误转成可读消息。 */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

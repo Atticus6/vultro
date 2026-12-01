@@ -11,7 +11,7 @@ export default defineConfig({
 		assets: {
 			htmlHandling: "auto-trailing-slash",
 			notFoundHandling: "single-page-application",
-			runWorkerFirst: ["/api/*", "/health"],
+			runWorkerFirst: ["/api/*", "/_dashboard", "/_dashboard/*", "/health"],
 		},
 		// 声明两个 SQLite-backed Durable Object：
 		// - VultroDO：事务 + 文档存储

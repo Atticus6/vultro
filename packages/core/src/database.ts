@@ -233,6 +233,15 @@ export class DocumentStore {
     } as Doc;
   }
 
+  /** 统计表内文档数量（dashboard / analytics 使用）。 */
+  count(table: TableInfo): number {
+    const rows = this.sql.exec<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM _vultro_documents WHERE table_number = ?`,
+      table.number,
+    );
+    return Number(rows[0]?.count ?? 0);
+  }
+
   /** 扫描整张表（按创建时间排序）。 */
   scan(table: TableInfo): Doc[] {
     const rows = this.sql.exec<DocumentRow>(

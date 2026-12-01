@@ -1,3 +1,4 @@
+import { DashboardService, type DashboardOptions } from "./dashboard.ts";
 import type { Runtime } from "./runtime.ts";
 import { convexToJson, jsonToConvex, serializeError } from "./values.ts";
 import { encodeU64 } from "./sync-protocol.ts";
@@ -48,17 +49,34 @@ interface ApiRequestBody {
   format?: string;
 }
 
+export interface HttpApiOptions {
+  /** 直接注入 DashboardService（高级用法）。 */
+  dashboard?: DashboardService;
+  /** 或者只传 dashboard 配置，由这里创建。 */
+  dashboardOptions?: DashboardOptions;
+}
+
 export interface HttpApi {
   (request: Request): Promise<Response>;
 }
 
-export function createHttpApi(runtime: Runtime): HttpApi {
+export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): HttpApi {
+  const dashboard =
+    options.dashboard ?? new DashboardService(runtime, options.dashboardOptions);
+
   return async function handle(request: Request): Promise<Response> {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
     const url = new URL(request.url);
+
+    // 本地 dashboard 与 API 路由分开：页面/探针不要求认证，
+    // 具体数据与写操作在 DashboardService 内部检查 token / read-only。
+    if (url.pathname === "/_dashboard" || url.pathname.startsWith("/_dashboard/")) {
+      return dashboard.handle(request);
+    }
+
     try {
       switch (url.pathname) {
         case "/api/query":
