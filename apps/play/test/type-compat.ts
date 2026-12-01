@@ -14,7 +14,7 @@ export function typeCompatibility(client: ConvexHttpClient, live: ConvexClient) 
   void client.action(api.e2e.sendFromAction, { body: "hello" });
   void live.mutation(api.messages.send, { body: "hello" });
   const unsubscribe = live.onUpdate(api.messages.list, {}, (messages) => {
-    messages.forEach((message: any) => message.body);
+    messages.forEach((message) => message.body);
   });
   unsubscribe();
 }

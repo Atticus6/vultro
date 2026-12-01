@@ -1,3 +1,4 @@
+import type { DefaultFunctionArgs, FunctionReference } from "convex/server";
 import type { AnyFunction, FunctionKind } from "./functions.ts";
 import type { AnyValidator } from "./values.ts";
 
@@ -202,9 +203,28 @@ export function getFunctionName(reference: unknown): string {
   );
 }
 
-/** 手动创建一个函数引用。 */
-export function makeFunctionReference(path: string): Record<symbol, string> {
-  return { [FUNCTION_NAME]: path };
+/**
+ * 手动创建一个 Convex 函数引用。
+ *
+ * 运行时对象只携带 `Symbol.for("functionName")`；类型层面则返回官方
+ * `FunctionReference`，方便直接传给 `ctx.runQuery` / `ctx.runMutation`
+ * 以及官方 Convex 客户端。
+ *
+ * ```ts
+ * ctx.runMutation(makeFunctionReference<"mutation">("messages:send"), { body: "hi" });
+ * ```
+ */
+export function makeFunctionReference<
+  Type extends "query" | "mutation" | "action" = any,
+  Args extends DefaultFunctionArgs = any,
+  Ret = any,
+>(path: string): FunctionReference<Type, "public", Args, Ret> {
+  return { [FUNCTION_NAME]: path } as unknown as FunctionReference<
+    Type,
+    "public",
+    Args,
+    Ret
+  >;
 }
 
 /**

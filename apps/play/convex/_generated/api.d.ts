@@ -2,28 +2,33 @@
 /**
  * Generated `api` utility.
  *
- * 在标准 Convex 项目里，这个文件由代码生成器生成。本项目的运行时是
- * @vultro/core，函数引用在运行时由 `anyApi` 代理提供（见 api.js），
- * 这里给出显式的模块形状，方便 TypeScript 推断 `api.messages.send`
- * 之类的引用。
+ * `fullApi` 会把每个模块的 RegisteredQuery / RegisteredMutation /
+ * RegisteredAction 转换成 Convex 的 `FunctionReference`，因此：
+ * - `api.messages.list` 可以传给官方 `ConvexHttpClient` / `ConvexClient`；
+ * - `internal.e2e.secret` 只能用于内部调用；
+ * - 参数和返回类型来自 schema + validator。
  *
  * @module
  */
 
+import type { ApiFromModules, FilterApi, FunctionReference } from "convex/server";
 import type * as e2e from "../e2e.js";
 import type * as messages from "../messages.js";
 import type * as todos from "../todos.js";
 
-export declare const api: {
+declare const fullApi: ApiFromModules<{
   messages: typeof messages;
   e2e: typeof e2e;
   todos: typeof todos;
-};
+}>;
 
-export declare const internal: {
-  messages: typeof messages;
-  e2e: typeof e2e;
-  todos: typeof todos;
-};
+/** 公开函数引用。 */
+export declare const api: FilterApi<typeof fullApi, FunctionReference<any, "public">>;
+
+/** 内部函数引用。 */
+export declare const internal: FilterApi<
+  typeof fullApi,
+  FunctionReference<any, "internal">
+>;
 
 export declare const components: {};

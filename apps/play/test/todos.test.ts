@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createTestBackend } from "@vultro/test";
+import type { Doc, Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
 import * as todos from "../convex/todos";
 
@@ -22,31 +23,31 @@ describe("todos 业务函数", () => {
   test("add / list / toggle / updateText / clearCompleted / remove", async () => {
     const t = createBackend();
     try {
-      const first = await t.mutation("todos:add", { text: "  第一条 todo  " });
-      const second = await t.mutation("todos:add", { text: "第二条 todo" });
+      const first = await t.mutation<Id<"todos">>("todos:add", { text: "  第一条 todo  " });
+      const second = await t.mutation<Id<"todos">>("todos:add", { text: "第二条 todo" });
       expect(typeof first).toBe("string");
       expect(typeof second).toBe("string");
 
-      let list = (await t.query("todos:list")) as Array<any>;
+      let list = await t.query<Doc<"todos">[]>("todos:list");
       expect(list).toHaveLength(2);
       expect(list.some((todo) => todo.text === "第一条 todo")).toBe(true);
 
       await t.mutation("todos:toggle", { id: first });
-      list = (await t.query("todos:list")) as Array<any>;
+      list = await t.query<Doc<"todos">[]>("todos:list");
       expect(list.find((todo) => todo._id === first)?.completed).toBe(true);
 
       await t.mutation("todos:updateText", {
         id: second,
         text: "第二条 todo（已编辑）",
       });
-      list = (await t.query("todos:list")) as Array<any>;
+      list = await t.query<Doc<"todos">[]>("todos:list");
       expect(list.find((todo) => todo._id === second)?.text).toBe("第二条 todo（已编辑）");
 
-      const cleared = await t.mutation("todos:clearCompleted");
+      const cleared = await t.mutation<number>("todos:clearCompleted");
       expect(cleared).toBe(1);
-      list = (await t.query("todos:list")) as Array<any>;
+      list = await t.query<Doc<"todos">[]>("todos:list");
       expect(list).toHaveLength(1);
-      expect(list[0]._id).toBe(second);
+      expect(list[0]!._id).toBe(second);
 
       await t.mutation("todos:remove", { id: second });
       expect(await t.query("todos:list")).toHaveLength(0);

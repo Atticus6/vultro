@@ -13,7 +13,7 @@
  *   bun apps/play/scripts/e2e.ts
  */
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
-import { api } from "../convex/_generated/api.js";
+import { api, internal } from "../convex/_generated/api.js";
 
 const url = process.env.VULTRO_URL ?? "http://localhost:8787";
 
@@ -189,7 +189,7 @@ async function main() {
   await expectReject(
     // 内部函数在类型上也会被官方客户端拒绝；这里强制绕过类型，
     // 用于验证服务端同样会拒绝。
-    () => http.query(api.e2e.secret as never, {}),
+    () => http.query(internal.e2e.secret as never, {}),
     /internal/i,
     "internal query 应被拒绝",
   );
@@ -197,7 +197,7 @@ async function main() {
   step("WebSocket 也不能调用 internal mutation");
   await expectReject(
     // 类型上 internal 函数不可用于公开客户端，这里绕过类型验证服务端行为。
-    () => wsClient.mutation(api.e2e.seed as never, { count: 1 } as never),
+    () => wsClient.mutation(internal.e2e.seed as never, { count: 1 } as never),
     /internal/i,
     "internal mutation 应被拒绝",
   );

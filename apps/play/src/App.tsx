@@ -1,27 +1,25 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../convex/_generated/api";
+import type { Doc } from "../convex/_generated/dataModel";
 
 /**
- * Todo 文档的形状。
+ * Todo 文档类型。
  *
- * 真实类型可以由 `DataModel` 推导；本示例的 dataModel 是宽松的 `any`，
- * 因此这里显式声明一个与 `convex/todos.ts` 一致的运行时形状。
+ * 直接从 `convex/schema.ts` 推导，和 `ctx.db`、`api.todos.*` 使用同一份
+ * DataModel；不要再手写一个字符串 `_id` 的宽松形状。
  */
-type Todo = {
-  _id: string;
-  _creationTime: number;
-  text: string;
-  completed: boolean;
-  createdAt: number;
-};
+type Todo = Doc<"todos">;
 
 type Filter = "all" | "active" | "completed";
 
-function tempId(): string {
-  return typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? crypto.randomUUID()
-    : `optimistic-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+function tempId(): Todo["_id"] {
+  const value =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `optimistic-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  // 临时 ID 只存在于乐观本地状态；服务端 Transition 会用真实 Id 替换它。
+  return value as Todo["_id"];
 }
 
 /**
@@ -40,8 +38,14 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * Todo List 主界面。
+ *
+ * `useQuery(api.todos.list)` 通过 WebSocket 实时订阅 `todos` 表；
+ * 增删改使用 `useMutation` + 乐观更新，服务端 Transition 返回后自动校正。
+ */
 export default function App() {
-  const todos = useQuery(api.todos.list) as Todo[] | undefined;
+  const todos = useQuery(api.todos.list);
   const addMutation = useMutation(api.todos.add);
   const toggleMutation = useMutation(api.todos.toggle);
   const removeMutation = useMutation(api.todos.remove);
@@ -60,16 +64,16 @@ export default function App() {
   const addTodo = useMemo(
     () =>
       addMutation.withOptimisticUpdate((localStore, args) => {
-        const current = localStore.getQuery(api.todos.list, {}) as Todo[] | undefined;
+        const current = localStore.getQuery(api.todos.list, {});
         if (current === undefined) return;
         const now = Date.now();
-        const todo = {
+        const todo: Todo = {
           _id: tempId(),
           _creationTime: now,
           text: args.text.trim(),
           completed: false,
           createdAt: now,
-        } as Todo;
+        };
         localStore.setQuery(api.todos.list, {}, [todo, ...current]);
       }),
     [addMutation],
@@ -78,7 +82,7 @@ export default function App() {
   const toggleTodo = useMemo(
     () =>
       toggleMutation.withOptimisticUpdate((localStore, args) => {
-        const current = localStore.getQuery(api.todos.list, {}) as Todo[] | undefined;
+        const current = localStore.getQuery(api.todos.list, {});
         if (current === undefined) return;
         localStore.setQuery(
           api.todos.list,
@@ -94,7 +98,7 @@ export default function App() {
   const removeTodo = useMemo(
     () =>
       removeMutation.withOptimisticUpdate((localStore, args) => {
-        const current = localStore.getQuery(api.todos.list, {}) as Todo[] | undefined;
+        const current = localStore.getQuery(api.todos.list, {});
         if (current === undefined) return;
         localStore.setQuery(
           api.todos.list,
@@ -108,7 +112,7 @@ export default function App() {
   const clearCompleted = useMemo(
     () =>
       clearMutation.withOptimisticUpdate((localStore) => {
-        const current = localStore.getQuery(api.todos.list, {}) as Todo[] | undefined;
+        const current = localStore.getQuery(api.todos.list, {});
         if (current === undefined) return;
         localStore.setQuery(
           api.todos.list,
@@ -149,7 +153,7 @@ export default function App() {
     if (isOptimistic(todo)) return;
     setError(null);
     try {
-      await toggleTodo({ id: todo._id as never });
+      await toggleTodo({ id: todo._id });
     } catch (caught) {
       setError(messageOf(caught));
     }
@@ -159,7 +163,7 @@ export default function App() {
     if (isOptimistic(todo)) return;
     setError(null);
     try {
-      await removeTodo({ id: todo._id as never });
+      await removeTodo({ id: todo._id });
     } catch (caught) {
       setError(messageOf(caught));
     }
