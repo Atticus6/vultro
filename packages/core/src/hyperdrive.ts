@@ -16,7 +16,7 @@
  * 语义分叉。应用只需提供 Hyperdrive client：
  *
  * ```ts
- * const concave = createRuntime({
+ * const runtime = createRuntime({
  *   ...
  *   hyperdrive: { client: new Client({ connectionString: env.HYPERDRIVE.connectionString }) },
  * });

@@ -24,11 +24,11 @@ import * as todos from "../convex/todos";
  * 这样两个运行时的入口形状一致（Bun 侧是 `createBunRuntime` +
  * `createBunHandler`），读代码时不需要在两种组合风格之间切换。
  *
- * 注意：这里用 `createRuntime` 而不是 `defineConcave`。`defineConcave` 会
- * 额外创建 RPC entrypoint（`UdfExecutorRpc` / `ConcaveDataService` /
+ * 注意：这里用 `createRuntime` 而不是 `defineWorker`。`defineWorker` 会
+ * 额外创建 RPC entrypoint（`UdfExecutorRpc` / `DataService` /
  * `SyncTransportRpc`）并生成 wrangler 片段，但 `cloudflare.config.ts` 并没有
  * 声明这些 export——play 是单 Worker + 两个 DO 的部署，用不到 RPC。
- * 需要 isolated 执行或自定义绑定时再换回 `defineConcave` 即可。
+ * 需要 isolated 执行或自定义绑定时再换回 `defineWorker` 即可。
  *
  * `cloudflare.config.ts` 中的 `exports` 必须与这里的导出名一致。
  */

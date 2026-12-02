@@ -135,7 +135,7 @@ export interface LoadProjectOptions {
 /**
  * 从任意目录向上寻找包含 `convex/` 的项目根目录。
  *
- * 允许在项目子目录里执行 `vultro codegen`，行为与 `concave` / `convex`
+ * 允许在项目子目录里执行 `vultro codegen`，行为与 `convex`
  * 的“从当前目录开始向上找”一致。
  */
 export function findProjectDir(start = process.cwd()): string {

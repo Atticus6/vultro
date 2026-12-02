@@ -63,7 +63,7 @@ packages/core/src              平台无关内核
 packages/cf/src                Cloudflare 适配层
 ├── durable-objects.ts VultroDO / VultroSyncDO（薄适配 SyncEngine）
 ├── worker.ts          Worker 路由
-├── define.ts          defineConcave 组合入口
+├── define.ts          defineWorker 组合入口
 ├── rpc.ts             RPC entrypoint 工厂
 └── isolated.ts        isolated UDF 执行
 

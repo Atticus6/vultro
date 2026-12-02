@@ -8,7 +8,7 @@
  * core 本身是平台无关的（运行时 / 事务 / 查询引擎 / HTTP API / 同步协议），
  * 本包只负责把 core 装配到 Cloudflare Workers + Durable Objects 上：
  *
- * - `createRuntime` / `defineConcave`：组合 DO、RPC entrypoint 与 Worker；
+ * - `createRuntime` / `defineWorker`：组合 DO、RPC entrypoint 与 Worker；
  * - `createRuntimeWorker`：Worker 路由（HTTP API + WebSocket 转发）；
  * - RPC entrypoint 工厂：UDF 执行、数据服务、同步传输；
  * - 同步拓扑与协调器：多 shard / 区域亲和。
@@ -20,16 +20,16 @@
 // 组合入口：返回 VultroDO / VultroSyncDO / Worker
 export { createRuntime } from "./durable-objects.ts";
 export {
-  defineConcave,
-  type ConcaveComposition,
-  type ConcaveRequiredBinding,
-  type ConcaveWranglerFragment,
-  type DefineConcaveOptions,
+  defineWorker,
+  type WorkerComposition,
+  type RequiredBinding,
+  type WranglerFragment,
+  type DefineWorkerOptions,
 } from "./define.ts";
 
 // RPC entrypoint 工厂
 export {
-  createConcaveDataServiceRpc,
+  createDataServiceRpc,
   createSyncTransportRpc,
   createUdfExecutorRpc,
   PlainRpcEntrypoint,

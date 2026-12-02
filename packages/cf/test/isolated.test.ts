@@ -133,7 +133,7 @@ describe("isolated UDF executor", () => {
     executions = 0;
     const service = createFakeService();
     const Executor = createIsolatedUdfExecutor({ schema, modules });
-    const executor = new Executor({}, { CONCAVE_SERVICE: service } as any);
+    const executor = new Executor({}, { DATA_SERVICE: service } as any);
 
     const empty = await executor.query("docs:list", "{}");
     expect(empty).toMatchObject({ status: "success", value: [] });
@@ -178,9 +178,9 @@ describe("isolated UDF executor", () => {
     });
   });
 
-  test("缺少 CONCAVE_SERVICE 时明确报错", async () => {
+  test("缺少 DATA_SERVICE 时明确报错", async () => {
     const Executor = createIsolatedUdfExecutor({ schema, modules });
     const executor = new Executor({}, {} as any);
-    await expect(executor.query("docs:list", "{}")).rejects.toThrow(/CONCAVE_SERVICE/);
+    await expect(executor.query("docs:list", "{}")).rejects.toThrow(/DATA_SERVICE/);
   });
 });

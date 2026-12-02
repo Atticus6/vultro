@@ -14,7 +14,7 @@ import { runTypecheck } from "./typecheck.ts";
 /**
  * `vultro check` 的实现。
  *
- * 参考 Concave 的 `concave check`，当前覆盖：
+ * 参考 `@concavejs/cli` 的检查项，当前覆盖：
  * - 项目结构（convex/、schema、函数模块）；
  * - schema 表 / 索引 / 保留字段；
  * - 生成文件是否最新（`--fix` 可安全重生成）；
@@ -385,11 +385,13 @@ function collectAdvisories(project: ConvexProject): CheckItem {
         );
       }
 
-      const concaveDependencies = Object.keys(dependencies).filter((name) =>
+      const forbiddenDependencies = Object.keys(dependencies).filter((name) =>
         name.startsWith("@concavejs/"),
       );
-      if (concaveDependencies.length > 0) {
-        errors.push(`package.json 声明了禁止的依赖：${concaveDependencies.join(", ")}`);
+      if (forbiddenDependencies.length > 0) {
+        errors.push(
+          `package.json 声明了禁止的依赖：${forbiddenDependencies.join(", ")}`,
+        );
       }
     } catch {
       warnings.push("package.json 不是合法的 JSON");

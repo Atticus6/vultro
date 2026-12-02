@@ -4,11 +4,11 @@
  * ============================================================================
  *
  * 隔离执行时，UDF 代码运行在独立 Worker entrypoint（`UdfExecutorRpc`），
- * 不能直接访问 ConcaveDO 的 SQLite。这里提供一个远程 DocumentStore：
+ * 不能直接访问 RuntimeDO 的 SQLite。这里提供一个远程 DocumentStore：
  *
- * - `getAsync` / `scanAsync` → CONCAVE_SERVICE.storeGet / storeScan；
- * - `commitAsync` → CONCAVE_SERVICE.storeCommit；
- * - search / vector → CONCAVE_SERVICE.storeSearch / storeVector。
+ * - `getAsync` / `scanAsync` → DATA_SERVICE.storeGet / storeScan；
+ * - `commitAsync` → DATA_SERVICE.storeCommit；
+ * - search / vector → DATA_SERVICE.storeSearch / storeVector。
  *
  * Runtime 仍然使用真实的 QueryBuilder / Transaction / schema 校验，只是底层
  * 存储通过网络访问。内部服务（scheduler/cron/storage）在隔离执行中暂不持久化。
@@ -31,14 +31,14 @@ const noopSql: SqlExecutor = {
   exec: (sql: string) => {
     const head = sql.trimStart().slice(0, 6).toLowerCase();
     // DDL / SELECT 允许作为 Runtime 初始化占位；真实数据写入必须走
-    // CONCAVE_SERVICE，local scheduler / storage 写操作要显式失败，
+    // DATA_SERVICE，local scheduler / storage 写操作要显式失败，
     // 避免隔离执行里静默丢数据。
     if (
       ["insert", "update", "delete"].includes(head) &&
       !sql.includes("_vultro_execution_logs")
     ) {
       throw new Error(
-        "Local SQLite writes are not available in isolated UDF execution; use CONCAVE_SERVICE",
+        "Local SQLite writes are not available in isolated UDF execution; use DATA_SERVICE",
       );
     }
     return [];
@@ -46,7 +46,7 @@ const noopSql: SqlExecutor = {
   transactionSync: <T>(fn: () => T): T => fn(),
 };
 
-/** CONCAVE_SERVICE 暴露给 isolated UDF worker 的数据接口。 */
+/** DATA_SERVICE 暴露给 isolated UDF worker 的数据接口。 */
 export interface IsolatedDataServiceLike {
   storeGet(table: string, id: string): Promise<Doc | null>;
   storeScan(table: string): Promise<Doc[]>;
@@ -81,7 +81,7 @@ export interface IsolatedDataServiceLike {
   schedulerCancel(id: string): Promise<void>;
 }
 
-/** 通过 CONCAVE_SERVICE 访问 ConcaveDO 的异步文档存储。 */
+/** 通过 DATA_SERVICE 访问 RuntimeDO 的异步文档存储。 */
 export class RemoteDocumentStore implements D1AsyncStoreLike {
   readonly isAsync = true;
   private commitTimestamp = Date.now();
@@ -165,7 +165,7 @@ export class RemoteDocumentStore implements D1AsyncStoreLike {
 export interface IsolatedUdfExecutorOptions {
   schema: SchemaInfo;
   modules: Record<string, unknown>;
-  /** Service binding name；默认 CONCAVE_SERVICE。 */
+  /** Service binding name；默认 DATA_SERVICE。 */
   dataServiceBinding?: string;
   /** 生产环境传 WorkerEntrypoint。 */
   workerEntrypointBase?: RpcEntrypointBase;
@@ -173,7 +173,7 @@ export interface IsolatedUdfExecutorOptions {
 
 /** 在 isolated Worker entrypoint 中执行 query / mutation / action。 */
 export function createIsolatedUdfExecutor(options: IsolatedUdfExecutorOptions) {
-  const dataServiceBinding = options.dataServiceBinding ?? "CONCAVE_SERVICE";
+  const dataServiceBinding = options.dataServiceBinding ?? "DATA_SERVICE";
   const base = (options.workerEntrypointBase ?? PlainRpcEntrypoint) as unknown as new (
     ctx: unknown,
     env: RuntimeEnv,

@@ -9,7 +9,7 @@
  *
  * ```ts
  * import { WorkerEntrypoint } from "cloudflare:workers";
- * const concave = defineConcave({
+ * const composition = defineWorker({
  *   modules,
  *   workerEntrypointBase: WorkerEntrypoint,
  * });
@@ -18,7 +18,7 @@
  * 未传入基类时使用普通类，便于单元测试和非 Worker 环境使用。
  *
  * 这三个 entrypoint 的职责：
- * - ConcaveDataService：让 isolated UDF 通过 service binding 读写数据；
+ * - DataService：让 isolated UDF 通过 service binding 读写数据；
  * - UdfExecutorRpc：执行 query / mutation / action 的 RPC 入口；
  * - SyncTransportRpc：把提交版本广播到 SyncDO。
  */
@@ -40,7 +40,7 @@ export type RpcEntrypointBase = abstract new (
 ) => { env?: RuntimeEnv } | unknown;
 
 export interface RpcBindingNames {
-  concaveDO?: string;
+  runtimeDO?: string;
   syncDO?: string;
 }
 
@@ -104,14 +104,14 @@ function dataRequestBody(
   };
 }
 
-/** 创建 ConcaveDataService RPC entrypoint。 */
-export function createConcaveDataServiceRpc(options: RpcEntrypointOptions = {}) {
+/** 创建 DataService RPC entrypoint。 */
+export function createDataServiceRpc(options: RpcEntrypointOptions = {}) {
   const base = (options.workerEntrypointBase ?? PlainRpcEntrypoint) as unknown as new (
     ctx: unknown,
     env: RuntimeEnv,
   ) => PlainRpcEntrypoint;
-  const binding = options.bindings?.concaveDO ?? "VULTRO_DO";
-  return class ConcaveDataService extends (base as new (
+  const binding = options.bindings?.runtimeDO ?? "VULTRO_DO";
+  return class DataService extends (base as new (
     ctx: unknown,
     env: RuntimeEnv,
   ) => PlainRpcEntrypoint) {
@@ -328,7 +328,7 @@ export function createUdfExecutorRpc(options: RpcEntrypointOptions = {}) {
     ctx: unknown,
     env: RuntimeEnv,
   ) => PlainRpcEntrypoint;
-  const binding = options.bindings?.concaveDO ?? "VULTRO_DO";
+  const binding = options.bindings?.runtimeDO ?? "VULTRO_DO";
   return class UdfExecutorRpc extends (base as new (
     ctx: unknown,
     env: RuntimeEnv,

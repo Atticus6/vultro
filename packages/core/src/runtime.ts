@@ -179,7 +179,7 @@ export interface RuntimeOptions {
   mysql?: {
     client: MysqlClientLike;
   };
-  /** isolated 执行时通过 CONCAVE_SERVICE 代理 storage / scheduler。 */
+  /** isolated 执行时通过 DATA_SERVICE 代理 storage / scheduler。 */
   remote?: {
     storage?: RemoteStorageLike;
     scheduler?: RemoteSchedulerLike;

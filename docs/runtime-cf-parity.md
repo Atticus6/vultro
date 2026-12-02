@@ -32,12 +32,12 @@
 | --- | --- | --- |
 | Worker + Durable Object 组合 | ✅ | [`durable-objects.ts`](../packages/core/src/durable-objects.ts)、[`components.ts`](../packages/core/src/components.ts) |
 | `createRuntime` / `createHttpApi` 工厂 | ✅ | 应用通过 `apps/play/src/index.ts` 导出 `VultroDO` / `VultroSyncDO` |
-| `defineConcave` 组合 API | ✅ | 返回 DO / RPC / worker / manifest / requiredBindings / wrangler / checkWrangler |
+| `defineConcave` 组合 API | ✅ | Vultro 对应 `defineWorker`；返回 DO / RPC / worker / manifest / requiredBindings / wrangler / checkWrangler |
 | `requiredBindings` / `checkWrangler` | ❌ | `vultro check` 校验项目 / schema / codegen，不做 Wrangler binding diff |
-| `UdfExecutorRpc` | ✅ | Worker RPC entrypoint，转发 query/mutation/action 到 ConcaveDO |
-| `ConcaveDataService` RPC | ✅ | Worker RPC entrypoint，供 isolated UDF / service binding 读写数据 |
+| `UdfExecutorRpc` | ✅ | Worker RPC entrypoint，转发 query/mutation/action 到 RuntimeDO |
+| `ConcaveDataService` RPC | ✅ | Vultro 对应 `DataService`；供 isolated UDF / service binding 读写数据 |
 | `SyncTransportRpc` | ✅ | Worker RPC entrypoint，notify / broadcast 到 SyncDO shards |
-| isolated UDF execution | ✅ | 独立 `UdfExecutorRpc` + `CONCAVE_SERVICE` 远程文档 / storage / scheduler；真实 service binding 已验证文档路径 |
+| isolated UDF execution | ✅ | 独立 `UdfExecutorRpc` + `DATA_SERVICE`（对方叫 `CONCAVE_SERVICE`）远程文档 / storage / scheduler；真实 service binding 已验证文档路径 |
 | Worker Loader 托管模式 | ❌ | `runtime-cf` 本身也仅用于 managed cloud；自托管不适用 |
 
 ## 2. 存储能力
@@ -142,7 +142,7 @@ GET /_sync/health?shard=0
 Worker: vultro-isolated-verify
 Bindings:
   UDF_WORKER      -> UdfExecutorRpc
-  CONCAVE_SERVICE -> ConcaveDataService
+  DATA_SERVICE -> DataService
 
 GET /test:
 {
@@ -150,7 +150,7 @@ GET /test:
   "listed": {"status":"success","value":[
     {"_id":"078kg...","text":"isolated real binding"}
   ]},
-  "via":"UDF_WORKER -> CONCAVE_SERVICE -> ConcaveDO"
+  "via":"UDF_WORKER -> DATA_SERVICE -> RuntimeDO"
 }
 ```
 
@@ -176,9 +176,9 @@ GET /schedule:
 日志确认调用链：
 
 ```text
-ConcaveDataService.storageStore -> UdfExecutorRpc.mutation
-ConcaveDataService.storageGetMetadata / storageGet -> UdfExecutorRpc.query
-ConcaveDataService.schedulerRunAt -> UdfExecutorRpc.mutation
+DataService.storageStore -> UdfExecutorRpc.mutation
+DataService.storageGetMetadata / storageGet -> UdfExecutorRpc.query
+DataService.schedulerRunAt -> UdfExecutorRpc.mutation
 POST https://sync.internal/notify -> 定时任务执行
 ```
 
@@ -222,7 +222,7 @@ aiGatewayRequests 49 requests (cloudflare)
 
 1. **Cloudflare 账单 API**：当前真实账号的 Billing Read token 仍 403；
    需要账号级账单权限或用户自有 billing endpoint。
-2. **isolated UDF scheduler / storage 部署限制**：已通过 `CONCAVE_SERVICE`
+2. **isolated UDF scheduler / storage 部署限制**：已通过 `DATA_SERVICE`
    在真实部署验证；依赖主 Runtime 的存储 / 调度服务，隔离 worker 不直接持久化。
 3. **Hyperdrive MySQL 真实验证**：适配器已完成并用 fake MySQL client 测试；尚未连接真实 MySQL。
 4. **dynamic sync**：`global-auto` Coordinator + KV + countryMap / regionMap 已实现。

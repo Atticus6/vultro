@@ -3,11 +3,11 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "@vultro/core";
 import {
-  createConcaveDataServiceRpc,
+  createDataServiceRpc,
   createSyncTransportRpc,
   createUdfExecutorRpc,
 } from "@vultro/cf";
-import { defineConcave } from "@vultro/cf";
+import { defineWorker } from "@vultro/cf";
 
 const schema = defineSchema({
   messages: defineTable({ body: v.string() }),
@@ -47,26 +47,26 @@ function fakeEnv() {
   };
 }
 
-describe("defineConcave 组合 API", () => {
+describe("defineWorker 组合 API", () => {
   test("返回 DO / RPC / worker / manifest / bindings", () => {
-    const concave = defineConcave({ schema, modules, docstore: "d1" });
-    expect(typeof concave.ConcaveDO).toBe("function");
-    expect(typeof concave.SyncDO).toBe("function");
-    expect(typeof concave.UdfExecutorRpc).toBe("function");
-    expect(typeof concave.ConcaveDataService).toBe("function");
-    expect(typeof concave.SyncTransportRpc).toBe("function");
-    expect(typeof concave.worker).toBe("object");
-    expect(concave.runtime.version).toBe(1);
-    expect(concave.runtime.storage.docstore).toBe("d1");
-    expect(concave.runtime.sync.topology).toBe("single");
-    expect(concave.requiredBindings.map((binding) => binding.binding)).toEqual(
+    const composition = defineWorker({ schema, modules, docstore: "d1" });
+    expect(typeof composition.RuntimeDO).toBe("function");
+    expect(typeof composition.SyncDO).toBe("function");
+    expect(typeof composition.UdfExecutorRpc).toBe("function");
+    expect(typeof composition.DataService).toBe("function");
+    expect(typeof composition.SyncTransportRpc).toBe("function");
+    expect(typeof composition.worker).toBe("object");
+    expect(composition.runtime.version).toBe(1);
+    expect(composition.runtime.storage.docstore).toBe("d1");
+    expect(composition.runtime.sync.topology).toBe("single");
+    expect(composition.requiredBindings.map((binding) => binding.binding)).toEqual(
       expect.arrayContaining(["VULTRO_DO", "VULTRO_SYNC_DO", "VULTRO_D1"]),
     );
   });
 
   test("wrangler() / checkWrangler() 检查绑定", () => {
-    const concave = defineConcave({ schema, modules, docstore: "d1" });
-    const fragment = concave.wrangler();
+    const composition = defineWorker({ schema, modules, docstore: "d1" });
+    const fragment = composition.wrangler();
     expect(fragment.durable_objects.bindings).toEqual(
       expect.arrayContaining([
         { name: "VULTRO_DO", class_name: "VultroDO" },
@@ -75,24 +75,26 @@ describe("defineConcave 组合 API", () => {
     );
     expect(fragment.d1_databases?.[0]?.binding).toBe("VULTRO_D1");
 
-    expect(concave.checkWrangler(fragment)).toEqual([]);
-    const missing = concave.checkWrangler({});
+    expect(composition.checkWrangler(fragment)).toEqual([]);
+    const missing = composition.checkWrangler({});
     expect(missing.length).toBeGreaterThan(0);
     expect(missing.join("\n")).toContain("VULTRO_DO");
   });
 
   test("global-auto 返回 SyncCoordinatorDO 和 KV/DO bindings", () => {
-    const concave = defineConcave({
+    const composition = defineWorker({
       schema,
       modules,
       sync: { topology: "global-auto", regions: ["enam", "weur"], shardsPerRegion: 2 },
     });
-    expect(typeof concave.SyncCoordinatorDO).toBe("function");
-    expect(concave.requiredBindings.map((binding) => binding.binding)).toEqual(
+    expect(typeof composition.SyncCoordinatorDO).toBe("function");
+    expect(composition.requiredBindings.map((binding) => binding.binding)).toEqual(
       expect.arrayContaining(["VULTRO_SYNC_COORDINATOR", "VULTRO_SYNC_SHARD_MAP"]),
     );
-    expect(concave.wrangler().kv_namespaces?.[0]?.binding).toBe("VULTRO_SYNC_SHARD_MAP");
-    expect(concave.wrangler().durable_objects.bindings).toEqual(
+    expect(composition.wrangler().kv_namespaces?.[0]?.binding).toBe(
+      "VULTRO_SYNC_SHARD_MAP",
+    );
+    expect(composition.wrangler().durable_objects.bindings).toEqual(
       expect.arrayContaining([
         {
           name: "VULTRO_SYNC_COORDINATOR",
@@ -100,22 +102,22 @@ describe("defineConcave 组合 API", () => {
         },
       ]),
     );
-    expect(concave.checkWrangler(concave.wrangler())).toEqual([]);
-    expect(concave.runtime.sync.topology).toBe("global-auto");
+    expect(composition.checkWrangler(composition.wrangler())).toEqual([]);
+    expect(composition.runtime.sync.topology).toBe("global-auto");
   });
 
   test("isolated execution 返回真实 UdfExecutorRpc 和 service bindings", async () => {
-    const concave = defineConcave({
+    const composition = defineWorker({
       schema,
       modules,
       execution: "isolated",
     });
-    expect(concave.runtime.execution.strategy).toBe("isolated");
-    expect(concave.requiredBindings.map((binding) => binding.binding)).toEqual(
-      expect.arrayContaining(["UDF_WORKER", "CONCAVE_SERVICE"]),
+    expect(composition.runtime.execution.strategy).toBe("isolated");
+    expect(composition.requiredBindings.map((binding) => binding.binding)).toEqual(
+      expect.arrayContaining(["UDF_WORKER", "DATA_SERVICE"]),
     );
-    expect(concave.wrangler().services?.map((service) => service.binding)).toEqual(
-      expect.arrayContaining(["UDF_WORKER", "CONCAVE_SERVICE"]),
+    expect(composition.wrangler().services?.map((service) => service.binding)).toEqual(
+      expect.arrayContaining(["UDF_WORKER", "DATA_SERVICE"]),
     );
 
     const docs: any[] = [];
@@ -146,14 +148,14 @@ describe("defineConcave 组合 API", () => {
         return null;
       },
     };
-    const Executor = concave.UdfExecutorRpc as new (
+    const Executor = composition.UdfExecutorRpc as new (
       ctx: unknown,
       env: any,
     ) => {
       mutation(path: string, args: string): Promise<any>;
       query(path: string): Promise<any>;
     };
-    const executor = new Executor({}, { CONCAVE_SERVICE: service });
+    const executor = new Executor({}, { DATA_SERVICE: service });
     await executor.mutation("messages:add", JSON.stringify({ body: "isolated" }));
     const result = await executor.query("messages:list");
     expect(result.value).toHaveLength(1);
@@ -162,7 +164,7 @@ describe("defineConcave 组合 API", () => {
 
   test("RPC entrypoints 转发到 DO / SyncDO", async () => {
     const fake = fakeEnv();
-    const Data = createConcaveDataServiceRpc();
+    const Data = createDataServiceRpc();
     const data = new Data({}, fake.env);
     const result = await data.query(
       "messages:list",
@@ -200,7 +202,7 @@ describe("defineConcave 组合 API", () => {
       ) {}
     }
     const fake = fakeEnv();
-    const Data = createConcaveDataServiceRpc({ workerEntrypointBase: Base as never });
+    const Data = createDataServiceRpc({ workerEntrypointBase: Base as never });
     const data = new Data({ request: true }, fake.env);
     expect(data.ctx).toEqual({ request: true });
     await data.mutation("messages:add", JSON.stringify({ body: "x" }));

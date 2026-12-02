@@ -1,33 +1,35 @@
 /**
  * ============================================================================
- * defineConcave 组合 API
+ * defineWorker 组合 API
  * ============================================================================
  *
- * 对齐 `@concavejs/runtime-cf` 的 `defineConcave`：一次返回 Worker 需要的
- * Durable Object 类、RPC entrypoints、默认导出 worker、运行时清单以及
- * Wrangler 绑定检查。
+ * 一次返回 Worker 需要的 Durable Object 类、RPC entrypoints、默认导出
+ * worker、运行时清单以及 Wrangler 绑定检查。
+ *
+ * 命名上没有沿用 `@concavejs/runtime-cf` 的 `defineConcave`——本项目不依赖
+ * 它，公开 API 不应该借用别人的品牌名。
  *
  * ```ts
  * import { WorkerEntrypoint } from "cloudflare:workers";
- * import { defineConcave } from "@vultro/core";
+ * import { defineWorker } from "@vultro/cf";
  *
- * const concave = defineConcave({
+ * const composition = defineWorker({
  *   schema,
  *   modules: { messages },
  *   workerEntrypointBase: WorkerEntrypoint,
  * });
  *
  * export const {
- *   ConcaveDO, SyncDO,
- *   UdfExecutorRpc, ConcaveDataService, SyncTransportRpc,
- * } = concave;
- * export default concave.worker;
+ *   RuntimeDO, SyncDO,
+ *   UdfExecutorRpc, DataService, SyncTransportRpc,
+ * } = worker;
+ * export default composition.worker;
  * ```
  */
 
 import { createRuntime } from "./durable-objects.ts";
 import {
-  createConcaveDataServiceRpc,
+  createDataServiceRpc,
   createSyncTransportRpc,
   createUdfExecutorRpc,
   type RpcEntrypointBase,
@@ -38,28 +40,28 @@ import { readSchema, type SchemaInfo } from "@vultro/core";
 
 type RuntimeOptions = Parameters<typeof createRuntime>[0];
 
-export interface DefineConcaveOptions extends RuntimeOptions {
+export interface DefineWorkerOptions extends RuntimeOptions {
   /** 生产环境传 `WorkerEntrypoint`；测试环境可省略。 */
   workerEntrypointBase?: RpcEntrypointBase;
   /** 自定义 DO binding 名称。 */
   bindings?: {
-    concaveDO?: string;
+    runtimeDO?: string;
     syncDO?: string;
   };
   /** 是否在 wrangler() 中声明 RPC service entrypoints。默认 true。 */
   rpc?: boolean;
-  /** UDF 执行策略；isolated 需要 UDF_WORKER / CONCAVE_SERVICE。 */
+  /** UDF 执行策略；isolated 需要 UDF_WORKER / DATA_SERVICE。 */
   execution?: "inline" | "isolated";
 }
 
-export interface ConcaveRequiredBinding {
+export interface RequiredBinding {
   binding: string;
   type: "durable_object" | "d1" | "r2" | "vectorize" | "service" | "hyperdrive" | "kv";
   wranglerSection: string;
   className?: string;
 }
 
-export interface ConcaveWranglerFragment {
+export interface WranglerFragment {
   compatibility_flags: string[];
   durable_objects: {
     bindings: Array<{ name: string; class_name: string }>;
@@ -80,14 +82,14 @@ export interface ConcaveWranglerFragment {
   kv_namespaces?: Array<{ binding: string; id: string }>;
 }
 
-export interface ConcaveComposition {
-  ConcaveDO: ReturnType<typeof createRuntime>["VultroDO"];
+export interface WorkerComposition {
+  RuntimeDO: ReturnType<typeof createRuntime>["VultroDO"];
   SyncDO: ReturnType<typeof createRuntime>["VultroSyncDO"];
   SyncCoordinatorDO: ReturnType<typeof createSyncCoordinatorDO>;
   UdfExecutorRpc:
     | ReturnType<typeof createUdfExecutorRpc>
     | ReturnType<typeof createIsolatedUdfExecutor>;
-  ConcaveDataService: ReturnType<typeof createConcaveDataServiceRpc>;
+  DataService: ReturnType<typeof createDataServiceRpc>;
   SyncTransportRpc: ReturnType<typeof createSyncTransportRpc>;
   worker: ReturnType<typeof createRuntime>["worker"];
   runtime: {
@@ -102,15 +104,15 @@ export interface ConcaveComposition {
     };
     sync: { topology: string; shards: number };
   };
-  requiredBindings: ConcaveRequiredBinding[];
-  wrangler(): ConcaveWranglerFragment;
+  requiredBindings: RequiredBinding[];
+  wrangler(): WranglerFragment;
   checkWrangler(config: unknown): string[];
 }
 
-function requiredBindings(options: DefineConcaveOptions): ConcaveRequiredBinding[] {
-  const doBinding = options.bindings?.concaveDO ?? "VULTRO_DO";
+function requiredBindings(options: DefineWorkerOptions): RequiredBinding[] {
+  const doBinding = options.bindings?.runtimeDO ?? "VULTRO_DO";
   const syncBinding = options.bindings?.syncDO ?? "VULTRO_SYNC_DO";
-  const bindings: ConcaveRequiredBinding[] = [
+  const bindings: RequiredBinding[] = [
     {
       binding: doBinding,
       type: "durable_object",
@@ -183,7 +185,7 @@ function requiredBindings(options: DefineConcaveOptions): ConcaveRequiredBinding
     const existing = new Set(bindings.map((binding) => binding.binding));
     for (const [binding, entrypoint] of [
       ["UDF_WORKER", "UdfExecutorRpc"],
-      ["CONCAVE_SERVICE", "ConcaveDataService"],
+      ["DATA_SERVICE", "DataService"],
       ["SYNC_TRANSPORT", "SyncTransportRpc"],
     ] as const) {
       if (existing.has(binding)) continue;
@@ -197,8 +199,8 @@ function requiredBindings(options: DefineConcaveOptions): ConcaveRequiredBinding
   return bindings;
 }
 
-function wranglerFragment(bindings: ConcaveRequiredBinding[]): ConcaveWranglerFragment {
-  const fragment: ConcaveWranglerFragment = {
+function wranglerFragment(bindings: RequiredBinding[]): WranglerFragment {
+  const fragment: WranglerFragment = {
     compatibility_flags: ["nodejs_compat"],
     durable_objects: { bindings: [] },
     migrations: [
@@ -247,8 +249,8 @@ function wranglerFragment(bindings: ConcaveRequiredBinding[]): ConcaveWranglerFr
         entrypoint:
           binding.binding === "UDF_WORKER"
             ? "UdfExecutorRpc"
-            : binding.binding === "CONCAVE_SERVICE"
-              ? "ConcaveDataService"
+            : binding.binding === "DATA_SERVICE"
+              ? "DataService"
               : binding.binding === "SYNC_TRANSPORT"
                 ? "SyncTransportRpc"
                 : "default",
@@ -293,7 +295,7 @@ function bindingNames(config: unknown, path: string): Set<string> {
 }
 
 /** 组合一个完整的 Vultro Worker。 */
-export function defineConcave(options: DefineConcaveOptions): ConcaveComposition {
+export function defineWorker(options: DefineWorkerOptions): WorkerComposition {
   const composition = createRuntime(options);
   const rpcOptions = {
     workerEntrypointBase: options.workerEntrypointBase,
@@ -320,18 +322,18 @@ export function defineConcave(options: DefineConcaveOptions): ConcaveComposition
           workerEntrypointBase: options.workerEntrypointBase,
         })
       : createUdfExecutorRpc(rpcOptions);
-  const ConcaveDataService = createConcaveDataServiceRpc(rpcOptions);
+  const DataService = createDataServiceRpc(rpcOptions);
   const SyncTransportRpc = createSyncTransportRpc(rpcOptions);
   const bindings = requiredBindings(options);
   const docstore = options.docstore ?? "sqlite";
   const syncShards = options.sync?.shards ?? 1;
 
   return {
-    ConcaveDO: composition.VultroDO,
+    RuntimeDO: composition.VultroDO,
     SyncDO: composition.VultroSyncDO,
     SyncCoordinatorDO,
     UdfExecutorRpc,
-    ConcaveDataService,
+    DataService,
     SyncTransportRpc,
     worker: composition.worker,
     runtime: {

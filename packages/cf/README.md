@@ -7,7 +7,7 @@
 把平台无关的内核装配到 Cloudflare 上：
 
 - `createRuntime()`：返回 `VultroDO` / `VultroSyncDO` / Worker 三件套；
-- `defineConcave()`：更高层的组合入口（一次返回 DO + RPC entrypoint + Worker）；
+- `defineWorker()`：更高层的组合入口（一次返回 DO + RPC entrypoint + Worker）；
 - `createRuntimeWorker()`：Worker 路由（HTTP API 转发、WebSocket 按 shard 转发）；
 - `createSyncCoordinatorDO()`：`global-auto` 拓扑的 shard 协调器；
 - `isolated.ts`：isolated UDF 执行（UDF 跑在独立 Worker，经 RPC 访问数据服务）。
