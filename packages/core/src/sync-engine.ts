@@ -482,9 +482,15 @@ export class SyncEngine {
 
     if (message.tokenType === "Admin") {
       connection.identity = undefined;
+      // 配了 adminToken 时**只认 token**，本机来源不能短路它。
+      //
+      // 否则反向代理场景下（socket 地址全是 127.0.0.1，`local` 为 true）
+      // 任何客户端发一个空 Admin token 就能拿到系统 UDF 权限，token 形同虚设。
+      // 已实测复现。`local` 只在「完全没配 token」时才作为受信依据。
       connection.allowSystem =
-        connection.local === true ||
-        (this.adminToken !== undefined && message.value === this.adminToken);
+        this.adminToken !== undefined
+          ? message.value === this.adminToken
+          : connection.local === true;
       const identityVersion = Math.max(
         connection.version.identity,
         message.baseVersion + 1,

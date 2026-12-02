@@ -18,7 +18,7 @@ declare const fullApi: ApiFromModules<{
   "demo": Pick<typeof demo, "logDemo" | "readText" | "saveText" | "scheduleTodo">;
   "documents": Pick<typeof documents, "add" | "clear" | "search">;
   "e2e": Pick<typeof e2e, "clear" | "clearTodos" | "explode" | "secret" | "seed" | "sendFromAction">;
-  "files": Pick<typeof files, "clear" | "generateUploadUrl" | "get" | "list" | "remove" | "rename" | "replaceFile" | "saveFile">;
+  "files": Pick<typeof files, "clear" | "generateUploadUrl" | "get" | "list" | "paginated" | "remove" | "rename" | "replaceFile" | "saveFile">;
   "messages": Pick<typeof messages, "list" | "search" | "send">;
   "todos": Pick<typeof todos, "add" | "clearCompleted" | "list" | "remove" | "toggle" | "updateText">;
 }>;

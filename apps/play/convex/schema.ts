@@ -51,5 +51,8 @@ export default defineSchema({
     size: v.number(),
     contentType: v.optional(v.string()),
     createdAt: v.number(),
-  }).index("by_createdAt", ["createdAt"]),
+  })
+    .index("by_createdAt", ["createdAt"])
+    // 防止两条记录共用同一个 storageId：删除其中一条会连带删掉另一条的字节。
+    .index("by_storageId", ["storageId"]),
 });

@@ -1,4 +1,8 @@
 import { ConvexError, v } from "convex/values";
+// 用官方 validator 而不是手写 `v.object({ cursor, numItems })`：
+// `usePaginatedQuery` 会额外注入 `id` / `endCursor` 等字段，手写的严格
+// 对象校验会把它们判为 unexpected field（已实测复现）。
+import { paginationOptsValidator } from "convex/server";
 import { mutation, query } from "./_generated/server";
 
 /**
@@ -26,18 +30,52 @@ const MAX_TITLE_LENGTH = 200;
 const MAX_DESCRIPTION_LENGTH = 2000;
 
 /**
- * 列出全部文件，最新的在最前面。
+ * 分页列出文件，最新的在最前面。
  *
- * 用 `by_creation_time` 虚拟索引排序，不需要在 schema 里额外建索引。
+ * 为什么用游标分页而不是 `take(200)`：固定截断会让第 201 个之后的文件
+ * 彻底不可达——列表里看不到，也就没法下载 / 编辑 / 删除。
+ *
+ * `paginationOpts` 的形状与 Convex 官方一致（`{ cursor, numItems }`），
+ * 返回 `{ page, isDone, continueCursor }`，前端可以直接复用同一套写法。
+ */
+export const paginated = query({
+  args: {
+    // 官方 validator：形状与 `usePaginatedQuery` 的注入字段完全对齐。
+    paginationOpts: paginationOptsValidator,
+  },
+  handler: async (ctx, args) => {
+    const numItems = Math.min(Math.max(args.paginationOpts.numItems, 1), 200);
+    const cursor = args.paginationOpts.cursor ?? "";
+    // 用 `by_createdAt` 索引分页；游标就是上一页最后一条的 `createdAt`。
+    // 同一毫秒内可能有多个文件，所以再按 `_id` 兜底排序保证稳定。
+    const result = await ctx.db
+      .query("files")
+      .withIndex("by_createdAt")
+      .order("desc")
+      .paginate({ cursor: cursor || null, numItems });
+
+    const page = await Promise.all(
+      result.page.map(async (file) => ({
+        ...file,
+        // `getUrl()` 在 query 里允许（只读元数据，不读字节）；文件被并发
+        // 删除时返回 null，前端据此显示「已失效」而不是报错。
+        url: await ctx.storage.getUrl(file.storageId),
+      })),
+    );
+    return { page, isDone: result.isDone, continueCursor: result.continueCursor };
+  },
+});
+
+/**
+ * 列出最新的 200 个文件（不分页）。
+ *
+ * 保留它是为了兼容既有调用（测试、脚本、dashboard）；页面请用
+ * `paginated`，否则第 200 个之后的文件不可达。
  */
 export const list = query({
   args: {},
   handler: async (ctx) => {
     const files = await ctx.db.query("files").order("desc").take(200);
-    // 给每个文件补一个可直接放进 `<img src>` / `<a href>` 的下载地址。
-    //
-    // `getUrl()` 在 query 里是允许的（只读元数据，不读字节）；文件被并发
-    // 删除时它返回 null，这里保留 null 让前端显示「已失效」而不是报错。
     return Promise.all(
       files.map(async (file) => ({
         ...file,
@@ -67,6 +105,33 @@ export const generateUploadUrl = mutation({
   args: {},
   handler: async (ctx) => ctx.storage.generateUploadUrl(),
 });
+
+/**
+ * 检查 `storageId` 是否已经被另一条 `files` 记录引用。
+ *
+ * 为什么必须检查：`ctx.storage` 的字节没有引用计数，两条记录共用同一个
+ * `storageId` 时，删掉其中任意一条都会把字节删掉，另一条立刻变成
+ * 「元数据还在、内容读不到」的坏数据（已实测复现）。
+ *
+ * 用 `by_storageId` 索引查，避免全表扫描。`excludeId` 用于 `replaceFile`
+ * 排除记录自己。
+ */
+async function assertStorageIdUnused(
+  ctx: { db: { query: (table: "files") => any } },
+  storageId: string,
+  excludeId?: string,
+): Promise<void> {
+  const existing = await ctx.db
+    .query("files")
+    .withIndex("by_storageId", (q: any) => q.eq("storageId", storageId))
+    .first();
+  if (existing && existing._id !== excludeId) {
+    throw new ConvexError({
+      code: "STORAGE_ALREADY_LINKED",
+      message: "这个文件内容已经属于另一条记录，请重新上传",
+    });
+  }
+}
 
 /**
  * 把已上传的文件登记到 `files` 表。
@@ -106,6 +171,8 @@ export const saveFile = mutation({
         message: "文件内容不存在，请重新上传",
       });
     }
+    // 同一个 storageId 不能登记两次，否则删除其中一条会破坏另一条。
+    await assertStorageIdUnused(ctx, args.storageId);
 
     return ctx.db.insert("files", {
       storageId: args.storageId,
@@ -193,6 +260,8 @@ export const replaceFile = mutation({
         message: "新文件与当前文件相同",
       });
     }
+    // 新内容也不能是别的记录正在用的，否则删旧记录会连带删掉它。
+    await assertStorageIdUnused(ctx, args.storageId, args.id);
 
     const previousStorageId = file.storageId;
     await ctx.db.patch(args.id, {

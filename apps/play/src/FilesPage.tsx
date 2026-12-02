@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, usePaginatedQuery } from "convex/react";
 import { Badge } from "@vultro/ui/components/badge";
 import { Button } from "@vultro/ui/components/button";
 import {
@@ -55,7 +55,17 @@ type UploadStage = "idle" | "uploading" | "saving";
  * （写新字节、改指向、删旧字节）。
  */
 export default function FilesPage() {
-  const files = useQuery(api.files.list);
+  /**
+   * 文件列表（游标分页，`usePaginatedQuery` 自动累加已加载的页）。
+   *
+   * 为什么不用 `take(200)`：固定截断会让第 200 个之后的文件彻底不可达——
+   * 列表里看不到，也就没法下载 / 编辑 / 删除。
+   */
+  const {
+    results: loaded,
+    status: listStatus,
+    loadMore,
+  } = usePaginatedQuery(api.files.paginated, {}, { initialNumItems: 50 });
   const generateUploadUrl = useMutation(api.files.generateUploadUrl);
   const saveFile = useMutation(api.files.saveFile);
   const rename = useMutation(api.files.rename);
@@ -82,7 +92,7 @@ export default function FilesPage() {
   const replaceInputRef = useRef<HTMLInputElement>(null);
   const replacingIdRef = useRef<Id<"files"> | null>(null);
 
-  const all = files ?? [];
+  const all = loaded;
 
   /**
    * 上传字节并返回 storageId。
@@ -114,6 +124,19 @@ export default function FilesPage() {
     // 清空 value，否则连续选择同一个文件不会再触发 change。
     event.target.value = "";
     if (!file) return;
+
+    // 先确定最终标题并在**上传之前**校验长度。
+    //
+    // 否则超长文件名的流程是：上传成功 → saveFile 拒绝 → 留下一份没人
+    // 引用的字节（孤儿文件）。先校验可以避免白传一次。
+    const effectiveTitle = title.trim() || file.name;
+    if (effectiveTitle.length > 200) {
+      setError(
+        `文件名最多 200 个字符（当前 ${effectiveTitle.length}），请先填写一个更短的名字`,
+      );
+      return;
+    }
+
     setError(null);
     setStage("uploading");
     try {
@@ -121,8 +144,7 @@ export default function FilesPage() {
       setStage("saving");
       await saveFile({
         storageId,
-        // 没填标题时用原始文件名兜底，避免用户被迫先想名字。
-        title: title.trim() || file.name,
+        title: effectiveTitle,
         ...(description.trim() ? { description: description.trim() } : {}),
       });
       setTitle("");
@@ -156,14 +178,20 @@ export default function FilesPage() {
   async function handleRename(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editing) return;
+    // 记住提交时正在编辑的是哪一条。
+    //
+    // `await` 期间用户可能点开另一条记录的编辑器；直接 `setEditing(null)`
+    // 会把那个新开的编辑框关掉，并丢弃用户刚输入的草稿。
+    const submitted = editing;
     setError(null);
     try {
       await rename({
-        id: editing,
+        id: submitted,
         title: editTitle,
         ...(editDescription.trim() ? { description: editDescription.trim() } : {}),
       });
-      setEditing(null);
+      // 只有「当前还在编辑同一条」时才关闭，否则保留用户的后续操作。
+      setEditing((current) => (current === submitted ? null : current));
     } catch (caught) {
       setError(messageOf(caught));
     }
@@ -254,7 +282,7 @@ export default function FilesPage() {
 
           <Separator />
 
-          {files === undefined ? (
+          {listStatus === "LoadingFirstPage" ? (
             <div className="space-y-2 py-2" aria-label="加载中">
               {[0, 1, 2].map((index) => (
                 <div key={index} className="h-14 animate-pulse rounded-lg bg-muted" />
@@ -383,6 +411,27 @@ export default function FilesPage() {
                 </li>
               ))}
             </ul>
+          )}
+
+          {/*
+            「加载更多」只在还有下一页时出现。分页而不是一次性取完，是为了让
+            第 200 个之后的文件仍然可达（可下载 / 编辑 / 删除）。
+          */}
+          {/*
+            三种状态分开渲染：`CanLoadMore` 时可点，`LoadingMore` 时显示进度，
+            `Exhausted` 时不出现。用 `!==` 判断是因为 `=== "CanLoadMore"`
+            会把类型收窄，内部再比较 `LoadingMore` 会被 TS 判为不可能。
+          */}
+          {listStatus !== "Exhausted" && listStatus !== "LoadingFirstPage" && (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              disabled={listStatus !== "CanLoadMore"}
+              onClick={() => loadMore(50)}
+            >
+              {listStatus === "LoadingMore" ? "加载中…" : "加载更多"}
+            </Button>
           )}
         </CardContent>
 

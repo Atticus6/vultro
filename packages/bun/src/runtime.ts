@@ -24,7 +24,8 @@
  * 单进程天然等价于「一个 shard」，所以不需要 CF 那套 shard / 区域路由。
  */
 
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import {
   SyncEngine,
   createHttpApi,
@@ -300,14 +301,17 @@ function resolveBlobs(
 /**
  * 把 `dataDir` / `database` 归一成「数据目录 + 数据库文件」。
  *
- * 三种输入都支持：
+ * 支持的输入：
  *
  * - `dataDir: ".vultro"` → 目录 `.vultro`，数据库 `.vultro/data.sqlite`；
- * - `database: ".vultro"`（传目录）→ 同上，目录里没有 `.sqlite` 后缀时按目录处理；
- * - `database: ".vultro/data.sqlite"`（传文件）→ 目录 `.vultro`。
+ * - `database: ".vultro"`（目录，不存在）→ 同上；
+ * - `database: ".vultro/data.sqlite"`（文件）→ 目录 `.vultro`；
+ * - `database: ":memory:"` → 内存库，没有目录；
+ * - 都不传 → 默认 `.vultro/data.sqlite`（相对 cwd）。
  *
- * 为什么允许 `database` 也传目录：很多调用方习惯只写一个路径，让它自动
- * 识别可以少一个选项；但显式传 `dataDir` 更清晰，也是文档推荐写法。
+ * 判断「目录还是文件」不能只看后缀：用户可能用 `.sqlite3` / `.db3` 甚至
+ * 没有后缀的数据库文件名。这里的规则是——**已存在的路径一律当文件**，
+ * 只有不存在且没有数据库后缀的路径才按目录处理。
  */
 function resolveDataDir(options: BunRuntimeOptions): {
   database: BunSqlLike | string;
@@ -319,25 +323,41 @@ function resolveDataDir(options: BunRuntimeOptions): {
       throw new Error("传 dataDir 时不要再传 database 文件路径，两者只能选一个");
     }
     return {
-      database: options.database ?? `${options.dataDir}/data.sqlite`,
+      database: options.database ?? join(options.dataDir, "data.sqlite"),
       dir: options.dataDir,
     };
   }
 
   const database = options.database;
-  // 内存实例 / 未传：没有目录概念。
-  if (!database || typeof database !== "string") {
-    return { database: database as BunSqlLike, dir: undefined };
+  // 都没传：给一个默认数据目录，避免把 undefined 当成 SQL 实例传下去
+  // （那样会在 `close()` / 初始化时抛 "undefined is not an object"）。
+  if (database === undefined) {
+    const dir = join(process.cwd(), ".vultro");
+    return { database: join(dir, "data.sqlite"), dir };
+  }
+  // 内存实例 / 显式传入的 SQL 客户端：没有目录概念。
+  if (typeof database !== "string") {
+    return { database, dir: undefined };
   }
 
   const path = database.startsWith("file://") ? database.slice(7) : database;
-  // 以 `.sqlite` / `.db` 结尾视为文件，否则视为目录。
-  if (/\.(sqlite|db)$/i.test(path)) {
-    const dir = path.slice(0, path.lastIndexOf("/"));
-    return { database, dir: dir || undefined };
+  // `:memory:` 是 SQLite 的特殊标记，必须原样传给驱动。
+  // 当成目录会拼出 `:memory:/data.sqlite`，把内存库变成磁盘库。
+  if (path === ":memory:") {
+    return { database, dir: undefined };
   }
-  // 传的是目录：数据库文件名固定为 `data.sqlite`。
-  return { database: `${path.replace(/\/+$/, "")}/data.sqlite`, dir: path };
+
+  // 已存在的路径一律当文件——即使后缀不是 `.sqlite` / `.db`。
+  // 否则 `existing.sqlite3` 会被当成目录，`mkdirSync` 直接 EEXIST。
+  if (existsSync(path) && statSync(path).isFile()) {
+    return { database, dir: dirname(resolve(path)) };
+  }
+  // 有数据库后缀 → 文件（可能尚未创建）。
+  if (/\.(sqlite3?|db3?)$/i.test(path)) {
+    return { database, dir: dirname(resolve(path)) };
+  }
+  // 其余视为目录：数据库文件名固定为 `data.sqlite`。
+  return { database: join(path, "data.sqlite"), dir: path };
 }
 
 /** 把 `Bun.SQL` 实例或文件路径统一成实例。 */
@@ -345,9 +365,19 @@ function resolveSql(database: BunSqlLike | string): BunSqlLike {
   if (typeof database !== "string") return database;
   // Bun.SQL 的 sqlite 适配器：`sqlite://` 前缀 + 绝对路径。
   const path = database.startsWith("file://") ? database.slice(7) : database;
+  // `:memory:` 是 SQLite 的特殊标记，不落盘、也不需要建目录。
+  if (path === ":memory:") {
+    const BunSql = (
+      globalThis as { Bun?: { SQL?: new (options: unknown) => BunSqlLike } }
+    ).Bun?.SQL;
+    if (!BunSql) {
+      throw new Error("Bun.SQL is not available in this runtime");
+    }
+    return new BunSql({ url: "sqlite://:memory:", adapter: "sqlite" });
+  }
   // 目录不存在时 SQLite 会报 SQLITE_CANTOPEN。数据目录（如 `.vultro/`）
   // 通常是运行时才创建的，这里主动建好，避免用户第一次启动就失败。
-  const dir = path.slice(0, path.lastIndexOf("/"));
+  const dir = dirname(resolve(path));
   if (dir) mkdirSync(dir, { recursive: true });
   const url = `sqlite://${path}`;
   const BunSql = (globalThis as { Bun?: { SQL?: new (options: unknown) => BunSqlLike } })

@@ -340,10 +340,21 @@ export interface BatchQueryResult {
 interface MutationEffects {
   schedules: ScheduledJob[];
   cancels: string[];
+  /**
+   * 待删除的文件字节。
+   *
+   * **必须延迟到事务提交之后**才真正删：`ctx.storage` 的字节在事务之外，
+   * 如果 mutation 中途抛错回滚，文档会恢复但字节已经没了——那条记录就变成
+   * 「元数据还在、内容读不到」的坏数据（已实测复现）。
+   *
+   * 反过来的代价是：提交成功但删除失败时留下孤儿字节。这是更安全的取舍——
+   * 孤儿文件只浪费空间，不会破坏可见数据。
+   */
+  storageDeletes: string[];
 }
 
 function createEffects(): MutationEffects {
-  return { schedules: [], cancels: [] };
+  return { schedules: [], cancels: [], storageDeletes: [] };
 }
 
 /** 官方 `httpRouter()` 返回对象的最小结构。 */
@@ -950,7 +961,7 @@ export class Runtime {
           writes: tx.pendingWrites(),
         };
       });
-      this.applyEffects(effects);
+      await this.applyEffects(effects);
       this.queueVectorizeWrites(outcome.writes);
       await this.flushVectorize();
       await this.flushBackends();
@@ -1079,7 +1090,7 @@ export class Runtime {
         this.onCommit?.(commitTs);
         return { result, version: commitTs };
       });
-      this.applyEffects(effects);
+      await this.applyEffects(effects);
       await this.flushBackends();
       this.recordExecution({
         path: "test:run",
@@ -1912,7 +1923,8 @@ export class Runtime {
       meta: {
         getFunctionName: () => callerPath,
       },
-      storage: this.createStorageContext("write"),
+      // 传 effects：`ctx.storage.delete` 延迟到事务提交后执行。
+      storage: this.createStorageContext("write", effects),
       scheduler: this.createMutationScheduler(effects),
       vectorSearch: (
         tableName: string,
@@ -1967,7 +1979,7 @@ export class Runtime {
    *
    * `mode = "read"` 用于 query：只允许 getUrl / getMetadata；其余方法抛错。
    */
-  private createStorageContext(mode: "read" | "write") {
+  private createStorageContext(mode: "read" | "write", effects?: MutationEffects) {
     const writable = mode === "write";
     const deny = () => {
       throw new Error("ctx.storage writes are not allowed in queries");
@@ -1997,6 +2009,12 @@ export class Runtime {
         : () => deny(),
       delete: writable
         ? async (storageId: string) => {
+            // 在 mutation 里（有 effects）延迟到提交后删，避免回滚后元数据
+            // 还在但字节已丢；action 没有事务，直接删即可。
+            if (effects) {
+              effects.storageDeletes.push(storageId);
+              return;
+            }
             if (remote) await remote.delete(storageId);
             else await this.storage.delete(storageId);
           }
@@ -2183,7 +2201,24 @@ export class Runtime {
   }
 
   /** mutation 提交后应用 scheduler 副作用。 */
-  private applyEffects(effects: MutationEffects): void {
+  private async applyEffects(effects: MutationEffects): Promise<void> {
+    // 文件字节的删除放在最前面：它独立于事务，失败也不应阻止 schedule / cancel。
+    for (const storageId of effects.storageDeletes) {
+      try {
+        if (this.remoteStorage) await this.remoteStorage.delete(storageId);
+        else await this.storage.delete(storageId);
+      } catch (error) {
+        // 事务已提交，字节删不掉只会留下孤儿文件，不影响可见数据。
+        this.recordExecution({
+          path: "storage:delete",
+          kind: "dashboard",
+          status: "error",
+          durationMs: 0,
+          error: messageOf(error),
+        });
+      }
+    }
+
     let earliest: number | null = null;
     for (const job of effects.schedules) {
       try {

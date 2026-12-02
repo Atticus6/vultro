@@ -296,6 +296,87 @@ describe("files 业务函数", () => {
     }
   });
 
+  /**
+   * 回归：同一个 storageId 不能被两条记录引用。
+   *
+   * `ctx.storage` 的字节没有引用计数，共用 storageId 时删除任意一条都会
+   * 把字节删掉，另一条变成「元数据还在、内容读不到」的坏数据。
+   */
+  test("saveFile / replaceFile 拒绝已被引用的 storageId", async () => {
+    const t = createBackend();
+    try {
+      const storageId = await storeBytes(t, "shared");
+      await t.mutation("files:saveFile", { storageId, title: "A" });
+
+      // 同一个 storageId 再登记一次必须被拒绝。
+      await expect(
+        t.mutation("files:saveFile", { storageId, title: "B" }),
+      ).rejects.toThrow(/已经属于另一条记录/);
+
+      // replaceFile 也不能把「别人正在用的内容」抢过来。
+      const otherId = await t.mutation<Id<"files">>("files:saveFile", {
+        storageId: await storeBytes(t, "other"),
+        title: "C",
+      });
+      await expect(
+        t.mutation("files:replaceFile", { id: otherId, storageId }),
+      ).rejects.toThrow(/已经属于另一条记录/);
+
+      expect(await t.query("files:list")).toHaveLength(2);
+    } finally {
+      await t.close();
+    }
+  });
+
+  /**
+   * 回归：文件超过一页时也要能取到全部。
+   *
+   * 之前的实现是 `take(200)`，第 201 个之后的文件彻底不可达。改成分页后
+   * 通过 `continueCursor` 可以一直翻到底。
+   */
+  test("paginated 能翻到所有文件", async () => {
+    const t = createBackend();
+    try {
+      // 造 5 条，每页 2 条。
+      for (const title of ["a", "b", "c", "d", "e"]) {
+        const storageId = await storeBytes(t, title);
+        await t.mutation("files:saveFile", { storageId, title });
+      }
+
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      for (let guard = 0; guard < 10; guard += 1) {
+        const result = await t.query<{
+          page: Array<{ title: string }>;
+          isDone: boolean;
+          continueCursor: string;
+        }>("files:paginated", { paginationOpts: { cursor, numItems: 2 } });
+        seen.push(...result.page.map((f) => f.title));
+        if (result.isDone) break;
+        cursor = result.continueCursor;
+      }
+      // 5 条都要能取到，且不重复。
+      expect(seen).toHaveLength(5);
+      expect(new Set(seen).size).toBe(5);
+    } finally {
+      await t.close();
+    }
+  });
+
+  test("paginated 的每页带下载地址", async () => {
+    const t = createBackend();
+    try {
+      const storageId = await storeBytes(t, "x");
+      await t.mutation("files:saveFile", { storageId, title: "带 url" });
+      const result = await t.query<{
+        page: Array<{ url: string | null }>;
+      }>("files:paginated", { paginationOpts: { cursor: null, numItems: 10 } });
+      expect(result.page[0]!.url).toBe(`/_storage/file/${storageId}`);
+    } finally {
+      await t.close();
+    }
+  });
+
   test("参数校验：错误 ID 会被拒绝", async () => {
     const t = createBackend();
     try {
