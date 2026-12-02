@@ -1,7 +1,16 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { createHttpApi, mutation, query } from "../src/index.ts";
+import {
+  createHttpApi,
+  mutation,
+  query,
+  type D1DatabaseLike,
+  type D1PreparedStatementLike,
+} from "../src/index.ts";
+import { Runtime } from "../src/runtime.ts";
+import { createSqlExecutorFromQueryable } from "../src/sql.ts";
 import { createTestRuntime } from "./helpers.ts";
 
 const schema = defineSchema({
@@ -591,6 +600,165 @@ describe("官方 dashboard 设置 / 集成平台 API", () => {
       expect((await post("/delete_usage_limit/x")).status).toBe(404);
     } finally {
       db.close();
+    }
+  });
+});
+
+/**
+ * 用 bun:sqlite 模拟 D1 的异步 prepare/bind/run/first/all。
+ *
+ * 生产环境 `VULTRO_DOCSTORE=d1`（play 的默认值）走的是
+ * `D1AsyncTransaction`：它的 `patch / replace / delete / take` 全部返回
+ * Promise。系统 UDF 如果漏掉 `await`，写入会在事务提交之后才执行，
+ * 表现为「dashboard 显示保存成功，但数据没有变化」。
+ */
+function createFakeD1(): D1DatabaseLike {
+  const db = new Database(":memory:");
+  return {
+    prepare(sql: string): D1PreparedStatementLike {
+      let params: unknown[] = [];
+      const statement = {
+        bind(...values: unknown[]) {
+          params = values;
+          return statement;
+        },
+        async first<T>() {
+          return (db.query(sql).get(...(params as never[])) ?? null) as T | null;
+        },
+        async all<T>() {
+          return { results: db.query(sql).all(...(params as never[])) as T[] };
+        },
+        async run() {
+          db.run(sql, ...(params as never[]));
+          return { success: true };
+        },
+      };
+      return statement;
+    },
+  };
+}
+
+/**
+ * D1 异步事务下的系统 UDF 写路径回归测试。
+ *
+ * 这些用例专门防止 `system.ts` 里漏 `await`：同步 SQLite 事务的写方法是
+ * 同步的，漏 `await` 也能通过；只有异步 D1 事务会暴露问题，因此必须单独
+ * 用 `backend: "d1"` 覆盖。
+ */
+describe("D1 异步事务下的 dashboard 写操作", () => {
+  function setupD1() {
+    const sqlite = new Database(":memory:");
+    const sql = createSqlExecutorFromQueryable({
+      query: (text: string) => sqlite.query(text),
+      run: (text: string, ...params) => sqlite.run(text, ...(params as never[])),
+    });
+    const runtime = new Runtime({
+      sql,
+      schema,
+      modules,
+      backend: "d1",
+      d1: createFakeD1(),
+    });
+    return { runtime, sqlite };
+  }
+
+  /** 直接读回文档，确认写入真的落库，而不是只返回 success。 */
+  async function readNote(runtime: Runtime, id: string) {
+    const byId = await runtime.runQuery(
+      "_system/frontend/getById:default",
+      { id },
+      { allowSystem: true },
+    );
+    return byId.result as {
+      _id: string;
+      _creationTime: number;
+      text: string;
+      done: boolean;
+    } | null;
+  }
+
+  test("patchDocumentsFields 真的写回 D1", async () => {
+    const { runtime, sqlite } = setupD1();
+    try {
+      await runtime.loadBackends();
+      const id = (await runtime.runMutation("notes:add", { text: "alpha" })).result as string;
+
+      const result = await runtime.runMutation(
+        "_system/frontend/patchDocumentsFields",
+        { table: "notes", ids: [id], fields: { done: true }, componentId: null },
+        { allowSystem: true },
+      );
+      expect(result.result).toEqual({ success: true });
+      // 关键断言：patch 必须已经提交，重新查询能看到新值。
+      expect(await readNote(runtime, id)).toMatchObject({ text: "alpha", done: true });
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("replaceDocument 接受 dashboard 传来的系统字段", async () => {
+    const { runtime, sqlite } = setupD1();
+    try {
+      await runtime.loadBackends();
+      const id = (await runtime.runMutation("notes:add", { text: "alpha" })).result as string;
+      const original = (await readNote(runtime, id))!;
+
+      // 官方 dashboard 的编辑面板会把整条文档（含 _id / _creationTime）回传，
+      // 必须忽略系统字段而不是抛 "Cannot replace system fields"。
+      const result = await runtime.runMutation(
+        "_system/frontend/replaceDocument",
+        {
+          id,
+          document: {
+            _id: id,
+            _creationTime: original._creationTime,
+            text: "edited",
+            done: false,
+          },
+          componentId: null,
+        },
+        { allowSystem: true },
+      );
+      expect(result.result).toEqual({ success: true });
+      expect(await readNote(runtime, id)).toMatchObject({
+        _id: id,
+        _creationTime: original._creationTime,
+        text: "edited",
+      });
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("deleteDocuments / clearTablePage 真的删除文档", async () => {
+    const { runtime, sqlite } = setupD1();
+    try {
+      await runtime.loadBackends();
+      const first = (await runtime.runMutation("notes:add", { text: "one" })).result as string;
+      await runtime.runMutation("notes:add", { text: "two" });
+
+      await runtime.runMutation(
+        "_system/frontend/deleteDocuments",
+        { toDelete: [{ tableName: "notes", id: first }], componentId: null },
+        { allowSystem: true },
+      );
+      expect(await readNote(runtime, first)).toBeNull();
+
+      const cleared = await runtime.runMutation(
+        "_system/frontend/clearTablePage",
+        { tableName: "notes", componentId: null },
+        { allowSystem: true },
+      );
+      expect(cleared.result).toMatchObject({ deleted: 1 });
+
+      const page = await runtime.runQuery(
+        "_system/frontend/paginatedTableDocuments",
+        { table: "notes", paginationOpts: { numItems: 10, cursor: "0" }, componentId: null },
+        { allowSystem: true },
+      );
+      expect((page.result as { page: unknown[] }).page).toHaveLength(0);
+    } finally {
+      sqlite.close();
     }
   });
 });

@@ -220,6 +220,23 @@ function cloneDoc<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+/**
+ * 去掉文档里的系统字段（`_id` / `_creationTime`）。
+ *
+ * 官方 dashboard 的「编辑文档」面板会把整条文档原样回传（包含 `_id` 与
+ * `_creationTime`），而数据库的 `insert / patch / replace` 都禁止写入系统
+ * 字段。这里统一剔除，保留数据库对 ID 与创建时间的唯一控制权。
+ *
+ * 注意：`replace` 仍会保留原有 `_creationTime`，所以剔除后语义与 Convex
+ * dashboard 一致——编辑内容不会改变文档身份。
+ */
+function stripSystemFields(document: unknown): Record<string, unknown> {
+  if (!document || typeof document !== "object" || Array.isArray(document)) return {};
+  const { _id: _ignoredId, _creationTime: _ignoredCreationTime, ...rest } =
+    document as Record<string, unknown>;
+  return rest;
+}
+
 function compareDocs(
   a: Record<string, unknown>,
   b: Record<string, unknown>,
@@ -660,7 +677,9 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
         handler: async (ctx: SystemContext, args: any) => {
           try {
             for (const document of args?.documents ?? []) {
-              ctx.db.insert(args.table, document);
+              // dashboard 的 JSON 编辑器可能把 `_id` / `_creationTime` 一起回传；
+              // 这两个字段由数据库管理，直接 insert 会被拒绝，因此先剔除。
+              ctx.db.insert(args.table, stripSystemFields(document));
             }
             return { success: true };
           } catch (error) {
@@ -679,8 +698,10 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
             : (
                 (await ctx.db.query(args?.table).collect()) as Array<{ _id: string }>
               ).map((doc) => doc._id);
+          // 必须 await：D1 模式下 `patch` 返回 Promise，漏掉 await 会让写入
+          // 在事务提交之后才执行，表现为「保存成功但数据没变」。
           for (const id of ids) {
-            ctx.db.patch(id, args?.fields ?? {});
+            await ctx.db.patch(id, stripSystemFields(args?.fields ?? {}));
           }
           return { success: true };
         },
@@ -690,9 +711,11 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
     "_system/frontend/replaceDocument": {
       default: systemMutation({
         args: {},
-        handler: (ctx: SystemContext, args: any) => {
+        handler: async (ctx: SystemContext, args: any) => {
           if (!args?.id) return { success: false, error: "Missing id" };
-          ctx.db.replace(args.id, args.document ?? {});
+          // 编辑文档面板回传的是完整文档（含 `_id` / `_creationTime`），
+          // 而 replace 要求用户字段；系统字段由数据库保留，这里剔除。
+          await ctx.db.replace(args.id, stripSystemFields(args.document ?? {}));
           return { success: true };
         },
       }),
@@ -701,9 +724,10 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
     "_system/frontend/deleteDocuments": {
       default: systemMutation({
         args: {},
-        handler: (ctx: SystemContext, args: any) => {
+        handler: async (ctx: SystemContext, args: any) => {
           for (const entry of args?.toDelete ?? []) {
-            ctx.db.delete(entry.id);
+            // 同 patch：D1 异步事务的 delete 必须 await 才会真正落库。
+            await ctx.db.delete(entry.id);
           }
           return { success: true };
         },
@@ -713,13 +737,15 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
     "_system/frontend/clearTablePage": {
       default: systemMutation({
         args: {},
-        handler: (ctx: SystemContext, args: any) => {
+        handler: async (ctx: SystemContext, args: any) => {
           const table = String(args?.tableName ?? "");
           if (!runtime().schema.tables.has(table)) {
             return { deleted: 0, hasMore: false, continueCursor: "" };
           }
-          const docs = ctx.db.query(table).take(4000);
-          for (const doc of docs) ctx.db.delete(doc._id);
+          // `take` 在 D1 异步事务下返回 Promise；漏掉 await 会得到 `{}`，
+          // 既无法遍历也无法删除（历史 bug：报 "docs is not iterable"）。
+          const docs = await ctx.db.query(table).take(4000);
+          for (const doc of docs) await ctx.db.delete(doc._id);
           return { deleted: docs.length, hasMore: false, continueCursor: "" };
         },
       }),
