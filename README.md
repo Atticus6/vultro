@@ -1,21 +1,35 @@
 # vultro
 
-一个在 Cloudflare Durable Objects 上实现 **Convex 兼容后端** 的实验项目。
+一个 **Convex 兼容后端** 的实验项目：内核与平台解耦，同一份用户函数可以跑在
+Cloudflare Durable Objects 或 Bun 上。
 
-- 核心运行时：[`packages/core`](./packages/core)（`@vultro/core`）；
+- 核心运行时：[`packages/core`](./packages/core)（`@vultro/core`）——**平台无关**，
+  包含文档存储、事务、查询引擎、索引、action、实时订阅协议与 HTTP API；
+- Cloudflare 适配层：[`packages/cf`](./packages/cf)（`@vultro/cf`）——Durable Objects + Worker；
+- Bun 适配层：[`packages/bun`](./packages/bun)（`@vultro/bun`）——`Bun.serve` + `Bun.SQL`；
 - 测试工具包：[`packages/test`](./packages/test)（`@vultro/test`，`bun:test` 内存后端）；
 - CLI：[`packages/cli`](./packages/cli)（`@vultro/cli`，生成 `convex/_generated/` 并做项目检查）；
 - UI 组件：[`packages/ui`](./packages/ui)（`@vultro/ui`，shadcn + Tailwind v4）；
-- 示例应用：[`apps/play`](./apps/play)（React + `convex/react` todo list + Convex 风格的 `convex/` 函数，并直接使用 `@vultro/ui`）；
-- 目标：用 Durable Object 自己实现 Convex 的文档存储、事务、查询、action 与实时订阅；
+- 示例应用：[`apps/play`](./apps/play)（Cloudflare，React + `convex/react` todo list）；
+- 示例应用：[`apps/play-bun`](./apps/play-bun)（Bun，复用 `apps/play/convex` 的同一份函数，
+  数据落在 `.vultro/data.sqlite`）；
 - **0 依赖 `@concavejs/*`**。
 
 ## 快速开始
+
+Cloudflare（Durable Objects）：
 
 ```bash
 bun install
 cd apps/play
 bunx cf dev --port 8787
+```
+
+Bun（`Bun.serve` + SQLite 文件）：
+
+```bash
+cd apps/play-bun
+bun index.ts          # http://localhost:3000，数据在 .vultro/data.sqlite
 ```
 
 打开 <http://localhost:8787/> 可以看到一个 **React + `convex/react` 的 Todo List**。

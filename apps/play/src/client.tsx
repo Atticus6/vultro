@@ -14,8 +14,15 @@ import "./styles.css";
  * - 如果前后端分开部署，可以在构建时设置 `VITE_CONVEX_URL`；
  * - `ConvexReactClient` 会自动连接我们实现的 `/api/<version>/sync`
  *   WebSocket 协议，所以 `useQuery` 是实时订阅，而不是轮询。
+ *
+ * 关于 `import.meta.env`：这是 Vite 专有的注入。同一份源码也被
+ * `apps/play-bun` 用 Bun 的 HTML 打包器加载，那里 `import.meta.env`
+ * 是 `undefined`，直接访问 `.VITE_CONVEX_URL` 会抛
+ * `Cannot read properties of undefined`。所以先做可选链再取默认值。
  */
-const address = import.meta.env.VITE_CONVEX_URL ?? window.location.origin;
+const configuredUrl = (import.meta as { env?: Record<string, string | undefined> }).env
+  ?.VITE_CONVEX_URL;
+const address = configuredUrl ?? window.location.origin;
 // 我们的后端可能部署在 workers.dev 或自定义域名，不是 Convex 官方的
 // `*.convex.cloud`，因此关闭客户端默认的部署 URL 校验。
 const convex = new ConvexReactClient(address, {

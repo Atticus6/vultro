@@ -4,14 +4,30 @@
 
 ## 项目定位
 
-Vultro 是一个在 Cloudflare Durable Objects 上实现的 **Convex 兼容后端运行时**：
+Vultro 是一个 **Convex 兼容后端运行时**，内核与平台解耦，可在两个平台上运行：
 
-- 核心运行时：`packages/core`（`@vultro/core`）；
+- 核心运行时：`packages/core`（`@vultro/core`）——**平台无关**，包含事务、
+  查询引擎、索引、同步协议、HTTP API、官方 dashboard 兼容层；
+- Cloudflare 适配层：`packages/cf`（`@vultro/cf`）——Durable Objects + Worker；
+- Bun 适配层：`packages/bun`（`@vultro/bun`）——`Bun.serve` + `Bun.SQL`（SQLite 文件）；
 - 测试工具包：`packages/test`（`@vultro/test`）；
 - CLI：`packages/cli`（`@vultro/cli`，提供 `codegen` 与 `check`）；
 - UI 组件：`packages/ui`（`@vultro/ui`，shadcn + Tailwind v4）；
-- 示例应用：`apps/play`（React + `convex/react` Todo List，直接使用 `@vultro/ui`）；
-- 用户函数仍然写在 `apps/play/convex/`，使用标准 Convex API。
+- 示例应用（Cloudflare）：`apps/play`（React + `convex/react` Todo List）；
+- 示例应用（Bun）：`apps/play-bun`——复用 `apps/play/convex` 的同一份业务函数，
+  数据落在 `apps/play-bun/.vultro/data.sqlite`。
+
+### 分层原则
+
+**`packages/core` 不允许 import 任何 `cloudflare:*` 模块，也不允许出现
+Durable Object / Worker 专属类型。** 平台能力只能通过以下扩展点注入：
+
+- `SqlExecutor`：同步 SQL（DO SQLite / `bun:sqlite`）；
+- `D1DatabaseLike`：异步 SQL（D1 / `Bun.SQL`）；
+- `SyncEngine` + `SyncSocketLike`：WebSocket 同步，平台只提供握手与发送；
+- `setCommitListener()`：提交后通知同步层。
+
+新增平台能力时优先扩展这些接口，而不是把平台代码写进 core。
 
 ### 绝对约束
 
@@ -21,27 +37,40 @@ Vultro 是一个在 Cloudflare Durable Objects 上实现的 **Convex 兼容后�
 2. **保持 Convex API 兼容。**
    用户的 `convex/` 代码应继续使用 `convex/server`、`convex/values`、
    `convex/_generated/*` 等官方路径；不要为了内部实现重命名应用代码。
-3. **核心逻辑放在 `packages/core`。**
-   Durable Object、事务、查询引擎、索引、同步协议、官方 dashboard 兼容层都属于核心；
-   `apps/play` 只负责组合和业务函数。
+3. **核心逻辑放在 `packages/core`，平台代码放在适配层。**
+   事务、查询引擎、索引、同步协议、HTTP API、官方 dashboard 兼容层都属于 core；
+   Durable Object / Worker / RPC 属于 `packages/cf`，`Bun.serve` / `Bun.SQL`
+   属于 `packages/bun`；示例应用只负责组合和业务函数。
 4. **不要提交凭据。**
    `VULTRO_ADMIN_TOKEN`、Cloudflare token、`.dev.vars`、`.env*` 不得出现在提交中。
 
 ## 目录结构
 
 ```text
-packages/core/src
+packages/core/src              平台无关内核
 ├── database.ts        文档存储、事务 overlay、索引、QueryBuilder
 ├── runtime.ts         函数执行、事务边界、ctx 注入、执行日志
-├── durable-objects.ts VultroDO / VultroSyncDO
+├── sync-engine.ts     WebSocket 同步引擎（CF / Bun 共用）
+├── http.ts            Convex HTTP API + dashboard 路由
 ├── storage.ts         ctx.storage 文件存储
 ├── scheduler.ts       ctx.scheduler 计划任务
 ├── crons.ts           convex/crons.ts 周期任务
 ├── system.ts          官方 dashboard 的 _system/frontend/* 兼容层
 ├── components.ts      Convex components 组合与表命名空间
 ├── snapshots.ts       Deployment 快照导出 / 恢复
-├── http.ts            Convex HTTP API + dashboard 路由
 └── ...                其余核心模块
+
+packages/cf/src                Cloudflare 适配层
+├── durable-objects.ts VultroDO / VultroSyncDO（薄适配 SyncEngine）
+├── worker.ts          Worker 路由
+├── define.ts          defineConcave 组合入口
+├── rpc.ts             RPC entrypoint 工厂
+└── isolated.ts        isolated UDF 执行
+
+packages/bun/src               Bun 适配层
+├── runtime.ts         createBunRuntime（Bun.SQL + SyncEngine）
+├── handler.ts         createBunHandler（API + WebSocket handler）
+└── sql.ts             Bun.SQL → D1DatabaseLike 适配器
 
 packages/test
 ├── src/index.ts       createTestBackend 等测试 API
@@ -63,7 +92,10 @@ packages/core/test/*.test.ts   核心单元测试
 apps/play/convex/*.ts         业务函数
 apps/play/convex/_generated/* 由 `bun run codegen` 生成，不要手改
 apps/play/src/*.tsx           React 前端
-apps/play/scripts/e2e.ts      官方 Convex 客户端 E2E
+apps/play/scripts/e2e.ts      官方 Convex 客户端 E2E（Cloudflare）
+apps/play/scripts/e2e-bun.ts  官方 Convex 客户端 E2E（Bun）
+apps/play-bun/index.ts        Bun 入口（复用 apps/play/convex）
+apps/play-bun/.vultro/        SQLite 数据目录（已 gitignore）
 ```
 
 ## 中文注释规范
@@ -213,7 +245,10 @@ bun run format:check  # CI 用，只检查不写文件
    ```
 7. **E2E**：如果修改了 HTTP / WebSocket / 函数执行 / 官方 dashboard 兼容层：
    ```bash
+   # Cloudflare
    cd apps/play && bun scripts/e2e.ts
+   # Bun（先启动 `cd apps/play-bun && bun index.ts`）
+   cd apps/play && bun scripts/e2e-bun.ts
    ```
 
 顺序不可颠倒。任何一步失败都要先修复，再重新从失败的那一步跑完整流程。
