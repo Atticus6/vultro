@@ -92,9 +92,7 @@ describe("defineConcave 组合 API", () => {
     expect(concave.requiredBindings.map((binding) => binding.binding)).toEqual(
       expect.arrayContaining(["VULTRO_SYNC_COORDINATOR", "VULTRO_SYNC_SHARD_MAP"]),
     );
-    expect(concave.wrangler().kv_namespaces?.[0]?.binding).toBe(
-      "VULTRO_SYNC_SHARD_MAP",
-    );
+    expect(concave.wrangler().kv_namespaces?.[0]?.binding).toBe("VULTRO_SYNC_SHARD_MAP");
     expect(concave.wrangler().durable_objects.bindings).toEqual(
       expect.arrayContaining([
         {
@@ -152,7 +150,10 @@ describe("defineConcave 组合 API", () => {
     const Executor = concave.UdfExecutorRpc as new (
       ctx: unknown,
       env: any,
-    ) => { mutation(path: string, args: string): Promise<any>; query(path: string): Promise<any> };
+    ) => {
+      mutation(path: string, args: string): Promise<any>;
+      query(path: string): Promise<any>;
+    };
     const executor = new Executor({}, { CONCAVE_SERVICE: service });
     await executor.mutation("messages:add", JSON.stringify({ body: "isolated" }));
     const result = await executor.query("messages:list");

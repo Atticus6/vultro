@@ -91,7 +91,8 @@ describe("_system/frontend 兼容层", () => {
   test("分页 / 过滤 / 文档读写", async () => {
     const { runtime, db } = setup();
     try {
-      const id = (await runtime.runMutation("notes:add", { text: "alpha" })).result as string;
+      const id = (await runtime.runMutation("notes:add", { text: "alpha" }))
+        .result as string;
       await runtime.runMutation("notes:add", { text: "beta" });
 
       const page = await runtime.runQuery(
@@ -574,9 +575,9 @@ describe("官方 dashboard 组件数据路由", () => {
         { allowSystem: true },
       );
       const parsed = JSON.parse((schemas.result as { active: string }).active);
-      expect(parsed.tables.map((table: { tableName: string }) => table.tableName)).toEqual([
-        "items",
-      ]);
+      expect(
+        parsed.tables.map((table: { tableName: string }) => table.tableName),
+      ).toEqual(["items"]);
 
       // WebSocket 的批量 query 也必须走同一套组件路由。
       const batch = await runtime.runQueryBatch(
@@ -589,7 +590,9 @@ describe("官方 dashboard 组件数据路由", () => {
         ],
         { allowSystem: true },
       );
-      expect(Object.values(batch[0]!.result as Record<string, string>)).toEqual(["items"]);
+      expect(Object.values(batch[0]!.result as Record<string, string>)).toEqual([
+        "items",
+      ]);
     } finally {
       db.close();
     }
@@ -618,7 +621,8 @@ describe("官方 dashboard 组件数据路由", () => {
         },
         { allowSystem: true },
       );
-      const documents = (page.result as { page: Array<{ _id: string; text: string }> }).page;
+      const documents = (page.result as { page: Array<{ _id: string; text: string }> })
+        .page;
       expect(documents).toHaveLength(1);
       expect(documents[0]!.text).toBe("from dashboard");
 
@@ -733,9 +737,9 @@ describe("官方 dashboard json_schemas", () => {
     const { runtime, db } = setup();
     try {
       const api = createHttpApi(runtime, { adminToken: "secret" });
-      expect(
-        (await api(new Request("http://localhost/api/json_schemas"))).status,
-      ).toBe(403);
+      expect((await api(new Request("http://localhost/api/json_schemas"))).status).toBe(
+        403,
+      );
 
       const response = await api(
         new Request("http://localhost/api/json_schemas?byComponent=true", {
@@ -865,7 +869,8 @@ describe("D1 异步事务下的 dashboard 写操作", () => {
     const { runtime, sqlite } = setupD1();
     try {
       await runtime.loadBackends();
-      const id = (await runtime.runMutation("notes:add", { text: "alpha" })).result as string;
+      const id = (await runtime.runMutation("notes:add", { text: "alpha" }))
+        .result as string;
 
       const result = await runtime.runMutation(
         "_system/frontend/patchDocumentsFields",
@@ -884,7 +889,8 @@ describe("D1 异步事务下的 dashboard 写操作", () => {
     const { runtime, sqlite } = setupD1();
     try {
       await runtime.loadBackends();
-      const id = (await runtime.runMutation("notes:add", { text: "alpha" })).result as string;
+      const id = (await runtime.runMutation("notes:add", { text: "alpha" }))
+        .result as string;
       const original = (await readNote(runtime, id))!;
 
       // 官方 dashboard 的编辑面板会把整条文档（含 _id / _creationTime）回传，
@@ -918,7 +924,8 @@ describe("D1 异步事务下的 dashboard 写操作", () => {
     const { runtime, sqlite } = setupD1();
     try {
       await runtime.loadBackends();
-      const first = (await runtime.runMutation("notes:add", { text: "one" })).result as string;
+      const first = (await runtime.runMutation("notes:add", { text: "one" }))
+        .result as string;
       await runtime.runMutation("notes:add", { text: "two" });
 
       await runtime.runMutation(
@@ -937,7 +944,11 @@ describe("D1 异步事务下的 dashboard 写操作", () => {
 
       const page = await runtime.runQuery(
         "_system/frontend/paginatedTableDocuments",
-        { table: "notes", paginationOpts: { numItems: 10, cursor: "0" }, componentId: null },
+        {
+          table: "notes",
+          paginationOpts: { numItems: 10, cursor: "0" },
+          componentId: null,
+        },
         { allowSystem: true },
       );
       expect((page.result as { page: unknown[] }).page).toHaveLength(0);
@@ -967,7 +978,9 @@ describe("双斜杠路径兼容", () => {
         "//api/usage",
         "//health",
       ]) {
-        const response = await api(new Request(`http://localhost${path}`, { headers: auth }));
+        const response = await api(
+          new Request(`http://localhost${path}`, { headers: auth }),
+        );
         expect(response.status).toBe(200);
         // 规范化后的请求仍然要带 CORS 头，否则浏览器预检会失败。
         expect(response.headers.get("access-control-allow-origin")).toBe("*");

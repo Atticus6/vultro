@@ -5,10 +5,7 @@ import type { ComponentDefinitionInput } from "../src/components.ts";
 import { Runtime } from "../src/runtime.ts";
 import { createSqlExecutorFromQueryable } from "../src/sql.ts";
 import type { R2StorageOptions } from "../src/storage.ts";
-import type {
-  CloudAccountConfig,
-  CloudflareDomainConfig,
-} from "../src/project.ts";
+import type { CloudAccountConfig, CloudflareDomainConfig } from "../src/project.ts";
 import type { VectorizeIndexLike } from "../src/vector.ts";
 
 /**

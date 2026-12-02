@@ -71,9 +71,17 @@ describe("文档存储与事务", () => {
     const tx = new Transaction(runtime.store, runtime.store.nextCommitTs());
     const id = tx.insert("messages", { body: "v1", channel: "general", score: 1 });
     tx.patch("messages", id, { body: "v2", score: 2 });
-    expect(tx.get("messages", id)).toMatchObject({ body: "v2", score: 2, channel: "general" });
+    expect(tx.get("messages", id)).toMatchObject({
+      body: "v2",
+      score: 2,
+      channel: "general",
+    });
     tx.replace("messages", id, { body: "v3", channel: "random", score: 3 });
-    expect(tx.get("messages", id)).toMatchObject({ body: "v3", channel: "random", score: 3 });
+    expect(tx.get("messages", id)).toMatchObject({
+      body: "v3",
+      channel: "random",
+      score: 3,
+    });
     tx.commit();
 
     const writer = new Transaction(runtime.store, runtime.store.nextCommitTs());
@@ -95,7 +103,12 @@ describe("文档存储与事务", () => {
       tx.insert("messages", { body: "x", channel: "general" } as never),
     ).toThrow(/score/);
     expect(() =>
-      tx.insert("messages", { body: "x", channel: "general", score: 1, extra: true } as never),
+      tx.insert("messages", {
+        body: "x",
+        channel: "general",
+        score: 1,
+        extra: true,
+      } as never),
     ).toThrow(/unexpected field/);
     expect(() =>
       tx.insert("messages", { body: 42, channel: "general", score: 1 } as never),
@@ -157,10 +170,7 @@ describe("查询构建器", () => {
     const tx = new Transaction(runtime.store, runtime.store.commitTs, true);
     const result = await new QueryBuilder(tx, "messages")
       .filter((q) =>
-        q.and(
-          q.eq(q.field("channel"), "general"),
-          q.not(q.lt(q.field("score"), 2)),
-        ),
+        q.and(q.eq(q.field("channel"), "general"), q.not(q.lt(q.field("score"), 2))),
       )
       .collect();
     expect(result.map((doc) => doc.body)).toEqual(["a"]);
@@ -171,7 +181,10 @@ describe("查询构建器", () => {
     const { runtime, db } = seed();
     const tx = new Transaction(runtime.store, runtime.store.commitTs, true);
 
-    expect((await new QueryBuilder(tx, "messages").take(2)).map((d) => d.body)).toEqual(["a", "b"]);
+    expect((await new QueryBuilder(tx, "messages").take(2)).map((d) => d.body)).toEqual([
+      "a",
+      "b",
+    ]);
     expect((await new QueryBuilder(tx, "messages").first())?.body).toBe("a");
     await expect(new QueryBuilder(tx, "messages").unique()).rejects.toThrow(/multiple/);
 
@@ -232,7 +245,9 @@ describe("查询构建器", () => {
   test("未知表 / 未知索引会给出明确错误", async () => {
     const { runtime, db } = seed();
     const tx = new Transaction(runtime.store, runtime.store.commitTs, true);
-    await expect(new QueryBuilder(tx, "nope").collect()).rejects.toThrow(/not in this schema/);
+    await expect(new QueryBuilder(tx, "nope").collect()).rejects.toThrow(
+      /not in this schema/,
+    );
     expect(() =>
       new QueryBuilder(tx, "messages").withIndex("missing", (q) => q.eq("x", 1)),
     ).toThrow(/not defined/);

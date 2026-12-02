@@ -141,12 +141,14 @@ export interface StoragePersistence {
   deleteFile(id: string, namespace: string): boolean;
   allFiles(namespace: string): StorageRowRecord[];
   replaceAll(files: StorageSnapshotFile[], namespace: string): void | Promise<void>;
-  insertUpload(token: string, createdAt: number, expiresAt: number, namespace: string): void;
-  cleanExpiredUploads(now: number): void;
-  consumeUpload(
+  insertUpload(
     token: string,
-    now: number,
-  ): { token: string; namespace: string } | null;
+    createdAt: number,
+    expiresAt: number,
+    namespace: string,
+  ): void;
+  cleanExpiredUploads(now: number): void;
+  consumeUpload(token: string, now: number): { token: string; namespace: string } | null;
 }
 
 /** 默认 SQLite 持久化实现，逻辑与旧版 StorageService 完全一致。 */
@@ -184,9 +186,7 @@ export class SqlStoragePersistence implements StoragePersistence {
   private ensureNamespaceColumn(table: string): void {
     const columns = this.sql.exec<{ name: string }>(`PRAGMA table_info(${table})`);
     if (!columns.some((column) => column.name === "namespace")) {
-      this.sql.exec(
-        `ALTER TABLE ${table} ADD COLUMN namespace TEXT NOT NULL DEFAULT ''`,
-      );
+      this.sql.exec(`ALTER TABLE ${table} ADD COLUMN namespace TEXT NOT NULL DEFAULT ''`);
     }
   }
 
@@ -254,7 +254,12 @@ export class SqlStoragePersistence implements StoragePersistence {
     );
   }
 
-  insertUpload(token: string, createdAt: number, expiresAt: number, namespace: string): void {
+  insertUpload(
+    token: string,
+    createdAt: number,
+    expiresAt: number,
+    namespace: string,
+  ): void {
     this.sql.exec(
       `INSERT INTO _vultro_storage_uploads
          (token, created_at, expires_at, namespace) VALUES (?, ?, ?, ?)`,
@@ -509,9 +514,7 @@ export class StorageService {
 
   private fileUrl(storageId: string): string {
     const suffix =
-      this.namespace === ""
-        ? ""
-        : `?component=${encodeURIComponent(this.namespace)}`;
+      this.namespace === "" ? "" : `?component=${encodeURIComponent(this.namespace)}`;
     const path = `/_storage/file/${encodeURIComponent(storageId)}${suffix}`;
     return this.deploymentUrl ? `${this.deploymentUrl}${path}` : path;
   }
@@ -526,12 +529,7 @@ export class StorageService {
   generateUploadUrl(): string {
     const token = crypto.randomUUID().replaceAll("-", "");
     const now = Date.now();
-    this.persistence.insertUpload(
-      token,
-      now,
-      now + UPLOAD_TOKEN_TTL_MS,
-      this.namespace,
-    );
+    this.persistence.insertUpload(token, now, now + UPLOAD_TOKEN_TTL_MS, this.namespace);
     // 顺手清理过期 token，避免长期积累。
     this.persistence.cleanExpiredUploads(now);
 
@@ -546,7 +544,7 @@ export class StorageService {
    */
   consumeUploadToken(token: string): string | null {
     const row = this.persistence.consumeUpload(token, Date.now());
-    return row ? row.namespace ?? "" : null;
+    return row ? (row.namespace ?? "") : null;
   }
 
   /**
@@ -686,7 +684,9 @@ export class StorageService {
         await this.r2.bucket.put(
           this.objectKey(file.id),
           base64ToBytes(file.dataBase64),
-          { httpMetadata: { contentType: file.contentType ?? "application/octet-stream" } },
+          {
+            httpMetadata: { contentType: file.contentType ?? "application/octet-stream" },
+          },
         );
       }
     }

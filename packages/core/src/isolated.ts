@@ -16,14 +16,16 @@
 
 import type { Doc, PendingWrite } from "./database.ts";
 import type { D1AsyncStoreLike } from "./d1-query.ts";
-import type { SchemaInfo, SearchIndexInfo, TableInfo, VectorIndexInfo } from "./schema.ts";
+import type {
+  SchemaInfo,
+  SearchIndexInfo,
+  TableInfo,
+  VectorIndexInfo,
+} from "./schema.ts";
 import { Runtime } from "./runtime.ts";
 import type { SqlExecutor } from "./sql.ts";
 import type { RuntimeEnv } from "./platform.ts";
-import {
-  PlainRpcEntrypoint,
-  type RpcEntrypointBase,
-} from "./rpc.ts";
+import { PlainRpcEntrypoint, type RpcEntrypointBase } from "./rpc.ts";
 
 const noopSql: SqlExecutor = {
   exec: (sql: string) => {
@@ -130,10 +132,7 @@ export class RemoteDocumentStore implements D1AsyncStoreLike {
     return this.service.storeScan(table.name);
   }
 
-  async commitAsync(
-    writes: Iterable<PendingWrite>,
-    timestamp: number,
-  ): Promise<void> {
+  async commitAsync(writes: Iterable<PendingWrite>, timestamp: number): Promise<void> {
     const result = await this.service.storeCommit([...writes], timestamp);
     const version = (result as { version?: number } | undefined)?.version;
     this.commitTimestamp = Math.max(this.commitTimestamp, Number(version ?? timestamp));
@@ -175,8 +174,7 @@ export interface IsolatedUdfExecutorOptions {
 /** 在 isolated Worker entrypoint 中执行 query / mutation / action。 */
 export function createIsolatedUdfExecutor(options: IsolatedUdfExecutorOptions) {
   const dataServiceBinding = options.dataServiceBinding ?? "CONCAVE_SERVICE";
-  const base = (options.workerEntrypointBase ??
-    PlainRpcEntrypoint) as unknown as new (
+  const base = (options.workerEntrypointBase ?? PlainRpcEntrypoint) as unknown as new (
     ctx: unknown,
     env: RuntimeEnv,
   ) => PlainRpcEntrypoint;
@@ -186,13 +184,9 @@ export function createIsolatedUdfExecutor(options: IsolatedUdfExecutorOptions) {
 
     private getRuntime(): Runtime {
       if (this.runtime) return this.runtime;
-      const service = this.env[dataServiceBinding] as
-        | IsolatedDataServiceLike
-        | undefined;
+      const service = this.env[dataServiceBinding] as IsolatedDataServiceLike | undefined;
       if (!service) {
-        throw new Error(
-          `Missing isolated data service binding "${dataServiceBinding}"`,
-        );
+        throw new Error(`Missing isolated data service binding "${dataServiceBinding}"`);
       }
       const store = new RemoteDocumentStore(options.schema, service);
       this.runtime = new Runtime({
@@ -288,7 +282,6 @@ function parseIdentity(value: string | undefined): unknown {
     return undefined;
   }
 }
-
 
 function encodeBase64(bytes: Uint8Array): string {
   let binary = "";

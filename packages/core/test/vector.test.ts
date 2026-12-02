@@ -51,9 +51,7 @@ const modules = {
         ctx.vectorSearch("docs", "by_embedding", {
           vector: args.vector,
           limit: args.limit,
-          ...(args.channel
-            ? { filter: (q: any) => q.eq("channel", args.channel) }
-            : {}),
+          ...(args.channel ? { filter: (q: any) => q.eq("channel", args.channel) } : {}),
         }),
     }),
     remove: mutation({
@@ -181,10 +179,12 @@ describe("Convex 向量索引", () => {
       });
       expect(query.result).toEqual([]);
 
-      const docs = (await runtime.runPublicQuery("docs:search", {
-        vector: [1, 0, 0],
-        limit: 2,
-      })).result;
+      const docs = (
+        await runtime.runPublicQuery("docs:search", {
+          vector: [1, 0, 0],
+          limit: 2,
+        })
+      ).result;
       expect(Array.isArray(docs)).toBe(true);
 
       const firstId = fake.upserts[0]!.id.replace("docs/by_embedding:", "");
@@ -202,7 +202,12 @@ describe("Convex 向量索引", () => {
     try {
       await seed(runtime);
       fake = createFakeVectorize();
-      const restarted = new Runtime({ sql, schema, modules, vectorize: { index: fake.fake } });
+      const restarted = new Runtime({
+        sql,
+        schema,
+        modules,
+        vectorize: { index: fake.fake },
+      });
       await restarted.loadBackends();
       expect(fake.upserts).toHaveLength(3);
     } finally {
@@ -345,9 +350,7 @@ describe("Convex 向量索引", () => {
           limit: 2,
         })
       ).result as Array<{ _id: string }>;
-      expect(after.map((entry) => entry._id)).toEqual(
-        before.map((entry) => entry._id),
-      );
+      expect(after.map((entry) => entry._id)).toEqual(before.map((entry) => entry._id));
 
       // 清空向量表后结果为空，证明查询走持久化索引而不是全表扫描。
       sql.exec("DELETE FROM _vultro_vector_entries");

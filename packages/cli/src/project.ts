@@ -1,16 +1,7 @@
-import {
-  existsSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-} from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import {
-  readSchema,
-  type AnyValidator,
-  type SchemaInfo,
-} from "@vultro/core";
+import { readSchema, type AnyValidator, type SchemaInfo } from "@vultro/core";
 
 /**
  * 项目发现与模块加载。
@@ -226,8 +217,7 @@ export async function loadProject(
   if (schemaPath) {
     const loaded = await importModule(schemaPath, rootDir);
     const candidate = pickSchemaExport(loaded, schemaPath, rootDir);
-    schemaExportName =
-      loaded.default !== undefined ? "default" : "schema";
+    schemaExportName = loaded.default !== undefined ? "default" : "schema";
     if (candidate !== undefined) {
       rawSchema = candidate as RawSchemaLike;
       schema = readSchema(candidate as Parameters<typeof readSchema>[0]);
@@ -399,12 +389,10 @@ async function loadConfigRegistrations(
       .filter((module) => module.name.length > 0)
       .sort((left, right) => left.name.localeCompare(right.name));
 
-    const children = await loadConfigRegistrations(
-      componentConfigPath,
-      rootDir,
-      path,
-      [...stack, absoluteConfig],
-    );
+    const children = await loadConfigRegistrations(componentConfigPath, rootDir, path, [
+      ...stack,
+      absoluteConfig,
+    ]);
 
     registrations.push({
       name,
@@ -441,7 +429,9 @@ function resolveComponentSpec(spec: string, baseDir: string): string | undefined
     join(absolute, "index.ts"),
     join(absolute, "index.js"),
   ];
-  return candidates.find((candidate) => existsSync(candidate) && statSync(candidate).isFile());
+  return candidates.find(
+    (candidate) => existsSync(candidate) && statSync(candidate).isFile(),
+  );
 }
 
 /**
@@ -480,11 +470,16 @@ function isDirectory(path: string): boolean {
 
 /** 在源码列表中寻找 schema 文件。 */
 function findSchemaFile(sourceFiles: string[]): string | undefined {
-  return sourceFiles.find((file) => /(^|\/)schema\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(file));
+  return sourceFiles.find((file) =>
+    /(^|\/)schema\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(file),
+  );
 }
 
 /** 动态 import 一个源码文件，并把加载错误包装成可读信息。 */
-async function importModule(filePath: string, rootDir: string): Promise<Record<string, unknown>> {
+async function importModule(
+  filePath: string,
+  rootDir: string,
+): Promise<Record<string, unknown>> {
   const displayPath = relative(rootDir, filePath).split(sep).join("/");
   try {
     // 使用 file URL 可以正确处理空格、中文路径和 Windows 盘符。
@@ -522,9 +517,7 @@ export function collectFunctions(loaded: Record<string, unknown>): FunctionExpor
 }
 
 /** 读取函数对象上的运行时元数据。 */
-function readFunctionMeta(
-  value: unknown,
-): Omit<FunctionExport, "name"> | undefined {
+function readFunctionMeta(value: unknown): Omit<FunctionExport, "name"> | undefined {
   if (typeof value !== "function" && (typeof value !== "object" || value === null)) {
     return undefined;
   }

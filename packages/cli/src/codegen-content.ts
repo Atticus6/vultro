@@ -249,10 +249,7 @@ ${entries.join("\n")}
  * 推导参数和返回值；`--static-api` 模式生成显式的模块树，避免在大型项目里
  * 让 `ApiFromModules` 对全部模块做一次深层映射。
  */
-export function renderApiDts(
-  modules: ConvexModule[],
-  staticApi: boolean,
-): string {
+export function renderApiDts(modules: ConvexModule[], staticApi: boolean): string {
   const imports = moduleImports(modules);
   const importLines = imports
     .map(
@@ -364,18 +361,13 @@ function buildApiTree(imports: ModuleImport[]): ApiTree {
             `模块路径冲突：${module.name} 既是文件又是目录。请重命名其中一个模块。`,
           );
         }
-        node.set(
-          segment,
-          `ModuleApi<${moduleTypeExpression(module, variable)}>`,
-        );
+        node.set(segment, `ModuleApi<${moduleTypeExpression(module, variable)}>`);
         break;
       }
 
       const existing = node.get(segment);
       if (typeof existing === "string") {
-        throw new Error(
-          `模块路径冲突：${module.name} 与另一个模块的文件/目录名重复。`,
-        );
+        throw new Error(`模块路径冲突：${module.name} 与另一个模块的文件/目录名重复。`);
       }
       if (existing === undefined) {
         const child: ApiTree = new Map();
@@ -491,8 +483,7 @@ export type Id<TableName extends TableNames | SystemTableNames> = GenericId<Tabl
 /** 渲染单张表的 DataModel 片段。 */
 function renderStaticTable(table: TableInfo): string {
   const validator = table.validator as RawValidator | undefined;
-  const fields =
-    validator?.kind === "object" ? validator.fields ?? {} : undefined;
+  const fields = validator?.kind === "object" ? (validator.fields ?? {}) : undefined;
 
   const documentFields = [
     `      _id: GenericId<${JSON.stringify(table.name)}>;`,
@@ -533,9 +524,7 @@ function renderStaticTable(table: TableInfo): string {
     document: {
 ${documentFields.join("\n")}
     };
-    fieldPaths: ${orderedFieldPaths
-      .map((path) => JSON.stringify(path))
-      .join(" | ")};
+    fieldPaths: ${orderedFieldPaths.map((path) => JSON.stringify(path)).join(" | ")};
     indexes: {
 ${indexLines.join("\n")}
     };

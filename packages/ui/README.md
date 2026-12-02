@@ -8,9 +8,9 @@
 - 通过 `@vultro/ui/*` 子路径导出，例如：
 
 ```tsx
-import { Button } from "@vultro/ui/components/button";
-import { Card, CardContent } from "@vultro/ui/components/card";
-import { cn } from "@vultro/ui/lib/utils";
+import { Button } from "@vultro/ui/components/button"
+import { Card, CardContent } from "@vultro/ui/components/card"
+import { cn } from "@vultro/ui/lib/utils"
 ```
 
 ## 添加组件
@@ -39,6 +39,6 @@ bunx --bun shadcn@latest add card input checkbox badge separator -c packages/ui
 并在 `src/client.tsx` 先加载主题 CSS：
 
 ```ts
-import "@vultro/ui/globals.css";
-import "./styles.css";
+import "@vultro/ui/globals.css"
+import "./styles.css"
 ```

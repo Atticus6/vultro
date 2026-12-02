@@ -20,10 +20,7 @@ import type {
   ScheduledJobListResult,
 } from "./scheduler.ts";
 import { computeNextRun, type CronJob, type CronSpec } from "./crons.ts";
-import type {
-  SnapshotPersistence,
-  SnapshotSummary,
-} from "./snapshots.ts";
+import type { SnapshotPersistence, SnapshotSummary } from "./snapshots.ts";
 import type {
   StoragePersistence,
   StorageRowRecord,
@@ -211,9 +208,7 @@ export class D1SchedulerService {
     if (!this.jobs.delete(id)) return false;
     this.queue.enqueue([
       this.database
-        .prepare(
-          `DELETE FROM _vultro_scheduled_jobs WHERE id = ? AND namespace = ?`,
-        )
+        .prepare(`DELETE FROM _vultro_scheduled_jobs WHERE id = ? AND namespace = ?`)
         .bind(id, this.namespace),
     ]);
     return true;
@@ -280,7 +275,8 @@ export class D1SchedulerService {
     let jobs = [...this.jobs.values()];
     if (options.state) jobs = jobs.filter((job) => job.state === options.state);
     jobs.sort(
-      (a, b) => b.runAt - a.runAt || b.createdAt - a.createdAt || a.id.localeCompare(b.id),
+      (a, b) =>
+        b.runAt - a.runAt || b.createdAt - a.createdAt || a.id.localeCompare(b.id),
     );
     const total = jobs.length;
     const limit = Math.max(1, Math.min(options.limit ?? 50, 200));
@@ -486,18 +482,16 @@ export class D1SnapshotPersistence implements SnapshotPersistence {
          )`,
       )
       .run();
-    const rows = await this.database
-      .prepare(`SELECT * FROM _vultro_snapshots`)
-      .all<{
-        id: string;
-        label: string;
-        created_at: number;
-        deployment_version: number;
-        document_count: number;
-        file_count: number;
-        size: number;
-        data: string;
-      }>();
+    const rows = await this.database.prepare(`SELECT * FROM _vultro_snapshots`).all<{
+      id: string;
+      label: string;
+      created_at: number;
+      deployment_version: number;
+      document_count: number;
+      file_count: number;
+      size: number;
+      data: string;
+    }>();
     this.summaries.clear();
     this.data.clear();
     for (const row of rows.results ?? []) {
@@ -618,7 +612,12 @@ export class D1StoragePersistence implements StoragePersistence {
     const uploads = await this.database
       .prepare(`SELECT * FROM _vultro_storage_uploads WHERE namespace = ?`)
       .bind(this.namespace)
-      .all<{ token: string; created_at: number; expires_at: number; namespace: string }>();
+      .all<{
+        token: string;
+        created_at: number;
+        expires_at: number;
+        namespace: string;
+      }>();
     this.uploads.clear();
     for (const row of uploads.results ?? []) {
       this.uploads.set(row.token, {
@@ -683,9 +682,7 @@ export class D1StoragePersistence implements StoragePersistence {
     this.files.delete(id);
     this.queue.enqueue([
       this.database
-        .prepare(
-          `DELETE FROM _vultro_storage_files WHERE id = ? AND namespace = ?`,
-        )
+        .prepare(`DELETE FROM _vultro_storage_files WHERE id = ? AND namespace = ?`)
         .bind(id, namespace),
     ]);
     return true;
@@ -767,10 +764,7 @@ export class D1StoragePersistence implements StoragePersistence {
     }
   }
 
-  consumeUpload(
-    token: string,
-    now: number,
-  ): { token: string; namespace: string } | null {
+  consumeUpload(token: string, now: number): { token: string; namespace: string } | null {
     const upload = this.uploads.get(token);
     if (!upload || upload.expiresAt < now) return null;
     this.uploads.delete(token);

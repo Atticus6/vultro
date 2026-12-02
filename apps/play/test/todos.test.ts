@@ -23,7 +23,9 @@ describe("todos 业务函数", () => {
   test("add / list / toggle / updateText / clearCompleted / remove", async () => {
     const t = createBackend();
     try {
-      const first = await t.mutation<Id<"todos">>("todos:add", { text: "  第一条 todo  " });
+      const first = await t.mutation<Id<"todos">>("todos:add", {
+        text: "  第一条 todo  ",
+      });
       const second = await t.mutation<Id<"todos">>("todos:add", { text: "第二条 todo" });
       expect(typeof first).toBe("string");
       expect(typeof second).toBe("string");
@@ -41,7 +43,9 @@ describe("todos 业务函数", () => {
         text: "第二条 todo（已编辑）",
       });
       list = await t.query<Doc<"todos">[]>("todos:list");
-      expect(list.find((todo) => todo._id === second)?.text).toBe("第二条 todo（已编辑）");
+      expect(list.find((todo) => todo._id === second)?.text).toBe(
+        "第二条 todo（已编辑）",
+      );
 
       const cleared = await t.mutation<number>("todos:clearCompleted");
       expect(cleared).toBe(1);
@@ -59,12 +63,10 @@ describe("todos 业务函数", () => {
   test("空文本与超长文本会被拒绝", async () => {
     const t = createBackend();
     try {
-      await expect(t.mutation("todos:add", { text: "   " })).rejects.toThrow(
-        /不能为空/,
+      await expect(t.mutation("todos:add", { text: "   " })).rejects.toThrow(/不能为空/);
+      await expect(t.mutation("todos:add", { text: "x".repeat(501) })).rejects.toThrow(
+        /500/,
       );
-      await expect(
-        t.mutation("todos:add", { text: "x".repeat(501) }),
-      ).rejects.toThrow(/500/);
       expect(await t.query("todos:list")).toHaveLength(0);
     } finally {
       await t.close();
@@ -74,9 +76,9 @@ describe("todos 业务函数", () => {
   test("不存在 / 错误 ID 的参数校验", async () => {
     const t = createBackend();
     try {
-      await expect(
-        t.mutation("todos:toggle", { id: "not-a-convex-id" }),
-      ).rejects.toThrow(/invalid document ID/i);
+      await expect(t.mutation("todos:toggle", { id: "not-a-convex-id" })).rejects.toThrow(
+        /invalid document ID/i,
+      );
     } finally {
       await t.close();
     }

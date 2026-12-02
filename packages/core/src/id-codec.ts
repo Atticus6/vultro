@@ -200,10 +200,7 @@ export function encodeDocumentId(tableNumber: number, internalId: Uint8Array): s
 
 /** 解码并校验文档 ID；任何格式/校验和问题都会抛错。 */
 export function decodeDocumentId(encoded: string): DocumentIdParts {
-  if (
-    encoded.length < MIN_ENCODED_ID_LENGTH ||
-    encoded.length > MAX_ENCODED_ID_LENGTH
-  ) {
+  if (encoded.length < MIN_ENCODED_ID_LENGTH || encoded.length > MAX_ENCODED_ID_LENGTH) {
     throw new Error(
       `Invalid document ID length: ${encoded.length} (expected ${MIN_ENCODED_ID_LENGTH}-${MAX_ENCODED_ID_LENGTH})`,
     );

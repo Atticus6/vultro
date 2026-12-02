@@ -35,7 +35,10 @@ export interface DeploymentSnapshot {
   label?: string;
   deploymentVersion: number;
   app: { tables: SnapshotTable[] };
-  components?: Record<string, { tables: SnapshotTable[]; storage?: StorageSnapshotFile[] }>;
+  components?: Record<
+    string,
+    { tables: SnapshotTable[]; storage?: StorageSnapshotFile[] }
+  >;
   storage?: StorageSnapshotFile[];
 }
 

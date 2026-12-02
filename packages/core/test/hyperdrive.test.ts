@@ -61,9 +61,7 @@ async function insertDocs(
 describe("Hyperdrive / Postgres 文档存储", () => {
   test("SQL 适配：占位符 / AUTOINCREMENT / INSERT OR REPLACE", () => {
     expect(
-      translatePostgresSql(
-        "INSERT OR REPLACE INTO t (id, value) VALUES (?, ?)",
-      ),
+      translatePostgresSql("INSERT OR REPLACE INTO t (id, value) VALUES (?, ?)"),
     ).toBe("INSERT INTO t (id, value) VALUES ($1, $2) ON CONFLICT DO NOTHING");
     expect(
       translatePostgresSql(

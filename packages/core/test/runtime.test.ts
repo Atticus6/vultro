@@ -25,7 +25,11 @@ const schema = defineSchema({
 const helper = internalMutation({
   args: { body: v.string(), channel: v.string() },
   handler: async (ctx: any, args: { body: string; channel: string }) => {
-    return ctx.db.insert("messages", { body: args.body, channel: args.channel, score: 1 });
+    return ctx.db.insert("messages", {
+      body: args.body,
+      channel: args.channel,
+      score: 1,
+    });
   },
 });
 
@@ -54,7 +58,9 @@ const modules = {
       handler: async (ctx: any, args: { channel?: string }) => {
         let dbQuery = ctx.db.query("messages");
         if (args.channel) {
-          dbQuery = dbQuery.withIndex("by_channel", (q: any) => q.eq("channel", args.channel));
+          dbQuery = dbQuery.withIndex("by_channel", (q: any) =>
+            q.eq("channel", args.channel),
+          );
         }
         return dbQuery.order("desc").take(50);
       },
@@ -143,7 +149,8 @@ const modules = {
     }),
     createUser: mutation({
       args: { name: v.string() },
-      handler: async (ctx: any, args: { name: string }) => ctx.db.insert("users", { name: args.name }),
+      handler: async (ctx: any, args: { name: string }) =>
+        ctx.db.insert("users", { name: args.name }),
     }),
     linkMessage: mutation({
       args: { messageId: v.id("messages") },
@@ -208,18 +215,26 @@ describe("Runtime 函数执行", () => {
     const list = await runtime.runPublicQuery("messages:list", {});
     expect(list.result).toHaveLength(1);
     const doc = (list.result as any[])[0];
-    expect(doc).toMatchObject({ _id: id.result, body: "hello", channel: "general", score: 1 });
+    expect(doc).toMatchObject({
+      _id: id.result,
+      body: "hello",
+      channel: "general",
+      score: 1,
+    });
     expect(typeof doc._creationTime).toBe("number");
     db.close();
   });
 
   test("db.get 的新旧两种调用方式都可用", async () => {
     const { runtime, db } = setup();
-    const id = (await runtime.runPublicMutation("messages:send", { body: "x" })).result as string;
+    const id = (await runtime.runPublicMutation("messages:send", { body: "x" }))
+      .result as string;
     expect((await runtime.runPublicQuery("messages:get", { id })).result).toMatchObject({
       body: "x",
     });
-    expect((await runtime.runPublicQuery("messages:getOldApi", { id })).result).toMatchObject({
+    expect(
+      (await runtime.runPublicQuery("messages:getOldApi", { id })).result,
+    ).toMatchObject({
       body: "x",
     });
     db.close();
@@ -227,7 +242,8 @@ describe("Runtime 函数执行", () => {
 
   test("db.replace / db.delete 的新版两参数签名可用", async () => {
     const { runtime, db } = setup();
-    const id = (await runtime.runPublicMutation("messages:send", { body: "before" })).result as string;
+    const id = (await runtime.runPublicMutation("messages:send", { body: "before" }))
+      .result as string;
     await runtime.runPublicMutation("messages:replaceMessage", { id, body: "after" });
     expect((await runtime.runPublicQuery("messages:get", { id })).result).toMatchObject({
       body: "after",
@@ -241,7 +257,9 @@ describe("Runtime 函数执行", () => {
 
   test("mutation 内可以读到自己尚未提交的写入", async () => {
     const { runtime, db } = setup();
-    const result = await runtime.runPublicMutation("messages:readYourWrites", { body: "ryw" });
+    const result = await runtime.runPublicMutation("messages:readYourWrites", {
+      body: "ryw",
+    });
     expect(result.result).toMatchObject({ count: 1 });
     const list = await runtime.runPublicQuery("messages:list", {});
     expect(list.result).toHaveLength(1);
@@ -262,7 +280,9 @@ describe("Runtime 函数执行", () => {
 
   test("mutation 抛错时不留下任何写入", async () => {
     const { runtime, db } = setup();
-    await expect(runtime.runPublicMutation("messages:failing", {})).rejects.toThrow("boom");
+    await expect(runtime.runPublicMutation("messages:failing", {})).rejects.toThrow(
+      "boom",
+    );
     expect((await runtime.runPublicQuery("messages:list", {})).result).toHaveLength(0);
     db.close();
   });
@@ -283,7 +303,9 @@ describe("Runtime 函数执行", () => {
 
   test("internal 函数不能从公开 API 调用，但可以被其他函数调用", async () => {
     const { runtime, db } = setup();
-    await expect(runtime.runPublicQuery("messages:secret", {})).rejects.toThrow(/internal/);
+    await expect(runtime.runPublicQuery("messages:secret", {})).rejects.toThrow(
+      /internal/,
+    );
     const result = await runtime.runQuery("messages:secret", {});
     expect(result.result).toEqual([]);
     db.close();
@@ -291,10 +313,15 @@ describe("Runtime 函数执行", () => {
 
   test("action 可以通过 ctx.runMutation 写入数据库", async () => {
     const { runtime, db } = setup();
-    const result = await runtime.runPublicAction("messages:actionSend", { body: "from action" });
+    const result = await runtime.runPublicAction("messages:actionSend", {
+      body: "from action",
+    });
     expect(typeof result.result).toBe("string");
     const list = await runtime.runPublicQuery("messages:list", {});
-    expect((list.result as any[])[0]).toMatchObject({ body: "from action", channel: "from-action" });
+    expect((list.result as any[])[0]).toMatchObject({
+      body: "from action",
+      channel: "from-action",
+    });
     db.close();
   });
 
@@ -326,7 +353,9 @@ describe("Runtime 函数执行", () => {
         },
       },
     });
-    await expect(runtime.runPublicQuery("messages:bad", {})).rejects.toThrow(/Query object/);
+    await expect(runtime.runPublicQuery("messages:bad", {})).rejects.toThrow(
+      /Query object/,
+    );
     db.close();
   });
 
@@ -339,7 +368,8 @@ describe("Runtime 函数执行", () => {
 
   test("normalizeId 会校验 ID 是否属于目标表", async () => {
     const { runtime, db } = setup();
-    const id = (await runtime.runPublicMutation("messages:send", { body: "x" })).result as string;
+    const id = (await runtime.runPublicMutation("messages:send", { body: "x" }))
+      .result as string;
     const result = await runtime.runPublicQuery("messages:normalize", { id });
     expect(result.result).toEqual({ right: id, wrong: null });
     db.close();
@@ -347,8 +377,9 @@ describe("Runtime 函数执行", () => {
 
   test("v.id 校验会拒绝其他表的 ID", async () => {
     const { runtime, db } = setup();
-    const userId = (await runtime.runPublicMutation("messages:createUser", { name: "Alice" }))
-      .result as string;
+    const userId = (
+      await runtime.runPublicMutation("messages:createUser", { name: "Alice" })
+    ).result as string;
     await expect(runtime.runPublicQuery("messages:get", { id: userId })).rejects.toThrow(
       /id<messages>/,
     );
@@ -415,18 +446,13 @@ describe("Runtime 函数执行", () => {
 
     const before = runtime.getAllExecutionLogs();
     expect(before).toHaveLength(2);
-    expect(before.map((entry) => entry.path)).toEqual([
-      "messages:list",
-      "messages:send",
-    ]);
+    expect(before.map((entry) => entry.path)).toEqual(["messages:list", "messages:send"]);
 
     // 用同一个 SQLite 连接重建 Runtime，模拟 Durable Object 重启。
     const restarted = new Runtime({ sql, schema, modules });
     const after = restarted.getAllExecutionLogs();
     expect(after).toHaveLength(2);
-    expect(after.map((entry) => entry.path)).toEqual(
-      before.map((entry) => entry.path),
-    );
+    expect(after.map((entry) => entry.path)).toEqual(before.map((entry) => entry.path));
     expect(restarted.usageStats().totals.invocations).toBe(2);
     expect(
       after.find((entry) => entry.path === "messages:send")?.usageStats
@@ -441,7 +467,9 @@ describe("Runtime 函数执行", () => {
 
   test("未知函数与类型不匹配会报错", async () => {
     const { runtime, db } = setup();
-    await expect(runtime.runPublicQuery("messages:missing", {})).rejects.toThrow(/not registered/);
+    await expect(runtime.runPublicQuery("messages:missing", {})).rejects.toThrow(
+      /not registered/,
+    );
     await expect(runtime.runPublicQuery("messages:send", { body: "x" })).rejects.toThrow(
       /mutation/,
     );

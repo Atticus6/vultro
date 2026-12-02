@@ -240,7 +240,7 @@ export function createRuntime(options: VultroDOOptions) {
 
       if (!state.storage.sql) {
         throw new Error(
-          "VultroDO requires a SQLite-backed Durable Object. Configure the export with storage: \"sqlite\".",
+          'VultroDO requires a SQLite-backed Durable Object. Configure the export with storage: "sqlite".',
         );
       }
 
@@ -273,8 +273,10 @@ export function createRuntime(options: VultroDOOptions) {
 
       const authConfig =
         options.auth ??
-        (typeof env.VULTRO_AUTH_JWKS_URI === "string" && env.VULTRO_AUTH_JWKS_URI.trim() !== "" ||
-          typeof env.VULTRO_AUTH_DOMAIN === "string" && env.VULTRO_AUTH_DOMAIN.trim() !== ""
+        ((typeof env.VULTRO_AUTH_JWKS_URI === "string" &&
+          env.VULTRO_AUTH_JWKS_URI.trim() !== "") ||
+        (typeof env.VULTRO_AUTH_DOMAIN === "string" &&
+          env.VULTRO_AUTH_DOMAIN.trim() !== "")
           ? {
               jwksUri:
                 typeof env.VULTRO_AUTH_JWKS_URI === "string" &&
@@ -290,7 +292,10 @@ export function createRuntime(options: VultroDOOptions) {
                 typeof env.VULTRO_AUTH_ISSUER === "string"
                   ? env.VULTRO_AUTH_ISSUER
                   : undefined,
-              audience: typeof env.VULTRO_AUTH_AUDIENCE === "string" ? env.VULTRO_AUTH_AUDIENCE : undefined,
+              audience:
+                typeof env.VULTRO_AUTH_AUDIENCE === "string"
+                  ? env.VULTRO_AUTH_AUDIENCE
+                  : undefined,
             }
           : undefined);
       const verifyToken: TokenVerifier | undefined = authConfig
@@ -302,8 +307,7 @@ export function createRuntime(options: VultroDOOptions) {
         (env.VULTRO_D1 && typeof env.VULTRO_D1 === "object"
           ? {
               database: env.VULTRO_D1 as D1DatabaseLike,
-              key:
-                typeof env.VULTRO_D1_KEY === "string" ? env.VULTRO_D1_KEY : undefined,
+              key: typeof env.VULTRO_D1_KEY === "string" ? env.VULTRO_D1_KEY : undefined,
             }
           : undefined);
       const docstoreMode =
@@ -325,11 +329,9 @@ export function createRuntime(options: VultroDOOptions) {
       const shardedD1 = docstoreMode === "sharded" && d1Shards.length > 0;
       const hyperdriveClient =
         options.hyperdrive?.client ?? options.hyperdrive?.createClient?.(env);
-      const mysqlClient =
-        options.mysql?.client ?? options.mysql?.createClient?.(env);
+      const mysqlClient = options.mysql?.client ?? options.mysql?.createClient?.(env);
       const directD1 =
-        (d1Config !== undefined || shardedD1) &&
-        (docstoreMode === "d1" || shardedD1);
+        (d1Config !== undefined || shardedD1) && (docstoreMode === "d1" || shardedD1);
       const hyperdriveMode =
         docstoreMode === "hyperdrive" && hyperdriveClient !== undefined;
       const mysqlMode = docstoreMode === "mysql" && mysqlClient !== undefined;
@@ -349,10 +351,12 @@ export function createRuntime(options: VultroDOOptions) {
             }
           : typeof env.VULTRO_VECTORIZE_INDEX_NAME === "string" &&
               env.VULTRO_VECTORIZE_INDEX_NAME !== "" &&
-              typeof (env.VULTRO_VECTORIZE_API_TOKEN ??
-                env.VULTRO_CLOUDFLARE_API_TOKEN) === "string" &&
-              typeof (env.VULTRO_VECTORIZE_ACCOUNT_ID ??
-                env.VULTRO_CLOUDFLARE_ACCOUNT_ID) === "string"
+              typeof (
+                env.VULTRO_VECTORIZE_API_TOKEN ?? env.VULTRO_CLOUDFLARE_API_TOKEN
+              ) === "string" &&
+              typeof (
+                env.VULTRO_VECTORIZE_ACCOUNT_ID ?? env.VULTRO_CLOUDFLARE_ACCOUNT_ID
+              ) === "string"
             ? {
                 index: new HttpVectorizeIndex({
                   indexName: env.VULTRO_VECTORIZE_INDEX_NAME,
@@ -382,13 +386,16 @@ export function createRuntime(options: VultroDOOptions) {
               storeFactory: (schema) => {
                 if (shardedD1) {
                   const store = new ShardedAsyncDocumentStore(schema, d1Shards);
-                  (this as unknown as {
-                    d1Direct?: D1CachedDocumentStore | ShardedAsyncDocumentStore;
-                  }).d1Direct = store;
+                  (
+                    this as unknown as {
+                      d1Direct?: D1CachedDocumentStore | ShardedAsyncDocumentStore;
+                    }
+                  ).d1Direct = store;
                   return store as unknown as DocumentStore;
                 }
                 const store = new D1CachedDocumentStore(schema, d1Config!.database);
-                (this as unknown as { d1Direct?: D1CachedDocumentStore }).d1Direct = store;
+                (this as unknown as { d1Direct?: D1CachedDocumentStore }).d1Direct =
+                  store;
                 return store as unknown as DocumentStore;
               },
             }
@@ -403,20 +410,14 @@ export function createRuntime(options: VultroDOOptions) {
         r2,
         verifyToken,
         backend: directD1 ? "d1" : "sqlite",
-        d1: directD1
-          ? shardedD1
-            ? d1Shards[0]
-            : d1Config!.database
-          : undefined,
+        d1: directD1 ? (shardedD1 ? d1Shards[0] : d1Config!.database) : undefined,
         vectorize,
         hyperdrive:
           docstoreMode === "hyperdrive" && hyperdriveClient
             ? { client: hyperdriveClient }
             : undefined,
         mysql:
-          docstoreMode === "mysql" && mysqlClient
-            ? { client: mysqlClient }
-            : undefined,
+          docstoreMode === "mysql" && mysqlClient ? { client: mysqlClient } : undefined,
         cloudAccount: {
           teamName:
             options.cloudAccount?.teamName ??
@@ -675,9 +676,7 @@ export function createRuntime(options: VultroDOOptions) {
       const namespace = this.env.VULTRO_SYNC_DO as DurableObjectNamespaceLike | undefined;
       if (!namespace) return;
       const promise = (async () => {
-        const map = await resolveSyncShardMapFromEnv(
-          this.env as Record<string, unknown>,
-        );
+        const map = await resolveSyncShardMapFromEnv(this.env as Record<string, unknown>);
         const targets =
           map?.shards ??
           syncShardNames(this.syncShardCount).map((name, shard) => ({
@@ -747,8 +746,7 @@ export function createRuntime(options: VultroDOOptions) {
       }>,
     ): Promise<void> {
       const namespace = this.env.VULTRO_SYNC_COORDINATOR as
-        | DurableObjectNamespaceLike
-        | undefined;
+        DurableObjectNamespaceLike | undefined;
       if (!namespace) return;
       await Promise.all(
         items.map(async (item) => {
@@ -776,9 +774,7 @@ export function createRuntime(options: VultroDOOptions) {
     /** Dashboard：查询每个 shard 的 /health，确认版本是否已经传播。 */
     async syncShardsStatus(): Promise<Record<string, unknown>> {
       const namespace = this.env.VULTRO_SYNC_DO as DurableObjectNamespaceLike | undefined;
-      const map = await resolveSyncShardMapFromEnv(
-        this.env as Record<string, unknown>,
-      );
+      const map = await resolveSyncShardMapFromEnv(this.env as Record<string, unknown>);
       const targets =
         map?.shards ??
         syncShardNames(this.syncShardCount).map((name, shard) => ({
@@ -1019,7 +1015,10 @@ export function createRuntime(options: VultroDOOptions) {
     // 客户端消息
     // ------------------------------------------------------------------------
 
-    private async handleClientMessage(connection: SyncConnection, raw: string): Promise<void> {
+    private async handleClientMessage(
+      connection: SyncConnection,
+      raw: string,
+    ): Promise<void> {
       let message: ClientMessage;
       try {
         message = JSON.parse(raw) as ClientMessage;
@@ -1458,9 +1457,15 @@ export function createRuntime(options: VultroDOOptions) {
       if (connection.closed) return;
       const startVersion = { ...connection.version };
       const endVersion: SyncVersion = {
-        querySet: Math.max(querySetVersion ?? startVersion.querySet, startVersion.querySet),
+        querySet: Math.max(
+          querySetVersion ?? startVersion.querySet,
+          startVersion.querySet,
+        ),
         ts: encodeU64(Math.max(timestamp, decodeU64(startVersion.ts))),
-        identity: Math.max(identityVersion ?? startVersion.identity, startVersion.identity),
+        identity: Math.max(
+          identityVersion ?? startVersion.identity,
+          startVersion.identity,
+        ),
       };
       const transition: TransitionMessage = {
         type: "Transition",

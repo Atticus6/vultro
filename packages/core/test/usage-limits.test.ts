@@ -120,7 +120,10 @@ describe("自托管 usage limits", () => {
       const usage = (await (
         await api(new Request("http://localhost/get_current_usage", { headers: auth }))
       ).json()) as {
-        metrics: Record<string, { usage: { current_day: number; current_month: number } }>;
+        metrics: Record<
+          string,
+          { usage: { current_day: number; current_month: number } }
+        >;
         seedStatus: string;
       };
       expect(usage.seedStatus).toBe("complete");
@@ -133,9 +136,9 @@ describe("自托管 usage limits", () => {
           body: JSON.stringify({ ...config, limit: 0, limitType: "disable" }),
         }),
       );
-      await expect(runtime.runPublicMutation("notes:add", { text: "blocked" })).rejects.toThrow(
-        "Deployment usage limit exceeded",
-      );
+      await expect(
+        runtime.runPublicMutation("notes:add", { text: "blocked" }),
+      ).rejects.toThrow("Deployment usage limit exceeded");
     } finally {
       db.close();
     }

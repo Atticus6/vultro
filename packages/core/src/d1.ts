@@ -8,12 +8,7 @@ import type {
   VectorIndexInfo,
 } from "./schema.ts";
 import { searchEntryFor, searchTokenPrefixUpperBound } from "./search.ts";
-import {
-  decodeVector,
-  documentVector,
-  encodeVector,
-  vectorBytes,
-} from "./vector.ts";
+import { decodeVector, documentVector, encodeVector, vectorBytes } from "./vector.ts";
 import { convexToJson, jsonToConvex } from "./values.ts";
 
 /**
@@ -188,7 +183,10 @@ const TABLES_TABLE = "_vultro_tables";
 
 function dynamicIndexes(): Map<string, IndexInfo> {
   return new Map([
-    ["by_creation_time", { name: "by_creation_time", fields: ["_creationTime"], virtual: true }],
+    [
+      "by_creation_time",
+      { name: "by_creation_time", fields: ["_creationTime"], virtual: true },
+    ],
     ["by_id", { name: "by_id", fields: ["_id"], virtual: true }],
   ]);
 }
@@ -402,9 +400,7 @@ export class D1CachedDocumentStore {
     }
 
     const rows = await this.database
-      .prepare(
-        `SELECT table_number, id, creation_time, data FROM ${DOCUMENTS_TABLE}`,
-      )
+      .prepare(`SELECT table_number, id, creation_time, data FROM ${DOCUMENTS_TABLE}`)
       .all<D1DocumentRow>();
     for (const row of rows.results ?? []) {
       const table = this.getTableByNumber(Number(row.table_number));
@@ -735,12 +731,7 @@ export class D1CachedDocumentStore {
             `SELECT doc_id FROM ${SEARCH_TOKENS_TABLE}
              WHERE table_number = ? AND index_name = ? AND token >= ? AND token < ?`,
           )
-          .bind(
-            table.number,
-            index.name,
-            token,
-            searchTokenPrefixUpperBound(token),
-          )
+          .bind(table.number, index.name, token, searchTokenPrefixUpperBound(token))
           .all<{ doc_id: string }>();
         intersect(new Set((rows.results ?? []).map((row) => row.doc_id)));
       }
@@ -861,9 +852,7 @@ export class D1CachedDocumentStore {
 
   async countAsync(table: TableInfo): Promise<number> {
     const row = await this.database
-      .prepare(
-        `SELECT COUNT(*) AS total FROM ${DOCUMENTS_TABLE} WHERE table_number = ?`,
-      )
+      .prepare(`SELECT COUNT(*) AS total FROM ${DOCUMENTS_TABLE} WHERE table_number = ?`)
       .bind(table.number)
       .first<{ total: number }>();
     return Number(row?.total ?? 0);
@@ -875,15 +864,17 @@ export class D1CachedDocumentStore {
     await this.flush();
   }
 
-  async listHistoryAsync(options: {
-    table?: string;
-    op?: "insert" | "update" | "delete";
-    docId?: string;
-    minTime?: number;
-    maxTime?: number;
-    limit?: number;
-    offset?: number;
-  } = {}): Promise<{
+  async listHistoryAsync(
+    options: {
+      table?: string;
+      op?: "insert" | "update" | "delete";
+      docId?: string;
+      minTime?: number;
+      maxTime?: number;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ): Promise<{
     entries: HistoryEntry[];
     total: number;
     limit: number;
@@ -971,15 +962,17 @@ export class D1CachedDocumentStore {
     return new Set((this.docMap.get(table.number) ?? new Map()).keys());
   }
 
-  listHistory(options: {
-    table?: string;
-    op?: "insert" | "update" | "delete";
-    docId?: string;
-    minTime?: number;
-    maxTime?: number;
-    limit?: number;
-    offset?: number;
-  } = {}): {
+  listHistory(
+    options: {
+      table?: string;
+      op?: "insert" | "update" | "delete";
+      docId?: string;
+      minTime?: number;
+      maxTime?: number;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ): {
     entries: HistoryEntry[];
     total: number;
     limit: number;
@@ -1047,9 +1040,7 @@ export class D1CachedDocumentStore {
         map.delete(write.id);
         statements.push(
           this.database
-            .prepare(
-              `DELETE FROM ${DOCUMENTS_TABLE} WHERE table_number = ? AND id = ?`,
-            )
+            .prepare(`DELETE FROM ${DOCUMENTS_TABLE} WHERE table_number = ? AND id = ?`)
             .bind(table.number, write.id),
         );
         this.pushSearchDeleteStatements(table, write.id, statements);

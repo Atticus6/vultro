@@ -76,9 +76,7 @@ export class SearchIndexBuilder {
   /** QueryBuilder 内部使用：把 builder 转成不可变查询条件。 */
   build(): SearchQuery {
     if (!this.field || this.term === undefined) {
-      throw new Error(
-        `Search index "${this.index.name}" requires search(field, term)`,
-      );
+      throw new Error(`Search index "${this.index.name}" requires search(field, term)`);
     }
     return {
       index: this.index,

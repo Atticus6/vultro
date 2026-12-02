@@ -61,7 +61,11 @@ export function createSqlExecutorFromQueryable(queryable: {
   return {
     exec<T = Record<string, unknown>>(sqlText: string, ...params: SqlValue[]): T[] {
       const head = sqlText.trimStart().slice(0, 10).toLowerCase();
-      if (head.startsWith("select") || head.startsWith("with") || head.startsWith("pragma")) {
+      if (
+        head.startsWith("select") ||
+        head.startsWith("with") ||
+        head.startsWith("pragma")
+      ) {
         return queryable.query(sqlText).all(...params) as T[];
       }
       queryable.run(sqlText, ...params);

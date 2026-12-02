@@ -117,7 +117,7 @@ describe("@vultro/test createTestBackend", () => {
         issuer: "https://vultro-test.example",
         tokenIdentifier: "https://vultro-test.example|ada",
       });
-      expect((await t.query("messages:whoami"))).toBeNull();
+      expect(await t.query("messages:whoami")).toBeNull();
     } finally {
       await t.close();
     }
@@ -136,12 +136,12 @@ describe("@vultro/test createTestBackend", () => {
   test("schema 校验与错误路径", async () => {
     const t = create();
     try {
-      await expect(
-        t.mutation("messages:send", { body: 123 } as never),
-      ).rejects.toThrow(/expected string/);
-      await expect(
-        t.run((ctx) => ctx.db.insert("messages", { body: 123 })),
-      ).rejects.toThrow(/expected string/);
+      await expect(t.mutation("messages:send", { body: 123 } as never)).rejects.toThrow(
+        /expected string/,
+      );
+      await expect(t.run((ctx) => ctx.db.insert("messages", { body: 123 }))).rejects.toThrow(
+        /expected string/,
+      );
     } finally {
       await t.close();
     }
@@ -182,8 +182,6 @@ describe("@vultro/test createTestBackend", () => {
     const identity = normalizeTestIdentity({ email: "x@example.com" });
     expect(identity.issuer).toBe("https://vultro-test.example");
     expect(identity.subject).toStartWith("test-user-");
-    expect(identity.tokenIdentifier).toBe(
-      `https://vultro-test.example|${identity.subject}`,
-    );
+    expect(identity.tokenIdentifier).toBe(`https://vultro-test.example|${identity.subject}`);
   });
 });

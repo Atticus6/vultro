@@ -45,7 +45,8 @@ describe("文档变更历史", () => {
   test("记录 insert / update / delete 的 before / after", async () => {
     const { runtime, db } = setup();
     try {
-      const id = (await runtime.runMutation("notes:add", { text: "first" })).result as string;
+      const id = (await runtime.runMutation("notes:add", { text: "first" }))
+        .result as string;
       await runtime.runMutation("notes:edit", { id, text: "second" });
       await runtime.runMutation("notes:remove", { id });
 
@@ -90,7 +91,8 @@ describe("文档变更历史", () => {
   test("按表 / 操作 / 文档过滤", async () => {
     const { runtime, db } = setup();
     try {
-      const id = (await runtime.runMutation("notes:add", { text: "one" })).result as string;
+      const id = (await runtime.runMutation("notes:add", { text: "one" }))
+        .result as string;
       await runtime.runMutation("notes:edit", { id, text: "two" });
 
       expect(runtime.store.listHistory({ op: "insert" }).total).toBe(1);

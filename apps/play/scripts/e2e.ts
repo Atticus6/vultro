@@ -87,7 +87,10 @@ async function main() {
     },
   );
 
-  const waitFor = (predicate: (messages: Array<{ body: string }>) => boolean, label: string) =>
+  const waitFor = (
+    predicate: (messages: Array<{ body: string }>) => boolean,
+    label: string,
+  ) =>
     withTimeout(
       new Promise<Array<{ body: string }>>((resolve) => {
         const check = () => {
@@ -102,7 +105,10 @@ async function main() {
 
   const initial = await waitFor(() => firstReceived, "首次订阅结果");
   console.log(`  初始订阅结果：${initial.length} 条`);
-  assert(initial.some((message) => message.body === "hello-http"), "首次结果应包含已有消息");
+  assert(
+    initial.some((message) => message.body === "hello-http"),
+    "首次结果应包含已有消息",
+  );
 
   // 第二个客户端用于验证 SyncDO 的 fan-out：一次提交应广播给所有连接。
   const wsClient2 = new ConvexClient(url, {
@@ -164,7 +170,9 @@ async function main() {
   step("HTTP action 调用 ctx.runMutation");
   const actionId = await http.action(api.e2e.sendFromAction, { body: "from-action" });
   assert(typeof actionId === "string", "action 应返回 mutation 写入的 ID");
-  const afterAction = (await http.query(api.messages.list, {})) as Array<{ body: string }>;
+  const afterAction = (await http.query(api.messages.list, {})) as Array<{
+    body: string;
+  }>;
   assert(
     afterAction.some((message) => message.body === "from-action"),
     "action 写入的消息应出现在查询结果中",
@@ -189,7 +197,10 @@ async function main() {
     throw new Error("explode 应该失败");
   } catch (error) {
     const data = (error as { data?: { code?: string } }).data;
-    assert(data?.code === "EXPECTED_FAILURE", `errorData 应包含结构化数据，实际：${JSON.stringify(data)}`);
+    assert(
+      data?.code === "EXPECTED_FAILURE",
+      `errorData 应包含结构化数据，实际：${JSON.stringify(data)}`,
+    );
     console.log("  正确收到 errorData：", data);
   }
 

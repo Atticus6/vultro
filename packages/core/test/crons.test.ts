@@ -52,43 +52,53 @@ describe("cron 表达式 / 下一次执行时间", () => {
 
   test("weekly / monthly", () => {
     // 2026-01-01 是周四，下一次周一 08:00。
-    expect(new Date(computeNextRun(
-      { type: "weekly", dayOfWeek: "monday", hourUTC: 8, minuteUTC: 0 },
-      base,
-    )).toISOString()).toBe("2026-01-05T08:00:00.000Z");
+    expect(
+      new Date(
+        computeNextRun(
+          { type: "weekly", dayOfWeek: "monday", hourUTC: 8, minuteUTC: 0 },
+          base,
+        ),
+      ).toISOString(),
+    ).toBe("2026-01-05T08:00:00.000Z");
 
-    expect(new Date(computeNextRun(
-      { type: "monthly", day: 15, hourUTC: 0, minuteUTC: 0 },
-      base,
-    )).toISOString()).toBe("2026-01-15T00:00:00.000Z");
+    expect(
+      new Date(
+        computeNextRun({ type: "monthly", day: 15, hourUTC: 0, minuteUTC: 0 }, base),
+      ).toISOString(),
+    ).toBe("2026-01-15T00:00:00.000Z");
 
     // 2 月没有 31 日，会跳到 3 月 31 日。
-    expect(new Date(computeNextRun(
-      { type: "monthly", day: 31, hourUTC: 0, minuteUTC: 0 },
-      Date.UTC(2026, 1, 1),
-    )).toISOString()).toBe("2026-03-31T00:00:00.000Z");
+    expect(
+      new Date(
+        computeNextRun(
+          { type: "monthly", day: 31, hourUTC: 0, minuteUTC: 0 },
+          Date.UTC(2026, 1, 1),
+        ),
+      ).toISOString(),
+    ).toBe("2026-03-31T00:00:00.000Z");
   });
 
   test("5 段 cron 表达式", () => {
-    expect(new Date(computeNextRun(
-      { type: "cron", cron: "*/5 * * * *" },
-      base,
-    )).toISOString()).toBe("2026-01-01T10:35:00.000Z");
+    expect(
+      new Date(computeNextRun({ type: "cron", cron: "*/5 * * * *" }, base)).toISOString(),
+    ).toBe("2026-01-01T10:35:00.000Z");
 
-    expect(new Date(computeNextRun(
-      { type: "cron", cron: "30 9 * * 1-5" },
-      base,
-    )).toISOString()).toBe("2026-01-02T09:30:00.000Z");
+    expect(
+      new Date(
+        computeNextRun({ type: "cron", cron: "30 9 * * 1-5" }, base),
+      ).toISOString(),
+    ).toBe("2026-01-02T09:30:00.000Z");
 
-    expect(() => computeNextRun({ type: "cron", cron: "bad" }, base)).toThrow(
-      "5 fields",
-    );
+    expect(() => computeNextRun({ type: "cron", cron: "bad" }, base)).toThrow("5 fields");
   });
 });
 
 describe("cron 任务运行时", () => {
   test("启动时同步 crons.ts，到点执行并推进下一次", async () => {
-    const context = createTestRuntime({ schema, modules: { ...modules, crons: makeCrons() } });
+    const context = createTestRuntime({
+      schema,
+      modules: { ...modules, crons: makeCrons() },
+    });
     try {
       const crons = context.runtime.listCrons();
       expect(crons).toHaveLength(1);
@@ -115,7 +125,10 @@ describe("cron 任务运行时", () => {
   });
 
   test("代码里删除 cron 后会同步删除旧任务", async () => {
-    const context = createTestRuntime({ schema, modules: { ...modules, crons: makeCrons() } });
+    const context = createTestRuntime({
+      schema,
+      modules: { ...modules, crons: makeCrons() },
+    });
     try {
       expect(context.runtime.listCrons()).toHaveLength(1);
       context.runtime.crons.sync([]);

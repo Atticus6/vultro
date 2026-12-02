@@ -38,18 +38,12 @@ describe("vultro CLI 入口", () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
 
-    const codegen = runCli(
-      ["codegen", rootDir, "--typecheck", "disable"],
-      rootDir,
-    );
+    const codegen = runCli(["codegen", rootDir, "--typecheck", "disable"], rootDir);
     expect(codegen.status).toBe(0);
     expect(codegen.stdout).toContain("生成完成");
     expect(existsSync(join(rootDir, "convex/_generated/api.d.ts"))).toBe(true);
 
-    const check = runCli(
-      ["check", "--json", "--no-typecheck"],
-      rootDir,
-    );
+    const check = runCli(["check", "--json", "--no-typecheck"], rootDir);
     expect(check.status).toBe(0);
 
     const report = JSON.parse(check.stdout) as {

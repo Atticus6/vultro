@@ -30,8 +30,7 @@ const modules = {
     }),
     storeBlob: mutation({
       args: {},
-      handler: async (ctx: any) =>
-        ctx.storage.store(new Blob(["isolated storage"])),
+      handler: async (ctx: any) => ctx.storage.store(new Blob(["isolated storage"])),
     }),
     readBlob: query({
       args: { id: v.string() },
@@ -93,7 +92,12 @@ function createFakeService() {
     async storageGenerateUploadUrl() {
       return "https://upload.example";
     },
-    async schedulerRunAt(runAt: number, path: string, _args: string, kind: "mutation" | "action") {
+    async schedulerRunAt(
+      runAt: number,
+      path: string,
+      _args: string,
+      kind: "mutation" | "action",
+    ) {
       const id = `job-${jobs.length + 1}`;
       jobs.push({ id, runAt, path, kind });
       return id;
@@ -177,8 +181,6 @@ describe("isolated UDF executor", () => {
   test("缺少 CONCAVE_SERVICE 时明确报错", async () => {
     const Executor = createIsolatedUdfExecutor({ schema, modules });
     const executor = new Executor({}, {} as any);
-    await expect(executor.query("docs:list", "{}")).rejects.toThrow(
-      /CONCAVE_SERVICE/,
-    );
+    await expect(executor.query("docs:list", "{}")).rejects.toThrow(/CONCAVE_SERVICE/);
   });
 });

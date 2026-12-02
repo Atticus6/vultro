@@ -133,7 +133,9 @@ export class ProjectService {
   private initializeSqlite(): void {
     this.sql.exec(this.settingsDdl());
     this.sql.exec(this.domainsDdl());
-    const columns = this.sql.exec<{ name: string }>(`PRAGMA table_info(${DOMAINS_TABLE})`);
+    const columns = this.sql.exec<{ name: string }>(
+      `PRAGMA table_info(${DOMAINS_TABLE})`,
+    );
     const names = new Set(columns.map((column) => column.name));
     if (!names.has("verification_token")) {
       this.sql.exec(
@@ -169,19 +171,17 @@ export class ProjectService {
           .run();
       }
       if (!names.has("error")) {
-        await this.d1
-          .prepare(`ALTER TABLE ${DOMAINS_TABLE} ADD COLUMN error TEXT`)
-          .run();
+        await this.d1.prepare(`ALTER TABLE ${DOMAINS_TABLE} ADD COLUMN error TEXT`).run();
       }
     } else {
       this.initializeSqlite();
     }
     const settingsRows = this.d1
-      ? (
+      ? ((
           await this.d1
             .prepare(`SELECT key, value FROM ${SETTINGS_TABLE}`)
             .all<{ key: string; value: string }>()
-        ).results ?? []
+        ).results ?? [])
       : this.sql.exec<{ key: string; value: string }>(
           `SELECT key, value FROM ${SETTINGS_TABLE}`,
         );
@@ -196,20 +196,18 @@ export class ProjectService {
     };
 
     const domainRows = this.d1
-      ? (
-          await this.d1
-            .prepare(`SELECT * FROM ${DOMAINS_TABLE}`)
-            .all<{
-              domain: string;
-              status: string;
-              created_at: number;
-              verified_at: number | null;
-              target: string;
-              verification_token: string | null;
-              last_checked_at: number | null;
-              error: string | null;
-            }>()
-        ).results ?? []
+      ? ((
+          await this.d1.prepare(`SELECT * FROM ${DOMAINS_TABLE}`).all<{
+            domain: string;
+            status: string;
+            created_at: number;
+            verified_at: number | null;
+            target: string;
+            verification_token: string | null;
+            last_checked_at: number | null;
+            error: string | null;
+          }>()
+        ).results ?? [])
       : this.sql.exec<{
           domain: string;
           status: string;
@@ -316,7 +314,11 @@ export class ProjectService {
   }
 
   async addDomain(domain: string): Promise<CustomDomain> {
-    const normalized = domain.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    const normalized = domain
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, "")
+      .replace(/\/.*$/, "");
     if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(normalized)) {
       throw new Error(`Invalid custom domain "${domain}"`);
     }
@@ -424,7 +426,9 @@ export class ProjectService {
     const end = new Date();
     const start = new Date(end.getTime() - 30 * 24 * 60 * 60 * 1000);
     const fetchImpl = this.cloudflare.fetchImpl ?? fetch;
-    const apiBase = (this.cloudflare.apiBase ?? "https://api.cloudflare.com/client/v4").replace(/\/+$/, "");
+    const apiBase = (
+      this.cloudflare.apiBase ?? "https://api.cloudflare.com/client/v4"
+    ).replace(/\/+$/, "");
     const graphql = async (query: string, variables: Record<string, unknown>) => {
       const response = await fetchImpl(`${apiBase}/graphql`, {
         method: "POST",
@@ -446,16 +450,14 @@ export class ProjectService {
       return json;
     };
     try {
-      const response = await fetchImpl(
-        `${apiBase}/graphql`,
-        {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${this.cloudflare.apiToken}`,
-            "content-type": "application/json",
-          },
-          body: JSON.stringify({
-            query: `query($accountTag: String!, $scriptName: String!, $start: Time!, $end: Time!) {
+      const response = await fetchImpl(`${apiBase}/graphql`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${this.cloudflare.apiToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          query: `query($accountTag: String!, $scriptName: String!, $start: Time!, $end: Time!) {
               viewer {
                 accounts(filter: { accountTag: $accountTag }) {
                   workersInvocationsAdaptive(
@@ -467,15 +469,14 @@ export class ProjectService {
                 }
               }
             }`,
-            variables: {
-              accountTag: this.cloudflare.accountId,
-              scriptName: workerName,
-              start: start.toISOString(),
-              end: end.toISOString(),
-            },
-          }),
-        },
-      );
+          variables: {
+            accountTag: this.cloudflare.accountId,
+            scriptName: workerName,
+            start: start.toISOString(),
+            end: end.toISOString(),
+          },
+        }),
+      });
       const body = (await response.json()) as {
         data?: {
           viewer?: {
@@ -511,13 +512,32 @@ export class ProjectService {
       if (this.cloudflare.databaseId) {
         try {
           const d1Body = await graphql(
-            `query($accountTag: String!, $databaseId: String!, $start: Date!, $end: Date!) {
-              viewer { accounts(filter: { accountTag: $accountTag }) {
-                d1AnalyticsAdaptiveGroups(limit: 1000, filter: { databaseId: $databaseId, date_geq: $start, date_leq: $end }) {
-                  sum { rowsRead rowsWritten }
+            `
+              query (
+                $accountTag: String!
+                $databaseId: String!
+                $start: Date!
+                $end: Date!
+              ) {
+                viewer {
+                  accounts(filter: { accountTag: $accountTag }) {
+                    d1AnalyticsAdaptiveGroups(
+                      limit: 1000
+                      filter: {
+                        databaseId: $databaseId
+                        date_geq: $start
+                        date_leq: $end
+                      }
+                    ) {
+                      sum {
+                        rowsRead
+                        rowsWritten
+                      }
+                    }
+                  }
                 }
-              } }
-            }`,
+              }
+            `,
             {
               accountTag: this.cloudflare.accountId,
               databaseId: this.cloudflare.databaseId,
@@ -525,7 +545,8 @@ export class ProjectService {
               end: end.toISOString().slice(0, 10),
             },
           );
-          const groups = d1Body.data?.viewer?.accounts?.[0]?.d1AnalyticsAdaptiveGroups ?? [];
+          const groups =
+            d1Body.data?.viewer?.accounts?.[0]?.d1AnalyticsAdaptiveGroups ?? [];
           d1Rows = (groups as any[]).reduce(
             (sum: number, row: any) =>
               sum + Number(row.sum?.rowsRead ?? 0) + Number(row.sum?.rowsWritten ?? 0),
@@ -542,20 +563,30 @@ export class ProjectService {
       if (this.cloudflare.zoneId) {
         try {
           const egressBody = await graphql(
-            `query($zoneTag: String!, $start: Time!, $end: Time!) {
-              viewer { zones(filter: { zoneTag: $zoneTag }) {
-                httpRequestsAdaptiveGroups(limit: 1000, filter: { datetime_geq: $start, datetime_leq: $end }) {
-                  sum { edgeResponseBytes }
+            `
+              query ($zoneTag: String!, $start: Time!, $end: Time!) {
+                viewer {
+                  zones(filter: { zoneTag: $zoneTag }) {
+                    httpRequestsAdaptiveGroups(
+                      limit: 1000
+                      filter: { datetime_geq: $start, datetime_leq: $end }
+                    ) {
+                      sum {
+                        edgeResponseBytes
+                      }
+                    }
+                  }
                 }
-              } }
-            }`,
+              }
+            `,
             {
               zoneTag: this.cloudflare.zoneId,
               start: start.toISOString(),
               end: end.toISOString(),
             },
           );
-          const groups = egressBody.data?.viewer?.zones?.[0]?.httpRequestsAdaptiveGroups ?? [];
+          const groups =
+            egressBody.data?.viewer?.zones?.[0]?.httpRequestsAdaptiveGroups ?? [];
           egressBytes = (groups as any[]).reduce(
             (sum: number, row: any) => sum + Number(row.sum?.edgeResponseBytes ?? 0),
             0,
@@ -572,14 +603,32 @@ export class ProjectService {
       if (this.cloudflare.aiGatewayId) {
         try {
           const aiBody = await graphql(
-            `query($accountTag: String!, $gateway: String!, $start: Time!, $end: Time!) {
-              viewer { accounts(filter: { accountTag: $accountTag }) {
-                aiGatewayRequestsAdaptiveGroups(limit: 1000, filter: { gateway: $gateway, datetime_geq: $start, datetime_leq: $end }) {
-                  count
-                  sum { cost }
+            `
+              query (
+                $accountTag: String!
+                $gateway: String!
+                $start: Time!
+                $end: Time!
+              ) {
+                viewer {
+                  accounts(filter: { accountTag: $accountTag }) {
+                    aiGatewayRequestsAdaptiveGroups(
+                      limit: 1000
+                      filter: {
+                        gateway: $gateway
+                        datetime_geq: $start
+                        datetime_leq: $end
+                      }
+                    ) {
+                      count
+                      sum {
+                        cost
+                      }
+                    }
+                  }
                 }
-              } }
-            }`,
+              }
+            `,
             {
               accountTag: this.cloudflare.accountId,
               gateway: this.cloudflare.aiGatewayId,
@@ -587,7 +636,8 @@ export class ProjectService {
               end: end.toISOString(),
             },
           );
-          const groups = aiBody.data?.viewer?.accounts?.[0]?.aiGatewayRequestsAdaptiveGroups ?? [];
+          const groups =
+            aiBody.data?.viewer?.accounts?.[0]?.aiGatewayRequestsAdaptiveGroups ?? [];
           // AI Gateway 的请求数用 `count`，不是 `sum.requests`；真实
           // GraphQL schema 里 sum 只有 cost 字段。
           aiGatewayRequests = (groups as any[]).reduce(
@@ -655,26 +705,29 @@ export class ProjectService {
             unit: "GB-hours",
             source: "unsupported",
           },
-          databaseIoGb: d1Rows === null
-            ? { value: null, unit: "rows", source: "unsupported" }
-            : { value: d1Rows, unit: "rows", source: "cloudflare" },
+          databaseIoGb:
+            d1Rows === null
+              ? { value: null, unit: "rows", source: "unsupported" }
+              : { value: d1Rows, unit: "rows", source: "cloudflare" },
           searchQueryGb: { value: null, unit: "GB", source: "unsupported" },
-          dataEgressGb: egressBytes === null
-            ? { value: null, unit: "GB", source: "unsupported" }
-            : { value: egressBytes / 1024 ** 3, unit: "GB", source: "cloudflare" },
-          aiGatewayCostDollars: aiGatewayCostDollars === null
-            ? {
-                value: null,
-                unit: "USD",
-                source: "unsupported",
-                reason: "AI Gateway id is not configured or the cost query failed",
-              }
-            : {
-                value: aiGatewayCostDollars,
-                unit: "USD",
-                source: "cloudflare",
-                note: "Estimated by Cloudflare from token usage",
-              },
+          dataEgressGb:
+            egressBytes === null
+              ? { value: null, unit: "GB", source: "unsupported" }
+              : { value: egressBytes / 1024 ** 3, unit: "GB", source: "cloudflare" },
+          aiGatewayCostDollars:
+            aiGatewayCostDollars === null
+              ? {
+                  value: null,
+                  unit: "USD",
+                  source: "unsupported",
+                  reason: "AI Gateway id is not configured or the cost query failed",
+                }
+              : {
+                  value: aiGatewayCostDollars,
+                  unit: "USD",
+                  source: "cloudflare",
+                  note: "Estimated by Cloudflare from token usage",
+                },
           ...(aiGatewayRequests === null
             ? {}
             : {
@@ -877,7 +930,8 @@ export class ProjectService {
       };
       if (!bind.ok || bindBody.success === false) {
         throw new Error(
-          bindBody.errors?.[0]?.message ?? `Workers custom domain binding failed (${bind.status})`,
+          bindBody.errors?.[0]?.message ??
+            `Workers custom domain binding failed (${bind.status})`,
         );
       }
 

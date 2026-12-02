@@ -38,10 +38,7 @@ const modules = {
     }),
     search: query({
       args: { term: v.string(), channel: v.optional(v.string()) },
-      handler: async (
-        ctx: any,
-        args: { term: string; channel?: string },
-      ) => {
+      handler: async (ctx: any, args: { term: string; channel?: string }) => {
         const builder = ctx.db
           .query("messages")
           .withSearchIndex("search_body", (q: any) => {
@@ -63,9 +60,7 @@ const modules = {
       ) =>
         ctx.db
           .query("messages")
-          .withSearchIndex("search_body", (q: any) =>
-            q.search("body", args.term),
-          )
+          .withSearchIndex("search_body", (q: any) => q.search("body", args.term))
           .paginate({
             numItems: args.numItems,
             cursor: args.cursor ?? null,
@@ -84,7 +79,10 @@ const modules = {
     noSearch: query({
       args: {},
       handler: async (ctx: any) =>
-        ctx.db.query("messages").withSearchIndex("search_body", () => {}).collect(),
+        ctx.db
+          .query("messages")
+          .withSearchIndex("search_body", () => {})
+          .collect(),
     }),
   },
 };
@@ -146,17 +144,15 @@ describe("Convex 全文搜索索引", () => {
     try {
       await seed(runtime);
 
-      const hello = (
-        await runtime.runPublicQuery("messages:search", { term: "HEL" })
-      ).result as Array<{ body: string }>;
+      const hello = (await runtime.runPublicQuery("messages:search", { term: "HEL" }))
+        .result as Array<{ body: string }>;
       expect(hello.map((doc) => doc.body).sort()).toEqual([
         "hello convex",
         "hello world",
       ]);
 
-      const world = (
-        await runtime.runPublicQuery("messages:search", { term: "wor" })
-      ).result as Array<{ body: string }>;
+      const world = (await runtime.runPublicQuery("messages:search", { term: "wor" }))
+        .result as Array<{ body: string }>;
       expect(world).toHaveLength(1);
       expect(world[0]!.body).toBe("hello world");
 
@@ -200,22 +196,19 @@ describe("Convex 全文搜索索引", () => {
       await runtime.flushExecutionLogs();
       const tokenCount = () =>
         Number(
-          sql.exec<{ n: number }>(
-            "SELECT COUNT(*) AS n FROM _vultro_search_tokens",
-          )[0]?.n ?? 0,
+          sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM _vultro_search_tokens")[0]
+            ?.n ?? 0,
         );
       expect(tokenCount()).toBeGreaterThan(0);
-      const before = (
-        await runtime.runPublicQuery("messages:search", { term: "hello" })
-      ).result as Array<{ body: string }>;
+      const before = (await runtime.runPublicQuery("messages:search", { term: "hello" }))
+        .result as Array<{ body: string }>;
 
       const restarted = new Runtime({ sql, schema, modules });
       await restarted.loadBackends();
       // 倒排 token 是持久化表，重建 Runtime 后仍然存在。
       expect(tokenCount()).toBeGreaterThan(0);
-      const after = (
-        await restarted.runPublicQuery("messages:search", { term: "hello" })
-      ).result as Array<{ body: string }>;
+      const after = (await restarted.runPublicQuery("messages:search", { term: "hello" }))
+        .result as Array<{ body: string }>;
       expect(after.map((doc) => doc.body).sort()).toEqual(
         before.map((doc) => doc.body).sort(),
       );
@@ -248,10 +241,12 @@ describe("Convex 全文搜索索引", () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     try {
       await seed(runtime);
-      const first = (await runtime.runPublicQuery("messages:searchPaginate", {
-        term: "hello",
-        numItems: 1,
-      })).result as {
+      const first = (
+        await runtime.runPublicQuery("messages:searchPaginate", {
+          term: "hello",
+          numItems: 1,
+        })
+      ).result as {
         page: Array<{ body: string }>;
         isDone: boolean;
         continueCursor: string;
@@ -259,11 +254,13 @@ describe("Convex 全文搜索索引", () => {
       expect(first.page).toHaveLength(1);
       expect(first.isDone).toBe(false);
 
-      const second = (await runtime.runPublicQuery("messages:searchPaginate", {
-        term: "hello",
-        numItems: 1,
-        cursor: first.continueCursor,
-      })).result as {
+      const second = (
+        await runtime.runPublicQuery("messages:searchPaginate", {
+          term: "hello",
+          numItems: 1,
+          cursor: first.continueCursor,
+        })
+      ).result as {
         page: Array<{ body: string }>;
         isDone: boolean;
       };
@@ -279,17 +276,15 @@ describe("Convex 全文搜索索引", () => {
     const { runtime, db, sql } = createTestRuntime({ schema, modules });
     try {
       await seed(runtime);
-      const before = (
-        await runtime.runPublicQuery("messages:search", { term: "hello" })
-      ).result as Array<{ body: string }>;
+      const before = (await runtime.runPublicQuery("messages:search", { term: "hello" }))
+        .result as Array<{ body: string }>;
       expect(before.length).toBeGreaterThan(0);
 
       // 故意清空 token 表：如果查询仍然扫描文档，会继续返回结果；
       // 使用倒排索引时则没有候选文档。
       sql.exec("DELETE FROM _vultro_search_tokens");
-      const after = (
-        await runtime.runPublicQuery("messages:search", { term: "hello" })
-      ).result as Array<{ body: string }>;
+      const after = (await runtime.runPublicQuery("messages:search", { term: "hello" }))
+        .result as Array<{ body: string }>;
       expect(after).toHaveLength(0);
     } finally {
       db.close();
@@ -299,12 +294,12 @@ describe("Convex 全文搜索索引", () => {
   test("未声明的 filter 字段与缺失 search() 会报错", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     try {
-      await expect(
-        runtime.runPublicQuery("messages:badFilter", {}),
-      ).rejects.toThrow(/does not allow filtering/);
-      await expect(
-        runtime.runPublicQuery("messages:noSearch", {}),
-      ).rejects.toThrow(/requires search/);
+      await expect(runtime.runPublicQuery("messages:badFilter", {})).rejects.toThrow(
+        /does not allow filtering/,
+      );
+      await expect(runtime.runPublicQuery("messages:noSearch", {})).rejects.toThrow(
+        /requires search/,
+      );
     } finally {
       db.close();
     }

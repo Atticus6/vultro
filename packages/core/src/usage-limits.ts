@@ -96,10 +96,7 @@ export function currentUsageFromLogs(
         "aiGatewayCostDollars",
       ] as UsageMetric[]
     ).map((metric) => [metric, { usage: { current_day: 0, current_month: 0 } }]),
-  ) as Record<
-    UsageMetric,
-    { usage: { current_day: number; current_month: number } }
-  >;
+  ) as Record<UsageMetric, { usage: { current_day: number; current_month: number } }>;
 
   const add = (metric: UsageMetric, value: number, at: number) => {
     if (at >= monthStart) result[metric].usage.current_month += value;
@@ -117,18 +114,13 @@ export function currentUsageFromLogs(
     }
     add(
       "databaseIoGb",
-      (log.usageStats.databaseReadBytes + log.usageStats.databaseWriteBytes) /
-        1024 ** 3,
+      (log.usageStats.databaseReadBytes + log.usageStats.databaseWriteBytes) / 1024 ** 3,
       log.at,
     );
     add("dataEgressGb", log.usageStats.networkEgressBytes / 1024 ** 3, log.at);
     // 全文搜索读取的索引字段字节数。当前搜索实现会扫描 searchField，
     // 因此这里能给出真实读取量，而不是固定 0。
-    add(
-      "searchQueryGb",
-      (log.usageStats.textIndexQueryBytes ?? 0) / 1024 ** 3,
-      log.at,
-    );
+    add("searchQueryGb", (log.usageStats.textIndexQueryBytes ?? 0) / 1024 ** 3, log.at);
   }
   return result;
 }
@@ -160,11 +152,11 @@ export class UsageLimitService {
   async load(): Promise<void> {
     await this.initialize();
     const rows = this.d1
-      ? (
+      ? ((
           await this.d1
             .prepare(`SELECT * FROM ${TABLE} ORDER BY metric, window, limit_type`)
             .all<UsageLimitRow>()
-        ).results ?? []
+        ).results ?? [])
       : this.sql.exec<UsageLimitRow>(
           `SELECT * FROM ${TABLE} ORDER BY metric, window, limit_type`,
         );
@@ -263,10 +255,7 @@ export class UsageLimitService {
   }
 
   /** 返回第一个超过 disable 阈值的限额。 */
-  checkDisabled(
-    logs: ExecutionLog[],
-    now = Date.now(),
-  ): UsageLimit | null {
+  checkDisabled(logs: ExecutionLog[], now = Date.now()): UsageLimit | null {
     const usage = currentUsageFromLogs(logs, now);
     for (const limit of this.limits.values()) {
       if (!limit.enabled || limit.limitType !== "disable") continue;

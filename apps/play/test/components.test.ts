@@ -24,7 +24,11 @@ describe("play counter component", () => {
       });
       await t.mutation(api.todos.add, { text: "app todo" });
 
-      const componentItems = await t.runtime.runComponentQuery("counter", "counter:list", {});
+      const componentItems = await t.runtime.runComponentQuery(
+        "counter",
+        "counter:list",
+        {},
+      );
       expect(componentItems.result).toEqual([
         expect.objectContaining({ text: "component item" }),
       ]);

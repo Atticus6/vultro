@@ -55,10 +55,7 @@ function stringifyArg(value: unknown): string {
   }
 }
 
-function makeLine(
-  level: CapturedLogLine["level"],
-  args: unknown[],
-): CapturedLogLine {
+function makeLine(level: CapturedLogLine["level"], args: unknown[]): CapturedLogLine {
   let truncated = false;
   const messages: string[] = [];
   let total = 0;
@@ -95,9 +92,7 @@ function installConsoleCapture(): void {
   ];
   for (const [method, level] of levels) {
     const original = (console[method] as (...args: unknown[]) => void).bind(console);
-    (console as unknown as Record<string, unknown>)[method] = (
-      ...args: unknown[]
-    ) => {
+    (console as unknown as Record<string, unknown>)[method] = (...args: unknown[]) => {
       original(...args);
       if (sinks.length === 0) return;
       const line = makeLine(level, args);

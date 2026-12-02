@@ -324,7 +324,15 @@ function nextDaily(base: number, hour: number, minute: number): number {
 }
 
 function dayOfWeekNumber(value: string): number | null {
-  const days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+  const days = [
+    "sunday",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+  ];
   const index = days.indexOf(value.toLowerCase());
   return index >= 0 ? index : null;
 }
@@ -362,7 +370,9 @@ export function parseCron(expression: string): ParsedCron {
     days: dayField === "*" ? null : parseField(dayField, 1, 31),
     months: monthField === "*" ? null : parseField(monthField, 1, 12),
     weekdays:
-      weekdayField === "*" ? null : new Set([...parseField(weekdayField, 0, 7)].map((day) => day % 7)),
+      weekdayField === "*"
+        ? null
+        : new Set([...parseField(weekdayField, 0, 7)].map((day) => day % 7)),
   };
 }
 
@@ -386,7 +396,13 @@ function parseField(field: string, min: number, max: number): Set<number> {
         end = stepPart === undefined ? start : max;
       }
     }
-    if (!Number.isInteger(start) || !Number.isInteger(end) || start < min || end > max || start > end) {
+    if (
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      start < min ||
+      end > max ||
+      start > end
+    ) {
       throw new Error(`Invalid cron field: ${part}`);
     }
     for (let value = start; value <= end; value += step) values.add(value);

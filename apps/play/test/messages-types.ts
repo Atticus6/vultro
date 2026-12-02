@@ -10,9 +10,7 @@ import type { Doc, Id } from "../convex/_generated/dataModel";
  */
 
 type Equal<A, B> =
-  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
-    ? true
-    : false;
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 
 type Expect<T extends true> = T;
 type IsAny<T> = 0 extends 1 & T ? true : false;
@@ -37,6 +35,8 @@ type ToggleArgs = FunctionArgs<typeof api.todos.toggle>;
 type _ToggleArgs = Expect<Equal<ToggleArgs, { id: Id<"todos"> }>>;
 
 /** 内部函数只能从 `internal` 访问，不能出现在公开 api 中。 */
-type _NoPublicSecret = Expect<Equal<"secret" extends keyof typeof api.e2e ? true : false, false>>;
+type _NoPublicSecret = Expect<
+  Equal<"secret" extends keyof typeof api.e2e ? true : false, false>
+>;
 
 export {};

@@ -17,11 +17,7 @@ import { mutation, query } from "./_generated/server";
 export const list = query({
   args: {},
   handler: async (ctx) => {
-    return ctx.db
-      .query("todos")
-      .withIndex("by_createdAt")
-      .order("desc")
-      .take(200);
+    return ctx.db.query("todos").withIndex("by_createdAt").order("desc").take(200);
   },
 });
 

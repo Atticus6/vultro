@@ -16,11 +16,7 @@
  *   并容忍重复索引错误。
  */
 
-import type {
-  D1DatabaseLike,
-  D1PreparedStatementLike,
-  D1ResultLike,
-} from "./d1.ts";
+import type { D1DatabaseLike, D1PreparedStatementLike, D1ResultLike } from "./d1.ts";
 import { D1CachedDocumentStore } from "./d1.ts";
 import type { SchemaInfo } from "./schema.ts";
 
@@ -32,9 +28,7 @@ export interface MysqlClientLike {
   ):
     | Promise<{ rows?: T[]; affectedRows?: number; insertId?: number }>
     | Promise<[T[], unknown]>;
-  transaction?<T>(
-    callback: (client: MysqlClientLike) => Promise<T>,
-  ): Promise<T>;
+  transaction?<T>(callback: (client: MysqlClientLike) => Promise<T>): Promise<T>;
 }
 
 /** 把 SQLite 风格 SQL 转成 MySQL 可执行 SQL。 */

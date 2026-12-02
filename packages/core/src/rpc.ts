@@ -105,11 +105,8 @@ function dataRequestBody(
 }
 
 /** 创建 ConcaveDataService RPC entrypoint。 */
-export function createConcaveDataServiceRpc(
-  options: RpcEntrypointOptions = {},
-) {
-  const base = (options.workerEntrypointBase ??
-    PlainRpcEntrypoint) as unknown as new (
+export function createConcaveDataServiceRpc(options: RpcEntrypointOptions = {}) {
+  const base = (options.workerEntrypointBase ?? PlainRpcEntrypoint) as unknown as new (
     ctx: unknown,
     env: RuntimeEnv,
   ) => PlainRpcEntrypoint;
@@ -176,13 +173,10 @@ export function createConcaveDataServiceRpc(
     }
 
     async storeCommit(writes: unknown[], timestamp: number) {
-      return fetchBinding(
-        this.runtimeEnv,
-        binding,
-        "global",
-        "/internal/store/commit",
-        { writes, timestamp },
-      );
+      return fetchBinding(this.runtimeEnv, binding, "global", "/internal/store/commit", {
+        writes,
+        timestamp,
+      });
     }
 
     async storeSearch(
@@ -272,13 +266,9 @@ export function createConcaveDataServiceRpc(
     }
 
     async storageDelete(storageId: string) {
-      await fetchBinding(
-        this.runtimeEnv,
-        binding,
-        "global",
-        "/internal/storage/delete",
-        { storageId },
-      );
+      await fetchBinding(this.runtimeEnv, binding, "global", "/internal/storage/delete", {
+        storageId,
+      });
     }
 
     async storageGenerateUploadUrl() {
@@ -334,8 +324,7 @@ export function createConcaveDataServiceRpc(
 
 /** 创建 UdfExecutorRpc RPC entrypoint。 */
 export function createUdfExecutorRpc(options: RpcEntrypointOptions = {}) {
-  const base = (options.workerEntrypointBase ??
-    PlainRpcEntrypoint) as unknown as new (
+  const base = (options.workerEntrypointBase ?? PlainRpcEntrypoint) as unknown as new (
     ctx: unknown,
     env: RuntimeEnv,
   ) => PlainRpcEntrypoint;
@@ -392,8 +381,7 @@ export function createUdfExecutorRpc(options: RpcEntrypointOptions = {}) {
 
 /** 创建 SyncTransportRpc RPC entrypoint。 */
 export function createSyncTransportRpc(options: RpcEntrypointOptions = {}) {
-  const base = (options.workerEntrypointBase ??
-    PlainRpcEntrypoint) as unknown as new (
+  const base = (options.workerEntrypointBase ?? PlainRpcEntrypoint) as unknown as new (
     ctx: unknown,
     env: RuntimeEnv,
   ) => PlainRpcEntrypoint;
@@ -421,9 +409,7 @@ export function createSyncTransportRpc(options: RpcEntrypointOptions = {}) {
       const shardCount = Number(env.VULTRO_SYNC_SHARDS ?? 1) || 1;
       const names = syncShardNames(shardCount);
       return Promise.all(
-        names.map((name) =>
-          fetchBinding(env, binding, name, "/notify", { version }),
-        ),
+        names.map((name) => fetchBinding(env, binding, name, "/notify", { version })),
       );
     }
   };

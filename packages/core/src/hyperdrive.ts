@@ -23,11 +23,7 @@
  * ```
  */
 
-import type {
-  D1DatabaseLike,
-  D1PreparedStatementLike,
-  D1ResultLike,
-} from "./d1.ts";
+import type { D1DatabaseLike, D1PreparedStatementLike, D1ResultLike } from "./d1.ts";
 import { D1CachedDocumentStore } from "./d1.ts";
 import type { SchemaInfo } from "./schema.ts";
 
@@ -37,9 +33,7 @@ export interface HyperdriveClientLike {
     text: string,
     values?: unknown[],
   ): Promise<{ rows: T[]; rowCount?: number | null }>;
-  transaction?<T>(
-    callback: (client: HyperdriveClientLike) => Promise<T>,
-  ): Promise<T>;
+  transaction?<T>(callback: (client: HyperdriveClientLike) => Promise<T>): Promise<T>;
 }
 
 /** 把 D1/SQLite 风格 SQL 转成 Postgres 可执行 SQL。 */
@@ -49,10 +43,7 @@ export function translatePostgresSql(text: string): string {
     .replace(/\bREAL\b/g, "DOUBLE PRECISION");
 
   if (/^\s*INSERT\s+OR\s+(REPLACE|IGNORE)\s+INTO/i.test(sql)) {
-    sql = sql.replace(
-      /^\s*INSERT\s+OR\s+(REPLACE|IGNORE)\s+INTO/i,
-      "INSERT INTO",
-    );
+    sql = sql.replace(/^\s*INSERT\s+OR\s+(REPLACE|IGNORE)\s+INTO/i, "INSERT INTO");
     if (!/\bON\s+CONFLICT\b/i.test(sql)) {
       sql = `${sql.trimEnd()} ON CONFLICT DO NOTHING`;
     }

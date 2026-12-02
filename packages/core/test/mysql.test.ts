@@ -35,7 +35,10 @@ function mysqlToSqlite(sql: string): string {
   return sql
     .replace(/\bREPLACE\s+INTO\b/gi, "INSERT OR REPLACE INTO")
     .replace(/\bINSERT\s+IGNORE\s+INTO\b/gi, "INSERT OR IGNORE INTO")
-    .replace(/BIGINT\s+AUTO_INCREMENT\s+PRIMARY\s+KEY/gi, "INTEGER PRIMARY KEY AUTOINCREMENT")
+    .replace(
+      /BIGINT\s+AUTO_INCREMENT\s+PRIMARY\s+KEY/gi,
+      "INTEGER PRIMARY KEY AUTOINCREMENT",
+    )
     .replace(/\bDOUBLE\b/g, "REAL")
     .replace(/CREATE\s+INDEX\s+(?!IF\s+NOT\s+EXISTS)/gi, "CREATE INDEX IF NOT EXISTS ")
     .replace(/START TRANSACTION/gi, "BEGIN");
@@ -51,7 +54,11 @@ function createFakeMysql(): MysqlClientLike {
         return { rows: db.query(sql).all(...((values ?? []) as never[])) as T[] };
       }
       const result = db.run(sql, ...((values ?? []) as never[]));
-      return { rows: [] as T[], affectedRows: result.changes, insertId: Number(result.lastInsertRowid) };
+      return {
+        rows: [] as T[],
+        affectedRows: result.changes,
+        insertId: Number(result.lastInsertRowid),
+      };
     },
   };
 }
@@ -81,12 +88,12 @@ describe("Hyperdrive / MySQL 适配", () => {
         "INSERT INTO t (id, value) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value",
       ),
     ).toBe("REPLACE INTO t (id, value) VALUES (?, ?)");
-    expect(
-      translateMysqlSql("INSERT OR IGNORE INTO t (id) VALUES (?)"),
-    ).toBe("INSERT IGNORE INTO t (id) VALUES (?)");
-    expect(
-      translateMysqlSql("CREATE INDEX IF NOT EXISTS idx ON t (id)"),
-    ).toBe("CREATE INDEX idx ON t (id)");
+    expect(translateMysqlSql("INSERT OR IGNORE INTO t (id) VALUES (?)")).toBe(
+      "INSERT IGNORE INTO t (id) VALUES (?)",
+    );
+    expect(translateMysqlSql("CREATE INDEX IF NOT EXISTS idx ON t (id)")).toBe(
+      "CREATE INDEX idx ON t (id)",
+    );
   });
 
   test("写入 / search / vector / 重启恢复", async () => {

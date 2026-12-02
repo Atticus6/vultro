@@ -83,9 +83,12 @@ describe("Convex components", () => {
     const { runtime, db } = setup();
     try {
       expect(runtime.components.has("counter")).toBe(true);
-      const appId = (await runtime.runMutation("items:add", { value: "app item" })).result;
+      const appId = (await runtime.runMutation("items:add", { value: "app item" }))
+        .result;
       const componentId = (
-        await runtime.runComponentMutation("counter", "items:add", { text: "component item" })
+        await runtime.runComponentMutation("counter", "items:add", {
+          text: "component item",
+        })
       ).result;
       expect(appId).not.toBe(componentId);
 
@@ -144,7 +147,9 @@ describe("Convex components", () => {
         value: Array<{ text: string }>;
       };
       expect(body.status).toBe("success");
-      expect(body.value).toEqual([expect.objectContaining({ text: "via http component" })]);
+      expect(body.value).toEqual([
+        expect.objectContaining({ text: "via http component" }),
+      ]);
     } finally {
       db.close();
     }
@@ -228,9 +233,11 @@ describe("component-local storage / scheduler", () => {
     const { runtime, db } = setup();
     try {
       const appFile = await runtime.storage.store(new TextEncoder().encode("app file"));
-      const componentFile = (await runtime.runComponentMutation("counter", "items:saveFile", {
-        content: "component file",
-      })).result as string;
+      const componentFile = (
+        await runtime.runComponentMutation("counter", "items:saveFile", {
+          content: "component file",
+        })
+      ).result as string;
 
       const component = runtime.components.get("counter")!;
       expect(runtime.storage.count()).toBe(1);
@@ -303,11 +310,12 @@ describe("component-local storage / scheduler", () => {
         "mutation",
       );
       runtime.scheduler.insert(appJob);
-      const componentJob = (await runtime.runComponentMutation(
-        "counter",
-        "items:schedule",
-        { text: "component scheduled", delayMs: 60_000 },
-      )).result as string;
+      const componentJob = (
+        await runtime.runComponentMutation("counter", "items:schedule", {
+          text: "component scheduled",
+          delayMs: 60_000,
+        })
+      ).result as string;
 
       const all = runtime.listAllScheduledJobs({ limit: 10 });
       expect(all.total).toBe(2);
@@ -326,7 +334,9 @@ describe("component-local storage / scheduler", () => {
         },
         { allowSystem: true },
       );
-      const page = system.result as { page: Array<{ _id: string; component: string | null }> };
+      const page = system.result as {
+        page: Array<{ _id: string; component: string | null }>;
+      };
       expect(page.page).toEqual([
         expect.objectContaining({ _id: componentJob, component: "counter" }),
       ]);
@@ -348,7 +358,9 @@ describe("component-local storage / scheduler", () => {
     const { runtime, db } = setup();
     try {
       const component = runtime.components.get("counter")!;
-      const id = await component.storage.store(new TextEncoder().encode("snapshot component file"));
+      const id = await component.storage.store(
+        new TextEncoder().encode("snapshot component file"),
+      );
       const snapshot = await runtime.snapshots.create("component storage");
       expect(snapshot.fileCount).toBe(1);
 
@@ -466,7 +478,9 @@ describe("嵌套组件", () => {
         {},
         { allowSystem: true },
       );
-      const paths = (modules.result as Array<[string | null, unknown]>).map(([path]) => path);
+      const paths = (modules.result as Array<[string | null, unknown]>).map(
+        ([path]) => path,
+      );
       expect(paths).toContain("counter");
       expect(paths).toContain("counter.notes");
 
@@ -483,9 +497,7 @@ describe("嵌套组件", () => {
       });
       const jobs = runtime.listAllScheduledJobs({ limit: 10 });
       expect(jobs.jobs).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ component: "counter.notes" }),
-        ]),
+        expect.arrayContaining([expect.objectContaining({ component: "counter.notes" })]),
       );
 
       // 执行日志也带完整组件路径。
@@ -506,13 +518,17 @@ describe("嵌套组件", () => {
   test("快照包含嵌套组件，恢复后子组件数据仍然存在", async () => {
     const { runtime, db } = nestedSetup();
     try {
-      await runtime.runComponentMutation("counter.notes", "notes:add", { body: "snapshot child" });
+      await runtime.runComponentMutation("counter.notes", "notes:add", {
+        body: "snapshot child",
+      });
       const snapshot = await runtime.snapshots.export("nested");
       expect(Object.keys(snapshot.components ?? {})).toEqual(
         expect.arrayContaining(["counter", "counter.notes"]),
       );
 
-      await runtime.runComponentMutation("counter.notes", "notes:add", { body: "after snapshot" });
+      await runtime.runComponentMutation("counter.notes", "notes:add", {
+        body: "after snapshot",
+      });
       await runtime.snapshots.restore(snapshot);
       expect(
         (await runtime.runComponentQuery("counter.notes", "notes:list", {})).result,

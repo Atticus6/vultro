@@ -79,9 +79,7 @@ export function createSyncCoordinatorDO(options: SyncCoordinatorOptions = {}) {
             updated_at REAL NOT NULL
           )
         `);
-        for (const row of this.sql.exec<ReportRow>(
-          `SELECT * FROM ${REPORTS_TABLE}`,
-        )) {
+        for (const row of this.sql.exec<ReportRow>(`SELECT * FROM ${REPORTS_TABLE}`)) {
           this.reports.set(Number(row.shard), {
             shard: Number(row.shard),
             name: row.name,
@@ -169,13 +167,9 @@ export function createSyncCoordinatorDO(options: SyncCoordinatorOptions = {}) {
 
     private rebuild(): SyncShardMap {
       return buildSyncShardMap({
-        regions: resolveSyncRegions(
-          this.env.VULTRO_SYNC_REGIONS,
-          options.regions ?? [],
-        ),
+        regions: resolveSyncRegions(this.env.VULTRO_SYNC_REGIONS, options.regions ?? []),
         shardsPerRegion:
-          options.shardsPerRegion ??
-          Number(this.env.VULTRO_SYNC_SHARDS_PER_REGION ?? 1),
+          options.shardsPerRegion ?? Number(this.env.VULTRO_SYNC_SHARDS_PER_REGION ?? 1),
         targetConnectionsPerShard:
           options.targetConnectionsPerShard ??
           Number(this.env.VULTRO_SYNC_TARGET_CONNECTIONS ?? 500),

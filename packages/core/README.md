@@ -96,7 +96,7 @@ Vultro 不自带 dashboard 页面；唯一的 dashboard 是 Convex 官方自托�
   `/api/check_admin_key`（官方 dashboard 的 admin key 校验）
 - `/list_usage_limits`、`/create_usage_limit`、`/update_usage_limit/:id`、
   `/delete_usage_limit/:id`、`/get_current_usage`（自托管 usage limits 持久化
-  + 从执行日志汇总当前用量；`disable` 限额会阻止 mutation/action）
+  - 从执行日志汇总当前用量；`disable` 限额会阻止 mutation/action）
 - 执行日志持久化到 `_vultro_execution_logs`（SQLite / D1，按 namespace 保留
   最近 500 条）；DO 重启后 Project Usage、Logs 和 usage limits 的当前用量
   不会归零
@@ -203,12 +203,12 @@ env: {
   - `_vultro_crons`：周期任务；
   - `_vultro_storage_files` / `_vultro_storage_uploads`：文件元数据；
   - `_vultro_snapshots`：Deployment 快照（`runtime.snapshots`）。
-  用户 query / mutation 走全异步 `D1AsyncTransaction` + `D1AsyncQueryBuilder`，
-  直接 `await` D1 扫描 / 批量写入；官方 dashboard 系统 UDF 的 tables /
-  documents / history 读取也走 `scanTableAsync`、`listHistoryAsync`
-  等异步方法，D1 直连模式不再依赖文档 mirror 返回数据。`flushBackends()`
-  保证响应返回前落库；重启后全部从 D1 恢复。DO SQLite 只作为 Cloudflare
-  Durable Object 的平台壳，D1 直连模式不再读写其中的业务表。
+    用户 query / mutation 走全异步 `D1AsyncTransaction` + `D1AsyncQueryBuilder`，
+    直接 `await` D1 扫描 / 批量写入；官方 dashboard 系统 UDF 的 tables /
+    documents / history 读取也走 `scanTableAsync`、`listHistoryAsync`
+    等异步方法，D1 直连模式不再依赖文档 mirror 返回数据。`flushBackends()`
+    保证响应返回前落库；重启后全部从 D1 恢复。DO SQLite 只作为 Cloudflare
+    Durable Object 的平台壳，D1 直连模式不再读写其中的业务表。
 - **D1（快照模式，默认）**：不设置 `VULTRO_DOCSTORE` 时，每次提交后台写穿
   完整 deployment 快照到 `_vultro_deployment_state`，冷启动本地为空时恢复。
 
@@ -266,7 +266,9 @@ VULTRO_CLOUD_BILLING_TOKEN
 即可横向拆分：
 
 ```ts
-sync: { shards: 4 } // 或在 cloudflare.config.ts 设置 VULTRO_SYNC_SHARDS
+sync: {
+  shards: 4;
+} // 或在 cloudflare.config.ts 设置 VULTRO_SYNC_SHARDS
 ```
 
 - shard 0 沿用实例名 `global`，shard 1..N 使用 `sync-1`...`sync-N`；
@@ -338,36 +340,36 @@ env: {
 
 ## 兼容性
 
-| 能力 | 状态 | 说明 |
-| --- | --- | --- |
-| `query` / `mutation` / `action` | ✅ | 与 Convex 相同的函数描述与执行上下文 |
-| `internalQuery` / `internalMutation` / `internalAction` | ✅ | 公开 HTTP / WS 拒绝内部函数 |
-| `ctx.db.get` / `query` / `insert` / `patch` / `replace` / `delete` | ✅ | 支持新旧两种 `get/patch/...` 调用签名 |
-| `withIndex` / `order` / `filter` / `take` / `collect` / `first` / `unique` / `paginate` | ✅ | 复合索引、范围条件、分页游标 |
-| `ctx.runQuery` / `ctx.runMutation` | ✅ | mutation 内共享事务；action 内独立事务 |
-| Convex HTTP API | ✅ | 官方 `ConvexHttpClient` 可直接使用 |
-| `convex/react` | ✅ | `useQuery` / `useMutation` / `ConvexProvider` / 乐观更新 |
-| WebSocket 实时同步 | ✅ | 官方 `ConvexClient` / `ConvexReactClient` 的订阅、mutation、action；支持可配置 SyncDO 分片 |
-| 多区域同步拓扑 | ✅ | `VULTRO_SYNC_SHARDS` / `sync.shards` 控制 shard 数；客户端按 IP 一致性哈希或 `?shard=` 路由；提交后版本 fan-out 到所有 shard |
-| global-auto SyncCoordinator | ✅ | `VultroSyncCoordinatorDO` 汇总连接数，写入 `VULTRO_SYNC_SHARD_MAP` KV；Worker 优先读 KV map |
-| 函数日志 / usage | ✅ | 捕获 `console.log/info/warn/error/debug`，写入持久化执行日志与 `/api/app_metrics/stream_function_logs`；`/api/usage` 汇总调用次数、错误、耗时、读写文档，DO 重启后仍保留 |
-| 官方 dashboard 兼容 | ✅ | 覆盖 Data / Functions / Schema / Files / Schedules / History / Logs；组件数据按 `componentId` 路由；Logs 页显示结构化日志行与 usageStats；包含 `/api/shapes2`、`stream_function_logs`、`/api/usage` |
-| 组件系统 | ✅ | `convex.config.ts` 自动发现 + 生成的 `components.ts`；独立表 / storage / scheduler 命名空间，共享事务与版本号 |
-| 部署快照 / 回滚 | ✅ | `runtime.snapshots` 导出/恢复 app、components、文件存储；真实事务 + schema 校验；D1 写穿与冷启动恢复都基于它 |
-| `ctx.auth.getUserIdentity` | ✅ | JWKS 验签（RS/ES/EdDSA），校验 exp/nbf/iss/aud；HTTP + WebSocket 都支持 Bearer JWT |
-| `ctx.scheduler` | ✅ | `runAfter` / `runAt` / `cancel` + DO alarm；支持 `convex/crons.ts` 的 interval / hourly / daily / weekly / monthly / cron 表达式 |
-| `ctx.storage` | ✅ | store/get/getUrl/getMetadata/delete/generateUploadUrl；默认 DO SQLite，配置 R2 后内容双写 R2 并优先读取（单文件 25MB） |
-| D1 持久化 | ✅ | `VULTRO_DOCSTORE=d1` 时 query/mutation 走全异步 D1 事务与 QueryBuilder；文档 / scheduler / cron / storage 元数据 / 快照全部直接存 D1；默认快照模式保留写穿 |
-| Sharded D1 docstore | ✅ | `VULTRO_DOCSTORE=sharded` + `VULTRO_D1_0..N`；按文档 ID 哈希分片，scan/search/vector 跨 shard 合并；跨 shard mutation 非原子 |
-| Hyperdrive / Postgres docstore | ✅ | 异步 Hyperdrive client + SQL 适配器；`VULTRO_DOCSTORE=hyperdrive` + `hyperdrive.client`；pg-mem 持久化测试 |
-| Hyperdrive / MySQL docstore | ✅ | MySQL 方言翻译 + fake MySQL client 持久化测试；真实 MySQL 连接见 docs |
-| `defineConcave` 组合 API | ✅ | DO / RPC / worker / manifest / requiredBindings / wrangler / checkWrangler |
-| Worker RPC entrypoints | ✅ | `UdfExecutorRpc` / `ConcaveDataService` / `SyncTransportRpc` |
-| isolated UDF execution | ✅ | `createIsolatedUdfExecutor` + `CONCAVE_SERVICE` 远程文档 / storage / scheduler；真实 service binding 已验证文档路径 |
-| `httpRouter` / `httpAction` | ✅ | `convex/http.ts` 路由 + GET/POST/...；单 Worker 下通过 `/_http<path>` 访问 |
-| `withSearchIndex` / `search` | ✅ | 解析 `searchIndex()`，同步 / D1 QueryBuilder 都支持 token 前缀匹配 + filterFields 等值过滤 + 分页；持久化倒排表随文档写入维护，`searchQueryGb` 按实际读取字节计量 |
-| `vectorIndex` / `ctx.vectorSearch` | ✅ | schema 解析、ActionCtx 查询、filter、top-k；本地持久化向量表 + cosine similarity |
-| Vectorize 外部后端 | ✅ | Worker binding + HTTP 适配器；真实 32 维索引 upsert/query 已验证 |
+| 能力                                                                                    | 状态 | 说明                                                                                                                                                                                                |
+| --------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `query` / `mutation` / `action`                                                         | ✅   | 与 Convex 相同的函数描述与执行上下文                                                                                                                                                                |
+| `internalQuery` / `internalMutation` / `internalAction`                                 | ✅   | 公开 HTTP / WS 拒绝内部函数                                                                                                                                                                         |
+| `ctx.db.get` / `query` / `insert` / `patch` / `replace` / `delete`                      | ✅   | 支持新旧两种 `get/patch/...` 调用签名                                                                                                                                                               |
+| `withIndex` / `order` / `filter` / `take` / `collect` / `first` / `unique` / `paginate` | ✅   | 复合索引、范围条件、分页游标                                                                                                                                                                        |
+| `ctx.runQuery` / `ctx.runMutation`                                                      | ✅   | mutation 内共享事务；action 内独立事务                                                                                                                                                              |
+| Convex HTTP API                                                                         | ✅   | 官方 `ConvexHttpClient` 可直接使用                                                                                                                                                                  |
+| `convex/react`                                                                          | ✅   | `useQuery` / `useMutation` / `ConvexProvider` / 乐观更新                                                                                                                                            |
+| WebSocket 实时同步                                                                      | ✅   | 官方 `ConvexClient` / `ConvexReactClient` 的订阅、mutation、action；支持可配置 SyncDO 分片                                                                                                          |
+| 多区域同步拓扑                                                                          | ✅   | `VULTRO_SYNC_SHARDS` / `sync.shards` 控制 shard 数；客户端按 IP 一致性哈希或 `?shard=` 路由；提交后版本 fan-out 到所有 shard                                                                        |
+| global-auto SyncCoordinator                                                             | ✅   | `VultroSyncCoordinatorDO` 汇总连接数，写入 `VULTRO_SYNC_SHARD_MAP` KV；Worker 优先读 KV map                                                                                                         |
+| 函数日志 / usage                                                                        | ✅   | 捕获 `console.log/info/warn/error/debug`，写入持久化执行日志与 `/api/app_metrics/stream_function_logs`；`/api/usage` 汇总调用次数、错误、耗时、读写文档，DO 重启后仍保留                            |
+| 官方 dashboard 兼容                                                                     | ✅   | 覆盖 Data / Functions / Schema / Files / Schedules / History / Logs；组件数据按 `componentId` 路由；Logs 页显示结构化日志行与 usageStats；包含 `/api/shapes2`、`stream_function_logs`、`/api/usage` |
+| 组件系统                                                                                | ✅   | `convex.config.ts` 自动发现 + 生成的 `components.ts`；独立表 / storage / scheduler 命名空间，共享事务与版本号                                                                                       |
+| 部署快照 / 回滚                                                                         | ✅   | `runtime.snapshots` 导出/恢复 app、components、文件存储；真实事务 + schema 校验；D1 写穿与冷启动恢复都基于它                                                                                        |
+| `ctx.auth.getUserIdentity`                                                              | ✅   | JWKS 验签（RS/ES/EdDSA），校验 exp/nbf/iss/aud；HTTP + WebSocket 都支持 Bearer JWT                                                                                                                  |
+| `ctx.scheduler`                                                                         | ✅   | `runAfter` / `runAt` / `cancel` + DO alarm；支持 `convex/crons.ts` 的 interval / hourly / daily / weekly / monthly / cron 表达式                                                                    |
+| `ctx.storage`                                                                           | ✅   | store/get/getUrl/getMetadata/delete/generateUploadUrl；默认 DO SQLite，配置 R2 后内容双写 R2 并优先读取（单文件 25MB）                                                                              |
+| D1 持久化                                                                               | ✅   | `VULTRO_DOCSTORE=d1` 时 query/mutation 走全异步 D1 事务与 QueryBuilder；文档 / scheduler / cron / storage 元数据 / 快照全部直接存 D1；默认快照模式保留写穿                                          |
+| Sharded D1 docstore                                                                     | ✅   | `VULTRO_DOCSTORE=sharded` + `VULTRO_D1_0..N`；按文档 ID 哈希分片，scan/search/vector 跨 shard 合并；跨 shard mutation 非原子                                                                        |
+| Hyperdrive / Postgres docstore                                                          | ✅   | 异步 Hyperdrive client + SQL 适配器；`VULTRO_DOCSTORE=hyperdrive` + `hyperdrive.client`；pg-mem 持久化测试                                                                                          |
+| Hyperdrive / MySQL docstore                                                             | ✅   | MySQL 方言翻译 + fake MySQL client 持久化测试；真实 MySQL 连接见 docs                                                                                                                               |
+| `defineConcave` 组合 API                                                                | ✅   | DO / RPC / worker / manifest / requiredBindings / wrangler / checkWrangler                                                                                                                          |
+| Worker RPC entrypoints                                                                  | ✅   | `UdfExecutorRpc` / `ConcaveDataService` / `SyncTransportRpc`                                                                                                                                        |
+| isolated UDF execution                                                                  | ✅   | `createIsolatedUdfExecutor` + `CONCAVE_SERVICE` 远程文档 / storage / scheduler；真实 service binding 已验证文档路径                                                                                 |
+| `httpRouter` / `httpAction`                                                             | ✅   | `convex/http.ts` 路由 + GET/POST/...；单 Worker 下通过 `/_http<path>` 访问                                                                                                                          |
+| `withSearchIndex` / `search`                                                            | ✅   | 解析 `searchIndex()`，同步 / D1 QueryBuilder 都支持 token 前缀匹配 + filterFields 等值过滤 + 分页；持久化倒排表随文档写入维护，`searchQueryGb` 按实际读取字节计量                                   |
+| `vectorIndex` / `ctx.vectorSearch`                                                      | ✅   | schema 解析、ActionCtx 查询、filter、top-k；本地持久化向量表 + cosine similarity                                                                                                                    |
+| Vectorize 外部后端                                                                      | ✅   | Worker binding + HTTP 适配器；真实 32 维索引 upsert/query 已验证                                                                                                                                    |
 
 > 安全提示：同步协议的 `handleAuthenticate` 只按 Convex 同步协议确认身份版本，
 > **不校验 JWT 签名**。生产环境必须接入 JWKS 校验后再信任任何身份信息。

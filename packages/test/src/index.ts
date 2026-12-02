@@ -217,10 +217,7 @@ function createSqlExecutor(db: Database) {
  * - `"schema.ts": { default: schema }`；
  * - `"../convex/schema.ts": schema`。
  */
-function extractSchema(
-  modules: Record<string, unknown>,
-  explicit: unknown,
-): unknown {
+function extractSchema(modules: Record<string, unknown>, explicit: unknown): unknown {
   if (explicit !== undefined) return explicit;
   for (const [key, value] of Object.entries(modules)) {
     const file = key.replaceAll("\\", "/").split("/").pop() ?? "";

@@ -84,10 +84,7 @@ export class HttpVectorizeIndex implements VectorizeIndexLike {
           authorization: `Bearer ${this.options.apiToken}`,
           "content-type": contentType,
         },
-        body:
-          typeof body === "string"
-            ? body
-            : JSON.stringify(body),
+        body: typeof body === "string" ? body : JSON.stringify(body),
       },
     );
     const json = (await response.json()) as {
@@ -154,10 +151,7 @@ export class HttpVectorizeIndex implements VectorizeIndexLike {
 }
 
 /** 从文档读取向量字段；不是合法数字数组时返回 null。 */
-export function documentVector(
-  index: VectorIndexInfo,
-  document: Doc,
-): number[] | null {
+export function documentVector(index: VectorIndexInfo, document: Doc): number[] | null {
   const raw = document[index.vectorField];
   if (!Array.isArray(raw)) return null;
   if (raw.length !== index.dimensions) return null;
@@ -168,10 +162,7 @@ export function documentVector(
 }
 
 /** 校验用户传入的查询向量，维度必须和 schema 一致。 */
-export function normalizeQueryVector(
-  index: VectorIndexInfo,
-  vector: unknown,
-): number[] {
+export function normalizeQueryVector(index: VectorIndexInfo, vector: unknown): number[] {
   if (!Array.isArray(vector)) {
     throw new Error(`vectorSearch vector must be an array of numbers`);
   }
@@ -239,9 +230,7 @@ class VectorFilterBuilder {
     return {
       kind: "op",
       op,
-      left: vectorValueExpression(
-        typeof left === "string" ? this.field(left) : left,
-      ),
+      left: vectorValueExpression(typeof left === "string" ? this.field(left) : left),
       right: vectorValueExpression(right),
     };
   }

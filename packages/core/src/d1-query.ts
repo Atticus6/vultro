@@ -25,12 +25,7 @@ import {
   type PaginationResult,
   type PendingWrite,
 } from "./database.ts";
-import {
-  getIndex,
-  getSearchIndex,
-  type IndexInfo,
-  type TableInfo,
-} from "./schema.ts";
+import { getIndex, getSearchIndex, type IndexInfo, type TableInfo } from "./schema.ts";
 import {
   compareSearchResults,
   matchSearchDocument,
@@ -66,9 +61,7 @@ export interface D1AsyncStoreLike {
   vectorEntries?(
     table: TableInfo,
     index: import("./schema.ts").VectorIndexInfo,
-  ): Promise<
-    Array<{ docId: string; vector: number[]; bytes: number }> | null
-  >;
+  ): Promise<Array<{ docId: string; vector: number[]; bytes: number }> | null>;
 }
 
 /** D1 异步事务：overlay 与同步 Transaction 相同，但读取 / 提交是 async。 */
@@ -268,7 +261,9 @@ export class D1AsyncTransaction {
     const id = typeof document._id === "string" ? document._id : "";
     const creationTime = document._creationTime;
     if (!id || typeof creationTime !== "number") {
-      throw new Error(`Snapshot document in "${tableName}" is missing _id or _creationTime`);
+      throw new Error(
+        `Snapshot document in "${tableName}" is missing _id or _creationTime`,
+      );
     }
     validateDocument(table.validator, document, table.name, this.validationContext);
     const before = (await this.get(tableName, id)) ?? undefined;
@@ -388,7 +383,9 @@ export class D1AsyncQueryBuilder {
     return next;
   }
 
-  filter(predicate: (builder: FilterBuilder) => Expression | boolean): D1AsyncQueryBuilder {
+  filter(
+    predicate: (builder: FilterBuilder) => Expression | boolean,
+  ): D1AsyncQueryBuilder {
     const next = this.clone();
     const result = predicate(new FilterBuilder());
     next.filterExpression =
@@ -487,7 +484,11 @@ export class D1AsyncQueryBuilder {
     let candidates = await this.tx.scan(this.tableName);
     candidates = candidates.filter((doc) =>
       this.constraints.every((constraint) =>
-        compareConstraint(fieldValue(doc, constraint.field), constraint.op, constraint.value),
+        compareConstraint(
+          fieldValue(doc, constraint.field),
+          constraint.op,
+          constraint.value,
+        ),
       ),
     );
     if (this.filterExpression) {
@@ -543,13 +544,16 @@ export class D1AsyncQueryBuilder {
       _creationTime:
         payload.creationTime ?? (this.index ? 0 : (decodedFields[0] as number)),
       ...(this.index
-        ? Object.fromEntries(this.index.fields.map((field, i) => [field, decodedFields[i]]))
+        ? Object.fromEntries(
+            this.index.fields.map((field, i) => [field, decodedFields[i]]),
+          )
         : {}),
     } as Doc;
     const found = all.findIndex(
       (doc) =>
         doc._id === cursorDoc._id &&
-        compareValuesSafe(fieldValue(doc, "_creationTime"), cursorDoc._creationTime) === 0,
+        compareValuesSafe(fieldValue(doc, "_creationTime"), cursorDoc._creationTime) ===
+          0,
     );
     return found < 0 ? 0 : found + 1;
   }

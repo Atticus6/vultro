@@ -160,7 +160,10 @@ describe("Convex HTTP API", () => {
       fetch: customFetch,
     });
 
-    const id = await client.mutation("messages:send" as never, { body: "via convex client" } as never);
+    const id = await client.mutation(
+      "messages:send" as never,
+      { body: "via convex client" } as never,
+    );
     expect(typeof id).toBe("string");
 
     const list = (await client.query("messages:list" as never, {} as never)) as any[];

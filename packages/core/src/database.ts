@@ -23,12 +23,7 @@ import {
   type SearchQuery,
 } from "./search.ts";
 import type { SearchIndexInfo, VectorIndexInfo } from "./schema.ts";
-import {
-  decodeVector,
-  documentVector,
-  encodeVector,
-  vectorBytes,
-} from "./vector.ts";
+import { decodeVector, documentVector, encodeVector, vectorBytes } from "./vector.ts";
 import { decodeDocumentId, newDocumentId } from "./id-codec.ts";
 import type { SqlExecutor, SqlValue } from "./sql.ts";
 
@@ -117,7 +112,10 @@ const META_COMMIT_TS = "commit_ts";
 /** 动态表的默认虚拟索引；与 readSchema 的规则保持一致。 */
 function virtualIndexes(): Map<string, IndexInfo> {
   return new Map([
-    ["by_creation_time", { name: "by_creation_time", fields: ["_creationTime"], virtual: true }],
+    [
+      "by_creation_time",
+      { name: "by_creation_time", fields: ["_creationTime"], virtual: true },
+    ],
     ["by_id", { name: "by_id", fields: ["_id"], virtual: true }],
   ]);
 }
@@ -368,10 +366,7 @@ export class DocumentStore {
     const existing = this.schema.tables.get(tableName);
     if (existing) return existing;
     const number =
-      Math.max(
-        0,
-        ...[...this.schema.tables.values()].map((table) => table.number),
-      ) + 1;
+      Math.max(0, ...[...this.schema.tables.values()].map((table) => table.number)) + 1;
     const table: TableInfo = { name: tableName, number, indexes: virtualIndexes() };
     this.schema.tables.set(tableName, table);
     this.schema.order.push(tableName);
@@ -727,11 +722,7 @@ export class DocumentStore {
   }
 
   /** 写入一条文档的搜索文本、token 和 filter 条目。 */
-  private insertSearchEntry(
-    table: TableInfo,
-    index: SearchIndexInfo,
-    doc: Doc,
-  ): void {
+  private insertSearchEntry(table: TableInfo, index: SearchIndexInfo, doc: Doc): void {
     const entry = searchEntryFor(index, doc);
     this.sql.exec(
       `INSERT OR REPLACE INTO _vultro_search_docs
@@ -899,11 +890,7 @@ export class DocumentStore {
   }
 
   /** 写入一条文档的向量条目；字段缺失或维度不符时跳过。 */
-  private insertVectorEntry(
-    table: TableInfo,
-    index: VectorIndexInfo,
-    doc: Doc,
-  ): void {
+  private insertVectorEntry(table: TableInfo, index: VectorIndexInfo, doc: Doc): void {
     const vector = documentVector(index, doc);
     if (!vector) return;
     this.sql.exec(
@@ -1150,7 +1137,9 @@ export class Transaction {
     const decoded = decodeDocumentId(id);
     const table = this.store.getTableByNumber(decoded.tableNumber);
     if (!table) {
-      throw new Error(`Document ID belongs to an unknown table (number ${decoded.tableNumber})`);
+      throw new Error(
+        `Document ID belongs to an unknown table (number ${decoded.tableNumber})`,
+      );
     }
     return this.get(table.name, id);
   }
@@ -1275,7 +1264,9 @@ export class Transaction {
     const id = typeof document._id === "string" ? document._id : "";
     const creationTime = document._creationTime;
     if (!id || typeof creationTime !== "number") {
-      throw new Error(`Snapshot document in "${tableName}" is missing _id or _creationTime`);
+      throw new Error(
+        `Snapshot document in "${tableName}" is missing _id or _creationTime`,
+      );
     }
     const decoded = decodeDocumentId(id);
     if (decoded.tableNumber !== table.number) {
@@ -1529,9 +1520,13 @@ export function evaluateExpression(expression: Expression, doc: Doc): unknown {
       return false;
     }
     case "and":
-      return expression.expressions.every((item) => Boolean(evaluateExpression(item, doc)));
+      return expression.expressions.every((item) =>
+        Boolean(evaluateExpression(item, doc)),
+      );
     case "or":
-      return expression.expressions.some((item) => Boolean(evaluateExpression(item, doc)));
+      return expression.expressions.some((item) =>
+        Boolean(evaluateExpression(item, doc)),
+      );
     case "not":
       return !evaluateExpression(expression.expression, doc);
   }
@@ -1674,7 +1669,9 @@ export class QueryBuilder {
   /** 分页读取。 */
   async paginate(options: PaginationOptions): Promise<PaginationResult<Doc>> {
     if (!Number.isInteger(options.numItems) || options.numItems <= 0) {
-      throw new Error(`paginate({ numItems }) must be a positive integer, got ${options.numItems}`);
+      throw new Error(
+        `paginate({ numItems }) must be a positive integer, got ${options.numItems}`,
+      );
     }
     const all = this.execute();
     const start = options.cursor ? this.findCursorPosition(all, options.cursor) : 0;
@@ -1772,12 +1769,18 @@ export class QueryBuilder {
     // 索引约束在 JS 侧统一求值，保证 Convex 值排序语义。
     let results = candidates.filter((doc) =>
       this.constraints.every((constraint) =>
-        compareConstraint(fieldValue(doc, constraint.field), constraint.op, constraint.value),
+        compareConstraint(
+          fieldValue(doc, constraint.field),
+          constraint.op,
+          constraint.value,
+        ),
       ),
     );
 
     if (this.filterExpression) {
-      results = results.filter((doc) => Boolean(evaluateExpression(this.filterExpression!, doc)));
+      results = results.filter((doc) =>
+        Boolean(evaluateExpression(this.filterExpression!, doc)),
+      );
     }
 
     results.sort((a, b) => this.compareDocs(a, b));
@@ -1842,7 +1845,9 @@ export class QueryBuilder {
       _creationTime:
         payload.creationTime ?? (this.index ? 0 : (decodedFields[0] as number)),
       ...(this.index
-        ? Object.fromEntries(this.index.fields.map((field, i) => [field, decodedFields[i]]))
+        ? Object.fromEntries(
+            this.index.fields.map((field, i) => [field, decodedFields[i]]),
+          )
         : {}),
     } as Doc;
 
@@ -1874,7 +1879,11 @@ function intersect(a: Set<string>, b: Set<string>): Set<string> {
   return result;
 }
 
-export function compareConstraint(value: unknown, op: ComparisonOp, expected: unknown): boolean {
+export function compareConstraint(
+  value: unknown,
+  op: ComparisonOp,
+  expected: unknown,
+): boolean {
   const compared = compareValuesSafe(value, expected);
   switch (op) {
     case "eq":
@@ -1969,10 +1978,7 @@ export class ScopedDocumentStore {
     return loader.scanAsync ? loader.scanAsync(table) : this.parent.scan(table);
   }
 
-  async commitAsync(
-    writes: Iterable<PendingWrite>,
-    timestamp: number,
-  ): Promise<void> {
+  async commitAsync(writes: Iterable<PendingWrite>, timestamp: number): Promise<void> {
     const writer = this.parent as unknown as {
       commitAsync?: (writes: Iterable<PendingWrite>, timestamp: number) => Promise<void>;
     };
@@ -1984,16 +1990,12 @@ export class ScopedDocumentStore {
   async vectorEntries(
     table: TableInfo,
     index: VectorIndexInfo,
-  ): Promise<
-    Array<{ docId: string; vector: number[]; bytes: number }> | null
-  > {
+  ): Promise<Array<{ docId: string; vector: number[]; bytes: number }> | null> {
     const loader = this.parent as unknown as {
       vectorEntries?: (
         table: TableInfo,
         index: VectorIndexInfo,
-      ) => Promise<
-        Array<{ docId: string; vector: number[]; bytes: number }> | null
-      >;
+      ) => Promise<Array<{ docId: string; vector: number[]; bytes: number }> | null>;
     };
     return loader.vectorEntries ? loader.vectorEntries(table, index) : null;
   }

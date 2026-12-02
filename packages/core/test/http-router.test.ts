@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { httpRouter, makeFunctionReference } from "convex/server";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { createHttpApi, httpAction, mutation, query, type Runtime } from "../src/index.ts";
+import {
+  createHttpApi,
+  httpAction,
+  mutation,
+  query,
+  type Runtime,
+} from "../src/index.ts";
 import { createTestRuntime } from "./helpers.ts";
 
 const schema = defineSchema({
@@ -61,8 +67,11 @@ const modules = {
 function setup() {
   const context = createTestRuntime({ schema, modules });
   const httpApi = createHttpApi(context.runtime);
-  return { ...context, request: (path: string, init?: RequestInit) =>
-    httpApi(new Request(`http://localhost${path}`, init)) };
+  return {
+    ...context,
+    request: (path: string, init?: RequestInit) =>
+      httpApi(new Request(`http://localhost${path}`, init)),
+  };
 }
 
 function runtimeOf(context: ReturnType<typeof setup>): Runtime {

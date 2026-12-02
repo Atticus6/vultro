@@ -29,7 +29,11 @@ export interface GenericCtx {
   [key: string]: unknown;
 }
 
-export interface FunctionDefinition<Ctx = GenericCtx, Args = Record<string, unknown>, Result = unknown> {
+export interface FunctionDefinition<
+  Ctx = GenericCtx,
+  Args = Record<string, unknown>,
+  Result = unknown,
+> {
   args?: AnyValidator | Record<string, AnyValidator>;
   returns?: AnyValidator;
   handler: (ctx: Ctx, args: Args) => Result | Promise<Result>;
@@ -89,14 +93,14 @@ export type ConvexFunctionRef<
 function defineFunction(
   kind: FunctionKind,
   visibility: "public" | "internal",
-  definition:
-    | FunctionDefinition<any, any, any>
-    | ((ctx: any, args: any) => unknown),
+  definition: FunctionDefinition<any, any, any> | ((ctx: any, args: any) => unknown),
 ): AnyFunction {
   if (typeof definition === "function") {
     definition = { handler: definition };
   }
-  const argsValidator = asObjectValidator((definition.args ?? {}) as never) as unknown as AnyValidator;
+  const argsValidator = asObjectValidator(
+    (definition.args ?? {}) as never,
+  ) as unknown as AnyValidator;
   const returnsValidator = definition.returns as AnyValidator | undefined;
 
   const callable = ((ctx: unknown, args: unknown) =>
@@ -125,8 +129,7 @@ function defineFunction(
 
   // 允许外部工具（例如未来的 codegen）读取参数/返回值校验器。
   callable.exportArgs = () => JSON.stringify(argsValidator);
-  callable.exportReturns = () =>
-    JSON.stringify(returnsValidator ?? null);
+  callable.exportReturns = () => JSON.stringify(returnsValidator ?? null);
 
   return callable;
 }
@@ -135,69 +138,66 @@ function defineFunction(
 export function query<Ctx = GenericCtx, Args = any, Result = any>(
   definition: FunctionDefinition<Ctx, Args, Result>,
 ): ConvexFunctionRef<"query", Args, Result> {
-  return defineFunction("query", "public", definition as FunctionDefinition) as ConvexFunctionRef<
+  return defineFunction(
     "query",
-    Args,
-    Result
-  >;
+    "public",
+    definition as FunctionDefinition,
+  ) as ConvexFunctionRef<"query", Args, Result>;
 }
 
 /** 定义内部 query，只能通过 `ctx.runQuery(internal.xxx, ...)` 调用。 */
 export function internalQuery<Ctx = GenericCtx, Args = any, Result = any>(
   definition: FunctionDefinition<Ctx, Args, Result>,
 ): ConvexFunctionRef<"query", Args, Result, "internal"> {
-  return defineFunction("query", "internal", definition as FunctionDefinition) as ConvexFunctionRef<
+  return defineFunction(
     "query",
-    Args,
-    Result,
-    "internal"
-  >;
+    "internal",
+    definition as FunctionDefinition,
+  ) as ConvexFunctionRef<"query", Args, Result, "internal">;
 }
 
 /** 定义公开 mutation。 */
 export function mutation<Ctx = GenericCtx, Args = any, Result = any>(
   definition: FunctionDefinition<Ctx, Args, Result>,
 ): ConvexFunctionRef<"mutation", Args, Result> {
-  return defineFunction("mutation", "public", definition as FunctionDefinition) as ConvexFunctionRef<
+  return defineFunction(
     "mutation",
-    Args,
-    Result
-  >;
+    "public",
+    definition as FunctionDefinition,
+  ) as ConvexFunctionRef<"mutation", Args, Result>;
 }
 
 /** 定义内部 mutation。 */
 export function internalMutation<Ctx = GenericCtx, Args = any, Result = any>(
   definition: FunctionDefinition<Ctx, Args, Result>,
 ): ConvexFunctionRef<"mutation", Args, Result, "internal"> {
-  return defineFunction("mutation", "internal", definition as FunctionDefinition) as ConvexFunctionRef<
+  return defineFunction(
     "mutation",
-    Args,
-    Result,
-    "internal"
-  >;
+    "internal",
+    definition as FunctionDefinition,
+  ) as ConvexFunctionRef<"mutation", Args, Result, "internal">;
 }
 
 /** 定义公开 action。Action 可以执行任意副作用代码，并通过 ctx 调用 query/mutation。 */
 export function action<Ctx = GenericCtx, Args = any, Result = any>(
   definition: FunctionDefinition<Ctx, Args, Result>,
 ): ConvexFunctionRef<"action", Args, Result> {
-  return defineFunction("action", "public", definition as FunctionDefinition) as ConvexFunctionRef<
+  return defineFunction(
     "action",
-    Args,
-    Result
-  >;
+    "public",
+    definition as FunctionDefinition,
+  ) as ConvexFunctionRef<"action", Args, Result>;
 }
 
 /** 定义内部 action。 */
 export function internalAction<Ctx = GenericCtx, Args = any, Result = any>(
   definition: FunctionDefinition<Ctx, Args, Result>,
 ): ConvexFunctionRef<"action", Args, Result, "internal"> {
-  return defineFunction("action", "internal", definition as FunctionDefinition) as ConvexFunctionRef<
+  return defineFunction(
     "action",
-    Args,
-    Result,
-    "internal"
-  >;
+    "internal",
+    definition as FunctionDefinition,
+  ) as ConvexFunctionRef<"action", Args, Result, "internal">;
 }
 
 /**

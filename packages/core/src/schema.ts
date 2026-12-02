@@ -195,10 +195,7 @@ export function getTable(schema: SchemaInfo, tableName: string): TableInfo {
 }
 
 /** 按搜索索引名取信息；不存在时列出当前表可用的搜索索引。 */
-export function getSearchIndex(
-  table: TableInfo,
-  indexName: string,
-): SearchIndexInfo {
+export function getSearchIndex(table: TableInfo, indexName: string): SearchIndexInfo {
   const index = table.searchIndexes?.get(indexName);
   if (!index) {
     const available = [...(table.searchIndexes?.keys() ?? [])].join(", ") || "(none)";
@@ -210,10 +207,7 @@ export function getSearchIndex(
 }
 
 /** 按向量索引名取信息；不存在时列出当前表可用的向量索引。 */
-export function getVectorIndex(
-  table: TableInfo,
-  indexName: string,
-): VectorIndexInfo {
+export function getVectorIndex(table: TableInfo, indexName: string): VectorIndexInfo {
   const index = table.vectorIndexes?.get(indexName);
   if (!index) {
     const available = [...(table.vectorIndexes?.keys() ?? [])].join(", ") || "(none)";

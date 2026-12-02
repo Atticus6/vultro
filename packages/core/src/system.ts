@@ -1,6 +1,12 @@
 import type { Runtime } from "./runtime.ts";
 import { internalMutation, internalQuery } from "./functions.ts";
-import { compareValues, convexToJson, jsonToConvex, v, type AnyValidator } from "./values.ts";
+import {
+  compareValues,
+  convexToJson,
+  jsonToConvex,
+  v,
+  type AnyValidator,
+} from "./values.ts";
 import { decodeDocumentId } from "./id-codec.ts";
 import { listComponentInfo } from "./components.ts";
 
@@ -184,7 +190,11 @@ export function shapesJson(runtime: Runtime): Record<string, unknown> {
     const systemFields =
       documentShape && (documentShape as { type?: string }).type === "Object"
         ? [
-            { fieldName: "_id", optional: false, shape: { type: "Id", tableName: table.name } },
+            {
+              fieldName: "_id",
+              optional: false,
+              shape: { type: "Id", tableName: table.name },
+            },
             {
               fieldName: "_creationTime",
               optional: false,
@@ -246,8 +256,11 @@ function cloneDoc<T>(value: T): T {
  */
 function stripSystemFields(document: unknown): Record<string, unknown> {
   if (!document || typeof document !== "object" || Array.isArray(document)) return {};
-  const { _id: _ignoredId, _creationTime: _ignoredCreationTime, ...rest } =
-    document as Record<string, unknown>;
+  const {
+    _id: _ignoredId,
+    _creationTime: _ignoredCreationTime,
+    ...rest
+  } = document as Record<string, unknown>;
   return rest;
 }
 
@@ -368,7 +381,10 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
       }),
       list: systemQuery({
         args: {},
-        handler: () => runtime().registry.list().filter((fn) => !fn.isSystem).length,
+        handler: () =>
+          runtime()
+            .registry.list()
+            .filter((fn) => !fn.isSystem).length,
       }),
       argsValidator: systemQuery({
         args: {},
@@ -452,7 +468,10 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
           }
           const opts = args?.paginationOpts ?? {};
           const numItems = Math.max(1, Math.min(Number(opts.numItems ?? 50), 200));
-          const offset = Math.max(0, Number.parseInt(String(opts.cursor ?? "0"), 10) || 0);
+          const offset = Math.max(
+            0,
+            Number.parseInt(String(opts.cursor ?? "0"), 10) || 0,
+          );
           let filters: any = null;
           if (typeof args?.filters === "string" && args.filters) {
             try {
@@ -507,7 +526,10 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
         handler: (_ctx: SystemContext, args: any) => {
           const opts = args?.paginationOpts ?? {};
           const numItems = Math.max(1, Math.min(Number(opts.numItems ?? 50), 200));
-          const offset = Math.max(0, Number.parseInt(String(opts.cursor ?? "0"), 10) || 0);
+          const offset = Math.max(
+            0,
+            Number.parseInt(String(opts.cursor ?? "0"), 10) || 0,
+          );
           const udfPath = typeof args?.udfPath === "string" ? args.udfPath : undefined;
           const componentId =
             typeof args?.componentId === "string" && args.componentId !== ""
@@ -528,9 +550,8 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
             nextTs: BigInt(job.runAt) * 1_000_000n,
             completedTs: null,
             originalScheduledTs: BigInt(job.runAt) * 1_000_000n,
-            udfArgs: new TextEncoder().encode(
-              JSON.stringify([convexToJson(job.args)]),
-            ).buffer,
+            udfArgs: new TextEncoder().encode(JSON.stringify([convexToJson(job.args)]))
+              .buffer,
             argsId: null,
             component: "component" in job && job.component ? job.component : null,
             state:
@@ -571,14 +592,12 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
             _creationTime: cron.lastRun ?? 0,
             name: cron.name,
             udfPath: cron.path,
-            udfArgs: new TextEncoder().encode(
-              JSON.stringify([convexToJson(cron.args)]),
-            ).buffer,
+            udfArgs: new TextEncoder().encode(JSON.stringify([convexToJson(cron.args)]))
+              .buffer,
             cronSpec: {
               udfPath: cron.path,
-              udfArgs: new TextEncoder().encode(
-                JSON.stringify([convexToJson(cron.args)]),
-              ).buffer,
+              udfArgs: new TextEncoder().encode(JSON.stringify([convexToJson(cron.args)]))
+                .buffer,
               cronSchedule: cronScheduleJson(cron.schedule),
             },
             prevTs: cron.lastRun ? BigInt(cron.lastRun) * 1_000_000n : null,
@@ -622,7 +641,10 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
           const opts = args?.paginationOpts ?? {};
           const filters = args?.filters ?? {};
           const numItems = Math.max(1, Math.min(Number(opts.numItems ?? 10), 200));
-          const offset = Math.max(0, Number.parseInt(String(opts.cursor ?? "0"), 10) || 0);
+          const offset = Math.max(
+            0,
+            Number.parseInt(String(opts.cursor ?? "0"), 10) || 0,
+          );
           const history = await runtime().listHistoryAsync({
             limit: numItems,
             offset,
@@ -709,9 +731,9 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
         handler: async (ctx: SystemContext, args: any) => {
           const ids: string[] = Array.isArray(args?.ids)
             ? args.ids
-            : (
-                (await ctx.db.query(args?.table).collect()) as Array<{ _id: string }>
-              ).map((doc) => doc._id);
+            : ((await ctx.db.query(args?.table).collect()) as Array<{ _id: string }>).map(
+                (doc) => doc._id,
+              );
           // 必须 await：D1 模式下 `patch` 返回 Promise，漏掉 await 会让写入
           // 在事务提交之后才执行，表现为「保存成功但数据没变」。
           for (const id of ids) {
@@ -775,8 +797,7 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
           return (await runtime().scanTableAsync(String(args?.table ?? "")))
             .slice()
             .sort(
-              (a, b) =>
-                b._creationTime - a._creationTime || b._id.localeCompare(a._id),
+              (a, b) => b._creationTime - a._creationTime || b._id.localeCompare(a._id),
             )
             .slice(0, limit)
             .map(cloneDoc);
@@ -970,7 +991,10 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
         handler: (_ctx: SystemContext, args: any) => {
           const opts = args?.paginationOpts ?? {};
           const numItems = Math.max(1, Math.min(Number(opts.numItems ?? 50), 200));
-          const offset = Math.max(0, Number.parseInt(String(opts.cursor ?? "0"), 10) || 0);
+          const offset = Math.max(
+            0,
+            Number.parseInt(String(opts.cursor ?? "0"), 10) || 0,
+          );
           const componentId =
             typeof args?.componentId === "string" && args.componentId !== ""
               ? args.componentId
@@ -1012,7 +1036,6 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
         },
       }),
     },
-
   };
 }
 
@@ -1049,10 +1072,20 @@ function cronScheduleJson(schedule: {
     };
   }
   if (schedule.type === "weekly") {
-    const days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+    const days = [
+      "sunday",
+      "monday",
+      "tuesday",
+      "wednesday",
+      "thursday",
+      "friday",
+      "saturday",
+    ];
     return {
       type: "weekly",
-      dayOfWeek: BigInt(Math.max(0, days.indexOf((schedule.dayOfWeek ?? "").toLowerCase()))),
+      dayOfWeek: BigInt(
+        Math.max(0, days.indexOf((schedule.dayOfWeek ?? "").toLowerCase())),
+      ),
       hourUTC: BigInt(schedule.hourUTC ?? 0),
       minuteUTC: schedule.minuteUTC !== undefined ? BigInt(schedule.minuteUTC) : null,
     };

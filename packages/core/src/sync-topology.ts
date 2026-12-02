@@ -48,12 +48,7 @@ export interface SyncRoutingConfig {
 }
 
 /** 默认 region 亲和顺序；只在显式配置或请求 cf.continent 时使用。 */
-export const DEFAULT_SYNC_REGIONS: SyncRegionHint[] = [
-  "enam",
-  "weur",
-  "apac",
-  "eeur",
-];
+export const DEFAULT_SYNC_REGIONS: SyncRegionHint[] = ["enam", "weur", "apac", "eeur"];
 
 /** 解析 `VULTRO_SYNC_REGIONS=enam,weur,...`，非法值会被忽略。 */
 export function resolveSyncRegions(
@@ -127,15 +122,16 @@ export function resolveRequestRegion(
 ): SyncRegionHint | undefined {
   const url = new URL(request.url);
   const explicit =
-    url.searchParams.get("region") ??
-    request.headers.get("x-vultro-sync-region");
+    url.searchParams.get("region") ?? request.headers.get("x-vultro-sync-region");
   if (explicit) {
     const region = asRegion(explicit);
     if (region) return region;
   }
-  const cf = (request as unknown as {
-    cf?: { country?: string; continent?: string; colo?: string };
-  }).cf;
+  const cf = (
+    request as unknown as {
+      cf?: { country?: string; continent?: string; colo?: string };
+    }
+  ).cf;
   const country = cf?.country?.toUpperCase();
   if (country && routing.countryMap?.[country]) {
     const region = asRegion(routing.countryMap[country]);
@@ -143,8 +139,7 @@ export function resolveRequestRegion(
   }
   if (routing.useColoAsRegion && cf?.colo) {
     const region = asRegion(
-      routing.regionMap?.[cf.colo.toUpperCase()] ??
-        routing.regionMap?.[cf.colo],
+      routing.regionMap?.[cf.colo.toUpperCase()] ?? routing.regionMap?.[cf.colo],
     );
     if (region) return region;
   }
@@ -175,7 +170,10 @@ export function shardForRegion(
  * 支持数字或字符串（环境变量 / text binding）；非法值回退默认值，
  * 超出范围时 clamp 到 1..MAX_SYNC_SHARDS。
  */
-export function resolveSyncShardCount(value: unknown, fallback = DEFAULT_SYNC_SHARDS): number {
+export function resolveSyncShardCount(
+  value: unknown,
+  fallback = DEFAULT_SYNC_SHARDS,
+): number {
   const parsed =
     typeof value === "number"
       ? value
@@ -228,7 +226,8 @@ export function selectSyncShard(
   const count = resolveSyncShardCount(shards);
   if (count <= 1) return 0;
   const url = new URL(request.url);
-  const explicit = url.searchParams.get("shard") ?? request.headers.get("x-vultro-sync-shard");
+  const explicit =
+    url.searchParams.get("shard") ?? request.headers.get("x-vultro-sync-shard");
   if (explicit !== null && explicit.trim() !== "") {
     const parsed = Number(explicit);
     if (Number.isFinite(parsed)) {
@@ -252,7 +251,6 @@ export function syncShardNames(shards: number): string[] {
   const count = resolveSyncShardCount(shards);
   return Array.from({ length: count }, (_, index) => syncShardName(index));
 }
-
 
 /** KV key for a logical deployment's global-auto shard map. */
 export function syncShardMapKey(instance = "global"): string {
@@ -285,8 +283,7 @@ export interface SyncShardReport {
 export function parseSyncShardMap(value: unknown): SyncShardMap | null {
   if (value === null || value === undefined) return null;
   try {
-    const parsed =
-      typeof value === "string" ? JSON.parse(value) : (value as unknown);
+    const parsed = typeof value === "string" ? JSON.parse(value) : (value as unknown);
     if (!parsed || typeof parsed !== "object") return null;
     const candidate = parsed as Partial<SyncShardMap>;
     if (candidate.version !== 1 || !Array.isArray(candidate.shards)) return null;
@@ -329,9 +326,7 @@ export function buildSyncShardMap(options: {
   now?: number;
 }): SyncShardMap {
   const regions =
-    options.regions && options.regions.length > 0
-      ? [...options.regions]
-      : [undefined];
+    options.regions && options.regions.length > 0 ? [...options.regions] : [undefined];
   const perRegion = Math.max(1, Math.floor(options.shardsPerRegion ?? 1));
   const target = Math.max(1, Math.floor(options.targetConnectionsPerShard ?? 500));
   const totalConnections = (options.reports ?? []).reduce(
@@ -387,7 +382,6 @@ export function selectSyncShardFromMap(
   return candidates[hashString(key) % candidates.length]!;
 }
 
-
 /** KV binding 的最小结构；Cloudflare KV / 测试 fake 都适用。 */
 export interface SyncShardMapKvLike {
   get(key: string): Promise<string | null>;
@@ -424,7 +418,9 @@ export async function resolveSyncShardMapFromEnv(
     try {
       const stub = namespace.get(namespace.idFromName(instance));
       const response = await stub.fetch(
-        new Request(`https://sync-coordinator.internal/map?instance=${encodeURIComponent(instance)}`),
+        new Request(
+          `https://sync-coordinator.internal/map?instance=${encodeURIComponent(instance)}`,
+        ),
       );
       if (response.ok) return parseSyncShardMap(await response.text());
     } catch {
@@ -433,7 +429,6 @@ export async function resolveSyncShardMapFromEnv(
   }
   return null;
 }
-
 
 /** 从 env 解析 countryMap / regionMap / defaultRegion。 */
 export function resolveSyncRouting(
@@ -463,7 +458,6 @@ export function resolveSyncRouting(
       (typeof env.VULTRO_SYNC_DEFAULT_REGION === "string"
         ? env.VULTRO_SYNC_DEFAULT_REGION
         : undefined) ?? fallback.defaultRegion,
-    useColoAsRegion:
-      env.VULTRO_SYNC_USE_COLO === "true" || fallback.useColoAsRegion,
+    useColoAsRegion: env.VULTRO_SYNC_USE_COLO === "true" || fallback.useColoAsRegion,
   };
 }

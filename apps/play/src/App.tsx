@@ -222,7 +222,8 @@ export default function App() {
           <p className="max-w-xl text-sm leading-7 text-muted-foreground sm:text-base">
             React +{" "}
             <code className="rounded bg-muted px-1.5 py-0.5 text-xs">convex/react</code>{" "}
-            实时订阅。每一次增删改都会通过 Durable Object 的事务提交，再经 WebSocket 同步回来。
+            实时订阅。每一次增删改都会通过 Durable Object 的事务提交，再经 WebSocket
+            同步回来。
           </p>
         </header>
 
@@ -250,10 +251,7 @@ export default function App() {
                 aria-label="新建 todo"
                 className="h-9 flex-1"
               />
-              <Button
-                type="submit"
-                disabled={submitting || text.trim().length === 0}
-              >
+              <Button type="submit" disabled={submitting || text.trim().length === 0}>
                 {submitting ? "添加中…" : "添加"}
               </Button>
             </form>
@@ -281,18 +279,13 @@ export default function App() {
                   </Button>
                 ))}
               </div>
-              <span className="text-xs text-muted-foreground">
-                {all.length} 条 todo
-              </span>
+              <span className="text-xs text-muted-foreground">{all.length} 条 todo</span>
             </div>
 
             {todos === undefined ? (
               <div className="space-y-2 py-2" aria-label="加载中">
                 {[0, 1, 2].map((index) => (
-                  <div
-                    key={index}
-                    className="h-10 animate-pulse rounded-lg bg-muted"
-                  />
+                  <div key={index} className="h-10 animate-pulse rounded-lg bg-muted" />
                 ))}
               </div>
             ) : visible.length === 0 ? (
@@ -319,9 +312,7 @@ export default function App() {
                       checked={todo.completed}
                       disabled={isOptimistic(todo)}
                       onCheckedChange={() => handleToggle(todo)}
-                      aria-label={
-                        todo.completed ? "标记为未完成" : "标记为已完成"
-                      }
+                      aria-label={todo.completed ? "标记为未完成" : "标记为已完成"}
                     />
                     <span
                       className={cn(
@@ -350,9 +341,7 @@ export default function App() {
 
           <CardFooter className="justify-between gap-3 text-xs text-muted-foreground">
             <span>
-              {completed === 0
-                ? "没有已完成项"
-                : `已完成 ${completed} / ${all.length}`}
+              {completed === 0 ? "没有已完成项" : `已完成 ${completed} / ${all.length}`}
             </span>
             <Button
               type="button"

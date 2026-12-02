@@ -126,17 +126,21 @@ export function validateValue(
       if (value !== null) fail(path, `expected null, got ${typeName(value)}`);
       return;
     case "boolean":
-      if (typeof value !== "boolean") fail(path, `expected boolean, got ${typeName(value)}`);
+      if (typeof value !== "boolean")
+        fail(path, `expected boolean, got ${typeName(value)}`);
       return;
     case "float64":
     case "number":
-      if (typeof value !== "number") fail(path, `expected number, got ${typeName(value)}`);
+      if (typeof value !== "number")
+        fail(path, `expected number, got ${typeName(value)}`);
       return;
     case "int64":
-      if (typeof value !== "bigint") fail(path, `expected int64 (bigint), got ${typeName(value)}`);
+      if (typeof value !== "bigint")
+        fail(path, `expected int64 (bigint), got ${typeName(value)}`);
       return;
     case "string":
-      if (typeof value !== "string") fail(path, `expected string, got ${typeName(value)}`);
+      if (typeof value !== "string")
+        fail(path, `expected string, got ${typeName(value)}`);
       return;
     case "bytes":
       if (!(value instanceof ArrayBuffer)) {
@@ -146,7 +150,8 @@ export function validateValue(
     case "commitTs":
       return;
     case "id": {
-      if (typeof value !== "string") fail(path, `expected id string, got ${typeName(value)}`);
+      if (typeof value !== "string")
+        fail(path, `expected id string, got ${typeName(value)}`);
       const expectedTable = validator.tableName;
       const expectedNumber = expectedTable
         ? context?.tableNumber?.(expectedTable)
@@ -196,7 +201,8 @@ export function validateValue(
       return;
     }
     case "record": {
-      if (!isPlainObject(value)) fail(path, `expected record object, got ${typeName(value)}`);
+      if (!isPlainObject(value))
+        fail(path, `expected record object, got ${typeName(value)}`);
       for (const [key, item] of Object.entries(value)) {
         validateValue(validator.key, key, `${path}[key ${JSON.stringify(key)}]`, context);
         validateValue(validator.value, item, `${path}.${key}`, context);
@@ -251,7 +257,11 @@ export function validateDocument(
   context?: ValidationContext,
 ): void {
   if (!validator) return;
-  const { _id: _ignoredId, _creationTime: _ignoredCreationTime, ...userFields } = document;
+  const {
+    _id: _ignoredId,
+    _creationTime: _ignoredCreationTime,
+    ...userFields
+  } = document;
   validateValue(validator, userFields, `${tableName} document`, context);
 }
 

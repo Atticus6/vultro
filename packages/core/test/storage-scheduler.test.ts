@@ -204,9 +204,7 @@ describe("ctx.scheduler", () => {
       expect(run.executed).toBe(1);
 
       const after = await runtime.runPublicQuery("notes:listEffects", {});
-      expect(after.result).toEqual([
-        expect.objectContaining({ label: "later" }),
-      ]);
+      expect(after.result).toEqual([expect.objectContaining({ label: "later" })]);
       expect(runtime.scheduler.get(jobId)?.state).toBe("success");
     } finally {
       db.close();
@@ -231,9 +229,11 @@ describe("ctx.scheduler", () => {
   test("action 可以立即调度，失败任务记录 error", async () => {
     const { runtime, db } = setup();
     try {
-      const jobId = (await runtime.runAction("notes:actionSchedule", {
-        text: "from action",
-      })).result as string;
+      const jobId = (
+        await runtime.runAction("notes:actionSchedule", {
+          text: "from action",
+        })
+      ).result as string;
       expect(runtime.scheduler.get(jobId)?.state).toBe("pending");
 
       await runtime.runDueScheduledJobs(Date.now() + 1_000);
@@ -242,7 +242,12 @@ describe("ctx.scheduler", () => {
 
       const failing = await runtime.runMutation("notes:apply", { text: "noop" });
       // 直接插入一个会失败的任务，验证错误状态会被保留。
-      const errorJob = runtime.scheduler.create("notes:explode", {}, Date.now(), "mutation");
+      const errorJob = runtime.scheduler.create(
+        "notes:explode",
+        {},
+        Date.now(),
+        "mutation",
+      );
       runtime.scheduler.insert(errorJob);
       await runtime.runDueScheduledJobs(Date.now() + 1_000);
       expect(runtime.scheduler.get(errorJob.id)).toMatchObject({

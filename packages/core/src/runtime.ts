@@ -25,7 +25,11 @@ import {
   vectorBytes,
   type VectorizeIndexLike,
 } from "./vector.ts";
-import { FunctionRegistry, getFunctionName, type RegisteredFunction } from "./registry.ts";
+import {
+  FunctionRegistry,
+  getFunctionName,
+  type RegisteredFunction,
+} from "./registry.ts";
 import type { SqlExecutor } from "./sql.ts";
 import { type TokenVerifier, type UserIdentity } from "./auth.ts";
 import { CronService, type CronJob, type CronSpec } from "./crons.ts";
@@ -47,27 +51,17 @@ import {
   createHyperdriveDocumentStore,
   type HyperdriveClientLike,
 } from "./hyperdrive.ts";
-import {
-  createMysqlDocumentStore,
-  type MysqlClientLike,
-} from "./mysql.ts";
+import { createMysqlDocumentStore, type MysqlClientLike } from "./mysql.ts";
 import { UsageLimitService } from "./usage-limits.ts";
 import {
   ProjectService,
   type CloudAccountConfig,
   type CloudflareDomainConfig,
 } from "./project.ts";
-import {
-  StorageService,
-  type R2StorageOptions,
-} from "./storage.ts";
+import { StorageService, type R2StorageOptions } from "./storage.ts";
 import { SnapshotService } from "./snapshots.ts";
 import { createSystemModules } from "./system.ts";
-import {
-  captureConsole,
-  formatClientLogLine,
-  type CapturedLogLine,
-} from "./logging.ts";
+import { captureConsole, formatClientLogLine, type CapturedLogLine } from "./logging.ts";
 import {
   convexToJson,
   isValidator,
@@ -116,15 +110,10 @@ class Mutex {
 export interface RemoteStorageLike {
   get(storageId: string): Promise<Uint8Array | null>;
   getUrl(storageId: string): Promise<string | null>;
-  getMetadata(
-    storageId: string,
-  ): Promise<{ size: number; contentType?: string } | null>;
+  getMetadata(storageId: string): Promise<{ size: number; contentType?: string } | null>;
   generateUploadUrl(): Promise<string>;
   delete(storageId: string): Promise<void>;
-  store(
-    bytes: Uint8Array,
-    options?: { contentType?: string },
-  ): Promise<string>;
+  store(bytes: Uint8Array, options?: { contentType?: string }): Promise<string>;
 }
 
 export interface RemoteSchedulerLike {
@@ -348,10 +337,7 @@ function createEffects(): MutationEffects {
 /** 官方 `httpRouter()` 返回对象的最小结构。 */
 interface HttpRouterLike {
   isRouter: true;
-  lookup(
-    path: string,
-    method: string,
-  ): [unknown, string, string] | null;
+  lookup(path: string, method: string): [unknown, string, string] | null;
   getRoutes(): Array<[string, string, unknown]>;
 }
 
@@ -439,8 +425,7 @@ export class Runtime {
     this.asyncStore = (this.store as unknown as { isAsync?: boolean }).isAsync
       ? (this.store as unknown as D1AsyncStoreLike)
       : undefined;
-    const d1Backend =
-      options.backend === "d1" && options.d1 ? options.d1 : undefined;
+    const d1Backend = options.backend === "d1" && options.d1 ? options.d1 : undefined;
     // 执行日志持久化：SQLite 构造时同步恢复，D1 在 loadBackends() 异步恢复。
     this.executionLogStore = new ExecutionLogStore(
       options.sql,
@@ -498,7 +483,10 @@ export class Runtime {
   private collectHttpRouters(modules: Record<string, unknown>): void {
     const seen = new Set<unknown>();
     for (const moduleValue of Object.values(modules)) {
-      for (const candidate of [moduleValue, (moduleValue as { default?: unknown })?.default]) {
+      for (const candidate of [
+        moduleValue,
+        (moduleValue as { default?: unknown })?.default,
+      ]) {
         if (!candidate || typeof candidate !== "object" || seen.has(candidate)) continue;
         seen.add(candidate);
         const router = candidate as Partial<HttpRouterLike>;
@@ -519,7 +507,10 @@ export class Runtime {
     const specs: CronSpec[] = [];
     const seen = new Set<unknown>();
     for (const moduleValue of Object.values(modules)) {
-      for (const candidate of [moduleValue, (moduleValue as { default?: unknown })?.default]) {
+      for (const candidate of [
+        moduleValue,
+        (moduleValue as { default?: unknown })?.default,
+      ]) {
         if (!candidate || typeof candidate !== "object" || seen.has(candidate)) continue;
         seen.add(candidate);
         const crons = candidate as {
@@ -629,7 +620,10 @@ export class Runtime {
   }
 
   /** 处理下载 URL：组件文件通过 `?component=` 路由到对应 StorageService。 */
-  async handleStorageDownload(storageId: string, componentName?: string): Promise<Response> {
+  async handleStorageDownload(
+    storageId: string,
+    componentName?: string,
+  ): Promise<Response> {
     const target =
       componentName && componentName !== ""
         ? this.component(componentName)?.storage
@@ -829,11 +823,7 @@ export class Runtime {
       for (const query of queries) {
         try {
           const fn = this.registry.require(query.path, "query");
-          if (
-            query.publicOnly &&
-            !fn.isPublic &&
-            !(options.allowSystem && fn.isSystem)
-          ) {
+          if (query.publicOnly && !fn.isPublic && !(options.allowSystem && fn.isSystem)) {
             throw new Error(
               `Function "${query.path}" is internal and cannot be subscribed from the public API`,
             );
@@ -856,7 +846,13 @@ export class Runtime {
             results.push({ path: query.path, ok: true, result });
             continue;
           }
-          const result = await this.executeQueryHandler(fn, tx, args, fn.path, options.identity);
+          const result = await this.executeQueryHandler(
+            fn,
+            tx,
+            args,
+            fn.path,
+            options.identity,
+          );
           results.push({ path: query.path, ok: true, result });
         } catch (error) {
           results.push({ path: query.path, ok: false, error });
@@ -981,7 +977,9 @@ export class Runtime {
     try {
       const executed = await captureConsole(async () => {
         const ctx = this.createActionContext(path, decodedArgs, options.identity);
-        const result = normalizeResult(await fn.handler(ctx as never, decodedArgs as never));
+        const result = normalizeResult(
+          await fn.handler(ctx as never, decodedArgs as never),
+        );
         this.validateReturn(fn, result);
         return result;
       });
@@ -1111,8 +1109,7 @@ export class Runtime {
 
   async countHistoryAsync(): Promise<number> {
     const store = this.asyncStore as unknown as
-      | { countHistoryAsync?: () => Promise<number> }
-      | undefined;
+      { countHistoryAsync?: () => Promise<number> } | undefined;
     return store?.countHistoryAsync
       ? await store.countHistoryAsync()
       : this.store.countHistory();
@@ -1172,7 +1169,11 @@ export class Runtime {
         durationMs: Date.now() - started,
         version: outcome.version,
       });
-      return { tables: byName.size, documents: outcome.documents, version: outcome.version };
+      return {
+        tables: byName.size,
+        documents: outcome.documents,
+        version: outcome.version,
+      };
     } catch (error) {
       this.recordExecution({
         path: "snapshot:restore",
@@ -1201,9 +1202,7 @@ export class Runtime {
    * 组件日志带 `component` 字段；系统 UDF / dashboard 写操作本身不作为
    * 用户日志展示，避免 Logs 页被系统调用淹没。
    */
-  getAllExecutionLogs(
-    limit = 1000,
-  ): Array<ExecutionLog & { component?: string }> {
+  getAllExecutionLogs(limit = 1000): Array<ExecutionLog & { component?: string }> {
     const collect = (
       runtime: Runtime,
       component?: string,
@@ -1351,9 +1350,7 @@ export class Runtime {
     const byId = new Map<number, ExecutionLog>();
     for (const log of persisted) byId.set(log.id, log);
     for (const log of this.executionLogs) byId.set(log.id, log);
-    const merged = [...byId.values()]
-      .sort((a, b) => a.id - b.id)
-      .slice(-500);
+    const merged = [...byId.values()].sort((a, b) => a.id - b.id).slice(-500);
     this.executionLogs.splice(0, this.executionLogs.length, ...merged);
     const maxId = merged.reduce((max, log) => Math.max(max, log.id), 0);
     this.nextLogId = Math.max(this.nextLogId, maxId + 1);
@@ -1423,10 +1420,7 @@ export class Runtime {
         JSON.stringify(convexToJson(doc)).toLowerCase().includes(search),
       );
     }
-    docs.sort(
-      (a, b) =>
-        a._creationTime - b._creationTime || a._id.localeCompare(b._id),
-    );
+    docs.sort((a, b) => a._creationTime - b._creationTime || a._id.localeCompare(b._id));
     const total = docs.length;
     const limit = Math.max(1, Math.min(options.limit ?? 50, 200));
     const offset = Math.max(0, options.offset ?? 0);
@@ -1457,10 +1451,7 @@ export class Runtime {
   }
 
   /** Dashboard 删除文档。 */
-  async deleteDocument(
-    tableName: string,
-    id: string,
-  ): Promise<{ version: number }> {
+  async deleteDocument(tableName: string, id: string): Promise<{ version: number }> {
     return this.dashboardWrite(`dashboard:delete:${tableName}`, async (tx, commitTs) => {
       await tx.delete(tableName, id);
       return { result: { version: commitTs }, version: commitTs };
@@ -1498,7 +1489,9 @@ export class Runtime {
       const result = await this.runAction(path, args);
       return { kind: "action", result: result.result };
     }
-    throw new Error(`Function "${path}" is a ${fn.kind} and cannot be run from the dashboard`);
+    throw new Error(
+      `Function "${path}" is a ${fn.kind} and cannot be run from the dashboard`,
+    );
   }
 
   /** Dashboard 写操作的共同事务逻辑。 */
@@ -1632,8 +1625,7 @@ export class Runtime {
   /** captureConsole 在抛错时把日志挂到 error 上，这里取回来。 */
   private logLinesFromError(error: unknown): CapturedLogLine[] {
     return (
-      (error as { __vultroLogLines?: CapturedLogLine[] } | null)
-        ?.__vultroLogLines ?? []
+      (error as { __vultroLogLines?: CapturedLogLine[] } | null)?.__vultroLogLines ?? []
     );
   }
 
@@ -1642,9 +1634,7 @@ export class Runtime {
       ExecutionLog,
       "id" | "at" | "logLines" | "usageStats" | "caller" | "identityType"
     > &
-      Partial<
-        Pick<ExecutionLog, "logLines" | "usageStats" | "caller" | "identityType">
-      >,
+      Partial<Pick<ExecutionLog, "logLines" | "usageStats" | "caller" | "identityType">>,
   ): void {
     const log: ExecutionLog = {
       id: this.nextLogId++,
@@ -1706,7 +1696,9 @@ export class Runtime {
   // --------------------------------------------------------------------------
 
   /** 创建只读事务；D1 模式返回全异步事务。 */
-  private createReadTransaction(commitTs = this.store.commitTs): Transaction | D1AsyncTransaction {
+  private createReadTransaction(
+    commitTs = this.store.commitTs,
+  ): Transaction | D1AsyncTransaction {
     return this.asyncStore
       ? new D1AsyncTransaction(this.asyncStore, commitTs, true)
       : new Transaction(this.store, commitTs, true);
@@ -1763,17 +1755,19 @@ export class Runtime {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
       throw new Error(`Function "${fn.path}" expects an object of arguments`);
     }
-    validateValue(fn.argsValidator, value, `${fn.path} arguments`, this.validationContext);
+    validateValue(
+      fn.argsValidator,
+      value,
+      `${fn.path} arguments`,
+      this.validationContext,
+    );
     return value;
   }
 
   private validateReturn(fn: RegisteredFunction, result: unknown): void {
     if (!fn.returnsValidator) return;
     // `v.any()` 是最常见的返回类型；跳过它避免无意义的遍历。
-    if (
-      isValidator(fn.returnsValidator) &&
-      fn.returnsValidator.kind === "any"
-    ) {
+    if (isValidator(fn.returnsValidator) && fn.returnsValidator.kind === "any") {
       return;
     }
     validateValue(
@@ -1819,7 +1813,13 @@ export class Runtime {
       db: this.createDatabaseReader(tx),
       auth: this.createAuthContext(identity),
       runQuery: async (reference: unknown, args?: Record<string, unknown>) =>
-        this.runQueryInTransaction(tx, getFunctionName(reference), args ?? {}, callerPath, identity),
+        this.runQueryInTransaction(
+          tx,
+          getFunctionName(reference),
+          args ?? {},
+          callerPath,
+          identity,
+        ),
       // Convex 的 query ctx 没有 runMutation，这里显式报错，帮助用户尽早发现问题。
       runMutation: () => {
         throw new Error("Mutations cannot be called from a query");
@@ -1857,7 +1857,13 @@ export class Runtime {
       db: this.createDatabaseWriter(tx),
       auth: this.createAuthContext(identity),
       runQuery: async (reference: unknown, args?: Record<string, unknown>) =>
-        this.runQueryInTransaction(tx, getFunctionName(reference), args ?? {}, callerPath, identity),
+        this.runQueryInTransaction(
+          tx,
+          getFunctionName(reference),
+          args ?? {},
+          callerPath,
+          identity,
+        ),
       runMutation: async (reference: unknown, args?: Record<string, unknown>) =>
         this.runMutationInTransaction(
           tx,
@@ -1885,16 +1891,23 @@ export class Runtime {
   }
 
   /** action 上下文：没有事务，storage / scheduler 都直接生效。 */
-  private createActionContext(path: string, _args: Record<string, unknown>, identity?: unknown) {
+  private createActionContext(
+    path: string,
+    _args: Record<string, unknown>,
+    identity?: unknown,
+  ) {
     return {
       // Action 不能直接访问数据库，只能通过 runQuery / runMutation 间接访问。
       auth: this.createAuthContext(identity),
       runQuery: async (reference: unknown, args?: Record<string, unknown>) =>
-        (await this.runQuery(getFunctionName(reference), args ?? {}, { identity })).result,
+        (await this.runQuery(getFunctionName(reference), args ?? {}, { identity }))
+          .result,
       runMutation: async (reference: unknown, args?: Record<string, unknown>) =>
-        (await this.runMutation(getFunctionName(reference), args ?? {}, { identity })).result,
+        (await this.runMutation(getFunctionName(reference), args ?? {}, { identity }))
+          .result,
       runAction: async (reference: unknown, args?: Record<string, unknown>) =>
-        (await this.runAction(getFunctionName(reference), args ?? {}, { identity })).result,
+        (await this.runAction(getFunctionName(reference), args ?? {}, { identity }))
+          .result,
       meta: {
         getFunctionName: () => path,
       },
@@ -1909,13 +1922,7 @@ export class Runtime {
           limit?: number;
           filter?: (builder: FilterBuilder) => Expression | boolean;
         },
-      ) =>
-        this.vectorSearch(
-          this.createReadTransaction(),
-          tableName,
-          indexName,
-          options,
-        ),
+      ) => this.vectorSearch(this.createReadTransaction(), tableName, indexName, options),
     };
   }
 
@@ -1947,14 +1954,10 @@ export class Runtime {
       getUrl: async (storageId: string) =>
         remote ? remote.getUrl(storageId) : this.storage.getUrl(storageId),
       getMetadata: async (storageId: string) =>
-        remote
-          ? remote.getMetadata(storageId)
-          : this.storage.getMetadata(storageId),
+        remote ? remote.getMetadata(storageId) : this.storage.getMetadata(storageId),
       generateUploadUrl: writable
         ? async () =>
-            remote
-              ? remote.generateUploadUrl()
-              : this.storage.generateUploadUrl()
+            remote ? remote.generateUploadUrl() : this.storage.generateUploadUrl()
         : () => deny(),
       delete: writable
         ? async (storageId: string) => {
@@ -2004,7 +2007,9 @@ export class Runtime {
         args?: Record<string, unknown>,
       ) => {
         if (!Number.isFinite(delayMs) || delayMs < 0) {
-          throw new Error("scheduler.runAfter expects a non-negative delay in milliseconds");
+          throw new Error(
+            "scheduler.runAfter expects a non-negative delay in milliseconds",
+          );
         }
         const job = this.buildScheduledJob(reference, args, Date.now() + delayMs);
         if (remote) {
@@ -2013,7 +2018,11 @@ export class Runtime {
         effects.schedules.push(job);
         return job.id;
       },
-      runAt: async (timestamp: number, reference: unknown, args?: Record<string, unknown>) => {
+      runAt: async (
+        timestamp: number,
+        reference: unknown,
+        args?: Record<string, unknown>,
+      ) => {
         if (!Number.isFinite(timestamp)) {
           throw new Error("scheduler.runAt expects a Unix timestamp in milliseconds");
         }
@@ -2041,7 +2050,9 @@ export class Runtime {
         args?: Record<string, unknown>,
       ) => {
         if (!Number.isFinite(delayMs) || delayMs < 0) {
-          throw new Error("scheduler.runAfter expects a non-negative delay in milliseconds");
+          throw new Error(
+            "scheduler.runAfter expects a non-negative delay in milliseconds",
+          );
         }
         if (remote) {
           const job = this.buildScheduledJob(reference, args, Date.now() + delayMs);
@@ -2051,7 +2062,11 @@ export class Runtime {
         await this.flushBackends();
         return id;
       },
-      runAt: async (timestamp: number, reference: unknown, args?: Record<string, unknown>) => {
+      runAt: async (
+        timestamp: number,
+        reference: unknown,
+        args?: Record<string, unknown>,
+      ) => {
         if (!Number.isFinite(timestamp)) {
           throw new Error("scheduler.runAt expects a Unix timestamp in milliseconds");
         }
@@ -2108,7 +2123,9 @@ export class Runtime {
       throw new Error(`Scheduled function "${path}" is a ${fn.kind}, expected ${kind}`);
     }
     if (fn.kind !== "mutation" && fn.kind !== "action") {
-      throw new Error(`Cannot schedule a ${fn.kind}: only mutations and actions can be scheduled`);
+      throw new Error(
+        `Cannot schedule a ${fn.kind}: only mutations and actions can be scheduled`,
+      );
     }
     const decodedArgs = this.prepareArgs(fn, args ?? {});
     const job = this.scheduler.create(path, decodedArgs, runAt, fn.kind);
@@ -2303,9 +2320,7 @@ export class Runtime {
    *
    * 组件任务带 `component` 字段，Dashboard 和系统 UDF 用它展示/过滤。
    */
-  listAllScheduledJobs(
-    options: Parameters<SchedulerService["list"]>[0] = {},
-  ): {
+  listAllScheduledJobs(options: Parameters<SchedulerService["list"]>[0] = {}): {
     jobs: Array<ReturnType<SchedulerService["get"]> & { component?: string }>;
     total: number;
     limit: number;
@@ -2459,7 +2474,9 @@ export class Runtime {
     if (fn.kind === "action") {
       return (await this.runAction(job.path, job.args)).result;
     }
-    throw new Error(`Scheduled function "${job.path}" is a ${fn.kind}, not a mutation/action`);
+    throw new Error(
+      `Scheduled function "${job.path}" is a ${fn.kind}, not a mutation/action`,
+    );
   }
 
   /** 外部 Vectorize 中一个向量索引的稳定前缀。 */
@@ -2468,11 +2485,7 @@ export class Runtime {
   }
 
   /** Vectorize 向量 ID：表 / 索引 / 文档 ID，避免不同索引互相覆盖。 */
-  private vectorizeId(
-    table: TableInfo,
-    index: VectorIndexInfo,
-    docId: string,
-  ): string {
+  private vectorizeId(table: TableInfo, index: VectorIndexInfo, docId: string): string {
     return `${this.vectorizeKey(table, index)}:${docId}`;
   }
 
@@ -2699,7 +2712,10 @@ export class Runtime {
           );
           return results.sort(compareVectorResults).slice(0, limit);
         } catch (error) {
-          console.error("[vultro] Vectorize query failed; falling back to local index:", error);
+          console.error(
+            "[vultro] Vectorize query failed; falling back to local index:",
+            error,
+          );
         }
       }
     }
@@ -2861,7 +2877,9 @@ export class Runtime {
     const decoded = decodeDocumentId(id);
     const table = this.store.getTableByNumber(decoded.tableNumber);
     if (!table) {
-      throw new Error(`Document ID belongs to an unknown table (number ${decoded.tableNumber})`);
+      throw new Error(
+        `Document ID belongs to an unknown table (number ${decoded.tableNumber})`,
+      );
     }
     return table.name;
   }

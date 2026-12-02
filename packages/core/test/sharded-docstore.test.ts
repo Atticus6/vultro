@@ -2,10 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import type {
-  D1DatabaseLike,
-  D1PreparedStatementLike,
-} from "../src/d1.ts";
+import type { D1DatabaseLike, D1PreparedStatementLike } from "../src/d1.ts";
 import { D1AsyncQueryBuilder, D1AsyncTransaction } from "../src/d1-query.ts";
 import { ShardedAsyncDocumentStore } from "../src/d1-sharded.ts";
 import { readSchema } from "../src/schema.ts";

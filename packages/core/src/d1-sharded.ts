@@ -18,11 +18,7 @@
 
 import type { D1DatabaseLike } from "./d1.ts";
 import { D1CachedDocumentStore } from "./d1.ts";
-import type {
-  Doc,
-  HistoryEntry,
-  PendingWrite,
-} from "./database.ts";
+import type { Doc, HistoryEntry, PendingWrite } from "./database.ts";
 import type {
   IndexInfo,
   SchemaInfo,
@@ -48,12 +44,8 @@ function cloneSchema(schema: SchemaInfo): SchemaInfo {
     tables.set(name, {
       ...table,
       indexes: new Map(table.indexes),
-      searchIndexes: table.searchIndexes
-        ? new Map(table.searchIndexes)
-        : undefined,
-      vectorIndexes: table.vectorIndexes
-        ? new Map(table.vectorIndexes)
-        : undefined,
+      searchIndexes: table.searchIndexes ? new Map(table.searchIndexes) : undefined,
+      vectorIndexes: table.vectorIndexes ? new Map(table.vectorIndexes) : undefined,
     });
   }
   return { tables, order: [...schema.order] };
@@ -126,16 +118,11 @@ export class ShardedAsyncDocumentStore {
   }
 
   async scanAsync(table: TableInfo): Promise<Doc[]> {
-    const results = await Promise.all(
-      this.stores.map((store) => store.scanAsync(table)),
-    );
+    const results = await Promise.all(this.stores.map((store) => store.scanAsync(table)));
     return results.flat();
   }
 
-  async commitAsync(
-    writes: Iterable<PendingWrite>,
-    timestamp: number,
-  ): Promise<void> {
+  async commitAsync(writes: Iterable<PendingWrite>, timestamp: number): Promise<void> {
     const groups = new Map<number, PendingWrite[]>();
     for (const write of writes) {
       const shard = this.shardForId(write.id);
@@ -157,9 +144,7 @@ export class ShardedAsyncDocumentStore {
     filters: Array<{ field: string; valueJson: string }>,
   ): Promise<Set<string> | null> {
     const results = await Promise.all(
-      this.stores.map((store) =>
-        store.searchDocIds(table, index, tokens, filters),
-      ),
+      this.stores.map((store) => store.searchDocIds(table, index, tokens, filters)),
     );
     // 任一 shard 尚未建立索引就回退到扫描，避免返回不完整结果。
     if (results.some((result) => result === null)) return null;
@@ -173,9 +158,7 @@ export class ShardedAsyncDocumentStore {
   async vectorEntries(
     table: TableInfo,
     index: VectorIndexInfo,
-  ): Promise<
-    Array<{ docId: string; vector: number[]; bytes: number }> | null
-  > {
+  ): Promise<Array<{ docId: string; vector: number[]; bytes: number }> | null> {
     const results = await Promise.all(
       this.stores.map((store) => store.vectorEntries(table, index)),
     );

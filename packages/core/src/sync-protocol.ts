@@ -200,7 +200,10 @@ export function initialVersion(): SyncVersion {
 }
 
 /** 基于当前版本创建“只推进 ts”的新版本。 */
-export function versionWithTimestamp(version: SyncVersion, timestamp: number): SyncVersion {
+export function versionWithTimestamp(
+  version: SyncVersion,
+  timestamp: number,
+): SyncVersion {
   return {
     querySet: version.querySet,
     ts: encodeU64(Math.max(timestamp, decodeU64(version.ts))),

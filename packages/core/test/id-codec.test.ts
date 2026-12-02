@@ -13,7 +13,9 @@ import {
 
 describe("Convex 兼容文档 ID", () => {
   test("VInt 对边界值可往返", () => {
-    const values = [0, 1, 127, 128, 16383, 16384, 2_000_000, 268_435_455, 2_000_000_000, 0xffffffff];
+    const values = [
+      0, 1, 127, 128, 16383, 16384, 2_000_000, 268_435_455, 2_000_000_000, 0xffffffff,
+    ];
     for (const value of values) {
       const encoded = vintEncode(value);
       const decoded = vintDecode(encoded, 0);

@@ -42,7 +42,11 @@ const server = Bun.serve({
         data: {
           viewer: {
             accounts: [
-              { d1AnalyticsAdaptiveGroups: [{ sum: { rowsRead: 4096, rowsWritten: 1024 } }] },
+              {
+                d1AnalyticsAdaptiveGroups: [
+                  { sum: { rowsRead: 4096, rowsWritten: 1024 } },
+                ],
+              },
             ],
           },
         },
@@ -69,9 +73,7 @@ const server = Bun.serve({
           viewer: {
             accounts: [
               {
-                aiGatewayRequestsAdaptiveGroups: [
-                  { count: 42, sum: { cost: 3.75 } },
-                ],
+                aiGatewayRequestsAdaptiveGroups: [{ count: 42, sum: { cost: 3.75 } }],
               },
             ],
           },

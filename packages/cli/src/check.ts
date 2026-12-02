@@ -1,10 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { CliOptions } from "./args.ts";
-import {
-  documentFieldPaths,
-  renderGeneratedFiles,
-} from "./codegen-content.ts";
+import { documentFieldPaths, renderGeneratedFiles } from "./codegen-content.ts";
 import { writeGeneratedFiles } from "./codegen.ts";
 import {
   findModulePathConflicts,
@@ -56,9 +53,7 @@ export function detectCodegenMode(convexDir: string): {
   staticDataModel: boolean;
 } {
   const api = readIfExists(join(convexDir, "_generated", "api.d.ts"));
-  const dataModel = readIfExists(
-    join(convexDir, "_generated", "dataModel.d.ts"),
-  );
+  const dataModel = readIfExists(join(convexDir, "_generated", "dataModel.d.ts"));
 
   return {
     staticApi: api.includes("vultro-codegen: static-api"),
@@ -67,9 +62,7 @@ export function detectCodegenMode(convexDir: string): {
 }
 
 /** 执行 check，返回结构化报告。 */
-export async function collectCheckReport(
-  options: CliOptions,
-): Promise<CheckReport> {
+export async function collectCheckReport(options: CliOptions): Promise<CheckReport> {
   const checks: CheckItem[] = [];
 
   let project: ConvexProject | undefined;
@@ -114,11 +107,7 @@ export async function collectCheckReport(
     checks.push({
       id: "modules",
       status:
-        conflicts.length > 0
-          ? "fail"
-          : project.modules.length === 0
-            ? "warn"
-            : "ok",
+        conflicts.length > 0 ? "fail" : project.modules.length === 0 ? "warn" : "ok",
       detail:
         conflicts.length > 0
           ? `${conflicts.length} 个模块路径冲突`
@@ -278,10 +267,7 @@ function validateSchema(project: ConvexProject): CheckItem {
 }
 
 /** 比较磁盘上的生成文件与当前 schema / 模块是否一致。 */
-function validateCodegen(
-  project: ConvexProject,
-  options: CliOptions,
-): CheckItem {
+function validateCodegen(project: ConvexProject, options: CliOptions): CheckItem {
   if (!project.schemaPath) {
     return {
       id: "codegen",
@@ -357,9 +343,7 @@ function collectAdvisories(project: ConvexProject): CheckItem {
 
     // 项目硬性约束：运行时、测试包和示例应用都不能 import @concavejs/*。
     // 只匹配真正的 import / require，避免注释或普通字符串造成误报。
-    if (
-      /(?:from\s*|import\s*\(\s*|require\s*\(\s*)["']@concavejs\//.test(source)
-    ) {
+    if (/(?:from\s*|import\s*\(\s*|require\s*\(\s*)["']@concavejs\//.test(source)) {
       errors.push(`${displayPath} 导入了 @concavejs/*（本项目禁止该依赖）`);
     }
 
@@ -396,16 +380,16 @@ function collectAdvisories(project: ConvexProject): CheckItem {
         ...packageJson.devDependencies,
       };
       if (!dependencies.convex) {
-        warnings.push("package.json 没有声明 convex 依赖；用户函数通常需要 convex/values");
+        warnings.push(
+          "package.json 没有声明 convex 依赖；用户函数通常需要 convex/values",
+        );
       }
 
       const concaveDependencies = Object.keys(dependencies).filter((name) =>
         name.startsWith("@concavejs/"),
       );
       if (concaveDependencies.length > 0) {
-        errors.push(
-          `package.json 声明了禁止的依赖：${concaveDependencies.join(", ")}`,
-        );
+        errors.push(`package.json 声明了禁止的依赖：${concaveDependencies.join(", ")}`);
       }
     } catch {
       warnings.push("package.json 不是合法的 JSON");

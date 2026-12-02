@@ -54,14 +54,7 @@ export interface DefineConcaveOptions extends RuntimeOptions {
 
 export interface ConcaveRequiredBinding {
   binding: string;
-  type:
-    | "durable_object"
-    | "d1"
-    | "r2"
-    | "vectorize"
-    | "service"
-    | "hyperdrive"
-    | "kv";
+  type: "durable_object" | "d1" | "r2" | "vectorize" | "service" | "hyperdrive" | "kv";
   wranglerSection: string;
   className?: string;
 }
@@ -204,9 +197,7 @@ function requiredBindings(options: DefineConcaveOptions): ConcaveRequiredBinding
   return bindings;
 }
 
-function wranglerFragment(
-  bindings: ConcaveRequiredBinding[],
-): ConcaveWranglerFragment {
+function wranglerFragment(bindings: ConcaveRequiredBinding[]): ConcaveWranglerFragment {
   const fragment: ConcaveWranglerFragment = {
     compatibility_flags: ["nodejs_compat"],
     durable_objects: { bindings: [] },
@@ -216,9 +207,7 @@ function wranglerFragment(
         new_sqlite_classes: [
           "VultroDO",
           "VultroSyncDO",
-          ...(bindings.some(
-            (binding) => binding.className === "VultroSyncCoordinatorDO",
-          )
+          ...(bindings.some((binding) => binding.className === "VultroSyncCoordinatorDO")
             ? ["VultroSyncCoordinatorDO"]
             : []),
         ],
@@ -295,8 +284,8 @@ function bindingNames(config: unknown, path: string): Set<string> {
     value
       .map((entry) =>
         entry && typeof entry === "object"
-          ? (entry as { binding?: unknown; name?: unknown }).binding ??
-            (entry as { name?: unknown }).name
+          ? ((entry as { binding?: unknown; name?: unknown }).binding ??
+            (entry as { name?: unknown }).name)
           : undefined,
       )
       .filter((name): name is string => typeof name === "string"),
@@ -356,9 +345,7 @@ export function defineConcave(options: DefineConcaveOptions): ConcaveComposition
         reads: "primary",
       },
       sync: {
-        topology:
-          options.sync?.topology ??
-          (syncShards > 1 ? "global-manual" : "single"),
+        topology: options.sync?.topology ?? (syncShards > 1 ? "global-manual" : "single"),
         shards: syncShards,
       },
     },
@@ -367,8 +354,7 @@ export function defineConcave(options: DefineConcaveOptions): ConcaveComposition
     checkWrangler: (config) => {
       const messages: string[] = [];
       for (const binding of bindings) {
-        const section =
-          binding.wranglerSection;
+        const section = binding.wranglerSection;
         const names = bindingNames(config, section);
         if (!names.has(binding.binding)) {
           messages.push(

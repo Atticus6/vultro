@@ -55,7 +55,7 @@ describe("函数 console 日志与 usage", () => {
     try {
       const added = await runtime.runPublicMutation("notes:add", { text: "hello" });
       expect(added.logLines).toEqual([
-        "[LOG] adding hello {\"attempt\":1}",
+        '[LOG] adding hello {"attempt":1}',
         expect.stringMatching(/^\[WARN\] inserted /),
       ]);
 
@@ -74,7 +74,7 @@ describe("函数 console 日志与 usage", () => {
             logLines: expect.arrayContaining([
               expect.objectContaining({
                 level: "LOG",
-                messages: ["adding", "hello", "{\"attempt\":1}"],
+                messages: ["adding", "hello", '{"attempt":1}'],
               }),
               expect.objectContaining({ level: "WARN" }),
             ]),
@@ -118,10 +118,14 @@ describe("函数 console 日志与 usage", () => {
     const { runtime, db } = setup();
     try {
       await expect(runtime.runPublicQuery("notes:fail", {})).rejects.toThrow("boom");
-      const failed = runtime.getAllExecutionLogs(5).find((entry) => entry.path === "notes:fail");
+      const failed = runtime
+        .getAllExecutionLogs(5)
+        .find((entry) => entry.path === "notes:fail");
       expect(failed).toMatchObject({
         status: "error",
-        logLines: [expect.objectContaining({ level: "ERROR", messages: ["before failure"] })],
+        logLines: [
+          expect.objectContaining({ level: "ERROR", messages: ["before failure"] }),
+        ],
       });
 
       await runtime.runPublicMutation("notes:add", { text: "streamed" });
@@ -142,7 +146,10 @@ describe("函数 console 日志与 usage", () => {
       const entry = body.entries.find((item) => item.identifier === "notes:add");
       expect(entry).toMatchObject({
         logLines: expect.arrayContaining([
-          expect.objectContaining({ level: "LOG", messages: ["adding", "streamed", "{\"attempt\":1}"] }),
+          expect.objectContaining({
+            level: "LOG",
+            messages: ["adding", "streamed", '{"attempt":1}'],
+          }),
         ]),
         usageStats: { databaseWriteDocuments: 1 },
       });

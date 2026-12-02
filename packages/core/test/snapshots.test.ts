@@ -38,9 +38,12 @@ describe("Deployment snapshot / restore", () => {
   test("保留原始 ID / _creationTime，恢复后完全回到快照状态", async () => {
     const { runtime, db } = setup();
     try {
-      const id = (await runtime.runMutation("notes:add", { text: "one" })).result as string;
+      const id = (await runtime.runMutation("notes:add", { text: "one" }))
+        .result as string;
       const before = await runtime.runPublicQuery("notes:list", {});
-      const original = (before.result as Array<{ _id: string; _creationTime: number }>)[0]!;
+      const original = (
+        before.result as Array<{ _id: string; _creationTime: number }>
+      )[0]!;
 
       const snapshot = await runtime.snapshots.create("baseline");
       expect(snapshot.documentCount).toBe(1);

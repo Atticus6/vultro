@@ -37,14 +37,10 @@ export const list = query({
 export const search = query({
   args: { term: v.string(), author: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const builder = ctx.db
-      .query("messages")
-      .withSearchIndex("search_body", (q) => {
-        const searched = q.search("body", args.term);
-        return args.author !== undefined
-          ? searched.eq("author", args.author)
-          : searched;
-      });
+    const builder = ctx.db.query("messages").withSearchIndex("search_body", (q) => {
+      const searched = q.search("body", args.term);
+      return args.author !== undefined ? searched.eq("author", args.author) : searched;
+    });
     return builder.take(50);
   },
 });

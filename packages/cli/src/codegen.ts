@@ -1,10 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { CliOptions } from "./args.ts";
-import {
-  renderGeneratedFiles,
-  type GeneratedFile,
-} from "./codegen-content.ts";
+import { renderGeneratedFiles, type GeneratedFile } from "./codegen-content.ts";
 import {
   findModulePathConflicts,
   findProjectDir,
@@ -42,9 +39,7 @@ export async function generate(options: CliOptions): Promise<CodegenResult> {
   // 记录 bootstrap 前 server.js 是否存在：如果不存在，它其实是本次
   // 新建的文件，输出时应该标成 created 而不是 unchanged。
   const rootDir = findProjectDir(options.dir);
-  const serverExisted = existsSync(
-    join(rootDir, "convex", "_generated", "server.js"),
-  );
+  const serverExisted = existsSync(join(rootDir, "convex", "_generated", "server.js"));
 
   const project = await loadProject({
     dir: rootDir,
@@ -241,6 +236,8 @@ export function printTypecheck(
     console.log(`  ${line}`);
   }
   if (result.diagnostics.length > 12) {
-    console.log(`  ... 还有 ${result.diagnostics.length - 12} 行，请直接运行 bun check`);
+    console.log(
+      `  ... 还有 ${result.diagnostics.length - 12} 行，请直接运行 bun check`,
+    );
   }
 }

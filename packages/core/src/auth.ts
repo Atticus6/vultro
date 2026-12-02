@@ -139,15 +139,16 @@ export function createJwksVerifier(options: JwksVerifierOptions): TokenVerifier 
       const parts = token.split(".");
       if (parts.length !== 3) return null;
       const [headerPart, payloadPart, signaturePart] = parts as [string, string, string];
-      const header = JSON.parse(new TextDecoder().decode(base64UrlToBytes(headerPart))) as {
+      const header = JSON.parse(
+        new TextDecoder().decode(base64UrlToBytes(headerPart)),
+      ) as {
         alg?: string;
         kid?: string;
         typ?: string;
       };
-      const payload = JSON.parse(new TextDecoder().decode(base64UrlToBytes(payloadPart))) as Record<
-        string,
-        unknown
-      >;
+      const payload = JSON.parse(
+        new TextDecoder().decode(base64UrlToBytes(payloadPart)),
+      ) as Record<string, unknown>;
       if (!header.alg) return null;
 
       const keys = await loadKeys();
@@ -180,7 +181,9 @@ export function createJwksVerifier(options: JwksVerifierOptions): TokenVerifier 
           ? options.audience
           : [options.audience];
         const actual = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-        if (!actual.some((value) => typeof value === "string" && expected.includes(value))) {
+        if (
+          !actual.some((value) => typeof value === "string" && expected.includes(value))
+        ) {
           return null;
         }
       }

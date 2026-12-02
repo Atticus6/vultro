@@ -279,9 +279,7 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
   // Convex 自托管 dashboard 在登录时先探测这个接口。
   // 返回空的 allowedOps 表示「可以连接，但没有细粒度操作白名单」；
   // 真正的写权限仍然由 dashboard 自己的 admin token / read-only 控制。
-  app.all("/api/check_admin_key", (c) =>
-    c.json({ allowedOps: [], isReadOnly: false }),
-  );
+  app.all("/api/check_admin_key", (c) => c.json({ allowedOps: [], isReadOnly: false }));
 
   // SyncDO 内部路由：不经过公开/内部函数检查，因为 SyncDO 代表已经
   // 建立连接的客户端；外部 HTTP 无法访问 /internal/*（Worker 不转发）。
@@ -328,7 +326,7 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
     };
     const doc = store.getAsync
       ? await store.getAsync(table, String(body.id))
-      : store.get?.(table, String(body.id)) ?? null;
+      : (store.get?.(table, String(body.id)) ?? null);
     return c.json({ doc });
   });
   app.all("/internal/store/scan", async (c) => {
@@ -340,7 +338,7 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
     };
     const docs = store.scanAsync
       ? await store.scanAsync(table)
-      : store.scan?.(table) ?? [];
+      : (store.scan?.(table) ?? []);
     return c.json({ docs });
   });
   app.all("/internal/store/commit", async (c) => {
@@ -674,9 +672,7 @@ function handleAppMetricsLogs(c: Context, runtime: Runtime): Response {
       executionTimestamp: Math.floor(entry.at / 1000),
     }));
   const latest =
-    entries.length > 0
-      ? Math.max(...entries.map((entry) => entry.timestamp * 1000))
-      : 0;
+    entries.length > 0 ? Math.max(...entries.map((entry) => entry.timestamp * 1000)) : 0;
   return c.json({ entries, newCursor: Math.max(Date.now(), latest) });
 }
 
@@ -749,10 +745,7 @@ function isLocalHost(hostname: string): boolean {
  * Cloud 的计费 / 集成后端，这里返回稳定的空数据或成功响应，让页面可以
  * 正常打开而不是 toast 报错。
  */
-async function handleSettingsApi(
-  c: Context,
-  runtime: Runtime,
-): Promise<Response> {
+async function handleSettingsApi(c: Context, runtime: Runtime): Promise<Response> {
   const path = c.req.path.replace(/^\/api\/v1(?=\/|$)/, "");
   if (path === "/list_usage_limits") {
     return c.json({ usageLimits: runtime.usageLimits.list() });
@@ -868,9 +861,9 @@ async function handleQuery(
   try {
     const { result, logLines } = componentPath
       ? await runtime.runComponentQuery(componentPath, path, args, {
-        identity,
-        allowSystem,
-      })
+          identity,
+          allowSystem,
+        })
       : await runtime.runPublicQuery(path, args, { identity, allowSystem });
     return c.json({ status: "success", value: convexToJson(result), logLines });
   } catch (error) {
@@ -903,15 +896,15 @@ async function handleMutation(
     const { result, version, logLines } = options.public
       ? componentPath
         ? await runtime.runComponentMutation(componentPath, path, args, {
-          notify,
-          identity,
-          allowSystem,
-        })
+            notify,
+            identity,
+            allowSystem,
+          })
         : await runtime.runPublicMutation(path, args, {
-          notify,
-          identity,
-          allowSystem,
-        })
+            notify,
+            identity,
+            allowSystem,
+          })
       : await runtime.runMutation(path, args, { notify, identity });
     return c.json({
       status: "success",
@@ -947,9 +940,9 @@ async function handleAction(
     const { result, logLines } = options.public
       ? componentPath
         ? await runtime.runComponentAction(componentPath, path, args, {
-          identity,
-          allowSystem,
-        })
+            identity,
+            allowSystem,
+          })
         : await runtime.runPublicAction(path, args, { identity, allowSystem })
       : await runtime.runAction(path, args, { identity });
     return c.json({ status: "success", value: convexToJson(result), logLines });
@@ -1063,15 +1056,19 @@ async function handleQueryBatch(c: Context, runtime: Runtime): Promise<Response>
     const target = runtime.component(query.componentPath!);
     const result = target
       ? (
-        await target.runQueryBatch(
-          [{ path: query.path, args: query.args, publicOnly: true }],
-          { identity: body.identity, allowSystem: Boolean(body.allowSystem) },
-        )
-      )[0]
+          await target.runQueryBatch(
+            [{ path: query.path, args: query.args, publicOnly: true }],
+            { identity: body.identity, allowSystem: Boolean(body.allowSystem) },
+          )
+        )[0]
       : undefined;
     resultByIndex.set(
       query.index,
-      result ?? { path: query.path, ok: false, error: new Error("Component not mounted") },
+      result ?? {
+        path: query.path,
+        ok: false,
+        error: new Error("Component not mounted"),
+      },
     );
   }
 

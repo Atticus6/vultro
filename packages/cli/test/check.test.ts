@@ -16,9 +16,7 @@ afterEach(() => {
 });
 
 async function generateStandard(rootDir: string): Promise<void> {
-  await generate(
-    testOptions(rootDir, { command: "codegen", typecheck: "disable" }),
-  );
+  await generate(testOptions(rootDir, { command: "codegen", typecheck: "disable" }));
 }
 
 describe("vultro check", () => {
@@ -207,9 +205,7 @@ export const count = query({ args: {}, handler: async () => 0 });
     rmSync(apiPath);
 
     const stale = await collectCheckReport(testOptions(rootDir));
-    expect(stale.checks.find((check) => check.id === "codegen")?.status).toBe(
-      "fail",
-    );
+    expect(stale.checks.find((check) => check.id === "codegen")?.status).toBe("fail");
 
     const fixed = await collectCheckReport(testOptions(rootDir, { fix: true }));
     expect(fixed.ok).toBe(true);
@@ -280,9 +276,7 @@ export default defineSchema({
     const schemaCheck = report.checks.find((check) => check.id === "schema");
     expect(report.ok).toBe(false);
     expect(schemaCheck?.status).toBe("fail");
-    expect(schemaCheck?.diagnostics?.join("\n")).toContain(
-      '过滤字段 "missing" 不存在',
-    );
+    expect(schemaCheck?.diagnostics?.join("\n")).toContain('过滤字段 "missing" 不存在');
   });
 });
 

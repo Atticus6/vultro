@@ -173,14 +173,10 @@ describe("D1 执行日志持久化", () => {
     await restarted.loadBackends();
     const logs = restarted.getAllExecutionLogs();
     expect(logs).toHaveLength(2);
-    expect(logs.map((entry) => entry.path)).toEqual([
-      "notes:list",
-      "notes:add",
-    ]);
+    expect(logs.map((entry) => entry.path)).toEqual(["notes:list", "notes:add"]);
     expect(restarted.usageStats().totals.invocations).toBe(2);
     expect(
-      logs.find((entry) => entry.path === "notes:add")?.usageStats
-        .databaseWriteDocuments,
+      logs.find((entry) => entry.path === "notes:add")?.usageStats.databaseWriteDocuments,
     ).toBe(1);
     db.close();
   });
@@ -201,9 +197,9 @@ describe("R2 文件内容后端", () => {
       );
       const key = `play/objects/${storageId}`;
       expect(fake.objects.has(key)).toBe(true);
-      expect(
-        new TextDecoder().decode((await runtime.storage.get(storageId))!),
-      ).toBe("r2 content");
+      expect(new TextDecoder().decode((await runtime.storage.get(storageId))!)).toBe(
+        "r2 content",
+      );
       expect(runtime.storage.getMetadata(storageId)).toMatchObject({
         size: 10,
         contentType: "text/plain",
@@ -211,9 +207,9 @@ describe("R2 文件内容后端", () => {
 
       // R2 对象丢失时，SQLite 的 base64 副本仍能保证下载可用。
       fake.objects.delete(key);
-      expect(
-        new TextDecoder().decode((await runtime.storage.get(storageId))!),
-      ).toBe("r2 content");
+      expect(new TextDecoder().decode((await runtime.storage.get(storageId))!)).toBe(
+        "r2 content",
+      );
 
       await runtime.storage.delete(storageId);
       expect(fake.objects.has(key)).toBe(false);
@@ -240,9 +236,9 @@ describe("R2 文件内容后端", () => {
 
       await runtime.snapshots.restore(snapshot);
       expect(fake.objects.has(`snapshot/objects/${storageId}`)).toBe(true);
-      expect(
-        new TextDecoder().decode((await runtime.storage.get(storageId))!),
-      ).toBe("snapshot to r2");
+      expect(new TextDecoder().decode((await runtime.storage.get(storageId))!)).toBe(
+        "snapshot to r2",
+      );
     } finally {
       db.close();
     }
@@ -365,7 +361,9 @@ describe("D1 直连 DocumentStore", () => {
       expect(Number(row?.total ?? 0)).toBe(1);
 
       // 清空同步 mirror，证明用户 query 走的是 async D1 扫描而不是缓存。
-      for (const map of ((first as any).runtime.store.docMap as Map<number, Map<string, unknown>>).values()) {
+      for (const map of (
+        (first as any).runtime.store.docMap as Map<number, Map<string, unknown>>
+      ).values()) {
         map.clear();
       }
       const afterClear = await first.fetch(
@@ -375,13 +373,15 @@ describe("D1 直连 DocumentStore", () => {
           body: JSON.stringify({ path: "notes:list", args: [{}] }),
         }),
       );
-      expect(((await afterClear.json()) as { value: Array<{ text: string }> }).value).toEqual([
-        expect.objectContaining({ text: "d1 direct" }),
-      ]);
+      expect(
+        ((await afterClear.json()) as { value: Array<{ text: string }> }).value,
+      ).toEqual([expect.objectContaining({ text: "d1 direct" })]);
 
       // 文档必须直接读 D1，而不是内存 mirror。
       const firstRuntime = (first as any).runtime;
-      const d1Notes = (await firstRuntime.scanTableAsync("notes")) as Array<{ text: string }>;
+      const d1Notes = (await firstRuntime.scanTableAsync("notes")) as Array<{
+        text: string;
+      }>;
       expect(d1Notes).toEqual(
         expect.arrayContaining([expect.objectContaining({ text: "d1 direct" })]),
       );
@@ -390,10 +390,9 @@ describe("D1 直连 DocumentStore", () => {
 
       // scheduler / storage / snapshot 也使用同一个 D1 数据库。
       await firstRuntime.storage.load();
-      await firstRuntime.storage.store(
-        new TextEncoder().encode("d1 storage file"),
-        { contentType: "text/plain" },
-      );
+      await firstRuntime.storage.store(new TextEncoder().encode("d1 storage file"), {
+        contentType: "text/plain",
+      });
       firstRuntime.scheduler.insert(
         firstRuntime.scheduler.create(
           "notes:add",

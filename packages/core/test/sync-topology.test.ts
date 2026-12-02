@@ -107,7 +107,9 @@ describe("SyncDO 分片工具", () => {
       "enam" | "weur" | "apac" | "eeur"
     >;
     expect(syncShardRegion(regions, 2)).toBe("apac");
-    expect(selectSyncShard(new Request("http://x/api/1/sync?region=apac"), 4, regions)).toBe(2);
+    expect(
+      selectSyncShard(new Request("http://x/api/1/sync?region=apac"), 4, regions),
+    ).toBe(2);
     expect(
       selectSyncShard(
         new Request("http://x/api/1/sync", {

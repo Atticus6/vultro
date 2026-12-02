@@ -52,12 +52,8 @@ function rowToLog(row: ExecutionLogRow): ExecutionLog {
     ...(row.error !== null ? { error: row.error } : {}),
     logLines: JSON.parse(row.log_lines) as ExecutionLog["logLines"],
     usageStats: JSON.parse(row.usage_stats) as ExecutionLog["usageStats"],
-    ...(row.args !== null
-      ? { args: JSON.parse(row.args) as string[] }
-      : {}),
-    ...(row.return_bytes !== null
-      ? { returnBytes: Number(row.return_bytes) }
-      : {}),
+    ...(row.args !== null ? { args: JSON.parse(row.args) as string[] } : {}),
+    ...(row.return_bytes !== null ? { returnBytes: Number(row.return_bytes) } : {}),
     caller: row.caller,
     identityType: row.identity_type,
   };
@@ -182,8 +178,7 @@ export class ExecutionLogStore {
     }
     this.pending = this.pending.then(async () => {
       try {
-        await this.d1!
-          .prepare(this.insertSql())
+        await this.d1!.prepare(this.insertSql())
           .bind(...this.insertParams(log))
           .run();
         this.inserts += 1;
@@ -208,14 +203,13 @@ export class ExecutionLogStore {
   }
 
   private async trimD1(): Promise<void> {
-    await this.d1!
-      .prepare(
-        `DELETE FROM ${TABLE}
+    await this.d1!.prepare(
+      `DELETE FROM ${TABLE}
          WHERE namespace = ? AND id NOT IN (
            SELECT id FROM ${TABLE} WHERE namespace = ?
            ORDER BY id DESC LIMIT ${MAX_ROWS}
          )`,
-      )
+    )
       .bind(this.namespace, this.namespace)
       .run();
   }
@@ -228,8 +222,7 @@ export class ExecutionLogStore {
     }
     this.pending = this.pending.then(async () => {
       try {
-        await this.d1!
-          .prepare(`DELETE FROM ${TABLE} WHERE namespace = ?`)
+        await this.d1!.prepare(`DELETE FROM ${TABLE} WHERE namespace = ?`)
           .bind(this.namespace)
           .run();
       } catch (error) {

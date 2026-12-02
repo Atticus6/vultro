@@ -5,8 +5,7 @@ import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 // 未设置时完全不声明 Vectorize 绑定，避免本地 / 测试环境找不到索引。
 declare const process: { env: Record<string, string | undefined> };
 const vectorizeIndexName = process.env.VULTRO_VECTORIZE_INDEX_NAME;
-const useVectorizeBinding =
-	process.env.VULTRO_VECTORIZE_USE_BINDING === "true";
+const useVectorizeBinding = process.env.VULTRO_VECTORIZE_USE_BINDING === "true";
 const d1ShardCount = Number(process.env.VULTRO_D1_SHARD_COUNT ?? 0);
 
 export default defineConfig({
@@ -83,22 +82,14 @@ export default defineConfig({
 			// shard 0..3 分别固定到这些 Durable Object locationHint。
 			VULTRO_SYNC_REGIONS: bindings.text("enam,weur,apac,eeur"),
 			// 可选 countryMap / regionMap：JSON 字符串，例如 {"DE":"weur"}。
-			VULTRO_SYNC_COUNTRY_MAP: bindings.text(
-				process.env.VULTRO_SYNC_COUNTRY_MAP ?? "",
-			),
-			VULTRO_SYNC_REGION_MAP: bindings.text(
-				process.env.VULTRO_SYNC_REGION_MAP ?? "",
-			),
+			VULTRO_SYNC_COUNTRY_MAP: bindings.text(process.env.VULTRO_SYNC_COUNTRY_MAP ?? ""),
+			VULTRO_SYNC_REGION_MAP: bindings.text(process.env.VULTRO_SYNC_REGION_MAP ?? ""),
 			VULTRO_SYNC_DEFAULT_REGION: bindings.text(
 				process.env.VULTRO_SYNC_DEFAULT_REGION ?? "",
 			),
-			VULTRO_SYNC_USE_COLO: bindings.text(
-				process.env.VULTRO_SYNC_USE_COLO ?? "",
-			),
+			VULTRO_SYNC_USE_COLO: bindings.text(process.env.VULTRO_SYNC_USE_COLO ?? ""),
 			// `d1` / `sharded` / `sqlite`；sharded 需要 VULTRO_D1_SHARD_COUNT > 0。
-			VULTRO_DOCSTORE: bindings.text(
-				process.env.VULTRO_DOCSTORE ?? "d1",
-			),
+			VULTRO_DOCSTORE: bindings.text(process.env.VULTRO_DOCSTORE ?? "d1"),
 			// 可选外部 Vectorize：生产用真实 binding；本地默认走 HTTP 适配器，
 			// 避免 cf dev 的 "needs to be run remotely" 限制。
 			VULTRO_VECTORIZE_INDEX_NAME: bindings.secret(),

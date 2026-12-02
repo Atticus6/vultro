@@ -42,9 +42,7 @@ describe("vultro codegen", () => {
     expect(apiDts).toContain("vultro-codegen: inference-api");
     expect(apiDts).toContain("ApiFromModules");
     expect(apiDts).toContain('"messages": Pick<typeof messages, "list" | "send">');
-    expect(apiDts).toContain(
-      '"admin/users": Pick<typeof admin_users, "count">',
-    );
+    expect(apiDts).toContain('"admin/users": Pick<typeof admin_users, "count">');
 
     const dataModel = readGenerated(rootDir, "dataModel.d.ts");
     expect(dataModel).toContain("DataModelFromSchemaDefinition");
@@ -76,9 +74,7 @@ describe("vultro codegen", () => {
     expect(apiDts).toContain("vultro-codegen: static-api");
     expect(apiDts).toContain("type ModuleApi<Module extends Record<string, object>>");
     expect(apiDts).toContain("admin: {");
-    expect(apiDts).toContain(
-      'users: ModuleApi<Pick<typeof admin_users, "count">>;',
-    );
+    expect(apiDts).toContain('users: ModuleApi<Pick<typeof admin_users, "count">>;');
     expect(apiDts).toContain(
       'messages: ModuleApi<Pick<typeof messages, "list" | "send">>;',
     );
@@ -101,12 +97,14 @@ describe("vultro codegen", () => {
     const dataModel = readGenerated(rootDir, "dataModel.d.ts");
     expect(dataModel).toContain("vultro-codegen: static-data-model");
     expect(dataModel).toContain("export type DataModel = {");
-    expect(dataModel).toContain("_id: GenericId<\"messages\">;");
+    expect(dataModel).toContain('_id: GenericId<"messages">;');
     expect(dataModel).toContain("body: string;");
     expect(dataModel).toContain("author?: string;");
     expect(dataModel).toContain('by_body: ["body"];');
     expect(dataModel).toContain('by_creation_time: ["_creationTime"];');
-    expect(dataModel).toContain('fieldPaths: "_id" | "_creationTime" | "author" | "body";');
+    expect(dataModel).toContain(
+      'fieldPaths: "_id" | "_creationTime" | "author" | "body";',
+    );
   });
 
   test("validatorToTs 覆盖基础类型、对象、数组、联合与可选字段", () => {
@@ -165,9 +163,7 @@ export const schema = defineSchema({
 `,
     );
 
-    await generate(
-      testOptions(rootDir, { command: "codegen", typecheck: "disable" }),
-    );
+    await generate(testOptions(rootDir, { command: "codegen", typecheck: "disable" }));
 
     expect(readGenerated(rootDir, "dataModel.d.ts")).toContain(
       'import type { schema } from "../schema.js";',
@@ -215,9 +211,7 @@ export const value = 1;
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
 
-    await generate(
-      testOptions(rootDir, { command: "codegen", typecheck: "disable" }),
-    );
+    await generate(testOptions(rootDir, { command: "codegen", typecheck: "disable" }));
 
     const apiPath = join(rootDir, "convex/_generated/api.d.ts");
     const original = readFileSync(apiPath, "utf8");
