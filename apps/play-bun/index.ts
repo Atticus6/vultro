@@ -24,6 +24,7 @@ import * as crons from "../play/convex/crons";
 import * as demo from "../play/convex/demo";
 import * as documents from "../play/convex/documents";
 import * as e2e from "../play/convex/e2e";
+import * as files from "../play/convex/files";
 import * as http from "../play/convex/http";
 import * as messages from "../play/convex/messages";
 import * as todos from "../play/convex/todos";
@@ -45,6 +46,7 @@ const runtime = await createBunRuntime({
   modules: {
     messages,
     e2e,
+    files,
     todos,
     demo,
     documents,

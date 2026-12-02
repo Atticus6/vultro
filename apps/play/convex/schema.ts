@@ -37,4 +37,19 @@ export default defineSchema({
     completed: v.boolean(),
     createdAt: v.number(),
   }).index("by_createdAt", ["createdAt"]),
+
+  // 文件管理示例。
+  //
+  // `ctx.storage` 只存字节和系统元数据（size / sha256 / contentType），
+  // 业务字段（标题、描述）必须放在普通表里，再用 `storageId` 引用。
+  // `size` / `contentType` 在这里冗余存一份：列表页不必为每个文件调用
+  // `ctx.storage.getMetadata()`，省掉 N 次存储查询。
+  files: defineTable({
+    storageId: v.string(),
+    title: v.string(),
+    description: v.optional(v.string()),
+    size: v.number(),
+    contentType: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index("by_createdAt", ["createdAt"]),
 });

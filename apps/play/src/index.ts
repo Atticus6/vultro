@@ -5,6 +5,7 @@ import * as crons from "../convex/crons";
 import * as demo from "../convex/demo";
 import * as documents from "../convex/documents";
 import * as e2e from "../convex/e2e";
+import * as files from "../convex/files";
 import * as http from "../convex/http";
 import * as messages from "../convex/messages";
 import * as todos from "../convex/todos";
@@ -37,6 +38,7 @@ const runtime = createRuntime({
   modules: {
     messages,
     e2e,
+    files,
     todos,
     demo,
     documents,
