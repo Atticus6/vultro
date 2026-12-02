@@ -5,6 +5,16 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Runtime } from "./runtime.ts";
 import type { Doc } from "./database.ts";
 import { shapesJson, validatorJson } from "./system.ts";
+import {
+  cacheHitPercentage,
+  functionCallCountTopK,
+  latencyPercentiles,
+  parseMetricsWindow,
+  selectMetricsLogs,
+  udfRate,
+  type MetricsFilter,
+  type UdfType,
+} from "./app-metrics.ts";
 import { currentUsageFromLogs, type UsageLimitConfig } from "./usage-limits.ts";
 import { convexToJson, jsonToConvex, serializeError } from "./values.ts";
 import { encodeU64 } from "./sync-protocol.ts";
@@ -172,15 +182,33 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
 
   // 官方 dashboard 的 app metrics / 日志流接口。
   //
-  // 已知指标单独注册，其余 `app_metrics/*` 走兜底返回空数组，
-  // 让 dashboard 的 top-k / heatmap / latency 图表显示「暂无数据」。
+  // 每个已知指标都必须返回 dashboard 期望的**具体形状**，不能一律给 `[]`：
+  // 前端解析 `latency_percentiles` 时是 `n.get([...n.keys()][0]).entries()`，
+  // 空 Map 会让 `s[0]` 变成 undefined 并抛
+  // `TypeError: Cannot read properties of undefined (reading 'entries')`。
+  // 具体协议见 `app-metrics.ts` 的文件头注释。
   app.all("/api/app_metrics/stream_function_logs", (c) =>
     handleAppMetricsLogs(c, runtime),
+  );
+  app.all("/api/app_metrics/udf_rate", (c) => handleAppMetricsUdfRate(c, runtime));
+  app.all("/api/app_metrics/cache_hit_percentage", (c) =>
+    handleAppMetricsCacheHit(c, runtime),
+  );
+  app.all("/api/app_metrics/latency_percentiles", (c) =>
+    handleAppMetricsLatency(c, runtime),
+  );
+  app.all("/api/app_metrics/function_call_count_top_k", (c) =>
+    handleAppMetricsTopK(c, runtime),
+  );
+  app.all("/api/app_metrics/subscription_invalidations_top_k", (c) =>
+    handleAppMetricsSubscriptionInvalidations(c),
   );
   app.all("/api/app_metrics/scheduled_job_lag", (c) =>
     c.json(emptyTimeseries(new URL(c.req.url))),
   );
   app.all("/api/app_metrics/function_concurrency", (c) => c.json({}));
+  // 兜底仍然返回 `[]`：dashboard 还有未枚举的指标，空数组是它唯一能安全
+  // 处理的形状（这些图表都做了长度判断）。已枚举的接口在上面单独注册。
   app.all("/api/app_metrics/*", (c) => c.json([]));
 
   // 文件存储：上传地址由 ctx.storage.generateUploadUrl() 生成，
@@ -485,6 +513,120 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
     }
     return await app.fetch(request);
   };
+}
+
+/**
+ * 从查询参数里解析 dashboard 的指标筛选条件。
+ *
+ * - `path` 是函数标识（`todos:list`），对应 `ExecutionLog.path`；
+ * - `componentPath` 只在组件函数上出现，缺省表示根组件；
+ * - `udfType` 是 `Query` / `Mutation` / `Action` / `HttpAction`。
+ */
+function readMetricsFilter(url: URL): MetricsFilter {
+  const path = url.searchParams.get("path") ?? undefined;
+  const componentPath = url.searchParams.get("componentPath") ?? undefined;
+  const rawType = url.searchParams.get("udfType");
+  const udfType: UdfType | undefined =
+    rawType === "Query" ||
+    rawType === "Mutation" ||
+    rawType === "Action" ||
+    rawType === "HttpAction"
+      ? rawType
+      : undefined;
+  return { path, componentPath, udfType };
+}
+
+/**
+ * `udf_rate`：调用次数（`metric=invocations`）或错误数（`metric=errors`）。
+ *
+ * dashboard 把返回值当成**每秒速率**，会再乘以桶时长；单位换算在
+ * `app-metrics.ts` 的 `udfRate` 里完成。
+ */
+function handleAppMetricsUdfRate(c: Context, runtime: Runtime): Response {
+  const url = new URL(c.req.url);
+  const window = parseMetricsWindow(url);
+  const logs = selectMetricsLogs(
+    runtime.getAllExecutionLogs(5000),
+    readMetricsFilter(url),
+  );
+  return c.json(udfRate(window, logs, url.searchParams.get("metric") ?? ""));
+}
+
+/** `cache_hit_percentage`：Vultro 不做查询缓存，命中率恒为 0。 */
+function handleAppMetricsCacheHit(c: Context, runtime: Runtime): Response {
+  const url = new URL(c.req.url);
+  const window = parseMetricsWindow(url);
+  const logs = selectMetricsLogs(
+    runtime.getAllExecutionLogs(5000),
+    readMetricsFilter(url),
+  );
+  return c.json(cacheHitPercentage(window, logs));
+}
+
+/**
+ * `latency_percentiles`：执行耗时分位数。
+ *
+ * 这个接口必须返回非空 Map，否则 dashboard 前端会直接抛
+ * `TypeError: Cannot read properties of undefined (reading 'entries')`。
+ * 没有请求的 percentile 时退回 dashboard 默认的 P50/P90/P95/P99。
+ */
+function handleAppMetricsLatency(c: Context, runtime: Runtime): Response {
+  const url = new URL(c.req.url);
+  const window = parseMetricsWindow(url);
+  const percentiles = readPercentiles(url.searchParams.get("percentiles"));
+  const logs = selectMetricsLogs(
+    runtime.getAllExecutionLogs(5000),
+    readMetricsFilter(url),
+  );
+  return c.json(latencyPercentiles(window, logs, percentiles));
+}
+
+/**
+ * `function_call_count_top_k`：调用次数最多的前 k 个函数。
+ *
+ * 另一个 `subscription_invalidations_top_k` 见下方独立 handler。
+ */
+function handleAppMetricsTopK(c: Context, runtime: Runtime): Response {
+  const url = new URL(c.req.url);
+  const window = parseMetricsWindow(url);
+  const k = Number(url.searchParams.get("k") ?? 5);
+  const logs = selectMetricsLogs(
+    runtime.getAllExecutionLogs(5000),
+    readMetricsFilter(url),
+  );
+  return c.json(functionCallCountTopK(window, logs, Number.isFinite(k) ? k : 5));
+}
+
+/**
+ * `subscription_invalidations_top_k`：被该 mutation 触发失效的**表**排行。
+ *
+ * 这个接口语义上是「表名 → 每桶失效次数」，但 Vultro 的执行日志只记录了
+ * 函数路径、没有记录本次事务改了哪些表（`ExecutionLog` 里没有 table 字段，
+ * 补上需要给日志表加列并做迁移）。
+ *
+ * 因此这里返回空数组，让 dashboard 显示「暂无数据」。**不能**退化成按函数
+ * 名排行：那个位置展示的是表名，填函数名会让用户以为存在这些表。
+ * 前端对这个接口有 `if (!keys.length) return null` 的保护，空数组是安全的
+ * （不同于 `latency_percentiles`，那里没有空 Map 保护，必须返回真实键）。
+ */
+function handleAppMetricsSubscriptionInvalidations(c: Context): Response {
+  return c.json([]);
+}
+
+/** 解析 `percentiles` JSON 数组；非法输入退回 dashboard 默认的四个分位。 */
+function readPercentiles(raw: string | null): number[] {
+  const fallback = [50, 90, 95, 99];
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return fallback;
+    const values = parsed
+      .map((value) => Number(value))
+      .filter((value) => Number.isFinite(value) && value > 0 && value <= 100);
+    return values.length > 0 ? values : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 /**

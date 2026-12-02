@@ -360,7 +360,7 @@ describe("官方 dashboard app_metrics", () => {
     }
   });
 
-  test("scheduled_job_lag / top-k 接口返回稳定空数据", async () => {
+  test("scheduled_job_lag / function_concurrency 返回稳定空数据", async () => {
     const { runtime, db } = setup();
     try {
       const api = createHttpApi(runtime, { adminToken: "secret" });
@@ -372,20 +372,162 @@ describe("官方 dashboard app_metrics", () => {
       const lagBody = (await lag.json()) as unknown[];
       expect(lagBody).toHaveLength(60);
 
-      const top = await api(
-        new Request(
-          "http://localhost/api/app_metrics/function_call_count_top_k?k=5",
-          { headers: { authorization: "Convex secret" } },
-        ),
-      );
-      expect(await top.json()).toEqual([]);
-
       const concurrency = await api(
         new Request("http://localhost/api/app_metrics/function_concurrency", {
           headers: { authorization: "Convex secret" },
         }),
       );
       expect(await concurrency.json()).toEqual({});
+    } finally {
+      db.close();
+    }
+  });
+
+  /**
+   * 回归：`latency_percentiles` 曾落到 `app_metrics/*` 兜底返回 `[]`，
+   * dashboard 前端把它转成空 Map 后执行 `n.get([...n.keys()][0]).entries()`，
+   * `s[0]` 是 undefined，直接抛
+   * `TypeError: Cannot read properties of undefined (reading 'entries')`。
+   *
+   * 这里锁死两条契约：
+   * 1. 即使窗口内没有任何调用，也必须返回请求的每个 percentile 键；
+   * 2. 序列长度等于 num_buckets，元素是 `[时间戳, 数值|null]`。
+   */
+  test("latency_percentiles 即使无数据也返回完整 percentile 键", async () => {
+    const { runtime, db } = setup();
+    try {
+      const api = createHttpApi(runtime, { adminToken: "secret" });
+      // 窗口右端取「现在 + 60s」：分桶是左闭右开，若 end 恰好等于当前秒，
+      // 刚刚写入的日志会落在窗口外，导致断言随机失败。
+      const window = {
+        start: { secs_since_epoch: Math.floor(Date.now() / 1000) - 3600 },
+        end: { secs_since_epoch: Math.floor(Date.now() / 1000) + 60 },
+        num_buckets: 60,
+      };
+      const call = (query: string) =>
+        api(
+          new Request(`http://localhost/api/app_metrics/latency_percentiles?${query}`, {
+            headers: { authorization: "Convex secret" },
+          }),
+        );
+
+      // 1) 空窗口：必须仍然返回 4 个键，且每个序列 60 个桶。
+      const empty = await call(
+        `path=notes:list&udfType=Query&percentiles=${encodeURIComponent(
+          JSON.stringify([50, 90, 95, 99]),
+        )}&window=${encodeURIComponent(JSON.stringify(window))}`,
+      );
+      expect(empty.status).toBe(200);
+      const emptyBody = (await empty.json()) as Array<
+        [number, Array<[Record<string, number>, number | null]>]
+      >;
+      expect(emptyBody.map(([p]) => p)).toEqual([50, 90, 95, 99]);
+      for (const [, series] of emptyBody) {
+        expect(series).toHaveLength(60);
+        // 空桶用 null 表示「无样本」，而不是伪造的 0ms。
+        expect(series.every(([, value]) => value === null)).toBe(true);
+        expect(series[0]![0]).toMatchObject({
+          secs_since_epoch: expect.any(Number),
+          nanos_since_epoch: expect.any(Number),
+        });
+      }
+
+      // 2) 有调用：最后一个桶应包含真实耗时（毫秒）。
+      await runtime.runPublicQuery("notes:list", {});
+      const filled = await call(
+        `path=notes:list&udfType=Query&percentiles=${encodeURIComponent(
+          JSON.stringify([50]),
+        )}&window=${encodeURIComponent(JSON.stringify(window))}`,
+      );
+      const filledBody = (await filled.json()) as Array<
+        [number, Array<[Record<string, number>, number | null]>]
+      >;
+      expect(filledBody).toHaveLength(1);
+      const values = filledBody[0]![1]
+        .map(([, value]) => value)
+        .filter((value): value is number => value !== null);
+      expect(values).toHaveLength(1);
+      // 接口单位是秒（前端乘 1000 后才是毫秒），所以真实耗时必然 < 1s。
+      expect(values[0]).toBeGreaterThanOrEqual(0);
+      expect(values[0]).toBeLessThan(60);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("udf_rate / cache_hit_percentage / top_k 返回可被前端 Map 化的结构", async () => {
+    const { runtime, db } = setup();
+    try {
+      await runtime.runPublicQuery("notes:list", {});
+      const api = createHttpApi(runtime, { adminToken: "secret" });
+      // 同上：end 留出 60s 余量，避免刚写入的日志被左闭右开区间排除。
+      const window = JSON.stringify({
+        start: { secs_since_epoch: Math.floor(Date.now() / 1000) - 3600 },
+        end: { secs_since_epoch: Math.floor(Date.now() / 1000) + 60 },
+        num_buckets: 60,
+      });
+      const get = (endpoint: string, extra = "") =>
+        api(
+          new Request(
+            `http://localhost/api/app_metrics/${endpoint}?path=notes:list&udfType=Query&window=${encodeURIComponent(window)}${extra}`,
+            { headers: { authorization: "Convex secret" } },
+          ),
+        );
+
+      // udf_rate 的指标是「每秒速率」，调用次数 / 桶时长。
+      const rate = (await (await get("udf_rate", "&metric=invocations")).json()) as Array<
+        [Record<string, number>, number]
+      >;
+      expect(rate).toHaveLength(60);
+      // 桶时长由相邻时间戳推导，不硬编码，避免窗口留了余量后算错。
+      const bucketSeconds =
+        (rate[1]?.[0].secs_since_epoch ?? 0) - (rate[0]?.[0].secs_since_epoch ?? 0);
+      expect(bucketSeconds).toBeGreaterThan(0);
+      const totalCalls = rate.reduce((sum, [, value]) => sum + value * bucketSeconds, 0);
+      expect(Math.round(totalCalls)).toBe(1);
+
+      // 错误序列在成功调用下应全 0。
+      const errors = (await (await get("udf_rate", "&metric=errors")).json()) as Array<
+        [Record<string, number>, number]
+      >;
+      expect(errors.every(([, value]) => value === 0)).toBe(true);
+
+      const cache = (await (await get("cache_hit_percentage")).json()) as unknown[];
+      expect(cache).toHaveLength(60);
+
+      // top_k 是 `[名字, 序列]` 的数组；前端直接 new Map(...)。
+      const top = (await (
+        await get("function_call_count_top_k", "&k=5")
+      ).json()) as Array<[string, Array<[Record<string, number>, number]>]>;
+      expect(top.map(([name]) => name)).toEqual(["notes:list"]);
+      expect(top[0]![1]).toHaveLength(60);
+
+      // subscription_invalidations_top_k 语义上是「表名排行」，而执行日志里
+      // 没有表变更信息；必须返回空数组（前端有空值保护），不能拿函数名冒充。
+      const invalidations = (await (
+        await get("subscription_invalidations_top_k", "&k=5")
+      ).json()) as unknown[];
+      expect(invalidations).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("app_metrics 指标接口仍然要求系统鉴权", async () => {
+    const { runtime, db } = setup();
+    try {
+      const api = createHttpApi(runtime, { adminToken: "secret" });
+      for (const endpoint of [
+        "latency_percentiles",
+        "udf_rate",
+        "cache_hit_percentage",
+        "function_call_count_top_k",
+      ]) {
+        const response = await api(
+          new Request(`http://localhost/api/app_metrics/${endpoint}`),
+        );
+        expect(response.status).toBe(403);
+      }
     } finally {
       db.close();
     }
