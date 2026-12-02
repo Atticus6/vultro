@@ -1,7 +1,15 @@
 {
+  // 本包是 Cloudflare Workers / Durable Objects 运行时，代码里直接用到了
+  // `Request`、`Response`、`crypto.subtle`、`JsonWebKey`、`BufferSource`
+  // 等 Web 标准类型，所以 `lib` 必须包含 DOM。
+  //
+  // 之前这里只有 `["ES2022"]`，导致单独 `cd packages/core && bun check` 会
+  // 报 `Cannot find name 'JsonWebKey'` 等错误；仓库根目录的 typecheck 走
+  // `apps/play/tsconfig.json`（它带了 DOM 和 Cloudflare 生成的类型）才碰巧
+  // 通过。引入 Turborepo 后每个包会独立 typecheck，必须在这里补齐。
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["ES2022"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "Preserve",
     "moduleResolution": "bundler",
     "moduleDetection": "force",

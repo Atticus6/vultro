@@ -164,6 +164,32 @@ bun scripts/e2e.ts
 E2E 覆盖 query / mutation / action、实时订阅、错误格式、internal 隔离和 Todo CRUD。
 涉及前端改动时，还应在浏览器中实际操作页面（添加、切换、删除、过滤等）。
 
+## 代码格式化
+
+格式化统一用 Bun 内置的 `bun fmt`（与 Prettier 输出一致，无需安装依赖）。
+
+**每个包有自己的 `bunfig.toml`**，因为各包风格不同：
+
+| 包 | `printWidth` | 说明 |
+| --- | --- | --- |
+| `packages/core` | 90 | |
+| `packages/cli` | 88 | |
+| `packages/test` | 100 | |
+| `packages/ui` | 80 + `semi = false` | shadcn 风格：不写分号，CSS 用 4 空格 |
+| `apps/play` | 90 | `convex/_generated/**` 不格式化；`cloudflare.config.ts` / `tsconfig.json` 保留 tab |
+
+关键点：**`bunfig.toml` 按运行时当前目录解析，不按文件所在目录**。
+所以 `cd` 到包目录再跑 `bun fmt` 才会用该包配置；从仓库根目录直接
+`bun fmt` 会忽略所有子包配置。这就是用 Turborepo 统一入口的原因。
+
+```bash
+bun run format        # 通过 Turbo 进入每个包执行 bun fmt
+bun run format:check  # CI 用，只检查不写文件
+```
+
+`apps/play/convex/_generated/**` 是 codegen 产物，由 `ignorePatterns` 排除，
+不要手动格式化。
+
 ## 修改后的验证流程
 
 每次修改完代码都必须按顺序跑完，全部通过才算完成：
@@ -176,12 +202,16 @@ E2E 覆盖 query / mutation / action、实时订阅、错误格式、internal �
 2. **后端检查**：`bun run check:backend`
 3. **类型检查**：`bun run typecheck`
    （会先生成 `apps/play/.cloudflare/types`，再执行 `bun check`）。
+   也可以按包并行跑：`bunx turbo run typecheck`。
 4. **单元测试**：`bun test`
-5. **构建**：如果修改了前端 / Worker 组合 / 配置：
+   （按包并行：`bunx turbo run test`，结果与根 `bun test` 等价）。
+5. **格式化**：如果改了源码，跑 `bun run format`，并在提交前确认
+   `bun run format:check` 通过。
+6. **构建**：如果修改了前端 / Worker 组合 / 配置：
    ```bash
    cd apps/play && bunx cf build
    ```
-6. **E2E**：如果修改了 HTTP / WebSocket / 函数执行 / 官方 dashboard 兼容层：
+7. **E2E**：如果修改了 HTTP / WebSocket / 函数执行 / 官方 dashboard 兼容层：
    ```bash
    cd apps/play && bun scripts/e2e.ts
    ```

@@ -10,7 +10,10 @@
     "typecheck": "cf workers types && bun check",
     "codegen": "vultro codegen",
     "check:backend": "vultro check",
-    "test:e2e": "bun scripts/e2e.ts"
+    "test:e2e": "bun scripts/e2e.ts",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check",
+    "test": "bun test"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.0-rc.0",

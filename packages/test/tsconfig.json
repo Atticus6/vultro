@@ -1,7 +1,11 @@
 {
+  // 测试包直接构造 `Request` / `Response` 调用 HTTP 层，需要 DOM 类型。
+  //
+  // 与 `packages/core` 相同：补齐后 `cd packages/test && bun check` 才能
+  // 独立通过，Turborepo 的 `typecheck` 任务才真正可用。
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["ES2022"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "Preserve",
     "moduleResolution": "bundler",
     "moduleDetection": "force",

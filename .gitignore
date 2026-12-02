@@ -27,6 +27,9 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 .cache
 *.tsbuildinfo
 
+# Turborepo 本地缓存与运行状态（`turbo run` 会写 .turbo/）
+.turbo
+
 # IntelliJ based IDEs
 .idea
 
