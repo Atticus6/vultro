@@ -125,6 +125,26 @@ describe("ctx.storage", () => {
     }
   });
 
+  test("配置路由前缀时，相对存储 URL 也带前缀", async () => {
+    const { runtime, db } = createTestRuntime({ schema, modules, prefix: "/v1" });
+    try {
+      const saved = await runtime.runMutation("notes:save", {
+        text: "prefixed",
+        content: "hello prefix",
+      });
+      const storageId = (saved.result as { storageId: string }).storageId;
+
+      // 未配置 deploymentUrl 时必须返回相对地址 + 前缀，否则浏览器会请求
+      // `/_storage/upload`，被 Worker 的前缀路由 404。
+      expect(runtime.storage.getUrl(storageId)).toBe(`/v1/_storage/file/${storageId}`);
+      expect(runtime.storage.generateUploadUrl()).toStartWith(
+        "/v1/_storage/upload?token=",
+      );
+    } finally {
+      db.close();
+    }
+  });
+
   test("上传 URL 一次性使用并返回 storageId", async () => {
     const { runtime, db } = setup();
     try {

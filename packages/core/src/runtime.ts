@@ -148,6 +148,11 @@ export interface RuntimeOptions {
    * `generateUploadUrl()` 返回绝对 URL。未配置时返回相对路径。
    */
   deploymentUrl?: string;
+  /**
+   * Worker 路由前缀（例如 `"/v1"`）。未配置 `deploymentUrl` 时，存储 URL 会
+   * 带上它，避免 `fetch("/_storage/upload")` 绕进静态资源 404。
+   */
+  prefix?: string;
   /** 存储 / 调度器命名空间；组件 Runtime 使用组件名。 */
   namespace?: string;
   /**
@@ -469,6 +474,7 @@ export class Runtime {
       options.sql,
       {
         deploymentUrl: options.deploymentUrl,
+        prefix: options.prefix,
         namespace: options.namespace,
         // `blobs` 优先；只传 `r2` 时由 StorageService 内部转成 R2 BlobStore。
         blobs: options.blobs,

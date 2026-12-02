@@ -24,6 +24,8 @@ export function createTestRuntime(options: {
   cloudflare?: CloudflareDomainConfig;
   cloudAccount?: CloudAccountConfig;
   vectorize?: { index: VectorizeIndexLike; namespace?: string };
+  /** Worker 路由前缀；用于验证相对存储 URL 是否带上它。 */
+  prefix?: string;
 }) {
   const db = new Database(":memory:");
   const sql = createSqlExecutorFromQueryable({
@@ -38,6 +40,7 @@ export function createTestRuntime(options: {
     verifyToken: options.verifyToken,
     blobs: options.blobs,
     r2: options.r2,
+    prefix: options.prefix,
     cloudflare: options.cloudflare,
     cloudAccount: options.cloudAccount,
     vectorize: options.vectorize,

@@ -239,6 +239,8 @@ export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunR
     backend: "d1",
     d1: database,
     deploymentUrl,
+    // deploymentUrl 为空时，存储 URL 用相对前缀 `/v1/_storage/...`。
+    prefix: prefix || undefined,
     // 字节后端：默认 `local`，目录在数据目录下的 `blobs/`。
     blobs: resolveBlobs(options, resolved.dir),
   });

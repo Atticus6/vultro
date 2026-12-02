@@ -20,8 +20,15 @@
  */
 
 import { ConvexClient } from "convex/browser";
+import { ROUTE_PREFIX } from "../src/route-prefix.ts";
 
-const url = process.env.VULTRO_BUN_URL ?? "http://localhost:3000";
+// API 挂在 `ROUTE_PREFIX` 下；`VULTRO_BUN_URL` 只覆盖主机地址，已带前缀时
+// 不重复拼接（与 e2e.ts 保持一致）。
+const baseUrl = (process.env.VULTRO_BUN_URL ?? "http://localhost:3000").replace(
+  /\/$/,
+  "",
+);
+const url = baseUrl.endsWith(ROUTE_PREFIX) ? baseUrl : `${baseUrl}${ROUTE_PREFIX}`;
 
 let failures = 0;
 

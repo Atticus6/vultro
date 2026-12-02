@@ -78,6 +78,14 @@ export interface StorageServiceOptions {
    * - 未配置时返回相对路径，适合同源前端与本地开发。
    */
   deploymentUrl?: string;
+  /**
+   * Worker 的路由前缀（例如 `"v1"` / `"/v1"`）。
+   *
+   * 未配置 `deploymentUrl` 时，`getUrl` / `generateUploadUrl` 会返回
+   * `/<prefix>/_storage/...` 这样的相对地址，保证同源前端请求先经过 Worker
+   * 的前缀剥离逻辑；否则 `fetch("/_storage/upload")` 会 404。
+   */
+  prefix?: string;
   /** 组件命名空间；空字符串表示 app。 */
   namespace?: string;
   /**
@@ -372,6 +380,8 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
  */
 export class StorageService {
   private readonly deploymentUrl?: string;
+  /** 相对 URL 使用的路由前缀（已去掉首尾斜杠）；空表示不添加。 */
+  private readonly routePrefix?: string;
   private readonly namespace: string;
   /** 字节后端；未配置时字节只存 SQLite 的 base64 副本。 */
   private readonly blobs?: BlobStore;
@@ -383,6 +393,7 @@ export class StorageService {
     persistence?: StoragePersistence,
   ) {
     this.deploymentUrl = options.deploymentUrl?.replace(/\/+$/, "") || undefined;
+    this.routePrefix = options.prefix?.trim().replace(/^\/+|\/+$/g, "") || undefined;
     this.namespace = options.namespace ?? "";
     // `r2` 是 `blobs` 的便捷写法；两者都传时以 `blobs` 为准。
     this.blobs =
@@ -509,6 +520,20 @@ export class StorageService {
     return true;
   }
 
+  /**
+   * 拼接存储 URL 的基地址。
+   *
+   * - 配置了 `deploymentUrl`：用绝对地址（适配层已经把前缀拼进去了）；
+   * - 未配置但配了 `prefix`：返回相对地址 `/v1/_storage/...`，让请求经过
+   *   Worker 的前缀路由；
+   * - 两者都没有：保持原来的纯相对路径。
+   */
+  private withBase(path: string): string {
+    if (this.deploymentUrl) return `${this.deploymentUrl}${path}`;
+    if (this.routePrefix) return `/${this.routePrefix}${path}`;
+    return path;
+  }
+
   /** 生成下载 URL；文件不存在时返回 null（与 Convex 行为一致）。 */
   getUrl(storageId: string): string | null {
     if (!this.getMetadata(storageId)) return null;
@@ -519,7 +544,7 @@ export class StorageService {
     const suffix =
       this.namespace === "" ? "" : `?component=${encodeURIComponent(this.namespace)}`;
     const path = `/_storage/file/${encodeURIComponent(storageId)}${suffix}`;
-    return this.deploymentUrl ? `${this.deploymentUrl}${path}` : path;
+    return this.withBase(path);
   }
 
   /**
@@ -537,7 +562,7 @@ export class StorageService {
     this.persistence.cleanExpiredUploads(now);
 
     const path = `/_storage/upload?token=${encodeURIComponent(token)}`;
-    return this.deploymentUrl ? `${this.deploymentUrl}${path}` : path;
+    return this.withBase(path);
   }
 
   /**

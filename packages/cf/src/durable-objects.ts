@@ -413,6 +413,8 @@ export function createRuntime(options: VultroDOOptions) {
         },
         onSchedule: (runAt) => this.scheduleAlarm(runAt),
         deploymentUrl,
+        // 相对存储 URL 需要带前缀；deploymentUrl 为 undefined 时由 core 拼接。
+        prefix: options.prefix,
         // `blobs` 优先（S3 / 自定义后端）；只配了 R2 时由 StorageService 转换。
         blobs: options.blobs,
         r2,

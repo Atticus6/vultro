@@ -184,6 +184,7 @@ export function createRuntimeGraph(options: RuntimeGraphOptions): Runtime {
       onCommit: options.onCommit,
       onSchedule: options.onSchedule,
       deploymentUrl: options.deploymentUrl,
+      prefix: options.prefix,
       verifyToken: options.verifyToken,
       blobs: options.blobs,
       r2: options.r2,

@@ -1,7 +1,7 @@
 /**
  * 端到端验收脚本。
  *
- * 用官方 `convex` 客户端（HTTP + WebSocket）直接连接本地 `cf dev`，
+ * 用官方 `convex` 客户端（HTTP + WebSocket）直接连接本地 `vite dev`，
  * 验证：
  * 1. ConvexHttpClient 能调用 query / mutation / action；
  * 2. ConvexClient 能建立 WebSocket 订阅并收到实时更新；
@@ -9,13 +9,17 @@
  * 4. 参数校验与服务端错误能正确回传。
  *
  * 运行方式：
- *   cd apps/play && cf dev --port 8787
+ *   cd apps/play && bun run dev
  *   bun apps/play/scripts/e2e.ts
  */
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
 import { api, internal } from "../convex/_generated/api.js";
+import { ROUTE_PREFIX } from "../src/route-prefix.ts";
 
-const url = process.env.VULTRO_URL ?? "http://localhost:8787";
+// API 挂在 `ROUTE_PREFIX` 下（见 apps/play/vultro.config.ts 的 entry.prefix）。
+// 允许用 `VULTRO_URL` 覆盖主机地址；如果已经带前缀则不重复拼接。
+const baseUrl = (process.env.VULTRO_URL ?? "http://localhost:8787").replace(/\/$/, "");
+const url = baseUrl.endsWith(ROUTE_PREFIX) ? baseUrl : `${baseUrl}${ROUTE_PREFIX}`;
 
 /**
  * 系统 UDF 的 admin key。
@@ -23,12 +27,14 @@ const url = process.env.VULTRO_URL ?? "http://localhost:8787";
  * 生产 / 非本机部署必须与 Worker secret 的 `VULTRO_ADMIN_TOKEN` 一致。
  *
  * 本地开发：SyncDO **默认不再按 localhost 受信**——DO 收到的 hostname 来自
- * 可伪造的 Host 头，用它判断来源是安全漏洞。要免 token 跑 E2E，先启动
- * dev server 时显式设置 `VULTRO_TRUST_LOCALHOST=true`：
+ * 可伪造的 Host 头，用它判断来源是安全漏洞。要免 token 跑 E2E，先在
+ * `apps/play/.dev.vars`（已 gitignore）里写入：
  *
  * ```bash
- * VULTRO_TRUST_LOCALHOST=true bunx cf dev --port 8787
+ * VULTRO_TRUST_LOCALHOST=true
  * ```
+ *
+ * 然后 `bun run dev`；`@cloudflare/vite-plugin` 会自动注入这个文件。
  */
 const adminKey = process.env.VULTRO_ADMIN_TOKEN ?? "e2e-admin-key";
 
