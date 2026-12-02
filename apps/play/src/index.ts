@@ -1,6 +1,4 @@
-import { defineConcave } from "@vultro/cf";
-// @ts-ignore Cloudflare 运行时模块在部署时由 Workers 提供
-import { WorkerEntrypoint } from "cloudflare:workers";
+import { createRuntime } from "@vultro/cf";
 import { components } from "../convex/_generated/components";
 import schema from "../convex/schema";
 import * as crons from "../convex/crons";
@@ -16,16 +14,25 @@ import * as todos from "../convex/todos";
  * play Worker 入口
  * ============================================================================
  *
- * 这里是唯一的 Cloudflare 组合点：
- * - `defineConcave` 把 schema、函数模块、DO 与 RPC entrypoints 组合起来；
- * - 导出的 `ConcaveDO` / `VultroDO` 负责事务与存储；
- * - 导出的 `SyncDO` / `VultroSyncDO` 负责 WebSocket 订阅与广播；
- * - `UdfExecutorRpc` / `ConcaveDataService` / `SyncTransportRpc` 是 RPC 入口；
- * - 默认导出的 `worker` 负责 HTTP 路由。
+ * 结构与 `apps/play-bun` 保持一致：**先创建 runtime，再创建 handler**。
  *
- * cloudflare.config.ts 中的 durable_objects 绑定必须与这里的导出名一致。
+ * - `createRuntime` 只负责「内核 + 平台能力」：schema、函数模块、D1 文档
+ *   存储、Durable Object 类；
+ * - 之后导出的 `VultroDO` / `VultroSyncDO` 是 Cloudflare 要求的 DO 类；
+ * - 默认导出的 `worker` 是 HTTP / WebSocket 的路由 handler。
+ *
+ * 这样两个运行时的入口形状一致（Bun 侧是 `createBunRuntime` +
+ * `createBunHandler`），读代码时不需要在两种组合风格之间切换。
+ *
+ * 注意：这里用 `createRuntime` 而不是 `defineConcave`。`defineConcave` 会
+ * 额外创建 RPC entrypoint（`UdfExecutorRpc` / `ConcaveDataService` /
+ * `SyncTransportRpc`）并生成 wrangler 片段，但 `cloudflare.config.ts` 并没有
+ * 声明这些 export——play 是单 Worker + 两个 DO 的部署，用不到 RPC。
+ * 需要 isolated 执行或自定义绑定时再换回 `defineConcave` 即可。
+ *
+ * `cloudflare.config.ts` 中的 `exports` 必须与这里的导出名一致。
  */
-const concave = defineConcave({
+const runtime = createRuntime({
   schema,
   modules: {
     messages,
@@ -38,16 +45,10 @@ const concave = defineConcave({
   },
   components,
   docstore: "d1",
-  workerEntrypointBase: WorkerEntrypoint,
 });
 
-export const ConcaveDO = concave.ConcaveDO;
-export const SyncDO = concave.SyncDO;
-export const UdfExecutorRpc = concave.UdfExecutorRpc;
-export const ConcaveDataService = concave.ConcaveDataService;
-export const SyncTransportRpc = concave.SyncTransportRpc;
+export const VultroDO = runtime.VultroDO;
+export const VultroSyncDO = runtime.VultroSyncDO;
 
-// 兼容现有 cloudflare.config.ts 的 DO 导出名。
-export const VultroDO = concave.ConcaveDO;
-export const VultroSyncDO = concave.SyncDO;
-export default concave.worker;
+/** Worker 的 HTTP / WebSocket 路由。 */
+export default runtime.worker;
