@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { action, mutation, query } from "../src/index.ts";
-import { createIsolatedUdfExecutor } from "../src/isolated.ts";
-import { readSchema } from "../src/schema.ts";
-import type { Doc, PendingWrite } from "../src/database.ts";
+import { action, mutation, query } from "@vultro/core";
+import { createIsolatedUdfExecutor } from "@vultro/cf";
+import { readSchema } from "@vultro/core";
+import type { Doc, PendingWrite } from "@vultro/core";
 
 const rawSchema = defineSchema({
   docs: defineTable({ text: v.string() }),

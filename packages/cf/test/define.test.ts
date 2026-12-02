@@ -1,14 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { mutation, query } from "@vultro/core";
 import {
   createConcaveDataServiceRpc,
   createSyncTransportRpc,
   createUdfExecutorRpc,
-  mutation,
-  query,
-} from "../src/index.ts";
-import { defineConcave } from "../src/define.ts";
+} from "@vultro/cf";
+import { defineConcave } from "@vultro/cf";
 
 const schema = defineSchema({
   messages: defineTable({ body: v.string() }),

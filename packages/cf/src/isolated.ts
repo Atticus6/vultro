@@ -14,16 +14,16 @@
  * 存储通过网络访问。内部服务（scheduler/cron/storage）在隔离执行中暂不持久化。
  */
 
-import type { Doc, PendingWrite } from "./database.ts";
-import type { D1AsyncStoreLike } from "./d1-query.ts";
+import type { Doc, PendingWrite } from "@vultro/core";
+import type { D1AsyncStoreLike } from "@vultro/core";
 import type {
   SchemaInfo,
   SearchIndexInfo,
   TableInfo,
   VectorIndexInfo,
-} from "./schema.ts";
-import { Runtime } from "./runtime.ts";
-import type { SqlExecutor } from "./sql.ts";
+} from "@vultro/core";
+import { Runtime } from "@vultro/core";
+import type { SqlExecutor } from "@vultro/core";
 import type { RuntimeEnv } from "./platform.ts";
 import { PlainRpcEntrypoint, type RpcEntrypointBase } from "./rpc.ts";
 

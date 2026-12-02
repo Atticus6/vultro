@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Convex-compatible backend runtime on Cloudflare Durable Objects (zero @concavejs dependencies)",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./test": "./test/helpers.ts"
   },
   "scripts": {
     "test": "bun test",

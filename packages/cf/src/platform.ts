@@ -8,7 +8,7 @@
  * 这些接口是结构化类型，Cloudflare 运行时传入的真实对象天然满足它们。
  */
 
-import type { SqlStorageLike } from "./sql.ts";
+import type { SqlStorageLike } from "@vultro/core";
 
 export interface DurableObjectStorageLike {
   /** SQLite 存储（`storage: "sqlite"` 的 DO 才有）。 */

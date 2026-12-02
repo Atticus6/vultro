@@ -1,19 +1,19 @@
-import { createJwksVerifier, type TokenVerifier } from "./auth.ts";
-import { createHttpApi, type HttpApi } from "./http.ts";
+import { createJwksVerifier, type TokenVerifier } from "@vultro/core";
+import { createHttpApi, type HttpApi } from "@vultro/core";
 import { createRuntimeWorker } from "./worker.ts";
 import type {
   DurableObjectNamespaceLike,
   DurableObjectStateLike,
   RuntimeEnv,
 } from "./platform.ts";
-import type { RuntimeOptions } from "./runtime.ts";
-import { Runtime } from "./runtime.ts";
-import { HttpVectorizeIndex, type VectorizeIndexLike } from "./vector.ts";
-import { createRuntimeGraph, type ComponentDefinitionInput } from "./components.ts";
-import { ShardedAsyncDocumentStore } from "./d1-sharded.ts";
-import type { HyperdriveClientLike } from "./hyperdrive.ts";
-import type { MysqlClientLike } from "./mysql.ts";
-import { createDurableObjectSqlExecutor } from "./sql.ts";
+import type { RuntimeOptions } from "@vultro/core";
+import { Runtime } from "@vultro/core";
+import { HttpVectorizeIndex, type VectorizeIndexLike } from "@vultro/core";
+import { createRuntimeGraph, type ComponentDefinitionInput } from "@vultro/core";
+import { ShardedAsyncDocumentStore } from "@vultro/core";
+import type { HyperdriveClientLike } from "@vultro/core";
+import type { MysqlClientLike } from "@vultro/core";
+import { createDurableObjectSqlExecutor } from "@vultro/core";
 import {
   decodeU64,
   encodeU64,
@@ -26,8 +26,8 @@ import {
   type ServerMessage,
   type SyncVersion,
   type TransitionMessage,
-} from "./sync-protocol.ts";
-import { serializeError } from "./values.ts";
+} from "@vultro/core";
+import { SyncEngine, isLocalHost, type SyncConnection } from "@vultro/core";
 import {
   resolveSyncRegions,
   resolveSyncShardCount,
@@ -36,15 +36,15 @@ import {
   syncShardNames,
   syncShardRegion,
   type SyncRegionHint,
-} from "./sync-topology.ts";
-import type { R2BucketLike, R2StorageOptions } from "./storage.ts";
+} from "@vultro/core";
+import type { R2BucketLike, R2StorageOptions } from "@vultro/core";
 import {
   D1CachedDocumentStore,
   D1DeploymentStore,
   type D1DatabaseLike,
   type D1DeploymentSummary,
-} from "./d1.ts";
-import type { DocumentStore } from "./database.ts";
+} from "@vultro/core";
+import type { DocumentStore } from "@vultro/core";
 
 /**
  * ============================================================================
@@ -71,35 +71,6 @@ import type { DocumentStore } from "./database.ts";
  *   - 收到提交通知后重新执行订阅 query，向客户端推送 Transition；
  *   - 客户端通过 WebSocket 发起的 mutation/action 也由它转发给 VultroDO。
  */
-
-/** 一个 WebSocket 连接对应的内存状态。 */
-type AuthErrorServerMessage = Extract<ServerMessage, { type: "AuthError" }>;
-
-interface SyncConnection {
-  id: string;
-  ws: any;
-  connected: boolean;
-  closed: boolean;
-  sessionId?: string;
-  /** 该连接当前已知的同步版本。 */
-  version: SyncVersion;
-  /** 通过 JWT 验签得到的身份；匿名连接为 undefined。 */
-  identity?: unknown;
-  /** 是否允许调用 `_system/*`（Admin 连接 + localhost / 正确 token）。 */
-  allowSystem: boolean;
-  /** 连接是否来自 localhost（用于本地 dashboard 的 Admin 授权）。 */
-  local?: boolean;
-  /** 该连接订阅的 query：queryId -> 描述。 */
-  queries: Map<
-    number,
-    { queryId: number; path: string; args: unknown[]; componentPath?: string }
-  >;
-  /** 客户端消息串行队列，防止并发修改同一个连接状态。 */
-  messageQueue: Promise<void>;
-  /** 发送队列，保证 Transition / Response 的发送顺序。 */
-  sendQueue: Promise<void>;
-  lastSeen: number;
-}
 
 interface VultroDOOptions {
   schema?: unknown;
@@ -842,16 +813,20 @@ export function createRuntime(options: VultroDOOptions) {
    * 连接状态保存在内存中：标准 WebSocket API 下 DO 会随连接保持存活；
    * 如果未来需要 Hibernation，需要把连接状态持久化到 storage。
    */
+  /**
+   * 同步 Durable Object。
+   *
+   * 这里只保留 Cloudflare 专属的部分：WebSocket 握手（`WebSocketPair`）、
+   * DO alarm 调度、以及通过 DO binding 调用事务器。订阅 / 广播 / 认证的
+   * 协议逻辑全部在 `SyncEngine` 里，与 Bun 运行时共用同一份实现。
+   */
   class VultroSyncDO {
     private readonly state: DurableObjectStateLike;
     private readonly env: RuntimeEnv;
+    private readonly engine: SyncEngine;
+    /** 连接 id -> 引擎里的连接对象，用于收到 message / close 时定位。 */
     private readonly connections = new Map<string, SyncConnection>();
-    private latestVersion = 0;
-    private versionPromise?: Promise<number>;
-    private nextConnectionId = 1;
     private readonly adminToken?: string;
-    /** 保活定时器；连接全部关闭后会清理。 */
-    private pingTimer: ReturnType<typeof setInterval> | undefined;
 
     constructor(state: DurableObjectStateLike, env: RuntimeEnv) {
       this.state = state;
@@ -860,6 +835,29 @@ export function createRuntime(options: VultroDOOptions) {
         typeof env.VULTRO_ADMIN_TOKEN === "string" && env.VULTRO_ADMIN_TOKEN
           ? env.VULTRO_ADMIN_TOKEN
           : undefined;
+
+      const namespace = env.VULTRO_DO as DurableObjectNamespaceLike | undefined;
+      this.engine = new SyncEngine({
+        // 事务器就是 VultroDO 的 DO stub；请求格式与 `/internal/*` 一致。
+        transactor: {
+          fetch: async (request: Request) => {
+            if (!namespace) {
+              throw new Error("VULTRO_DO binding is missing; cannot execute functions");
+            }
+            const stub = namespace.get(namespace.idFromName(TRANSACTOR_INSTANCE_NAME));
+            return stub.fetch(request);
+          },
+        },
+        adminToken: this.adminToken,
+        // DO 的 alarm 是单次调度；引擎每次需要 Ping 时重新设置。
+        schedulePing: (runAt) => {
+          const setAlarm = this.state.storage.setAlarm;
+          if (!setAlarm) return;
+          void setAlarm.call(this.state.storage, runAt).catch(() => {
+            // 某些测试环境没有 alarm 支持，忽略即可。
+          });
+        },
+      });
     }
 
     async fetch(request: Request): Promise<Response> {
@@ -872,12 +870,11 @@ export function createRuntime(options: VultroDOOptions) {
       if (url.pathname === "/notify") {
         const body = (await request.json()) as { version?: number };
         const version = Number(body.version ?? 0);
-        if (version > this.latestVersion) this.latestVersion = version;
-        await this.broadcast(version);
+        await this.engine.notify(version);
         return Response.json({
           ok: true,
-          connections: this.connections.size,
-          latestVersion: this.latestVersion,
+          connections: this.engine.connectionCount,
+          latestVersion: this.engine.version,
         });
       }
 
@@ -889,25 +886,18 @@ export function createRuntime(options: VultroDOOptions) {
           region:
             request.headers.get("x-vultro-sync-region") ??
             (typeof this.env.VULTRO_REGION === "string" ? this.env.VULTRO_REGION : null),
-          connections: this.connections.size,
-          latestVersion: this.latestVersion,
+          connections: this.engine.connectionCount,
+          latestVersion: this.engine.version,
         });
       }
 
       return new Response("Not found", { status: 404 });
     }
 
-    /** DO 的 alarm：定期给客户端发送 Ping，避免连接因 60 秒无消息被客户端主动断开。 */
+    /** DO 的 alarm：定期给客户端发送 Ping，避免连接因 60 秒无消息被断开。 */
     async alarm(): Promise<void> {
-      for (const connection of this.connections.values()) {
-        this.send(connection, { type: "Ping" });
-      }
-      this.schedulePing();
+      this.engine.ping();
     }
-
-    // ------------------------------------------------------------------------
-    // WebSocket 生命周期
-    // ------------------------------------------------------------------------
 
     private acceptWebSocket(request: Request): Response {
       const pair = new (globalThis as any).WebSocketPair();
@@ -915,676 +905,24 @@ export function createRuntime(options: VultroDOOptions) {
       const server = pair[1];
       server.accept();
 
-      const connection: SyncConnection = {
-        id: `conn_${this.nextConnectionId++}`,
-        ws: server,
-        connected: false,
-        closed: false,
-        version: initialVersion(),
-        queries: new Map(),
-        messageQueue: Promise.resolve(),
-        sendQueue: Promise.resolve(),
-        lastSeen: Date.now(),
-        allowSystem: false,
+      const connection = this.engine.attach(server, {
         local: isLocalHost(new URL(request.url).hostname),
-      };
+      });
       this.connections.set(connection.id, connection);
-      this.ensurePingTimer();
 
       server.addEventListener("message", (event: MessageEvent) => {
-        connection.lastSeen = Date.now();
-        const raw = dataToString(event.data);
-        // 同一个连接的消息必须串行处理：ModifyQuerySet 与 Mutation
-        // 共享版本状态，并发处理会导致版本号交错。
-        const run = () =>
-          this.handleClientMessage(connection, raw).catch((error) => {
-            this.send(connection, {
-              type: "FatalError",
-              error: error instanceof Error ? error.message : String(error),
-            });
-            this.closeConnection(connection);
-          });
-        connection.messageQueue = connection.messageQueue.then(run, run);
+        void this.engine.receive(connection, dataToString(event.data));
+      });
+      server.addEventListener("close", () => {
+        this.connections.delete(connection.id);
+        this.engine.detach(connection);
+      });
+      server.addEventListener("error", () => {
+        this.connections.delete(connection.id);
+        this.engine.detach(connection);
       });
 
-      server.addEventListener("close", () => this.closeConnection(connection));
-      server.addEventListener("error", () => this.closeConnection(connection));
-
-      this.schedulePing();
       return new Response(null, { status: 101, webSocket: client } as ResponseInit);
-    }
-
-    private closeConnection(connection: SyncConnection): void {
-      if (connection.closed) return;
-      connection.closed = true;
-      this.connections.delete(connection.id);
-      try {
-        connection.ws.close();
-      } catch {
-        // 已经关闭时忽略。
-      }
-      if (this.connections.size === 0) {
-        this.stopPingTimer();
-        const deleteAlarm = this.state.storage.deleteAlarm;
-        if (deleteAlarm) {
-          void deleteAlarm.call(this.state.storage).catch(() => {
-            // 某些测试环境没有 alarm 支持，忽略即可。
-          });
-        }
-      }
-    }
-
-    /**
-     * 保活。
-     *
-     * Convex 客户端超过 60 秒收不到任何服务端消息会主动断开（InactiveServer）。
-     * 对长时间没有数据变化的订阅来说，必须由服务端定期发送 Ping。
-     *
-     * 这里同时使用 `setInterval` 和 DO alarm：
-     * - `setInterval` 在本地 dev / 长时间存活的 DO 中最直接；
-     * - alarm 作为兜底，在定时器被清理或 DO 被唤醒后仍能恢复保活。
-     */
-    private ensurePingTimer(): void {
-      if (this.pingTimer !== undefined) return;
-      this.pingTimer = setInterval(() => {
-        if (this.connections.size === 0) {
-          this.stopPingTimer();
-          return;
-        }
-        for (const connection of this.connections.values()) {
-          this.send(connection, { type: "Ping" });
-        }
-      }, 25_000);
-    }
-
-    private stopPingTimer(): void {
-      if (this.pingTimer === undefined) return;
-      clearInterval(this.pingTimer);
-      this.pingTimer = undefined;
-    }
-
-    private schedulePing(): void {
-      const setAlarm = this.state.storage.setAlarm;
-      if (!setAlarm || this.connections.size === 0) return;
-      void setAlarm.call(this.state.storage, Date.now() + 30_000).catch(() => {
-        // 某些测试环境没有 alarm 支持，忽略即可。
-      });
-    }
-
-    // ------------------------------------------------------------------------
-    // 客户端消息
-    // ------------------------------------------------------------------------
-
-    private async handleClientMessage(
-      connection: SyncConnection,
-      raw: string,
-    ): Promise<void> {
-      let message: ClientMessage;
-      try {
-        message = JSON.parse(raw) as ClientMessage;
-      } catch {
-        this.send(connection, { type: "FatalError", error: "Invalid JSON message" });
-        return;
-      }
-      if (connection.closed) return;
-
-      switch (message.type) {
-        case "Connect":
-          // 客户端每次（重）连都会把本地 RemoteQuerySet 版本重置为 0/0/0，
-          // 因此服务端也必须从初始版本重新开始。
-          connection.connected = true;
-          connection.sessionId = message.sessionId;
-          connection.version = initialVersion();
-          return;
-
-        case "ModifyQuerySet":
-          await this.handleModifyQuerySet(connection, message);
-          return;
-
-        case "Mutation":
-          await this.handleMutation(connection, message);
-          return;
-
-        case "Action":
-          await this.handleAction(connection, message);
-          return;
-
-        case "Authenticate":
-          await this.handleAuthenticate(connection, message);
-          return;
-
-        case "Event":
-          // 客户端事件（例如网络恢复）不需要服务端处理。
-          return;
-
-        default:
-          return;
-      }
-    }
-
-    /**
-     * 处理订阅集合变更。
-     *
-     * 客户端会在 `ModifyQuerySet` 里同时携带 baseVersion/newVersion：
-     * - baseVersion 是它认为的服务端当前版本；
-     * - newVersion 是变更后的版本。
-     *
-     * 服务端返回的 Transition 必须满足 startVersion == 客户端本地版本，
-     * endVersion.querySet == newVersion。
-     */
-    private async handleModifyQuerySet(
-      connection: SyncConnection,
-      message: ModifyQuerySetMessage,
-    ): Promise<void> {
-      const startVersion = { ...connection.version };
-      const modifications: QueryResultModification[] = [];
-      const added: Array<{
-        queryId: number;
-        path: string;
-        args: unknown[];
-        componentPath?: string;
-      }> = [];
-
-      for (const modification of message.modifications) {
-        if (modification.type === "Add") {
-          const entry = {
-            queryId: modification.queryId,
-            path: modification.udfPath,
-            args: Array.isArray(modification.args) ? modification.args : [],
-            ...(modification.componentPath
-              ? { componentPath: modification.componentPath }
-              : {}),
-          };
-          connection.queries.set(modification.queryId, entry);
-          added.push(entry);
-        } else if (modification.type === "Remove") {
-          connection.queries.delete(modification.queryId);
-          modifications.push({ type: "QueryRemoved", queryId: modification.queryId });
-        }
-      }
-
-      // 新增的 query 只需执行一次；已有的 query 会在下一次 broadcast 时刷新。
-      if (added.length > 0) {
-        const results = await this.runQueries(
-          added,
-          connection.identity,
-          connection.allowSystem,
-        );
-        for (const result of results) {
-          if (result.ok) {
-            modifications.push({
-              type: "QueryUpdated",
-              queryId: result.id,
-              value: result.value,
-              logLines: [],
-            });
-          } else {
-            modifications.push({
-              type: "QueryFailed",
-              queryId: result.id,
-              errorMessage: result.errorMessage ?? "Query failed",
-              errorData: result.errorData,
-              logLines: [],
-            });
-          }
-        }
-      }
-
-      const latest = await this.getLatestVersion();
-      const querySetVersion = Math.max(message.newVersion, startVersion.querySet);
-      await this.enqueueSend(connection, () =>
-        this.sendTransition(connection, modifications, latest, querySetVersion),
-      );
-
-      // 如果客户端提交的 baseVersion 与服务端不一致，通常是重连后的
-      // 旧消息。这里不主动断开：下一条 Transition 会从当前版本继续。
-    }
-
-    /**
-     * 处理 WebSocket mutation。
-     *
-     * 顺序非常重要：
-     * 1. 先发送 MutationResponse（带提交时间戳）；
-     * 2. 再广播 Transition（endVersion.ts >= 提交时间戳）。
-     *
-     * 客户端在收到 MutationResponse 后会把请求标记为 Completed，
-     * 等到 Transition 的时间戳追上时才真正 resolve mutation Promise。
-     */
-    private async handleMutation(
-      connection: SyncConnection,
-      message: Extract<ClientMessage, { type: "Mutation" }>,
-    ): Promise<void> {
-      try {
-        // 走公开 mutation 路由，确保客户端不能通过 WebSocket 调用 internal 函数。
-        // `x-vultro-notify: false` 表示由 SyncDO 自己广播，避免重复通知。
-        const result = await this.callTransactor(
-          "/internal/public-mutation",
-          {
-            path: message.udfPath,
-            args: message.args,
-            componentPath: message.componentPath,
-            identity: connection.identity,
-            allowSystem: connection.allowSystem,
-          },
-          { "x-vultro-notify": "false" },
-        );
-
-        const body = (await result.json()) as {
-          status: "success" | "error";
-          value?: unknown;
-          version?: number;
-          errorMessage?: string;
-          errorData?: unknown;
-          logLines?: string[];
-        };
-
-        if (body.status === "success") {
-          const version = Number(body.version ?? 0);
-          if (version > this.latestVersion) this.latestVersion = version;
-          const response: MutationResponseMessage = {
-            type: "MutationResponse",
-            requestId: message.requestId,
-            success: true,
-            result: body.value,
-            logLines: body.logLines ?? [],
-            ts: encodeU64(version),
-          };
-          await this.enqueueSend(connection, () => this.send(connection, response));
-          // 广播会重新执行所有连接的订阅，同时推进版本号。
-          await this.broadcast(version);
-        } else {
-          const response: MutationResponseMessage = {
-            type: "MutationResponse",
-            requestId: message.requestId,
-            success: false,
-            result: body.errorMessage ?? "Mutation failed",
-            errorData: body.errorData,
-            logLines: body.logLines ?? [],
-          };
-          await this.enqueueSend(connection, () => this.send(connection, response));
-        }
-      } catch (error) {
-        const serialized = serializeError(error);
-        const response: MutationResponseMessage = {
-          type: "MutationResponse",
-          requestId: message.requestId,
-          success: false,
-          result: serialized.errorMessage,
-          errorData: serialized.errorData,
-          logLines: [],
-        };
-        await this.enqueueSend(connection, () => this.send(connection, response));
-      }
-    }
-
-    private async handleAction(
-      connection: SyncConnection,
-      message: Extract<ClientMessage, { type: "Action" }>,
-    ): Promise<void> {
-      try {
-        // 同样走公开 action 路由，internal action 不可从客户端触发。
-        const result = await this.callTransactor("/internal/public-action", {
-          path: message.udfPath,
-          args: message.args,
-          componentPath: message.componentPath,
-          identity: connection.identity,
-          allowSystem: connection.allowSystem,
-        });
-        const body = (await result.json()) as {
-          status: "success" | "error";
-          value?: unknown;
-          errorMessage?: string;
-          errorData?: unknown;
-          logLines?: string[];
-        };
-        const response: ActionResponseMessage =
-          body.status === "success"
-            ? {
-                type: "ActionResponse",
-                requestId: message.requestId,
-                success: true,
-                result: body.value,
-                logLines: body.logLines ?? [],
-              }
-            : {
-                type: "ActionResponse",
-                requestId: message.requestId,
-                success: false,
-                result: body.errorMessage ?? "Action failed",
-                errorData: body.errorData,
-                logLines: body.logLines ?? [],
-              };
-        await this.enqueueSend(connection, () => this.send(connection, response));
-      } catch (error) {
-        const serialized = serializeError(error);
-        const response: ActionResponseMessage = {
-          type: "ActionResponse",
-          requestId: message.requestId,
-          success: false,
-          result: serialized.errorMessage,
-          errorData: serialized.errorData,
-          logLines: [],
-        };
-        await this.enqueueSend(connection, () => this.send(connection, response));
-      }
-    }
-
-    /**
-     * 认证。
-     *
-     * 当前实现不验证 JWT 签名，只按协议确认身份版本，使官方客户端能正常
-     * 完成认证流程。生产环境应在此处接入 JWKS 校验后再注入身份。
-     */
-    private async handleAuthenticate(
-      connection: SyncConnection,
-      message: Extract<ClientMessage, { type: "Authenticate" }>,
-    ): Promise<void> {
-      const latest = await this.getLatestVersion();
-      let identity: unknown;
-
-      if (message.tokenType === "Admin") {
-        connection.identity = undefined;
-        connection.allowSystem =
-          connection.local === true ||
-          (this.adminToken !== undefined && message.value === this.adminToken);
-        const identityVersion = Math.max(
-          connection.version.identity,
-          message.baseVersion + 1,
-        );
-        // 认证完成后重跑已有订阅。
-        //
-        // 如果客户端在 Admin 认证**之前**就订阅了 `_system/frontend/*`，那次
-        // 查询会因 allowSystem=false 以 QueryFailed 结束，且不会被自动重试；
-        // 这里补一次重跑，让这类连接在认证后恢复。
-        //
-        // 注意：官方 dashboard 的登录流程是「先认证、再渲染并订阅」，正常
-        // 情况下不会触发这个时序，因此它不是 Schema 页 loading 的原因
-        // （那个问题出在请求路径的双斜杠上）。这里只是补齐协议健壮性。
-        await this.refreshConnection(connection, latest, identityVersion);
-        return;
-      }
-      connection.allowSystem = false;
-
-      if (message.tokenType === "User" && typeof message.value === "string") {
-        try {
-          const response = await this.callTransactor("/internal/authenticate", {
-            token: message.value,
-          });
-          const body = (await response.json()) as {
-            identity?: unknown;
-            authEnabled?: boolean;
-          };
-          identity = body.identity ?? undefined;
-          if (body.authEnabled === false) {
-            // 服务端没有配置 auth：按匿名连接处理，不向客户端抛 AuthError。
-            connection.identity = undefined;
-            const identityVersion = Math.max(
-              connection.version.identity,
-              message.baseVersion + 1,
-            );
-            // 身份变化后重跑订阅：之前的查询可能是按匿名身份执行的。
-            await this.refreshConnection(connection, latest, identityVersion);
-            return;
-          }
-        } catch {
-          identity = undefined;
-        }
-        if (!identity) {
-          const error: AuthErrorServerMessage = {
-            type: "AuthError",
-            error: "Invalid authentication token",
-            baseVersion: message.baseVersion,
-            authUpdateAttempted: true,
-          };
-          await this.enqueueSend(connection, () => this.send(connection, error));
-          return;
-        }
-      }
-
-      connection.identity = identity;
-      const identityVersion = Math.max(
-        connection.version.identity,
-        message.baseVersion + 1,
-      );
-      // 身份变化后重跑订阅，让依赖 ctx.auth 的 query 拿到新结果。
-      await this.refreshConnection(connection, latest, identityVersion);
-    }
-
-    // ------------------------------------------------------------------------
-    // 订阅刷新与广播
-    // ------------------------------------------------------------------------
-
-    /**
-     * 数据变更后刷新所有连接的订阅。
-     *
-     * 为了简单，这里每次都会重跑连接的全部 query，并把结果全部下发给客户端。
-     * 客户端会自行做结果比较，因此重复值不会造成错误；如果后续需要优化，
-     * 可以在连接上缓存上一次的 JSON 值，只发送发生变化的 query。
-     */
-    private async broadcast(version: number): Promise<void> {
-      if (version > this.latestVersion) this.latestVersion = version;
-      for (const connection of [...this.connections.values()]) {
-        if (!connection.connected || connection.closed) continue;
-        await this.refreshConnection(connection, version);
-      }
-    }
-
-    /**
-     * 重新执行单个连接的全部订阅并下发结果。
-     *
-     * 两处调用：
-     * - 数据变更广播（`broadcast`），让所有订阅拿到新快照；
-     * - 认证状态变化（`handleAuthenticate`），重跑此前以 `QueryFailed`
-     *   结束的订阅（例如认证前就订阅的系统 UDF）。
-     *
-     * 说明：官方 dashboard 登录时是「先认证、再订阅」，正常流程不会在认证
-     * 前订阅系统 UDF，所以这个方法不是 Schema 页 loading 的修复；那个问题
-     * 是请求路径出现双斜杠导致 CORS 预检失败，见 `http.ts` 的路径规范化。
-     */
-    private async refreshConnection(
-      connection: SyncConnection,
-      version: number,
-      identityVersion?: number,
-    ): Promise<void> {
-      const queries = [...connection.queries.values()];
-      const modifications: QueryResultModification[] = [];
-
-      if (queries.length > 0) {
-        try {
-          const results = await this.runQueries(
-            queries,
-            connection.identity,
-            connection.allowSystem,
-          );
-          for (const result of results) {
-            if (result.ok) {
-              modifications.push({
-                type: "QueryUpdated",
-                queryId: result.id,
-                value: result.value,
-                logLines: [],
-              });
-            } else {
-              modifications.push({
-                type: "QueryFailed",
-                queryId: result.id,
-                errorMessage: result.errorMessage ?? "Query failed",
-                errorData: result.errorData,
-                logLines: [],
-              });
-            }
-          }
-        } catch (error) {
-          for (const query of queries) {
-            const serialized = serializeError(error);
-            modifications.push({
-              type: "QueryFailed",
-              queryId: query.queryId,
-              errorMessage: serialized.errorMessage,
-              errorData: serialized.errorData,
-              logLines: [],
-            });
-          }
-        }
-      }
-
-      // 即使没有订阅，也要下发一个空 Transition 推进 ts；
-      // 客户端需要它来 resolve 刚刚完成的 mutation / 认证。
-      await this.enqueueSend(connection, () =>
-        this.sendTransition(
-          connection,
-          modifications,
-          version,
-          undefined,
-          identityVersion,
-        ),
-      );
-    }
-
-    /**
-     * 发送 Transition。
-     *
-     * 该方法本身在发送队列中执行，因此 `connection.version` 的读取与更新
-     * 不会与其他发送任务交错。
-     */
-    private sendTransition(
-      connection: SyncConnection,
-      modifications: QueryResultModification[],
-      timestamp: number,
-      querySetVersion?: number,
-      identityVersion?: number,
-    ): void {
-      if (connection.closed) return;
-      const startVersion = { ...connection.version };
-      const endVersion: SyncVersion = {
-        querySet: Math.max(
-          querySetVersion ?? startVersion.querySet,
-          startVersion.querySet,
-        ),
-        ts: encodeU64(Math.max(timestamp, decodeU64(startVersion.ts))),
-        identity: Math.max(
-          identityVersion ?? startVersion.identity,
-          startVersion.identity,
-        ),
-      };
-      const transition: TransitionMessage = {
-        type: "Transition",
-        startVersion,
-        endVersion,
-        modifications,
-      };
-      this.send(connection, transition);
-      connection.version = endVersion;
-    }
-
-    // ------------------------------------------------------------------------
-    // 与 VultroDO 的通信
-    // ------------------------------------------------------------------------
-
-    private async runQueries(
-      queries: Array<{
-        queryId: number;
-        path: string;
-        args: unknown[];
-        componentPath?: string;
-      }>,
-      identity?: unknown,
-      allowSystem?: boolean,
-    ): Promise<
-      Array<{
-        id: number;
-        ok: boolean;
-        value?: unknown;
-        errorMessage?: string;
-        errorData?: unknown;
-      }>
-    > {
-      const response = await this.callTransactor("/internal/query-batch", {
-        identity,
-        allowSystem: allowSystem ?? false,
-        queries: queries.map((query) => ({
-          id: query.queryId,
-          path: query.path,
-          args: query.args,
-          componentPath: query.componentPath,
-        })),
-      });
-      const body = (await response.json()) as {
-        results?: Array<{
-          id: number;
-          ok: boolean;
-          value?: unknown;
-          errorMessage?: string;
-          errorData?: unknown;
-        }>;
-      };
-      return Array.isArray(body.results) ? body.results : [];
-    }
-
-    private async getLatestVersion(): Promise<number> {
-      if (this.latestVersion > 0) return this.latestVersion;
-      if (!this.versionPromise) {
-        this.versionPromise = this.callTransactor("/internal/version", undefined)
-          .then(async (response) => {
-            const body = (await response.json()) as { version?: number };
-            const version = Number(body.version ?? 0);
-            if (version > this.latestVersion) this.latestVersion = version;
-            return this.latestVersion;
-          })
-          .catch(() => this.latestVersion)
-          .finally(() => {
-            this.versionPromise = undefined;
-          });
-      }
-      return this.versionPromise;
-    }
-
-    private async callTransactor(
-      path: string,
-      body: unknown,
-      headers: Record<string, string> = {},
-    ): Promise<Response> {
-      const namespace = this.env.VULTRO_DO as DurableObjectNamespaceLike | undefined;
-      if (!namespace) {
-        throw new Error("VULTRO_DO binding is missing; cannot execute functions");
-      }
-      const stub = namespace.get(namespace.idFromName(TRANSACTOR_INSTANCE_NAME));
-      const init: RequestInit = {
-        method: body === undefined ? "GET" : "POST",
-        headers: { "content-type": "application/json", ...headers },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      };
-      const response = await stub.fetch(new Request(`https://do.internal${path}`, init));
-      if (!response.ok && response.status !== 560) {
-        throw new Error(`VultroDO ${path} failed with HTTP ${response.status}`);
-      }
-      return response;
-    }
-
-    // ------------------------------------------------------------------------
-    // 发送工具
-    // ------------------------------------------------------------------------
-
-    private send(connection: SyncConnection, message: ServerMessage): void {
-      if (connection.closed) return;
-      try {
-        connection.ws.send(JSON.stringify(message));
-      } catch {
-        this.closeConnection(connection);
-      }
-    }
-
-    private enqueueSend(connection: SyncConnection, task: () => void): Promise<void> {
-      const run = () => {
-        try {
-          task();
-        } catch (error) {
-          this.closeConnection(connection);
-          throw error;
-        }
-      };
-      connection.sendQueue = connection.sendQueue.then(run, run);
-      return connection.sendQueue;
     }
   }
 
@@ -1615,15 +953,4 @@ function dataToString(data: unknown): string {
     );
   }
   return String(data);
-}
-
-/** 判断 hostname 是否为本机；本地 dashboard 的 Admin 连接默认受信。 */
-function isLocalHost(hostname: string): boolean {
-  return (
-    hostname === "localhost" ||
-    hostname === "127.0.0.1" ||
-    hostname === "0.0.0.0" ||
-    hostname === "::1" ||
-    hostname.endsWith(".localhost")
-  );
 }

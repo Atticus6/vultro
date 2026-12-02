@@ -19,8 +19,8 @@ import type {
   DurableObjectNamespaceLike,
   RuntimeEnv,
 } from "./platform.ts";
-import type { SqlExecutor } from "./sql.ts";
-import { createDurableObjectSqlExecutor } from "./sql.ts";
+import type { SqlExecutor } from "@vultro/core";
+import { createDurableObjectSqlExecutor } from "@vultro/core";
 import {
   buildSyncShardMap,
   parseSyncShardMap,
@@ -30,7 +30,7 @@ import {
   type SyncShardMap,
   type SyncShardMapKvLike,
   type SyncShardReport,
-} from "./sync-topology.ts";
+} from "@vultro/core";
 
 const REPORTS_TABLE = "_vultro_sync_reports";
 

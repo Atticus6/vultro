@@ -34,7 +34,7 @@ import {
 } from "./rpc.ts";
 import { createSyncCoordinatorDO } from "./sync-coordinator.ts";
 import { createIsolatedUdfExecutor } from "./isolated.ts";
-import { readSchema, type SchemaInfo } from "./schema.ts";
+import { readSchema, type SchemaInfo } from "@vultro/core";
 
 type RuntimeOptions = Parameters<typeof createRuntime>[0];
 

@@ -374,7 +374,14 @@ export class Runtime {
   private readonly httpRouters: HttpRouterLike[] = [];
   private readonly mutex: { run<T>(fn: () => Promise<T> | T): Promise<T> };
   private readonly schedulerMutex = new Mutex();
-  private readonly onCommit?: (version: number) => void;
+  /**
+   * 提交监听器。
+   *
+   * 构造时可以传，也可以在运行时通过 `setCommitListener()` 后置注册——
+   * Bun 运行时需要先建好 `SyncEngine` 才能把提交转发给它，顺序上晚于
+   * Runtime 构造，因此这里不能是 `readonly`。
+   */
+  private onCommit?: (version: number) => void;
   private readonly onSchedule?: (runAt: number) => void;
   private readonly verifyToken?: TokenVerifier;
   private readonly modules: Record<string, unknown>;
@@ -559,6 +566,21 @@ export class Runtime {
   /** 当前最新提交版本号。 */
   get version(): number {
     return this.store.commitTs;
+  }
+
+  /**
+   * 注册提交监听器。
+   *
+   * 每次成功提交（mutation / dashboard 写操作）后回调提交版本号，用于把
+   * 变更广播给 WebSocket 订阅者。后注册会覆盖之前的监听器。
+   *
+   * 为什么需要后置注册：Bun 运行时要先装配好 `SyncEngine` 才能把提交转发
+   * 给它，而 `SyncEngine` 依赖 `createHttpApi`（又依赖 Runtime），存在
+   * 构造顺序上的环。CF 版没有这个问题，因为 VultroDO 构造时就能闭包引用
+   * `this.notifySync`。
+   */
+  setCommitListener(listener: (version: number) => void): void {
+    this.onCommit = listener;
   }
 
   /**

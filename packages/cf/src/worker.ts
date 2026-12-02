@@ -11,7 +11,7 @@ import {
   syncShardRegion,
   type SyncRegionHint,
   type SyncRoutingConfig,
-} from "./sync-topology.ts";
+} from "@vultro/core";
 
 /**
  * ============================================================================

@@ -24,7 +24,7 @@
  */
 
 import type { DurableObjectNamespaceLike, RuntimeEnv } from "./platform.ts";
-import { syncShardNames } from "./sync-topology.ts";
+import { syncShardNames } from "@vultro/core";
 
 /** 默认 RPC 基类；生产环境应由调用方传入 WorkerEntrypoint。 */
 export class PlainRpcEntrypoint {

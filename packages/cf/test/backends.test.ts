@@ -4,17 +4,17 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
   D1DeploymentStore,
-  createRuntime,
   mutation,
   query,
   type D1DatabaseLike,
   type D1PreparedStatementLike,
   type R2BucketLike,
   type R2ObjectBodyLike,
-} from "../src/index.ts";
-import { Runtime } from "../src/runtime.ts";
-import { createSqlExecutorFromQueryable } from "../src/sql.ts";
-import { createTestRuntime } from "./helpers.ts";
+} from "@vultro/core";
+import { createRuntime } from "@vultro/cf";
+import { Runtime } from "@vultro/core";
+import { createSqlExecutorFromQueryable } from "@vultro/core";
+import { createTestRuntime } from "@vultro/core/test";
 
 /** 内存 R2 bucket：只实现 StorageService 使用到的对象操作。 */
 function createFakeR2() {

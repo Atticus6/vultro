@@ -3,8 +3,6 @@ import { describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
-  createRuntime,
-  createRuntimeWorker,
   mutation,
   query,
   resolveSyncRegions,
@@ -13,7 +11,8 @@ import {
   syncShardName,
   syncShardNames,
   syncShardRegion,
-} from "../src/index.ts";
+} from "@vultro/core";
+import { createRuntime, createRuntimeWorker } from "@vultro/cf";
 
 const schema = defineSchema({
   notes: defineTable({ text: v.string() }),

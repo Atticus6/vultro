@@ -2,8 +2,6 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import {
   buildSyncShardMap,
-  createRuntimeWorker,
-  createSyncCoordinatorDO,
   parseSyncShardMap,
   resolveRequestRegion,
   resolveSyncRouting,
@@ -11,9 +9,10 @@ import {
   selectSyncShardFromMap,
   syncShardMapKey,
   type SyncShardMapKvLike,
-} from "../src/index.ts";
-import type { DurableObjectStateLike } from "../src/platform.ts";
-import type { SqlValue } from "../src/sql.ts";
+} from "@vultro/core";
+import { createRuntimeWorker, createSyncCoordinatorDO } from "@vultro/cf";
+import type { DurableObjectStateLike } from "@vultro/cf";
+import type { SqlValue } from "@vultro/core";
 
 function createFakeDoState(): DurableObjectStateLike {
   const db = new Database(":memory:");

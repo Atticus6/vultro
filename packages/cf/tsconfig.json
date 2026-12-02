@@ -1,0 +1,19 @@
+{
+  // 本包是 Cloudflare Workers / Durable Objects 适配层，直接用到
+  // `Request` / `Response` / `WebSocketPair` 等 Web 标准类型，因此 lib 需要 DOM。
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "Preserve",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "noUncheckedIndexedAccess": true,
+    "types": ["bun"]
+  },
+  "include": ["src", "test"]
+}

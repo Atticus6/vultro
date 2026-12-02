@@ -32,6 +32,7 @@
     "@vultro/ui": "workspace:*",
     "convex": "^1.49.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "@vultro/cf": "workspace:*"
   }
 }

@@ -1,4 +1,4 @@
-import { defineConcave } from "@vultro/core";
+import { defineConcave } from "@vultro/cf";
 // @ts-ignore Cloudflare 运行时模块在部署时由 Workers 提供
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { components } from "../convex/_generated/components";

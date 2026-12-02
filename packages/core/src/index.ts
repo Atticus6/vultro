@@ -26,23 +26,6 @@
  * ```
  */
 
-// Cloudflare 组合入口：返回 VultroDO / VultroSyncDO / Worker
-export { createRuntime } from "./durable-objects.ts";
-export {
-  defineConcave,
-  type ConcaveComposition,
-  type ConcaveRequiredBinding,
-  type ConcaveWranglerFragment,
-  type DefineConcaveOptions,
-} from "./define.ts";
-export {
-  createConcaveDataServiceRpc,
-  createSyncTransportRpc,
-  createUdfExecutorRpc,
-  PlainRpcEntrypoint,
-  type RpcBindingNames,
-  type RpcEntrypointOptions,
-} from "./rpc.ts";
 export {
   createHyperdriveDocumentStore,
   PostgresD1Database,
@@ -56,16 +39,7 @@ export {
   type MysqlClientLike,
 } from "./mysql.ts";
 export { ShardedAsyncDocumentStore } from "./d1-sharded.ts";
-export {
-  createIsolatedUdfExecutor,
-  RemoteDocumentStore,
-  type IsolatedDataServiceLike,
-  type IsolatedUdfExecutorOptions,
-} from "./isolated.ts";
-export {
-  createSyncCoordinatorDO,
-  type SyncCoordinatorOptions,
-} from "./sync-coordinator.ts";
+export { HttpVectorizeIndex, type VectorizeIndexLike } from "./vector.ts";
 export {
   buildSyncShardMap,
   continentToRegion,
@@ -82,8 +56,6 @@ export {
   type SyncRoutingConfig,
 } from "./sync-topology.ts";
 
-// Worker 入口（测试 / 自定义路由可单独使用）
-export { createRuntimeWorker } from "./worker.ts";
 export {
   DEFAULT_SYNC_REGIONS,
   DEFAULT_SYNC_SHARDS,
@@ -110,6 +82,9 @@ export {
   type UserIdentity,
 } from "./auth.ts";
 
+// 云团队 / 账单与自定义域名配置（平台适配层读取环境变量时使用）
+export type { CloudAccountConfig, CloudflareDomainConfig } from "./project.ts";
+
 // 文件存储 / 计划任务 / cron
 export {
   StorageService,
@@ -124,10 +99,17 @@ export {
 } from "./storage.ts";
 export {
   D1DeploymentStore,
+  D1CachedDocumentStore,
   type D1DatabaseLike,
   type D1PreparedStatementLike,
   type D1DeploymentSummary,
+  type D1ResultLike,
 } from "./d1.ts";
+export {
+  D1AsyncTransaction,
+  D1AsyncQueryBuilder,
+  type D1AsyncStoreLike,
+} from "./d1-query.ts";
 export {
   SchedulerService,
   type ScheduledJob,
@@ -160,6 +142,10 @@ export {
   type RuntimeOptions,
   type RunResult,
   type QueryResult,
+  // 平台适配层（`@vultro/cf` / `@vultro/bun`）需要的扩展点类型：
+  // 远程存储 / 调度器代理（isolated 执行时通过 RPC 代理到事务器）。
+  type RemoteStorageLike,
+  type RemoteSchedulerLike,
 } from "./runtime.ts";
 
 // 存储 / 事务 / 查询
@@ -175,7 +161,30 @@ export {
   type HistoryEntry,
   type PaginationOptions,
   type PaginationResult,
+  type PendingWrite,
 } from "./database.ts";
+
+// SQL 抽象与适配器（平台层把 DO SqlStorage / Bun.SQL 适配成 SqlExecutor）
+export {
+  createDurableObjectSqlExecutor,
+  createSqlExecutorFromQueryable,
+  type SqlCursor,
+  type SqlExecutor,
+  type SqlStorageLike,
+  type SqlValue,
+} from "./sql.ts";
+
+// 同步引擎（平台无关；`@vultro/cf` 与 `@vultro/bun` 共用同一份协议实现）
+export {
+  SyncEngine,
+  isLocalHost,
+  syncSocketDataToString,
+  type SyncConnection,
+  type SyncEngineOptions,
+  type SyncQueryEntry,
+  type SyncSocketLike,
+  type SyncTransactor,
+} from "./sync-engine.ts";
 
 // 函数构建器
 export {
@@ -213,6 +222,8 @@ export {
   type SchemaInfo,
   type TableInfo,
   type IndexInfo,
+  type SearchIndexInfo,
+  type VectorIndexInfo,
 } from "./schema.ts";
 
 // Convex 值工具（官方 convex/values 的再导出，不是 concavejs）
@@ -253,6 +264,18 @@ export {
   type ServerMessage,
   type TransitionMessage,
   type QueryResultModification,
+  type ConnectMessage,
+  type QuerySetModification,
+  type ModifyQuerySetMessage,
+  type MutationMessage,
+  type ActionMessage,
+  type AuthenticateMessage,
+  type EventMessage,
+  type MutationResponseMessage,
+  type ActionResponseMessage,
+  type AuthErrorMessage,
+  type FatalErrorMessage,
+  type PingMessage,
 } from "./sync-protocol.ts";
 
 // 类型别名：与 Convex 用户代码中常见的 `Id<"table">` 保持一致。
