@@ -8,7 +8,7 @@
 ```text
 apps/play
 ├── index.html                React 页面入口
-├── cloudflare.config.ts      声明 VultroDO / VultroSyncDO 与静态资源
+├── vultro.config.ts          应用配置：wrangler 绑定注入 + 入口选项
 ├── components/counter/      Convex component（含嵌套 notes 子组件）
 ├── convex/
 │   ├── convex.config.ts      mount counter 组件
@@ -20,9 +20,14 @@ apps/play
 └── src/
     ├── App.tsx               Todo List UI（useQuery / useMutation / 乐观更新）
     ├── client.tsx            ConvexProvider + ConvexReactClient + Tailwind/shadcn 主题
-    ├── index.ts              createRuntime + 导出 DO / Worker
     └── styles.css            Todo List 样式
 ```
+
+Worker 入口由 `@vultro/vite-plugin` 在 Vite 编译期以虚拟模块
+`virtual:vultro/entry` 注入：它扫描 `convex/` 生成 schema / 模块 / components
+的装配代码，不写进 `_generated/`，所以该目录保持 Convex 标准结构。应用
+不需要再维护 `src/index.ts` 模板代码；wrangler 配置由插件读取并注入，
+构建产物在 `dist/play/wrangler.json`，项目根目录不会生成 `wrangler.jsonc`。
 
 UI 组件来自仓库根目录的 [`packages/ui`](../../packages/ui)（`@vultro/ui`，
 shadcn + Tailwind v4）。`apps/play` 通过 workspace 依赖使用这些组件，不再维护
@@ -33,7 +38,7 @@ shadcn + Tailwind v4）。`apps/play` 通过 workspace 依赖使用这些组件�
 ```bash
 bun install
 cd apps/play
-bunx cf dev --port 8787
+bun run dev
 ```
 
 - Todo List：<http://localhost:8787/>
@@ -54,11 +59,14 @@ Vultro 不自带 dashboard 页面，可以直接用 Convex 官方的
 运行任意 query / mutation / action、查看 Schema 与执行日志。
 
 本地开发默认**不再**按 localhost 自动放行（Host 头可伪造）。要免 token
-访问 dashboard，启动 dev server 时显式设置：
+访问 dashboard，在 `apps/play/.dev.vars`（已 gitignore）里显式声明：
 
 ```bash
-VULTRO_TRUST_LOCALHOST=true bunx cf dev --port 8787
+# apps/play/.dev.vars
+VULTRO_TRUST_LOCALHOST=true
 ```
+
+`wrangler` / `@cloudflare/vite-plugin` 会自动把这个文件注入本地 Worker。
 
 生产环境必须设置 `VULTRO_ADMIN_TOKEN`。
 
@@ -100,23 +108,23 @@ bun scripts/e2e.ts
 
 ```bash
 cd apps/play
-bunx cf build
-bunx cf deploy
+bunx vite build
+bun run deploy
 ```
 
 需要已登录 Cloudflare 账号。`VultroDO` / `VultroSyncDO` 会自动创建为
 SQLite-backed Durable Object；React 静态资源由 Cloudflare Assets 提供。
 
-`cloudflare.config.ts` 还声明了两个可选存储绑定：
+`vultro.config.ts` 还声明了两个可选存储绑定：
 
 - `VULTRO_R2`：`ctx.storage` 内容写入 R2，SQLite 保留元数据与快照副本；
 - `VULTRO_D1`：D1 绑定；
 - `VULTRO_DOCSTORE=d1`：文档查询 / mutation 走全异步 D1 事务与
   QueryBuilder；scheduler、cron、文件元数据和快照也都直接存 D1，重启自动
-  恢复；`VULTRO_DOCSTORE` 未设置时默认也是 `d1`，需要 SQLite 时必须显式
-  设置 `VULTRO_DOCSTORE=sqlite`。
+  恢复。play 在 `vultro.config.ts` 的 `entry.docstore` 里固定为 `d1`；
+  需要 SQLite 时改这个配置项，而不是运行时环境变量。
 
-本地 `cf dev` 会自动启动 R2 / D1 模拟器；`GET /_sync/health?shard=N` 可以
+本地 `vite`（Vite + Cloudflare 插件）会自动启动 R2 / D1 模拟器；`GET /_sync/health?shard=N` 可以
 定向探活每个同步 shard。
 
 同步层默认按 `VULTRO_SYNC_SHARDS=4` 拆成 4 个 shard，并用

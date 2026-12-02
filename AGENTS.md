@@ -12,6 +12,7 @@ Vultro 是一个 **Convex 兼容后端运行时**，内核与平台解耦，可�
 - Bun 适配层：`packages/bun`（`@vultro/bun`）——`Bun.serve` + `Bun.SQL`（SQLite 文件）；
 - 测试工具包：`packages/test`（`@vultro/test`）；
 - CLI：`packages/cli`（`@vultro/cli`，提供 `codegen` 与 `check`）；
+- Vite 插件：`packages/vite-plugin`（`@vultro/vite-plugin`，`convex/` 变化时自动 codegen）；
 - UI 组件：`packages/ui`（`@vultro/ui`，shadcn + Tailwind v4）；
 - 示例应用（Cloudflare）：`apps/play`（React + `convex/react` Todo List）；
 - 示例应用（Bun）：`apps/play-bun`——复用 `apps/play/convex` 的同一份业务函数，
@@ -64,6 +65,7 @@ packages/cf/src                Cloudflare 适配层
 ├── durable-objects.ts VultroDO / VultroSyncDO（薄适配 SyncEngine）
 ├── worker.ts          Worker 路由
 ├── define.ts          defineWorker 组合入口
+├── config.ts          vultro.config.ts 的 defineConfig（绑定注入 + 生成入口）
 ├── rpc.ts             RPC entrypoint 工厂
 └── isolated.ts        isolated UDF 执行
 
@@ -82,6 +84,12 @@ packages/cli
 ├── src/check.ts       项目、schema、生成文件与兼容性检查
 └── test/*.test.ts     CLI 测试（临时项目目录）
 
+packages/vite-plugin
+├── src/index.ts       Vite 插件（dev 监听 / 构建前生成）
+├── src/codegen.ts     子进程调用 vultro codegen
+├── src/watch.ts       文件过滤 + 防抖串行调度
+└── test/*.test.ts     过滤、调度与插件集成测试
+
 packages/ui
 ├── src/components     shadcn 组件（Button 等）
 ├── src/lib            cn / 工具函数
@@ -91,6 +99,8 @@ packages/ui
 packages/core/test/*.test.ts   核心单元测试
 apps/play/convex/*.ts         业务函数
 apps/play/convex/_generated/* 由 `bun run codegen` 生成，不要手改
+                              （Worker 入口由 Vite 插件在编译期注入，不落盘）
+apps/play/vultro.config.ts    应用配置：绑定注入 + 入口选项
 apps/play/src/*.tsx           React 前端
 apps/play/scripts/e2e.ts      官方 Convex 客户端 E2E（Cloudflare）
 apps/play/scripts/e2e-bun.ts  官方 Convex 客户端 E2E（Bun）
@@ -189,7 +199,7 @@ HTTP + WebSocket 的完整链路用官方 Convex 客户端验证：
 
 ```bash
 cd apps/play
-bunx cf dev --port 8787
+bun run dev
 bun scripts/e2e.ts
 ```
 
@@ -208,7 +218,7 @@ E2E 覆盖 query / mutation / action、实时订阅、错误格式、internal �
 | `packages/cli` | 88 | |
 | `packages/test` | 100 | |
 | `packages/ui` | 80 + `semi = false` | shadcn 风格：不写分号，CSS 用 4 空格 |
-| `apps/play` | 90 | `convex/_generated/**` 不格式化；`cloudflare.config.ts` / `tsconfig.json` 保留 tab |
+| `apps/play` | 90 | `convex/_generated/**` 不格式化；`vultro.config.ts` / `tsconfig.json` 保留 tab |
 
 关键点：**`bunfig.toml` 按运行时当前目录解析，不按文件所在目录**。
 所以 `cd` 到包目录再跑 `bun fmt` 才会用该包配置；从仓库根目录直接
@@ -233,7 +243,8 @@ bun run format:check  # CI 用，只检查不写文件
    生成的 `apps/play/convex/_generated/*` 必须一起提交，不要手改。
 2. **后端检查**：`bun run check:backend`
 3. **类型检查**：`bun run typecheck`
-   （会先生成 `apps/play/.cloudflare/types`，再执行 `bun check`）。
+   （`bun check` 直接做全仓类型检查；Cloudflare 绑定类型由 Vite 插件在
+   dev / build 时生成到 `.cloudflare/types`，不影响 `bun check`）。
    也可以按包并行跑：`bunx turbo run typecheck`。
 4. **单元测试**：`bun test`
    （按包并行：`bunx turbo run test`，结果与根 `bun test` 等价）。
@@ -241,11 +252,11 @@ bun run format:check  # CI 用，只检查不写文件
    `bun run format:check` 通过。
 6. **构建**：如果修改了前端 / Worker 组合 / 配置：
    ```bash
-   cd apps/play && bunx cf build
+   cd apps/play && bunx vite build
    ```
 7. **E2E**：如果修改了 HTTP / WebSocket / 函数执行 / 官方 dashboard 兼容层：
    ```bash
-   # Cloudflare
+   # Cloudflare（先在 apps/play/.dev.vars 写 VULTRO_TRUST_LOCALHOST=true）
    cd apps/play && bun scripts/e2e.ts
    # Bun（先启动 `cd apps/play-bun && bun index.ts`）
    cd apps/play && bun scripts/e2e-bun.ts

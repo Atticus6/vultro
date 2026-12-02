@@ -31,7 +31,7 @@
 | 能力 | Vultro 状态 | 证据 / 备注 |
 | --- | --- | --- |
 | Worker + Durable Object 组合 | ✅ | [`durable-objects.ts`](../packages/core/src/durable-objects.ts)、[`components.ts`](../packages/core/src/components.ts) |
-| `createRuntime` / `createHttpApi` 工厂 | ✅ | 应用通过 `apps/play/src/index.ts` 导出 `VultroDO` / `VultroSyncDO` |
+| `createRuntime` / `createHttpApi` 工厂 | ✅ | 应用的主入口可以由 `vultro.config.ts` 的 `defineConfig` 自动生成（`convex/_generated/worker.ts`） |
 | `defineConcave` 组合 API | ✅ | Vultro 对应 `defineWorker`；返回 DO / RPC / worker / manifest / requiredBindings / wrangler / checkWrangler |
 | `requiredBindings` / `checkWrangler` | ❌ | `vultro check` 校验项目 / schema / codegen，不做 Wrangler binding diff |
 | `UdfExecutorRpc` | ✅ | Worker RPC entrypoint，转发 query/mutation/action 到 RuntimeDO |
@@ -269,7 +269,7 @@ Wrangler：
 
 ```bash
 # 1. 本地启动
-cd apps/play && bunx cf dev --port 8787
+cd apps/play && bun run dev
 
 # 2. 写入 apps/play/.dev.vars（gitignored）
 VULTRO_CLOUDFLARE_API_TOKEN=...
@@ -384,6 +384,6 @@ mysql://user:password@host:3306/database
 ✓ bun test：260 pass / 0 fail（41 个文件，1022 次断言）
 ✓ typecheck：141 files 无错误
 ✓ check:backend：通过（1 个警告）
-✓ apps/play cf build 成功
+✓ apps/play vite build 成功
 ✓ E2E 全部通过
 ```
