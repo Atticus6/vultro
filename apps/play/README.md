@@ -118,11 +118,12 @@ SQLite-backed Durable Object；React 静态资源由 Cloudflare Assets 提供。
 `vultro.config.ts` 还声明了两个可选存储绑定：
 
 - `VULTRO_R2`：`ctx.storage` 内容写入 R2，SQLite 保留元数据与快照副本；
-- `VULTRO_D1`：D1 绑定；
-- `VULTRO_DOCSTORE=d1`：文档查询 / mutation 走全异步 D1 事务与
-  QueryBuilder；scheduler、cron、文件元数据和快照也都直接存 D1，重启自动
-  恢复。play 在 `vultro.config.ts` 的 `entry.docstore` 里固定为 `d1`；
-  需要 SQLite 时改这个配置项，而不是运行时环境变量。
+- D1：默认**不声明**；文档和 deployment 快照都在 Durable Object SQLite。
+  需要 D1 时在 `vultro.config.ts` 加 `cloudflare.d1`（直连文档再加
+  `cloudflare.docstore: "d1"`）；
+- 文档默认存在 **Durable Object SQLite**（`cloudflare.docstore` 省略时为
+  `"sqlite"`）；需要文档直连 D1 时显式设置 `cloudflare.docstore: "d1"`；
+- D1 绑定仍然存在，用于 deployment 快照 / 历史的写穿，不影响文档默认存储。
 
 本地 `vite`（Vite + Cloudflare 插件）会自动启动 R2 / D1 模拟器；`GET /_sync/health?shard=N` 可以
 定向探活每个同步 shard。

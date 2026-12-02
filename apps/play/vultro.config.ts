@@ -29,13 +29,15 @@ export default defineConfig({
   convexDir: "convex",
   // 这个应用部署在 Cloudflare；本地想用 Bun 运行时调试时可改成 "bun"。
   runtime: "cloudflare",
-  entry: {
-    // 后端接口挂在 `/v1` 下，页面资源仍在根路径。
-    prefix: ROUTE_PREFIX,
-    // 文档直接写 D1（带内存读缓存）；代码里传的是静态策略，不依赖构建机 env。
-    docstore: "d1",
-  },
+  // 后端接口挂在 `/v1` 下，页面资源仍在根路径；两种运行时通用。
+  prefix: ROUTE_PREFIX,
   cloudflare: {
+    // 可选：Cloudflare account id。写进生成的 wrangler `account_id`；
+    // 不填时 `wrangler deploy` 会读取 CLOUDFLARE_ACCOUNT_ID 环境变量。
+    accountId: "your-account-id",
+    // 默认把文档存在 Durable Object 自己的 SQLite 里；
+    // D1 仍然用于 deployment 快照 / 历史写穿，需要文档直连 D1 时再显式
+    // 配置 `docstore: "d1"`。
     worker: {
       name: "play",
       compatibilityDate: "2026-11-23",
@@ -49,13 +51,8 @@ export default defineConfig({
       // `sync.regions`（VULTRO_SYNC_REGIONS）控制。
       placement: { mode: "smart" },
     },
-    // deployment 快照写穿到 D1；本地 `vite dev` 会按这个名称启动 D1 模拟库。
-    // 生产部署前用 `wrangler d1 create` 创建数据库并替换这个 id；本地 dev
-    // 允许保留占位值。分片数量等运行期参数由环境变量注入，不在构建期读取。
-    d1: {
-      name: "vultro-play",
-      databaseId: "replace-with-database-id",
-    },
+    // 不配置 d1：文档和 deployment 快照默认都在 Durable Object SQLite。
+    // 需要 D1 时再加 `d1: { name, databaseId }` 与 `docstore: "d1"`。
     // 文件内容写入 R2；本地 `vite dev` 会自动启动 R2 模拟器。
     r2: { name: "vultro-play-storage" },
     // SyncDO 分片数量与 locationHint 列表。

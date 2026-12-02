@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   VIRTUAL_ENTRY_ID,
   defineConfig,
+  type VultroConfig,
   readVultroConfigMetadata,
   resolveVultroConfig,
   VULTRO_CONFIG_METADATA_KEY,
@@ -34,8 +35,14 @@ describe("vultro defineConfig", () => {
     const input = { convexDir: "convex" };
     expect(defineConfig(input)).toBe(input);
     expect(resolveVultroConfig({ runtime: "bun" }).runtime).toBe("bun");
-    // 省略 runtime 时默认 cloudflare；缺少 cloudflare.worker 由 resolver 报错。
-    expect(() => resolveVultroConfig({})).toThrow(/cloudflare\.worker/);
+    // 省略 runtime 时默认 node，不需要 cloudflare.worker。
+    const defaults = resolveVultroConfig({});
+    expect(defaults.runtime).toBe("node");
+    expect(defaults.node).toEqual({
+      port: 3000,
+      hostname: "0.0.0.0",
+      dataDir: join(process.cwd(), ".vultro"),
+    });
   });
 
   test("cloudflare 运行时生成 wrangler 配置并注入 DO / D1 / R2 / 同步绑定", () => {
@@ -44,8 +51,9 @@ describe("vultro defineConfig", () => {
     const config = resolveVultroConfig({
       root,
       runtime: "cloudflare",
-      entry: { prefix: "/v1", docstore: "d1" },
+      prefix: "/v1",
       cloudflare: {
+        accountId: "account-123",
         worker: {
           name: "play",
           compatibilityDate: "2026-11-23",
@@ -67,6 +75,7 @@ describe("vultro defineConfig", () => {
     const wrangler = config.wrangler!;
 
     // 入口是 Vite 编译期注入的虚拟模块，不落盘。
+    expect(wrangler.account_id).toBe("account-123");
     expect(wrangler.main).toBe(VIRTUAL_ENTRY_ID);
     expect(wrangler.compatibility_date).toBe("2026-11-23");
     expect(wrangler.compatibility_flags).toEqual(["nodejs_compat"]);
@@ -115,7 +124,7 @@ describe("vultro defineConfig", () => {
       convexDir: join(root, "convex"),
       runtime: "cloudflare",
       entryPath: VIRTUAL_ENTRY_ID,
-      entryOptions: { prefix: "/v1", docstore: "d1" },
+      entryOptions: { prefix: "/v1", docstore: "sqlite" },
       generatedEntry: true,
     });
     expect(
@@ -132,7 +141,7 @@ describe("vultro defineConfig", () => {
     const config = resolveVultroConfig({
       root,
       runtime: "bun",
-      entry: { prefix: "/v1" },
+      prefix: "/v1",
       bun: { port: 4000, hostname: "127.0.0.1", dataDir: "data" },
       cloudflare: {
         // 即使同时写了 cloudflare 段，runtime 不是 cloudflare 时也不会解析。
@@ -190,6 +199,34 @@ describe("vultro defineConfig", () => {
     expect(() => resolveVultroConfig({ root, runtime: "cloudflare" })).toThrow(
       /cloudflare\.worker/,
     );
+  });
+
+  test("docstore d1 / sharded 必须配置 d1（类型 + 运行时）", () => {
+    const root = createTempRoot();
+
+    // 类型层面：docstore: "d1" 没有 d1 时不能通过编译。
+    const invalid: VultroConfig = {
+      root,
+      runtime: "cloudflare",
+      // @ts-expect-error docstore: "d1" 必须同时配置 cloudflare.d1
+      cloudflare: {
+        worker: { name: "play", compatibilityDate: "2026-11-23" },
+        docstore: "d1",
+      },
+    };
+    void invalid;
+
+    // 运行时层面（JS 用户绕过类型）同样拒绝。
+    expect(() =>
+      resolveVultroConfig({
+        root,
+        runtime: "cloudflare",
+        cloudflare: {
+          worker: { name: "play", compatibilityDate: "2026-11-23" },
+          docstore: "d1",
+        },
+      } as unknown as VultroConfig),
+    ).toThrow(/需要同时配置 cloudflare\.d1/);
   });
 
   test("分片 D1 生成多个 shard 绑定与 shard 数量", () => {

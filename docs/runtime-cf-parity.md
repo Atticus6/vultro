@@ -45,7 +45,7 @@
 | 能力 | Vultro 状态 | 证据 / 备注 |
 | --- | --- | --- |
 | DO SQLite docstore | ✅ | `DocumentStore`；默认模式 |
-| D1 docstore | ✅ | `D1CachedDocumentStore` / `D1AsyncTransaction`；play 默认 `VULTRO_DOCSTORE=d1` |
+| D1 docstore | ✅ | `D1CachedDocumentStore` / `D1AsyncTransaction`；play 默认 DO SQLite，显式 `cloudflare.docstore: "d1"` 时启用 |
 | R2 blobstore | ✅ | `StorageService` + R2 内容 / D1 元数据；E2E 与快照恢复已验证 |
 | DO SQLite / D1 文件内容 | ✅ | 未配置 R2 时写 SQLite / D1 |
 | docstore blobstore（与文档同事务） | ⚠️ | 文件元数据和内容路径已实现，但没有 `runtime-cf` 的 `docstoreBlobs()` 组合 API |

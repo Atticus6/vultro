@@ -17,7 +17,7 @@ import { relative, resolve, sep } from "node:path";
  * ```
  *
  * - `runtime` 选择当前部署真正使用的运行时；
- * - `entry` 是两种运行时共享的入口选项（prefix / docstore）；
+ * - `prefix` 是两种运行时共享的 API 路由前缀；
  * - `cloudflare` / `bun` 放各自平台的专属配置；
  * - 只有 `runtime: "cloudflare"` 时才会生成 wrangler 配置对象。
  *
@@ -28,18 +28,44 @@ import { relative, resolve, sep } from "node:path";
 /** 支持的运行时。 */
 export type VultroRuntime = "cloudflare" | "bun" | "node";
 
-/** 生成的 Worker 入口里传给 `createRuntime` 的可序列化选项。 */
+/** 生成的 Worker 入口里传给 `createRuntime` 的公共可序列化选项。 */
 export interface VultroEntryOptions {
   /** API 路由前缀，例如 `"/v1"`；空串表示不加前缀。 */
   prefix?: string;
-  /** 文档存储后端；默认由 `cloudflare.d1` 配置推导。 */
+}
+
+/**
+ * 归一化后的入口选项（内部元数据）。
+ *
+ * `docstore` / `d1ShardCount` 只对 Cloudflare 有意义，由
+ * `cloudflare.docstore` / `cloudflare.d1ShardCount` 推导，不再放在公共
+ * `entry` 配置里。
+ */
+export interface ResolvedEntryOptions extends VultroEntryOptions {
   docstore?: "sqlite" | "d1" | "sharded";
-  /** sharded docstore 的 shard 数量。 */
   d1ShardCount?: number;
 }
 
-/** Cloudflare 专属配置。 */
-export interface VultroCloudflareOptions {
+/** D1 绑定配置。 */
+export interface VultroD1Options {
+  name: string;
+  /** sharded 模式的 shard 数量；0 / 省略表示单库。 */
+  shards?: number;
+  /** 每个 shard 的数据库名称；省略时使用 `${name}-shard-${i}`。 */
+  shardNames?: string[];
+  /** 部署用的 database_id；本地开发可保留占位值。 */
+  databaseId?: string;
+}
+
+/** Cloudflare 平台共享字段。 */
+interface VultroCloudflareCommon {
+  /**
+   * Cloudflare account id。
+   *
+   * 写到 wrangler 配置的 `account_id`，`wrangler deploy` 会直接使用；
+   * 不配置时 wrangler 会读取 `CLOUDFLARE_ACCOUNT_ID` 环境变量。
+   */
+  accountId?: string;
   /** 基础 Worker 配置：name / compatibilityDate / assets / placement / triggers 等。 */
   worker: {
     /** Worker 名称；DO binding 的 `worker` 字段也会用它。 */
@@ -55,18 +81,8 @@ export interface VultroCloudflareOptions {
     /** 其它 wrangler Worker 字段（triggers / limits / observability ...）。 */
     [key: string]: unknown;
   };
-  /** D1 文档存储 / deployment 持久化；`false` 表示不声明 D1 绑定。 */
-  d1?:
-    | {
-        name: string;
-        /** sharded 模式的 shard 数量；0 / 省略表示单库。 */
-        shards?: number;
-        /** 每个 shard 的数据库名称；省略时使用 `${name}-shard-${i}`。 */
-        shardNames?: string[];
-        /** 部署用的 database_id；本地开发可保留占位值。 */
-        databaseId?: string;
-      }
-    | false;
+  /** sharded docstore 的 shard 数量；通常由 `d1.shards` 推导。 */
+  d1ShardCount?: number;
   /** R2 文件存储；传字符串等价于 `{ name }`。 */
   r2?: { name: string } | string | false;
   /** 同步分片配置；写入 `VULTRO_SYNC_SHARDS` / `VULTRO_SYNC_REGIONS`。 */
@@ -81,6 +97,27 @@ export interface VultroCloudflareOptions {
   /** Vectorize 索引绑定；省略 / `false` 表示不声明。 */
   vectorize?: { index: string; binding?: string } | false;
 }
+
+/**
+ * Cloudflare 专属配置。
+ *
+ * 类型层面约束：`docstore: "d1" | "sharded"` 时必须同时配置 `d1`；
+ * 省略 `docstore`（默认 `"sqlite"`）时可以不声明 D1 绑定。
+ */
+export type VultroCloudflareOptions = VultroCloudflareCommon &
+  (
+    | {
+        /** 默认 `"sqlite"`：文档存在 Durable Object SQLite。 */
+        docstore?: "sqlite";
+        /** D1 绑定；`false` 表示不声明。 */
+        d1?: VultroD1Options | false;
+      }
+    | {
+        /** 文档直连 D1 / 分片 D1；必须同时提供 `d1`。 */
+        docstore: "d1" | "sharded";
+        d1: VultroD1Options;
+      }
+  );
 
 /** Bun 专属配置。 */
 export interface VultroBunOptions {
@@ -103,14 +140,16 @@ export interface VultroConfig {
   root?: string;
   /** `convex/` 相对 root 的路径，默认 `"convex"`。 */
   convexDir?: string;
-  /** 当前部署使用的运行时；默认 `"cloudflare"`。 */
+  /** 当前部署使用的运行时；省略时默认 `"node"`。 */
   runtime?: VultroRuntime;
+  /** API 路由前缀，例如 `"/v1"`；空串表示不加前缀。两种运行时通用。 */
+  prefix?: string;
   /**
-   * Worker 入口：
-   * - 省略 / 传对象：由 Vite 插件在编译期注入虚拟入口；
-   * - 传字符串：使用用户自己的入口文件（相对 root）。
+   * 自定义入口文件（相对 root）。
+   *
+   * 省略时由 Vite 插件在编译期注入虚拟入口。
    */
-  entry?: VultroEntryOptions | string;
+  entry?: string;
   /** Cloudflare 配置；`runtime: "cloudflare"` 时必填 `worker`。 */
   cloudflare?: VultroCloudflareOptions;
   /** Bun 配置；`runtime: "bun"` 时可选。 */
@@ -141,6 +180,8 @@ export type ResolvedNodeConfig = ResolvedBunConfig;
 export interface WranglerConfig {
   $schema?: string;
   name: string;
+  /** Cloudflare account id（对应 wrangler 的 `account_id`）。 */
+  account_id?: string;
   compatibility_date: string;
   compatibility_flags?: string[];
   main: string;
@@ -180,7 +221,7 @@ export interface VultroConfigMetadata {
   /** 实际使用的 Worker 入口：生成入口时为虚拟模块 id，否则是绝对路径。 */
   entryPath: string;
   /** 生成入口时传给 `createRuntime` 的选项；自定义入口时为 undefined。 */
-  entryOptions: VultroEntryOptions | undefined;
+  entryOptions: ResolvedEntryOptions | undefined;
   /** 入口是否由 Vite 插件在编译期注入（false 表示用户自定义入口）。 */
   generatedEntry: boolean;
   /** `runtime: "bun"` 时的解析结果（端口 / 监听地址 / 数据目录）。 */
@@ -197,8 +238,8 @@ export interface VultroOptions {
   convexDir: string;
   /** 项目根目录。 */
   rootDir: string;
-  /** 入口选项（原样返回，便于工具读取）。 */
-  entry: VultroEntryOptions | string | undefined;
+  /** 自定义入口路径（原样返回，便于工具读取）。 */
+  entry: string | undefined;
   /** `runtime: "cloudflare"` 时的 wrangler 配置对象。 */
   wrangler?: WranglerConfig;
   /** `runtime: "bun"` 时的解析结果。 */
@@ -229,8 +270,9 @@ export function readVultroConfigMetadata(
  * export default defineConfig({
  *   convexDir: "convex",
  *   runtime: "cloudflare",
- *   entry: { prefix: "/v1", docstore: "d1" },
+ *   prefix: "/v1",
  *   cloudflare: {
+ *     docstore: "d1",
  *     worker: { name: "play", compatibilityDate: "2026-11-23" },
  *     d1: { name: "vultro-play" },
  *     r2: { name: "vultro-play-storage" },
@@ -248,30 +290,52 @@ export function defineConfig(config: VultroConfig): VultroConfig {
  * 归一化用户配置：默认值 → 运行时预设 → 入口 / 路径 → 平台配置。
  *
  * 对应 Nitro 的 `loadOptions()` + 一组 `resolve*Options()` resolver：
- * - `resolveRuntime`：默认 `"cloudflare"`；
+ * - `resolveRuntime`：默认 `"node"`；
  * - `resolvePaths`：rootDir / convexDir；
  * - `resolveEntry`：虚拟入口或自定义入口；
  * - `resolveCloudflare` / `resolveBun`：只解析当前 runtime 的分支。
  */
 export function resolveVultroConfig(config: VultroConfig): VultroOptions {
-  const options: VultroConfig = { runtime: "cloudflare", ...config };
-  const runtime = options.runtime ?? "cloudflare";
+  const options: VultroConfig = { runtime: "node", ...config };
+  const runtime = options.runtime ?? "node";
   const rootDir = resolve(options.root ?? process.cwd());
   const convexDir = resolve(rootDir, options.convexDir ?? "convex");
-  const generatedEntry = typeof options.entry !== "string";
-  const entrySpecifier = generatedEntry
-    ? VIRTUAL_ENTRY_ID
-    : `./${toPosix(relative(rootDir, resolve(rootDir, options.entry as string)))}`;
-  const entryPath = generatedEntry
-    ? entrySpecifier
-    : resolve(rootDir, options.entry as string);
+  const customEntry = options.entry;
+  const generatedEntry = customEntry === undefined;
+  const entrySpecifier =
+    customEntry === undefined
+      ? VIRTUAL_ENTRY_ID
+      : `./${toPosix(relative(rootDir, resolve(rootDir, customEntry)))}`;
+  const entryPath =
+    customEntry === undefined ? entrySpecifier : resolve(rootDir, customEntry);
 
-  const entryOptions: VultroEntryOptions | undefined = generatedEntry
+  const cloudflare = runtime === "cloudflare" ? options.cloudflare : undefined;
+  if (cloudflare) {
+    const docstore = (cloudflare as { docstore?: string }).docstore;
+    const d1 = (cloudflare as { d1?: unknown }).d1;
+    if ((docstore === "d1" || docstore === "sharded") && !d1) {
+      throw new Error(`cloudflare.docstore: "${docstore}" 需要同时配置 cloudflare.d1。`);
+    }
+    if (
+      docstore === "sharded" &&
+      d1 &&
+      typeof d1 === "object" &&
+      !(d1 as { shards?: number }).shards
+    ) {
+      throw new Error('cloudflare.docstore: "sharded" 需要 cloudflare.d1.shards > 0。');
+    }
+  }
+  const entryOptions: ResolvedEntryOptions | undefined = generatedEntry
     ? {
-        ...((options.entry as VultroEntryOptions | undefined) ?? {}),
-        docstore:
-          (options.entry as VultroEntryOptions | undefined)?.docstore ??
-          (options.cloudflare?.d1 ? "d1" : "sqlite"),
+        ...(options.prefix ? { prefix: options.prefix } : {}),
+        ...(cloudflare
+          ? {
+              docstore: cloudflare.docstore ?? "sqlite",
+              ...(cloudflare.d1ShardCount !== undefined
+                ? { d1ShardCount: cloudflare.d1ShardCount }
+                : {}),
+            }
+          : {}),
       }
     : undefined;
 
@@ -404,6 +468,7 @@ function buildWranglerConfig(
   return {
     $schema: "./node_modules/wrangler/config-schema.json",
     name,
+    ...(options.accountId ? { account_id: options.accountId } : {}),
     compatibility_date: compatibilityDate,
     compatibility_flags: mergeFlags(compatibilityFlags),
     main: entrySpecifier,
