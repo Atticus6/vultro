@@ -1,0 +1,155 @@
+/**
+ * ============================================================================
+ * Bun handler
+ * ============================================================================
+ *
+ * 生成一个可直接交给 `Bun.serve()` 的 handler 对象：
+ *
+ * ```ts
+ * const handler = createBunHandler(runtime);
+ * Bun.serve({ port: 3000, routes: { "/*": index }, ...handler });
+ * ```
+ *
+ * 为什么返回 handler 而不是自己调用 `Bun.serve`：
+ *
+ * - **路由编排属于应用层**。应用要决定前端页面怎么挂（HTML 导入、静态目录、
+ *   还是完全不要页面）、要不要加自己的路由，这些不该被库锁死；
+ * - handler 是纯对象（`{ fetch, websocket }`），可以直接展开到任意
+ *   `Bun.serve` 配置里，也可以被测试单独调用；
+ * - 前端页面由应用以 `routes: { "/*": htmlBundle }` 挂载——`Bun.HTMLBundle`
+ *   只能作为 route 值使用，塞进 `new Response()` 只会得到
+ *   `"[object HTMLBundle]"`，所以这一步必须由调用方在 `Bun.serve` 里完成。
+ *
+ * 关于路由优先级（已实测）：`routes` 里更具体的模式优先于通配符，所以
+ * 应用如果同时注册 `/api/*` 和 `/*`，API 不会被 SPA 回退吞掉。
+ *
+ * 关于 WebSocket 生命周期：Bun 的 `server.upgrade()` 只负责握手，真正的
+ * `ServerWebSocket` 要等 `websocket.open(ws)` 才拿到。所以 `attach` 必须在
+ * `open` 里做——`fetch` 阶段只有 `request`，没有可发送的连接对象。
+ */
+
+import type { BunRuntime } from "./runtime.ts";
+import { attachBunSocket, isLocalHost, syncSocketDataToString } from "./runtime.ts";
+
+/**
+ * WebSocket 连接上挂的会话数据。
+ *
+ * `Bun.serve` 的 `server.upgrade(request, { data })` 会把它带到
+ * `websocket.open(ws)` 的 `ws.data` 上。
+ */
+export interface BunSocketData {
+  /** 握手时记录的来源判断（localhost 的 Admin 连接默认受信）。 */
+  local: boolean;
+  /** `open` 之后由 `SyncEngine` 创建的连接状态。 */
+  connection?: ReturnType<typeof attachBunSocket>;
+}
+
+/**
+ * `Bun.serve` 传给 fetch / route handler 的 server 句柄中我们用到的那部分。
+ *
+ * 只声明 `upgrade`：WebSocket 握手需要它，其余能力本封装不依赖，
+ * 保持最小接口可以避免绑定 Bun 的具体版本类型。
+ */
+interface BunServerHandle {
+  upgrade(request: Request, options?: { data: BunSocketData }): boolean;
+}
+
+/**
+ * 可直接展开进 `Bun.serve({ ...handler })` 的 handler。
+ *
+ * 用 `Bun.ServerWebSocket` 而不是自定义结构：`Bun.serve` 对 `websocket`
+ * 字段做严格类型匹配，自定义的「最小结构」会因缺少 `data` 之外的方法
+ * 而无法赋值。
+ */
+export interface BunHandler {
+  fetch(request: Request, server: BunServerHandle): Promise<Response | undefined>;
+  websocket: {
+    open(ws: Bun.ServerWebSocket<BunSocketData>): void;
+    message(ws: Bun.ServerWebSocket<BunSocketData>, message: string | Buffer): void;
+    close(ws: Bun.ServerWebSocket<BunSocketData>): void;
+  };
+}
+
+/**
+ * 创建一个 Bun handler。
+ *
+ * 处理三类请求：
+ * 1. `WS /api/<version>/sync`：升级为 WebSocket，交给 `SyncEngine`；
+ * 2. `/api/*`、`/_storage/*`、`/health` 等：交给 Convex HTTP API；
+ * 3. 其余：返回 404（页面由调用方的 `routes` 处理）。
+ */
+export function createBunHandler(runtime: BunRuntime): BunHandler {
+  const fetchHandler = async (
+    request: Request,
+    server: BunServerHandle,
+  ): Promise<Response | undefined> => {
+    // 折叠重复的起始斜杠。
+    //
+    // 官方 dashboard 用字符串拼接请求地址（`deploymentUrl + "/api/shapes2"`），
+    // 用户填带尾斜杠的 deployment URL 时会得到 `//api/...`。不规范化的话
+    // 下面的 `startsWith("/api/")` 不会命中。
+    {
+      const probe = new URL(request.url);
+      if (probe.pathname.startsWith("//")) {
+        probe.pathname = probe.pathname.replace(/^\/{2,}/, "/");
+        request = new Request(probe, request);
+      }
+    }
+    const url = new URL(request.url);
+
+    // WebSocket 同步：Convex 客户端固定连接 /api/<version>/sync。
+    if (url.pathname === "/sync" || url.pathname.endsWith("/sync")) {
+      const upgraded = server.upgrade(request, {
+        data: { local: isLocalHost(url.hostname) },
+      });
+      return upgraded
+        ? undefined
+        : new Response("WebSocket upgrade failed", { status: 400 });
+    }
+
+    if (isApiPath(url.pathname)) {
+      return runtime.handle(request);
+    }
+
+    return new Response("Not found", { status: 404 });
+  };
+
+  return {
+    fetch: fetchHandler,
+    websocket: {
+      open(ws) {
+        // 到这里才拿到可发送的 ServerWebSocket，交给同步引擎。
+        ws.data.connection = attachBunSocket(
+          runtime.sync,
+          {
+            send: (data: string) => ws.send(data),
+            close: (code?: number, reason?: string) => ws.close(code, reason),
+          },
+          { local: ws.data.local },
+        );
+      },
+      message(ws, message) {
+        const connection = ws.data.connection;
+        if (!connection) return;
+        void runtime.sync.receive(connection, syncSocketDataToString(message));
+      },
+      close(ws) {
+        const connection = ws.data.connection;
+        if (connection) runtime.sync.detach(connection);
+      },
+    },
+  };
+}
+
+/** 与 Cloudflare 版 `worker.ts` 一致的 API 路由前缀。 */
+function isApiPath(pathname: string): boolean {
+  return (
+    pathname.startsWith("/api/") ||
+    pathname.startsWith("/_storage/") ||
+    pathname.startsWith("/_http/") ||
+    pathname === "/_http" ||
+    pathname === "/_dashboard" ||
+    pathname.startsWith("/_dashboard/") ||
+    pathname === "/health"
+  );
+}

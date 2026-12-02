@@ -1,0 +1,23 @@
+{
+  "name": "@vultro/bun",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Bun runtime adapter for @vultro/core (Bun.serve + Bun.SQL SQLite)",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "bun check",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check"
+  },
+  "dependencies": {
+    "@vultro/core": "workspace:*",
+    "convex": "^1.49.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}
