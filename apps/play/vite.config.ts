@@ -1,12 +1,13 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
+import { vultroCodegen } from "@vultro/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 /**
  * Vite 同时构建两个环境：
  * - 浏览器端：index.html -> src/client.tsx（React todo list）
- * - Worker 端：src/index.ts（Convex 兼容后端）
+ * - Worker 端：由 `@vultro/vite-plugin` 在编译期注入虚拟入口
  *
  * @cloudflare/vite-plugin 会把客户端产物作为 Worker 的静态资源发布，
  * 生产环境由 Cloudflare Assets 直接服务，开发环境由 Vite dev server 服务。
@@ -125,8 +126,21 @@ function dashboardDevCors(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [dashboardDevCors(), react(), tailwindcss(), cloudflare()],
+  plugins: [
+    // 监听 convex/，文件变化后自动重跑 vultro codegen，避免新增函数后
+    // `convex/_generated/api` 仍是旧内容。插件会自行读取 vultro.config.ts，
+    // 并在 cloudflare() 之前注入 wrangler 配置与编译期入口。
+    vultroCodegen(),
+    dashboardDevCors(),
+    react(),
+    tailwindcss(),
+    // 不需要手动 import vultro.config.ts：vultroCodegen 会读取它，并把
+    // wrangler 配置（含 run_worker_first）注入给 cloudflare 插件。
+    cloudflare(),
+  ],
   server: {
+    // 与文档 / e2e 的默认地址保持一致（Vite 默认是 5173）。
+    port: 8787,
     // 由上面的中间件接管 dashboard API 的预检；关闭 Vite 自带 CORS，
     // 避免它用一套不同的 header 规则覆盖 Worker 的白名单语义。
     cors: false,

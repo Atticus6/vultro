@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readSchema, type AnyValidator, type SchemaInfo } from "@vultro/core";
@@ -130,6 +131,43 @@ export interface LoadProjectOptions {
    * check 不会自动写文件，因此传 false。
    */
   bootstrapGeneratedServer?: boolean;
+  /**
+   * 导入模块前清空项目源码的模块缓存。
+   *
+   * 常驻进程（Vite dev server / 测试）会反复调用 codegen；运行时的 `import()`
+   * 缓存不会因为文件改动自动失效，不清缓存就会一直读到旧模块。CLI 单次
+   * 执行时清缓存几乎没有成本，因此默认开启。
+   */
+  refreshModules?: boolean;
+}
+
+/**
+ * 清空 `roots` 目录下（不含 `node_modules`）已加载模块的缓存。
+ *
+ * Bun 会把 ESM `import()` 的结果同样登记在 `require.cache` 里，删除条目后
+ * 下一次 `import()` 会重新读取磁盘；Node 的 ESM 缓存不暴露且无法失效，
+ * 因此这个函数只对 Bun 生效（其它运行时返回 0，由调用方回退到子进程）。
+ *
+ * 只清理项目自己的源码，避免把 `@vultro/core`、`convex` 等依赖也重新求值，
+ * 那会破坏模块单例（例如 `instanceof` 判断、运行时全局状态）。
+ */
+export function clearModuleCache(roots: string[]): number {
+  const cache = createRequire(import.meta.url).cache;
+  if (!cache) return 0;
+
+  const prefixes = roots.map((root) => resolve(root) + sep);
+  const nodeModules = `${sep}node_modules${sep}`;
+  let removed = 0;
+
+  for (const key of Object.keys(cache)) {
+    if (key.includes(nodeModules)) continue;
+    const file = resolve(key);
+    if (!prefixes.some((prefix) => file.startsWith(prefix))) continue;
+    delete cache[key];
+    removed++;
+  }
+
+  return removed;
 }
 
 /**
@@ -207,6 +245,13 @@ export async function loadProject(
 
   if (options.bootstrapGeneratedServer) {
     await ensureGeneratedServer(convexDir);
+  }
+
+  // 常驻进程里必须清掉旧模块，否则改完函数后读取的仍是第一次加载的版本。
+  // 清整个项目根目录（跳过 node_modules）：用户模块经常 import 项目内的
+  // 共享校验器，只清 `convex/` 会让这些依赖保持旧值。
+  if (options.refreshModules !== false) {
+    clearModuleCache([rootDir]);
   }
 
   const schemaPath = findSchemaFile(sourceFiles);

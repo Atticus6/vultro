@@ -5,7 +5,10 @@
 		"jsx": "react-jsx",
 		"module": "preserve",
 		"moduleResolution": "bundler",
-		"types": [],
+		// 构建期配置文件 `vultro.config.ts` 会 import `@vultro/cf/config`，
+		// 后者使用 Node 的 fs/path；因此这里需要 Node 全局类型。Worker 代码
+		// 仍以 Cloudflare Vite 插件在 dev / build 时生成的 `.cloudflare/types` 为准。
+		"types": ["node"],
 		"strict": true,
 		"noEmit": true,
 		"allowImportingTsExtensions": true,
@@ -13,5 +16,5 @@
 		"verbatimModuleSyntax": true,
 		"skipLibCheck": true
 	},
-	"include": ["src", "cloudflare.config.ts", ".cloudflare/types"]
+	"include": ["src", "vultro.config.ts"]
 }

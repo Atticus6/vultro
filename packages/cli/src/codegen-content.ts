@@ -644,7 +644,7 @@ function propertyKey(key: string): string {
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? key : JSON.stringify(key);
 }
 
-/** 生成全部五个文件。 */
+/** 生成全部生成文件。 */
 export function renderGeneratedFiles(
   project: Pick<
     ConvexProject,

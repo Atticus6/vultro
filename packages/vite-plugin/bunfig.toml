@@ -1,0 +1,12 @@
+# 本包的 `bun fmt` 配置。
+#
+# `bunfig.toml` 按运行时当前目录解析，只在 `cd packages/vite-plugin && bun fmt`
+# 或 Turbo 在包目录内执行 `format` 任务时生效。统一入口见根目录
+# `bun run format`。
+[fmt]
+# 90 列：插件代码以 `server.watcher.on(...)`、`spawn(...)` 这类链式调用为主，
+# 与 packages/core 保持一致，避免同一段代码在两个包之间来回重排。
+printWidth = 90
+# 集成测试会把临时 Convex 项目建在 `.tmp/` 下（Bun 需要从那里向上找到
+# 仓库根目录的 node_modules），这些文件不属于仓库内容。
+ignorePatterns = [".tmp/**"]

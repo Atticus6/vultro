@@ -1,0 +1,26 @@
+{
+  "name": "@vultro/vite-plugin",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Vite plugin that runs `vultro codegen` whenever convex/ files change",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "bun check",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check"
+  },
+  "dependencies": {
+    "@vultro/cli": "workspace:*"
+  },
+  "peerDependencies": {
+    "vite": "^7.0.0 || ^8.0.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "vite": "^8.4.0"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  // 插件同时运行在 Vite 配置加载器（Node / Bun）与开发服务器里，
+  // 因此需要 DOM 的 `Request` / `Response` 等 Web 标准类型；
+  // `vite` 自身的类型从 peerDependency 引入。
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "Preserve",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "noUncheckedIndexedAccess": true,
+    "types": ["bun"]
+  },
+  "include": ["src", "test"]
+}

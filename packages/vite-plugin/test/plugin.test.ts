@@ -1,0 +1,372 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import type { Plugin, ResolvedConfig, ViteDevServer } from "vite";
+import { vultroCodegen } from "../src/index.ts";
+import {
+  cleanupTempProjects,
+  createTempProject,
+  writeProjectFile,
+  writeStandardProject,
+} from "./helpers.ts";
+
+/**
+ * 插件的集成测试：不启动真实 Vite server，而是直接调用插件的
+ * `configResolved` / `configureServer` 钩子，并伪造 watcher / moduleGraph。
+ *
+ * 这样测试仍然覆盖了真实链路：临时 Convex 项目 → 子进程 codegen → 生成
+ * `convex/_generated/*` → watcher 事件触发第二轮生成。
+ */
+
+afterEach(() => {
+  cleanupTempProjects();
+  delete process.env.CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH;
+});
+
+/** 伪造 Vite dev server 里插件用到的最小面。 */
+function createFakeServer() {
+  type Listener = (event: string, file: string) => void;
+  const listeners = new Set<Listener>();
+
+  const watcher = {
+    add() {
+      return watcher;
+    },
+    on(event: string, listener: Listener) {
+      if (event === "all") listeners.add(listener);
+      return watcher;
+    },
+    off(event: string, listener: Listener) {
+      if (event === "all") listeners.delete(listener);
+      return watcher;
+    },
+  };
+
+  let restartCalls = 0;
+  const server = {
+    watcher,
+    moduleGraph: {
+      getModuleById: () => undefined,
+      invalidateModule: () => {},
+    },
+    httpServer: undefined,
+    // 新增 / 删除模块后插件会重启 dev server，让 Worker 环境重建虚拟入口。
+    restart: async () => {
+      restartCalls++;
+    },
+  };
+
+  return {
+    server,
+    restartCalls: () => restartCalls,
+    emit(event: string, file: string) {
+      for (const listener of listeners) listener(event, file);
+    },
+    listenerCount() {
+      return listeners.size;
+    },
+  };
+}
+
+/** 构造最小 ResolvedConfig；插件只读取 root / command / logger。 */
+function createFakeConfig(root: string, command: "serve" | "build" = "serve") {
+  const logs: string[] = [];
+  const config = {
+    root,
+    command,
+    mode: "development",
+    logLevel: "silent",
+    logger: {
+      info: (message: string) => logs.push(`info:${message}`),
+      warn: (message: string) => logs.push(`warn:${message}`),
+      error: (message: string) => logs.push(`error:${message}`),
+      debug: () => {},
+    },
+  } as unknown as ResolvedConfig;
+  return { config, logs };
+}
+
+function readGenerated(rootDir: string, fileName: string): string {
+  return readFileSync(join(rootDir, "convex/_generated", fileName), "utf8");
+}
+
+/** 轮询直到条件成立；避免依赖固定 sleep 时长造成偶发失败。 */
+async function waitUntil(check: () => boolean, timeoutMs = 10_000): Promise<void> {
+  const startedAt = Date.now();
+  while (!check()) {
+    if (Date.now() - startedAt > timeoutMs) {
+      throw new Error("等待条件超时");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+describe("@vultro/vite-plugin", () => {
+  test("启动时生成一次，新增 / 删除模块后自动重新生成", async () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+
+    const fake = createFakeServer();
+    const { config } = createFakeConfig(rootDir);
+    let generatedCount = 0;
+
+    const plugin = vultroCodegen({
+      debounceMs: 10,
+      onGenerated: () => {
+        generatedCount++;
+      },
+    }) as unknown as {
+      configResolved: (resolved: ResolvedConfig) => void;
+      configureServer: (server: ViteDevServer) => Promise<void>;
+    };
+
+    plugin.configResolved(config);
+    await plugin.configureServer(fake.server as unknown as ViteDevServer);
+
+    // 启动生成完成：API 中已有 messages 模块。
+    expect(generatedCount).toBe(1);
+    expect(readGenerated(rootDir, "api.d.ts")).toContain('"messages"');
+    expect(fake.listenerCount()).toBe(1);
+
+    // 新增模块 → 触发 codegen → api.d.ts 出现 todos。
+    writeProjectFile(
+      rootDir,
+      "convex/todos.ts",
+      `import { query } from "./_generated/server";
+
+export const list = query({
+  args: {},
+  handler: async (ctx) => ctx.db.query("messages").collect(),
+});
+`,
+    );
+    fake.emit("add", join(rootDir, "convex/todos.ts"));
+
+    await waitUntil(() => generatedCount >= 2);
+    expect(readGenerated(rootDir, "api.d.ts")).toContain('"todos"');
+
+    // `_generated/` 的变化不能触发递归生成。
+    const before = generatedCount;
+    fake.emit("change", join(rootDir, "convex/_generated/api.js"));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(generatedCount).toBe(before);
+
+    // 删除模块 → 生成文件里也移除。
+    rmSync(join(rootDir, "convex/todos.ts"));
+    fake.emit("unlink", join(rootDir, "convex/todos.ts"));
+
+    await waitUntil(() => generatedCount >= 3);
+    expect(readGenerated(rootDir, "api.d.ts")).not.toContain('"todos"');
+    expect(fake.restartCalls()).toBeGreaterThan(0);
+  }, 20_000);
+
+  test("读取 vultro.config.ts 的元数据并按其 convexDir 定位项目", async () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+    const markerPath = join(rootDir, "config-loaded.txt");
+
+    // 模拟 `@vultro/cf/config` 的 defineConfig：默认导出普通配置对象，
+    // 元数据挂在不可枚举的 `__vultro` 上。标记文件用来证明插件确实执行了它。
+    writeProjectFile(
+      rootDir,
+      "vultro.config.ts",
+      `import { writeFileSync } from "node:fs";
+
+const config = {
+  worker: { name: "probe", compatibilityDate: "2026-01-01" },
+};
+Object.defineProperty(config, "__vultro", {
+  value: {
+    rootDir: ${JSON.stringify(rootDir)},
+    convexDir: ${JSON.stringify(join(rootDir, "convex"))},
+    entryPath: ${JSON.stringify(join(rootDir, "convex/_generated/worker.ts"))},
+    generatedEntry: true,
+  },
+  enumerable: false,
+});
+writeFileSync(${JSON.stringify(markerPath)}, "ok");
+export default config;
+`,
+    );
+
+    const fake = createFakeServer();
+    const { config } = createFakeConfig(rootDir);
+    let generatedCount = 0;
+
+    const plugin = vultroCodegen({
+      debounceMs: 10,
+      onGenerated: () => {
+        generatedCount++;
+      },
+    }) as unknown as {
+      configResolved: (resolved: ResolvedConfig) => void;
+      configureServer: (server: ViteDevServer) => Promise<void>;
+    };
+
+    plugin.configResolved(config);
+    await plugin.configureServer(fake.server as unknown as ViteDevServer);
+
+    expect(existsSync(markerPath)).toBe(true);
+    expect(generatedCount).toBe(1);
+    expect(readGenerated(rootDir, "api.d.ts")).toContain('"messages"');
+  }, 20_000);
+
+  test("config 钩子把 run_worker_first 注入 wrangler 配置", async () => {
+    const rootDir = createTempProject();
+    const wrangler = {
+      name: "play",
+      assets: { html_handling: "auto-trailing-slash" } as Record<string, unknown>,
+    };
+    const configObject = {
+      wrangler,
+      __vultro: {
+        rootDir,
+        convexDir: join(rootDir, "convex"),
+        entryPath: "virtual:vultro/entry",
+        entryOptions: { prefix: "/v1", docstore: "d1" },
+        generatedEntry: true,
+      },
+    };
+    const { config } = createFakeConfig(rootDir);
+
+    const plugin = vultroCodegen({ config: configObject }) as unknown as {
+      config: (
+        userConfig: { root: string },
+        env: { command: "serve"; mode: string },
+      ) => Promise<unknown>;
+    };
+
+    await plugin.config({ root: rootDir }, { command: "serve", mode: "development" });
+
+    expect(wrangler.assets.run_worker_first).toContain("/v1/api/*");
+    expect(wrangler.assets.run_worker_first).toContain("/v1/health");
+    // 不应注入无前缀版本。
+    expect(wrangler.assets.run_worker_first).not.toContain("/api/*");
+    expect(process.env.CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH).toBe(
+      ".vultro-wrangler.jsonc",
+    );
+    void config;
+  });
+
+  test("config 钩子直接读取 vultro.config.ts，不依赖 vite.config import", async () => {
+    const rootDir = createTempProject();
+    writeProjectFile(
+      rootDir,
+      "vultro.config.ts",
+      `const config = {
+  wrangler: {
+    name: "play",
+    compatibility_date: "2026-11-23",
+    main: "virtual:vultro/entry",
+    assets: { html_handling: "auto-trailing-slash" },
+  },
+};
+Object.defineProperty(config, "__vultro", {
+  value: {
+    rootDir: ${JSON.stringify(rootDir)},
+    convexDir: ${JSON.stringify(join(rootDir, "convex"))},
+    entryPath: "virtual:vultro/entry",
+    entryOptions: { prefix: "/v1" },
+    generatedEntry: true,
+  },
+});
+export default config;
+`,
+    );
+
+    const plugin = vultroCodegen() as unknown as {
+      config: (
+        userConfig: { root: string },
+        env: { command: "serve"; mode: string },
+      ) => Promise<unknown>;
+    };
+
+    await plugin.config({ root: rootDir }, { command: "serve", mode: "development" });
+
+    const written = JSON.parse(
+      readFileSync(join(rootDir, ".vultro-wrangler.jsonc"), "utf8"),
+    ) as { main: string; assets: { run_worker_first: string[] } };
+    expect(written.main).toBe("virtual:vultro/entry");
+    expect(written.assets.run_worker_first).toContain("/v1/api/*");
+    expect(process.env.CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH).toBe(
+      ".vultro-wrangler.jsonc",
+    );
+  });
+
+  test("没有 convex/ 目录时静默跳过，不注册 watcher", async () => {
+    const rootDir = createTempProject();
+    rmSync(join(rootDir, "convex"), { recursive: true, force: true });
+
+    const fake = createFakeServer();
+    const { config, logs } = createFakeConfig(rootDir);
+    let generatedCount = 0;
+
+    const plugin = vultroCodegen({
+      onGenerated: () => {
+        generatedCount++;
+      },
+    }) as unknown as {
+      configResolved: (resolved: ResolvedConfig) => void;
+      configureServer: (server: ViteDevServer) => Promise<void>;
+    };
+
+    plugin.configResolved(config);
+    await plugin.configureServer(fake.server as unknown as ViteDevServer);
+
+    expect(generatedCount).toBe(0);
+    expect(fake.listenerCount()).toBe(0);
+    expect(logs).toHaveLength(0);
+  });
+
+  test("构建模式在 buildStart 生成，关闭时跳过", async () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+    const { config } = createFakeConfig(rootDir, "build");
+
+    const enabled = vultroCodegen({}) as unknown as {
+      configResolved: (resolved: ResolvedConfig) => void;
+      buildStart: () => Promise<void>;
+    };
+    enabled.configResolved(config);
+    await enabled.buildStart();
+    expect(readGenerated(rootDir, "api.d.ts")).toContain('"messages"');
+
+    let called = false;
+    const disabled = vultroCodegen({
+      build: false,
+      onGenerated: () => {
+        called = true;
+      },
+    }) as unknown as {
+      configResolved: (resolved: ResolvedConfig) => void;
+      buildStart: () => Promise<void>;
+    };
+    disabled.configResolved(config);
+    await disabled.buildStart();
+    expect(called).toBe(false);
+  }, 20_000);
+
+  test("生成失败只上报，不抛出（dev 模式）", async () => {
+    const rootDir = createTempProject();
+    // 没有 schema 时 codegen 会按预期失败。
+    writeProjectFile(rootDir, "convex/messages.ts", `export const value = 1;\n`);
+
+    const fake = createFakeServer();
+    const { config, logs } = createFakeConfig(rootDir);
+    const errors: unknown[] = [];
+
+    const plugin = vultroCodegen({
+      onError: (error) => errors.push(error),
+    }) as unknown as {
+      configResolved: (resolved: ResolvedConfig) => void;
+      configureServer: (server: ViteDevServer) => Promise<void>;
+    };
+
+    plugin.configResolved(config);
+    // dev 模式下应吞掉错误并继续提供服务。
+    await plugin.configureServer(fake.server as unknown as ViteDevServer);
+
+    expect(errors).toHaveLength(1);
+    expect(logs.some((line) => line.startsWith("error:"))).toBe(true);
+  }, 20_000);
+});

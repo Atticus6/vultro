@@ -5,7 +5,7 @@
   "private": true,
   "packageManager": "bun@1.4.5",
   "scripts": {
-    "typecheck": "cd apps/play && bunx cf workers types >/dev/null && cd ../.. && bun check",
+    "typecheck": "bun check",
     "test": "bun test",
     "codegen": "bun packages/cli/src/index.ts codegen apps/play",
     "check:backend": "bun packages/cli/src/index.ts check apps/play",

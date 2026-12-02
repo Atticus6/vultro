@@ -35,7 +35,10 @@ export interface CodegenResult {
 }
 
 /** 执行 codegen，返回可供 check / 测试复用的结构化结果。 */
-export async function generate(options: CliOptions): Promise<CodegenResult> {
+export async function generate(
+  options: CliOptions,
+  runtime: { refreshModules?: boolean } = {},
+): Promise<CodegenResult> {
   // 记录 bootstrap 前 server.js 是否存在：如果不存在，它其实是本次
   // 新建的文件，输出时应该标成 created 而不是 unchanged。
   const rootDir = findProjectDir(options.dir);
@@ -46,6 +49,9 @@ export async function generate(options: CliOptions): Promise<CodegenResult> {
     // 首次 codegen 时 `_generated/server.js` 可能还不存在；先补一个最小
     // 文件，用户模块才能被 import。
     bootstrapGeneratedServer: true,
+    // 常驻进程（Vite 插件）必须清缓存才能读到最新源码；单次 CLI 执行
+    // 保持默认开启，行为一致。
+    refreshModules: runtime.refreshModules,
   });
 
   if (project.moduleErrors.length > 0) {

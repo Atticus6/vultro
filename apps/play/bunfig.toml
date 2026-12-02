@@ -12,9 +12,8 @@ printWidth = 90
 # 的检查产生噪音。
 ignorePatterns = ["convex/_generated/**"]
 
-# `cloudflare.config.ts` 与 `tsconfig.json` 原本就是 tab 缩进，属于外部
-# 工具链模板风格（Cloudflare / TypeScript 官方示例）。单独保留 tab，
-# 避免把这两个文件整体重排成空格缩进。
+# `tsconfig.json` 原本就是 tab 缩进，属于 TypeScript 官方示例风格。
+# 单独保留 tab，避免把它整体重排成空格缩进。
 [[fmt.overrides]]
-files = ["cloudflare.config.ts", "tsconfig.json"]
+files = ["tsconfig.json"]
 options = { useTabs = true }

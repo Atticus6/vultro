@@ -8,6 +8,8 @@
 
 - `createRuntime()`：返回 `VultroDO` / `VultroSyncDO` / Worker 三件套；
 - `defineWorker()`：更高层的组合入口（一次返回 DO + RPC entrypoint + Worker）；
+- `defineConfig()`（`@vultro/cf/config`）：读取应用级 `vultro.config.ts`，
+  注入 Cloudflare 绑定并生成不依赖 `src/index.ts` 模板的 Worker 入口；
 - `createRuntimeWorker()`：Worker 路由（HTTP API 转发、WebSocket 按 shard 转发）；
 - `createSyncCoordinatorDO()`：`global-auto` 拓扑的 shard 协调器；
 - `isolated.ts`：isolated UDF 执行（UDF 跑在独立 Worker，经 RPC 访问数据服务）。

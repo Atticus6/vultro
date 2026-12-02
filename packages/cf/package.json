@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Cloudflare Workers / Durable Objects adapter for the @vultro/core runtime",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./config": "./src/config.ts"
   },
   "scripts": {
     "test": "bun test",

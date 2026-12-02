@@ -1,0 +1,92 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import {
+  RESOLVED_VIRTUAL_ENTRY_ID,
+  VIRTUAL_ENTRY_ID,
+  listConvexSourceFiles,
+  renderVirtualEntry,
+  workerFirstRoutes,
+} from "../src/entry.ts";
+import {
+  cleanupTempProjects,
+  createTempProject,
+  writeProjectFile,
+  writeStandardProject,
+} from "./helpers.ts";
+
+/**
+ * 虚拟入口的单元测试：只验证「静态扫描 + 字符串生成」，不启动 Vite。
+ * 真实 dev / build 链路会在插件集成测试与 `vite build` 验收里覆盖。
+ */
+
+afterEach(() => {
+  cleanupTempProjects();
+});
+
+describe("virtual:vultro/entry", () => {
+  test("扫描 convex/ 时跳过 _generated、测试与配置文件", () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+    writeProjectFile(rootDir, "convex/messages.test.ts", "export const x = 1;\n");
+    writeProjectFile(rootDir, "convex/convex.config.ts", "export default {};\n");
+    writeProjectFile(
+      rootDir,
+      "convex/_generated/components.ts",
+      "export const components = {};\n",
+    );
+    writeProjectFile(rootDir, "convex/admin/users.ts", "export const value = 1;\n");
+
+    const files = listConvexSourceFiles(join(rootDir, "convex")).map((file) =>
+      file
+        .slice(join(rootDir, "convex").length + 1)
+        .split("\\")
+        .join("/"),
+    );
+
+    expect(files).toEqual(["admin/users.ts", "messages.ts", "schema.ts"]);
+  });
+
+  test("入口引用 schema / 模块 / components，并带上 runtime 选项", () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+    writeProjectFile(
+      rootDir,
+      "convex/_generated/components.ts",
+      "export const components = {};\n",
+    );
+
+    const code = renderVirtualEntry({
+      rootDir,
+      convexDir: join(rootDir, "convex"),
+      entryOptions: { prefix: "/v1", docstore: "d1" },
+    });
+
+    expect(code).toContain('import { createRuntime } from "@vultro/cf";');
+    expect(code).toContain('import __schema from "/convex/schema.ts";');
+    expect(code).toContain('import * as __module_0 from "/convex/messages.ts";');
+    expect(code).toContain(
+      'import { components } from "/convex/_generated/components.ts";',
+    );
+    expect(code).toContain('"messages": __module_0');
+    expect(code).toContain('prefix: "/v1"');
+    expect(code).toContain('docstore: "d1"');
+    expect(code).toContain("export const VultroDO = runtime.VultroDO;");
+    expect(code).toContain("export default runtime.worker;");
+    // 不把测试文件 / 配置文件当成模块。
+    expect(code).not.toContain("messages.test");
+    expect(code).not.toContain("convex.config");
+  });
+
+  test("run_worker_first 按 API 前缀展开", () => {
+    expect(workerFirstRoutes("/v1")).toContain("/v1/api/*");
+    expect(workerFirstRoutes("/v1")).toContain("/v1/health");
+    expect(workerFirstRoutes("")).toContain("/api/*");
+    // 尾斜杠不加倍。
+    expect(workerFirstRoutes("/")).toContain("/api/*");
+  });
+
+  test("开发态 id 以 \\0 开头，避免被当成真实文件", () => {
+    expect(VIRTUAL_ENTRY_ID).toBe("virtual:vultro/entry");
+    expect(RESOLVED_VIRTUAL_ENTRY_ID.startsWith("\0")).toBe(true);
+  });
+});

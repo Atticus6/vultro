@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
  * - 项目本身已经用 `bun check` 作为类型检查入口，CLI 保持一致。
  *
  * `--no-script` 很关键：如果目标项目的 package.json 里恰好有名为
- * `check` 的脚本（比如 `cf workers types && vp check`），Bun 默认会执行
+ * `check` 的脚本（比如 `wrangler types && vp check`），Bun 默认会执行
  * 那个脚本而不是类型检查器，可能导致递归或完全跑错东西。
  */
 
