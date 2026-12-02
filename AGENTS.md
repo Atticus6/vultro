@@ -22,7 +22,7 @@ Vultro 是一个在 Cloudflare Durable Objects 上实现的 **Convex 兼容后�
    用户的 `convex/` 代码应继续使用 `convex/server`、`convex/values`、
    `convex/_generated/*` 等官方路径；不要为了内部实现重命名应用代码。
 3. **核心逻辑放在 `packages/core`。**
-   Durable Object、事务、查询引擎、索引、同步协议、Dashboard API 都属于核心；
+   Durable Object、事务、查询引擎、索引、同步协议、官方 dashboard 兼容层都属于核心；
    `apps/play` 只负责组合和业务函数。
 4. **不要提交凭据。**
    `VULTRO_ADMIN_TOKEN`、Cloudflare token、`.dev.vars`、`.env*` 不得出现在提交中。
@@ -34,7 +34,6 @@ packages/core/src
 ├── database.ts        文档存储、事务 overlay、索引、QueryBuilder
 ├── runtime.ts         函数执行、事务边界、ctx 注入、执行日志
 ├── durable-objects.ts VultroDO / VultroSyncDO
-├── dashboard.ts       embedded dashboard API（/_dashboard/api/*）
 ├── storage.ts         ctx.storage 文件存储
 ├── scheduler.ts       ctx.scheduler 计划任务
 ├── crons.ts           convex/crons.ts 周期任务
@@ -59,11 +58,6 @@ packages/ui
 ├── src/lib            cn / 工具函数
 ├── src/hooks          hooks
 └── src/styles          Tailwind v4 + shadcn 主题变量
-
-apps/dashboard-embedded        纯前端 Dashboard（embedded page，兼容 Convex 嵌入协议）
-├── src/pages                数据 / 函数 / 日志 / 概览 / 设置
-├── src/lib                  API 客户端、postMessage 协议、格式化
-└── test/*.test.ts           协议与 API 客户端测试
 
 packages/core/test/*.test.ts   核心单元测试
 apps/play/convex/*.ts         业务函数
@@ -187,31 +181,29 @@ E2E 覆盖 query / mutation / action、实时订阅、错误格式、internal �
    ```bash
    cd apps/play && bunx cf build
    ```
-6. **E2E**：如果修改了 HTTP / WebSocket / 函数执行 / Dashboard：
+6. **E2E**：如果修改了 HTTP / WebSocket / 函数执行 / 官方 dashboard 兼容层：
    ```bash
    cd apps/play && bun scripts/e2e.ts
    ```
 
 顺序不可颠倒。任何一步失败都要先修复，再重新从失败的那一步跑完整流程。
 
-## Dashboard 约定
+## 官方 Dashboard 兼容约定
 
-- UI：`apps/dashboard-embedded`（纯前端，默认 <http://localhost:5174>），
-  与 Convex 官方 <https://dashboard-embedded.convex.dev/> 使用同一套
-  postMessage 凭据协议；核心**不再**提供 `/_dashboard` 页面；
-- API：`/_dashboard/api/*`，由 `packages/core` 提供；
-- 未配置 token 时只允许 `VULTRO_DASHBOARD_ORIGINS`（默认本地 5174）跨域访问；
-  配置 `VULTRO_ADMIN_TOKEN` 后凭据本身就是权限边界；
-- Dashboard 默认只对 localhost 开放，非 localhost 请求必须配置
-  `VULTRO_ADMIN_TOKEN`；
-- `VULTRO_DASHBOARD_READ_ONLY=true` 时只能读表 / 运行 query；
-- `VULTRO_DASHBOARD=false` 完全关闭；
+Vultro 不自带 dashboard 页面；唯一的 dashboard 是 Convex 官方的
+<https://dashboard-embedded.convex.dev/>，通过 `_system/frontend/*` 系统 UDF
+与 `/api/shapes2`、`/api/json_schemas`、`/api/app_metrics/*`、`/api/usage`、
+`/api/check_admin_key` 连接 Vultro。
+
+- 系统 UDF 与系统接口默认只对 localhost 开放；非 localhost 请求必须配置
+  `VULTRO_ADMIN_TOKEN`，并携带 `Authorization: Convex <token>`；
+- 系统 UDF 的写操作（`addDocument` / `patchDocumentsFields` /
+  `replaceDocument` / `deleteDocuments` / `clearTablePage`）必须 `await`
+  `ctx.db.*`，否则 D1 异步事务下会出现「返回成功但数据没变」；
 - Dashboard 的表编辑必须走真实事务和 schema 校验，不能直接绕过核心写入路径；
-- 不允许把 admin token、身份 token 写入日志或长期持久化存储；Dashboard key
-  仅保存在当前标签页的 `sessionStorage`，关闭标签页即清除，不能写入
-  `localStorage`、Cookie 或提交到仓库；
-- 改动 Dashboard 前后都要在真实浏览器里冒烟：独立打开页面、iframe 嵌入 +
-  postMessage 凭据、数据 / 函数 / 日志页面操作。
+- 不允许把 admin token、身份 token 写入日志或长期持久化存储；
+- 改动兼容层后要在真实浏览器里冒烟：打开官方 dashboard、连接本地
+  deployment、浏览 / 编辑数据、运行函数。
 
 ## 提交约定
 
@@ -223,7 +215,7 @@ E2E 覆盖 query / mutation / action、实时订阅、错误格式、internal �
 ## 禁止事项
 
 - 不引入 `@concavejs/*`；
-- 不删除或绕过 `packages/core` 的事务、schema 校验、Dashboard 鉴权；
+- 不删除或绕过 `packages/core` 的事务、schema 校验、系统 UDF 鉴权；
 - 不把 `ctx.auth.getUserIdentity()` 的业务鉴权建立在未经验签的 JWT 上；
-- 不在生产环境默认开放无 token 的 Dashboard；
+- 不在生产环境默认开放无 token 的系统 UDF / 官方 dashboard 兼容接口；
 - 不在测试中依赖真实网络、真实 Cloudflare 账号或外部服务。

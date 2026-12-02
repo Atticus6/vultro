@@ -6,7 +6,7 @@
     "dev": "cf dev",
     "build": "cf build",
     "deploy": "cf deploy",
-    "check": "cf workers types && vp check",
+    "check": "cf workers types && bun check",
     "typecheck": "cf workers types && bun check",
     "codegen": "vultro codegen",
     "check:backend": "vultro check",

@@ -6,7 +6,7 @@ import {
   makeFunctionReference,
 } from "convex/server";
 import { v } from "convex/values";
-import { DashboardService, computeNextRun, mutation, query } from "../src/index.ts";
+import { computeNextRun, mutation, query } from "../src/index.ts";
 import { createTestRuntime } from "./helpers.ts";
 
 const schema = defineSchema({
@@ -120,21 +120,6 @@ describe("cron 任务运行时", () => {
       expect(context.runtime.listCrons()).toHaveLength(1);
       context.runtime.crons.sync([]);
       expect(context.runtime.listCrons()).toHaveLength(0);
-    } finally {
-      context.db.close();
-    }
-  });
-
-  test("dashboard schedules 同时返回 cron", async () => {
-    const context = createTestRuntime({ schema, modules: { ...modules, crons: makeCrons() } });
-    const dashboard = new DashboardService(context.runtime);
-    try {
-      const response = await dashboard.handle(
-        new Request("http://localhost/_dashboard/api/schedules"),
-      );
-      const body = (await response.json()) as { crons: Array<{ name: string }> };
-      expect(body.crons).toHaveLength(1);
-      expect(body.crons[0]?.name).toBe("apply interval");
     } finally {
       context.db.close();
     }

@@ -379,26 +379,16 @@ describe("D1 直连 DocumentStore", () => {
         expect.objectContaining({ text: "d1 direct" }),
       ]);
 
-      // Dashboard 的 tables / analytics / history 也必须直接读 D1，而不是 mirror。
-      const tablesBody = (await (
-        await first.fetch(new Request("http://localhost/_dashboard/api/tables"))
-      ).json()) as { tables: Array<{ name: string; count: number }> };
-      expect(tablesBody.tables).toEqual(
-        expect.arrayContaining([expect.objectContaining({ name: "notes", count: 1 })]),
+      // 文档必须直接读 D1，而不是内存 mirror。
+      const firstRuntime = (first as any).runtime;
+      const d1Notes = (await firstRuntime.scanTableAsync("notes")) as Array<{ text: string }>;
+      expect(d1Notes).toEqual(
+        expect.arrayContaining([expect.objectContaining({ text: "d1 direct" })]),
       );
-      const analyticsBody = (await (
-        await first.fetch(new Request("http://localhost/_dashboard/api/analytics"))
-      ).json()) as { totalDocuments: number };
-      expect(analyticsBody.totalDocuments).toBeGreaterThanOrEqual(1);
-      const historyBody = (await (
-        await first.fetch(
-          new Request("http://localhost/_dashboard/api/history?table=notes"),
-        )
-      ).json()) as { entries: unknown[]; total: number };
-      expect(historyBody.total).toBeGreaterThanOrEqual(1);
+      const history = await firstRuntime.listHistoryAsync({ table: "notes" });
+      expect(history.total).toBeGreaterThanOrEqual(1);
 
       // scheduler / storage / snapshot 也使用同一个 D1 数据库。
-      const firstRuntime = (first as any).runtime;
       await firstRuntime.storage.load();
       await firstRuntime.storage.store(
         new TextEncoder().encode("d1 storage file"),

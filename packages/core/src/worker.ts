@@ -21,8 +21,6 @@ import {
  * 路由规则：
  * - `WS /api/<clientVersion>/sync` -> VultroSyncDO（按 `?shard=` 或客户端哈希选 shard）
  * - `POST /api/query|mutation|action|function` -> VultroDO
- * - `/_dashboard/api/*` -> VultroDO 的 embedded dashboard API
- *   （页面本身是独立的 apps/dashboard-embedded 前端）
  * - `GET /health` -> VultroDO（诊断用）
  * - `GET /` -> 静态资源缺失时的兜底页（正常由 Cloudflare Assets 服务 React）
  *
@@ -91,7 +89,9 @@ export function createRuntimeWorker(
           .fetch(new Request("https://sync.internal/health", { headers }));
       }
 
-      // 公开 HTTP API、本地 dashboard 与诊断路由交给事务 DO。
+      // 公开 HTTP API 与诊断路由交给事务 DO。
+      // `/_dashboard/*` 也转发过去，由内核返回明确的 404 JSON
+      // （旧的自建 dashboard API 已删除，避免被 SPA fallback 吞掉）。
       // 注意：`/internal/*` 不在这里转发，只有 SyncDO 能通过 DO binding 访问。
       if (
         url.pathname.startsWith("/api/") ||

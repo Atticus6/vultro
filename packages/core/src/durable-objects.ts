@@ -1,5 +1,4 @@
 import { createJwksVerifier, type TokenVerifier } from "./auth.ts";
-import { DashboardService, type DashboardOptions } from "./dashboard.ts";
 import { createHttpApi, type HttpApi } from "./http.ts";
 import { createRuntimeWorker } from "./worker.ts";
 import type {
@@ -105,8 +104,6 @@ interface SyncConnection {
 interface VultroDOOptions {
   schema?: unknown;
   modules: Record<string, unknown>;
-  /** Dashboard 配置；默认启用、无 token、非只读。 */
-  dashboard?: DashboardOptions;
   /**
    * deployment 的公开地址，用于存储 URL / 上传 URL。
    * 未配置时读取 `VULTRO_DEPLOYMENT_URL`，再退化为相对路径。
@@ -516,38 +513,15 @@ export function createRuntime(options: VultroDOOptions) {
       // DO 可能在有 pending 任务的情况下被唤醒/重启：构造完成后恢复 alarm。
       this.scheduleAlarm(this.runtime.nextScheduledRun() ?? undefined);
 
-      // Dashboard 配置优先级：显式 options > 环境变量 > 默认值。
-      // 生产环境建议设置 VULTRO_ADMIN_TOKEN，或设置
-      // VULTRO_DASHBOARD_READ_ONLY=true 只暴露只读视图。
-      // VULTRO_DASHBOARD_ORIGINS 用逗号分隔独立前端的 origin；未配置时
-      // 只允许本地 dev server（http://localhost:5174）。
-      const dashboardOrigins =
-        typeof env.VULTRO_DASHBOARD_ORIGINS === "string"
-          ? env.VULTRO_DASHBOARD_ORIGINS.split(",")
-              .map((origin) => origin.trim())
-              .filter(Boolean)
+      // 系统 UDF（`_system/frontend/*`）的 admin token。
+      // 设置 `VULTRO_ADMIN_TOKEN` 后，只有携带
+      // `Authorization: Convex <token>` 的请求才能调用；未设置时仅允许
+      // localhost，避免公网请求直接读取系统 UDF。
+      const adminToken =
+        typeof env.VULTRO_ADMIN_TOKEN === "string" && env.VULTRO_ADMIN_TOKEN
+          ? env.VULTRO_ADMIN_TOKEN
           : undefined;
-
-      const envDashboard: DashboardOptions = {
-        adminToken:
-          typeof env.VULTRO_ADMIN_TOKEN === "string"
-            ? env.VULTRO_ADMIN_TOKEN
-            : undefined,
-        readOnly: env.VULTRO_DASHBOARD_READ_ONLY === "true",
-        enabled: env.VULTRO_DASHBOARD !== "false",
-        allowedOrigins: dashboardOrigins,
-      };
-      const dashboardOptions = { ...envDashboard, ...options.dashboard };
-      this.http = createHttpApi(this.runtime, {
-        dashboard: new DashboardService(this.runtime, {
-          ...dashboardOptions,
-          backends: () => this.backendStatus(),
-          syncShards: () => this.syncShardsStatus(),
-          persistD1: () => this.persistD1Now(),
-          restoreD1: () => this.restoreD1Now(),
-        }),
-        adminToken: dashboardOptions.adminToken,
-      });
+      this.http = createHttpApi(this.runtime, { adminToken });
     }
 
     /**

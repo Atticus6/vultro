@@ -12,7 +12,8 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@vultro/core": "workspace:*"
+    "@vultro/core": "workspace:*",
+    "convex": "^1.49.0"
   },
   "devDependencies": {
     "@types/bun": "latest"

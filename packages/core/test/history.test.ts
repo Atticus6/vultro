@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { DashboardService, mutation, query } from "../src/index.ts";
+import { mutation, query } from "../src/index.ts";
 import { createTestRuntime } from "./helpers.ts";
 
 const schema = defineSchema({
@@ -99,30 +99,6 @@ describe("文档变更历史", () => {
       expect(runtime.store.listHistory({ table: "missing" }).total).toBe(0);
       expect(runtime.store.listHistory({ docId: id }).total).toBe(2);
       expect(runtime.store.listHistory({ limit: 1 }).entries).toHaveLength(1);
-    } finally {
-      db.close();
-    }
-  });
-
-  test("dashboard history API 返回 before / after", async () => {
-    const { runtime, db } = setup();
-    const dashboard = new DashboardService(runtime);
-    try {
-      const id = (await runtime.runMutation("notes:add", { text: "dashboard" })).result as string;
-      const response = await dashboard.handle(
-        new Request(`http://localhost/_dashboard/api/history?op=insert&table=notes`),
-      );
-      const body = (await response.json()) as {
-        ok: boolean;
-        total: number;
-        entries: Array<{ docId: string; after: { text: string } }>;
-      };
-      expect(body.ok).toBe(true);
-      expect(body.total).toBe(1);
-      expect(body.entries[0]).toMatchObject({
-        docId: id,
-        after: { text: "dashboard" },
-      });
     } finally {
       db.close();
     }

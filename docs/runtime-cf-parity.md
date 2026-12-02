@@ -187,11 +187,11 @@ POST https://sync.internal/notify -> 定时任务执行
 真实自定义域名流程：
 
 ```text
-1. POST /_dashboard/api/project/domains         -> pending
+1. runtime.project.addDomain()                    -> pending
 2. 在真实 zone 创建 _vultro-verification.<domain> TXT
-3. POST /_dashboard/api/project/domains/:domain/verify
-4. GET  /accounts/:id/workers/domains          -> hostname 绑定成功
-5. DELETE workers/domains/:id + DELETE TXT      -> 清理完成
+3. runtime.project.verifyDomain(domain)
+4. GET  /accounts/:id/workers/domains             -> hostname 绑定成功
+5. DELETE workers/domains/:id + DELETE TXT        -> 清理完成
 ```
 
 验证结果：
@@ -287,11 +287,8 @@ VULTRO_VECTORIZE_NAMESPACE=vultro
 # 生产使用真实 Worker binding：
 # VULTRO_VECTORIZE_USE_BINDING=true
 
-# 4. 验证 usage
-curl -H 'authorization: Bearer local-demo-key' \
-  http://localhost:8787/_dashboard/api/project/usage/cloud
-
-# 5. 打开官方 dashboard Project Usage
+# 4. 验证 usage（在代码里调用 runtime.project.cloudUsage()）
+# 或打开官方 dashboard Project Usage 页面
 # http://127.0.0.1:6792/settings/project-usage
 ```
 

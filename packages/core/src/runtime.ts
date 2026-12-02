@@ -1235,8 +1235,8 @@ export class Runtime {
    * 聚合最近执行日志的 usage 统计。
    *
    * 官方 dashboard 的单次调用详情直接使用 `log.usageStats`；这个汇总接口
-   * 供我方 `/ _dashboard/api/usage` 和 `/api/usage` 提供「函数调用次数 /
-   * 错误数 / 耗时 / 读写文档数」等可读指标。
+   * 供 `/api/usage` 提供「函数调用次数 / 错误数 / 耗时 / 读写文档数」等
+   * 可读指标。
    */
   usageStats(limit = 500): {
     totals: {

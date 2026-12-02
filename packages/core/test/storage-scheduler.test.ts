@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { DashboardService, action, mutation, query } from "../src/index.ts";
+import { action, mutation, query } from "../src/index.ts";
 import { createTestRuntime } from "./helpers.ts";
 
 const schema = defineSchema({
@@ -91,8 +91,7 @@ const modules = {
 
 function setup() {
   const context = createTestRuntime({ schema, modules });
-  const dashboard = new DashboardService(context.runtime);
-  return { ...context, dashboard };
+  return context;
 }
 
 describe("ctx.storage", () => {
@@ -278,83 +277,6 @@ describe("ctx.scheduler", () => {
       } finally {
         context.db.close();
       }
-    } finally {
-      db.close();
-    }
-  });
-});
-
-describe("dashboard storage / schedules API", () => {
-  function request(dashboard: DashboardService, path: string, init: RequestInit = {}) {
-    return dashboard.handle(new Request(`http://localhost${path}`, init));
-  }
-
-  test("文件列表、上传、删除", async () => {
-    const { runtime, dashboard, db } = setup();
-    try {
-      const upload = await request(dashboard, "/_dashboard/api/storage/upload", {
-        method: "POST",
-        headers: { "content-type": "text/plain" },
-        body: "dashboard file",
-      });
-      const uploaded = (await upload.json()) as { file: { _id: string; url: string } };
-      expect(upload.status).toBe(200);
-      expect(uploaded.file.url).toContain(uploaded.file._id);
-
-      const list = await request(dashboard, "/_dashboard/api/storage");
-      expect(await list.json()).toMatchObject({ ok: true, total: 1 });
-
-      const raw = await request(dashboard, `/_dashboard/api/storage/${uploaded.file._id}/raw`);
-      expect(await raw.text()).toBe("dashboard file");
-
-      const remove = await request(
-        dashboard,
-        `/_dashboard/api/storage/${uploaded.file._id}/delete`,
-        { method: "POST" },
-      );
-      expect(await remove.json()).toMatchObject({ ok: true });
-      expect(runtime.storage.count()).toBe(0);
-    } finally {
-      db.close();
-    }
-  });
-
-  test("计划任务列表、取消、立即执行", async () => {
-    const { runtime, dashboard, db } = setup();
-    try {
-      const scheduled = await runtime.runMutation("notes:schedule", {
-        delayMs: 60_000,
-        text: "dashboard job",
-      });
-      const jobId = scheduled.result as string;
-
-      const list = await request(dashboard, "/_dashboard/api/schedules");
-      expect(await list.json()).toMatchObject({ ok: true, total: 1 });
-
-      const cancel = await request(dashboard, `/_dashboard/api/schedules/${jobId}/cancel`, {
-        method: "POST",
-      });
-      expect(await cancel.json()).toMatchObject({ ok: true });
-
-      const run = await request(dashboard, `/_dashboard/api/schedules/${jobId}/run`, {
-        method: "POST",
-      });
-      expect(run.status).toBe(409);
-    } finally {
-      db.close();
-    }
-  });
-
-  test("read-only 模式拒绝上传与取消任务", async () => {
-    const { runtime, db } = setup();
-    const readOnly = new DashboardService(runtime, { readOnly: true });
-    try {
-      const upload = await request(readOnly, "/_dashboard/api/storage/upload", {
-        method: "POST",
-        body: "nope",
-      });
-      expect(upload.status).toBe(400);
-      expect(((await upload.json()) as { error: string }).error).toContain("read-only");
     } finally {
       db.close();
     }

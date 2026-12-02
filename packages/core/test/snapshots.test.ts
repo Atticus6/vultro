@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { DashboardService, mutation, query } from "../src/index.ts";
+import { mutation, query } from "../src/index.ts";
 import { createTestRuntime } from "./helpers.ts";
 
 const schema = defineSchema({
@@ -31,8 +31,7 @@ const modules = {
 
 function setup() {
   const context = createTestRuntime({ schema, modules });
-  const dashboard = new DashboardService(context.runtime);
-  return { ...context, dashboard };
+  return context;
 }
 
 describe("Deployment snapshot / restore", () => {
@@ -126,43 +125,6 @@ describe("Deployment snapshot / restore", () => {
 
       expect(runtime.snapshots.remove(first.id)).toBe(true);
       expect(runtime.snapshots.list()).toHaveLength(0);
-    } finally {
-      db.close();
-    }
-  });
-
-  test("dashboard snapshot API", async () => {
-    const { runtime, dashboard, db } = setup();
-    try {
-      await runtime.runMutation("notes:add", { text: "api snapshot" });
-      const created = await dashboard.handle(
-        new Request("http://localhost/_dashboard/api/snapshots", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ label: "api" }),
-        }),
-      );
-      const createdBody = (await created.json()) as { snapshot: { id: string } };
-
-      const list = await dashboard.handle(
-        new Request("http://localhost/_dashboard/api/snapshots"),
-      );
-      expect(await list.json()).toMatchObject({ ok: true, snapshots: [{ label: "api" }] });
-
-      const download = await dashboard.handle(
-        new Request(`http://localhost/_dashboard/api/snapshots/${createdBody.snapshot.id}`),
-      );
-      expect(download.headers.get("content-disposition")).toContain("vultro-snapshot");
-
-      await runtime.runMutation("notes:clear", {});
-      const restore = await dashboard.handle(
-        new Request(
-          `http://localhost/_dashboard/api/snapshots/${createdBody.snapshot.id}/restore`,
-          { method: "POST" },
-        ),
-      );
-      expect(await restore.json()).toMatchObject({ ok: true, result: { documents: 1 } });
-      expect((await runtime.runPublicQuery("notes:list", {})).result).toHaveLength(1);
     } finally {
       db.close();
     }

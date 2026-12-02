@@ -154,7 +154,7 @@ describe("函数 console 日志与 usage", () => {
 });
 
 describe("usage 接口", () => {
-  test("/api/usage 需要 admin key，/_dashboard/api/usage 本机可读", async () => {
+  test("/api/usage 需要 admin key", async () => {
     const { runtime, db } = setup();
     try {
       await runtime.runPublicMutation("notes:add", { text: "usage" });
@@ -177,16 +177,6 @@ describe("usage 接口", () => {
       expect(body.totals.invocations).toBe(1);
       expect(body.totals.logLines).toBeGreaterThanOrEqual(2);
       expect(body.functions[0]).toMatchObject({ path: "notes:add", invocations: 1 });
-
-      const dashboardApi = createHttpApi(runtime);
-      const dashboardUsage = await dashboardApi(
-        new Request("http://localhost/_dashboard/api/usage"),
-      );
-      expect(dashboardUsage.status).toBe(200);
-      expect(await dashboardUsage.json()).toMatchObject({
-        ok: true,
-        totals: { invocations: 1 },
-      });
     } finally {
       db.close();
     }

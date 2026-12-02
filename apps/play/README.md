@@ -34,12 +34,9 @@ shadcn + Tailwind v4）。`apps/play` 通过 workspace 依赖使用这些组件�
 bun install
 cd apps/play
 bunx cf dev --port 8787
-# 另开一个终端：dashboard 前端（纯前端，默认 5174）
-bun run dev:dashboard
 ```
 
 - Todo List：<http://localhost:8787/>
-- Dashboard（embedded page）：<http://localhost:5174/data?deploymentUrl=http://localhost:8787>
 - 健康检查：<http://localhost:8787/health>
 - Component 示例：`components/counter`（`componentPath: "counter"`）与
   `components/counter/components/notes`（`componentPath: "counter.notes"`）
@@ -48,13 +45,13 @@ bun run dev:dashboard
 会自动订阅 `todos` 表；任何 mutation 提交后，SyncDO 都会重新执行订阅并
 把结果推回 React。
 
-Dashboard 的唯一 UI 是 `apps/dashboard-embedded`（embedded page），
-默认运行在 `http://localhost:5174`；play 只提供 `/_dashboard/api/*` 接口，
-不再提供 `/_dashboard` 本地页面。可以浏览 `messages` / `todos` 表、搜索和
-编辑文档、运行任意 query / mutation / action、查看 Schema、执行日志与分析数据。
-默认只允许 localhost 访问；生产环境可设置 `VULTRO_ADMIN_TOKEN`，或用
-`VULTRO_DASHBOARD_READ_ONLY=true` 启用只读模式；部署前端后用
-`VULTRO_DASHBOARD_ORIGINS` 配置允许跨域的 origin（逗号分隔）。
+Vultro 不自带 dashboard 页面，可以直接用 Convex 官方的
+<https://dashboard-embedded.convex.dev/> 连接本地 deployment：在登录框填
+`http://localhost:8787` 和 admin key（本地未配置 token 时可填任意值）。
+兼容层由 `_system/frontend/*` 系统 UDF 与 `/api/shapes2`、`/api/json_schemas`、
+`/api/app_metrics/*` 提供，可以浏览 `messages` / `todos` 表、搜索和编辑文档、
+运行任意 query / mutation / action、查看 Schema 与执行日志。
+默认只允许 localhost 访问；生产环境必须设置 `VULTRO_ADMIN_TOKEN`。
 
 ## 测试
 
@@ -110,13 +107,10 @@ SQLite-backed Durable Object；React 静态资源由 Cloudflare Assets 提供。
   恢复；`VULTRO_DOCSTORE` 未设置时默认也是 `d1`，需要 SQLite 时必须显式
   设置 `VULTRO_DOCSTORE=sqlite`。
 
-本地 `cf dev` 会自动启动 R2 / D1 模拟器；`GET /_dashboard/api/backends`
-可以查看三者状态，`POST /_dashboard/api/backends/d1/persist|restore` 可手动
-同步 / 恢复。
+本地 `cf dev` 会自动启动 R2 / D1 模拟器；`GET /_sync/health?shard=N` 可以
+定向探活每个同步 shard。
 
 同步层默认按 `VULTRO_SYNC_SHARDS=4` 拆成 4 个 shard，并用
 `VULTRO_SYNC_REGIONS=enam,weur,apac,eeur` 为每个 shard 指定 Cloudflare
-`locationHint`；Worker 同时启用 Smart Placement：
-`GET /_dashboard/api/sync-shards` 查看每个 shard 的连接数与最新提交版本，
-`GET /_sync/health?shard=N` 定向探活；每个 mutation 的版本会 fan-out 到
-所有 shard。
+`locationHint`；Worker 同时启用 Smart Placement：`GET /_sync/health?shard=N`
+定向探活；每个 mutation 的版本会 fan-out 到所有 shard。

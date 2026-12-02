@@ -12,7 +12,8 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "convex": "^1.49.0"
+    "convex": "^1.49.0",
+    "hono": "^4.13.23"
   },
   "devDependencies": {
     "@types/bun": "latest"

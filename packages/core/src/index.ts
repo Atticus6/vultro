@@ -102,9 +102,6 @@ export {
 // Convex HTTP API（含 /_storage 与自定义 httpRouter）
 export { createHttpApi, type HttpApi, type HttpApiOptions } from "./http.ts";
 
-// Embedded Dashboard API（/_dashboard/api/*）
-export { DashboardService, type DashboardOptions } from "./dashboard.ts";
-
 // 身份（ctx.auth）
 export {
   createJwksVerifier,

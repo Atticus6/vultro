@@ -13,12 +13,11 @@ import { defineConfig, type Plugin } from "vite";
  */
 
 /**
- * 允许跨域访问 dashboard API 的本地开发 origin。
+ * 允许跨域访问 Convex HTTP API 的本地开发 origin。
  *
- * 除了 `apps/dashboard-embedded`（5174）之外，还放行 Convex 官方的
- * embedded page，方便在同一个宿主页面里对比两个 Dashboard 的嵌入协议。
- * 非 localhost 部署仍然由 `@vultro/core` 的 `VULTRO_ADMIN_TOKEN` /
- * `VULTRO_DASHBOARD_ORIGINS` 控制，不会因为这份开发配置而暴露数据。
+ * 除了本地页面之外，还放行 Convex 官方的 embedded page，方便在同一个宿主
+ * 页面里对比两个 Dashboard 的嵌入协议。非 localhost 部署仍然由
+ * `@vultro/core` 的 `VULTRO_ADMIN_TOKEN` 控制，不会因为这份开发配置而暴露数据。
  */
 const DASHBOARD_DEV_ORIGINS = new Set([
   "http://localhost:5174",
@@ -32,16 +31,16 @@ const DASHBOARD_DEV_ORIGINS = new Set([
   "https://dashboard-embedded.convex.dev",
 ]);
 
-/** 只有 dashboard API 与 Convex HTTP API 需要这份开发期 CORS。 */
+/** 只有 Convex HTTP API 需要这份开发期 CORS。 */
 function needsDashboardCors(pathname: string): boolean {
-  return pathname.startsWith("/_dashboard/api/") || pathname.startsWith("/api/");
+  return pathname.startsWith("/api/");
 }
 
 /**
- * 开发期 dashboard CORS / 预检中间件。
+ * 开发期 CORS / 预检中间件。
  *
- * 生产环境由 `@vultro/core` 的 `DashboardService` 处理 CORS；但 Vite dev
- * server 会自己拦截 OPTIONS 预检，导致：
+ * 生产环境由 Hono 的 `cors()` 中间件处理；但 Vite dev server 会自己拦截
+ * OPTIONS 预检，导致：
  * - 自定义头 `x-vultro-admin-key` 的预检失败；
  * - 公网 origin（Convex 官方 embedded page）访问 localhost 时被 Chrome 的
  *   Private Network Access 拒绝。

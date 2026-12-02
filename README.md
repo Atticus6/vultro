@@ -7,7 +7,6 @@
 - CLI：[`packages/cli`](./packages/cli)（`@vultro/cli`，生成 `convex/_generated/` 并做项目检查）；
 - UI 组件：[`packages/ui`](./packages/ui)（`@vultro/ui`，shadcn + Tailwind v4）；
 - 示例应用：[`apps/play`](./apps/play)（React + `convex/react` todo list + Convex 风格的 `convex/` 函数，并直接使用 `@vultro/ui`）；
-- Dashboard 前端：[`apps/dashboard-embedded`](./apps/dashboard-embedded)（纯前端 SPA，兼容 Convex embedded dashboard 的 postMessage 凭据协议）；
 - 目标：用 Durable Object 自己实现 Convex 的文档存储、事务、查询、action 与实时订阅；
 - **0 依赖 `@concavejs/*`**。
 
@@ -19,33 +18,20 @@ cd apps/play
 bunx cf dev --port 8787
 ```
 
-另开一个终端启动 dashboard 前端（默认 5174）：
-
-```bash
-bun run dev:dashboard
-```
-
 打开 <http://localhost:8787/> 可以看到一个 **React + `convex/react` 的 Todo List**。
 它使用 `useQuery` 实时订阅 Durable Object 中的 `todos` 表，`useMutation`
 执行增删改，并带有乐观更新。
 
 核心还实现了 `ctx.storage`（文件存储，可选 R2 内容后端）、D1 直连文档存储 / deployment 快照写穿与冷启动恢复、usage limits 持久化与 enforce、动态 createTable、`ctx.scheduler`（runAfter / runAt /
 cancel + Durable Object alarm）、`convex/crons.ts` 周期任务和
-`convex/http.ts` HTTP actions、JWT 身份校验（`ctx.auth`）和 Convex components（`convex.config.ts` 自动发现，支持嵌套 `parent.child` 组件，组件拥有独立的表 / 文件 / 计划任务命名空间）；文档变更历史和 Deployment 快照（创建 / 下载 / 恢复 / 导入）在 Dashboard 的「历史」页；同步层支持 `VULTRO_SYNC_SHARDS` 分片与 `VULTRO_SYNC_REGIONS` 区域亲和（DO locationHint），提交版本会 fan-out 到所有 shard；官方 Convex 自托管 dashboard 的 Data / Functions / Schema / Files / Schedules / History / Logs 页可以直接连接 Vultro（通过 `_system/frontend/*`、`/api/shapes2` 与 `/api/app_metrics/*` 兼容层，组件数据可按 `componentId` 浏览和编辑；Logs 页会显示 `console.*` 结构化日志与 usageStats，`/api/usage` 提供调用统计）。`apps/play/convex/demo.ts` / `http.ts` / `crons.ts` 有可直接运行的示例，
-Dashboard 的「文件」「计划任务」页可以上传文件、查看并立即执行计划任务。
+`convex/http.ts` HTTP actions、JWT 身份校验（`ctx.auth`）和 Convex components（`convex.config.ts` 自动发现，支持嵌套 `parent.child` 组件，组件拥有独立的表 / 文件 / 计划任务命名空间）；文档变更历史和 Deployment 快照（创建 / 下载 / 恢复 / 导入）通过核心 API 提供；同步层支持 `VULTRO_SYNC_SHARDS` 分片与 `VULTRO_SYNC_REGIONS` 区域亲和（DO locationHint），提交版本会 fan-out 到所有 shard；官方 Convex 自托管 dashboard 的 Data / Functions / Schema / Files / Schedules / History / Logs 页可以直接连接 Vultro（通过 `_system/frontend/*`、`/api/shapes2` 与 `/api/app_metrics/*` 兼容层，组件数据可按 `componentId` 浏览和编辑；Logs 页会显示 `console.*` 结构化日志与 usageStats，`/api/usage` 提供调用统计）。`apps/play/convex/demo.ts` / `http.ts` / `crons.ts` 有可直接运行的示例。
 
-Dashboard 只有 **embedded page** 一个入口，打开
-<http://localhost:5174/data?deploymentUrl=http://localhost:8787>：
+Vultro 不自带 dashboard 页面，直接使用 Convex 官方的
+<https://dashboard-embedded.convex.dev/> 连接本地 deployment：
+在登录框填 `http://localhost:8787` 和 admin key（本地未配置 token 时可填任意值）。
 可以浏览/搜索/编辑表数据、运行 query / mutation / action、查看 Schema、
-执行日志和分析数据。Dashboard API 默认只允许 localhost 访问；生产环境可设置
-`VULTRO_ADMIN_TOKEN` 或只读模式。
-
-`apps/dashboard-embedded` 是纯前端应用，与 Convex 官方的
-<https://dashboard-embedded.convex.dev/> 使用同一套嵌入协议：
-iframe 发出 `dashboard-credentials-request`，宿主回复
-`dashboard-credentials`（包含 `adminKey` / `deploymentUrl` / `deploymentName` /
-`visiblePages`）。核心不再提供 `/_dashboard` 本地页面，只保留
-`/_dashboard/api/*`。
+执行日志和分析数据。系统 UDF 默认只允许 localhost 访问；生产环境必须设置
+`VULTRO_ADMIN_TOKEN`。
 
 用官方 Convex 客户端验证：
 

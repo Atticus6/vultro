@@ -213,15 +213,6 @@ describe("跨 shard / 跨区域版本传播", () => {
       expect(
         Object.fromEntries(notices.map((notice) => [notice.name, notice.region])),
       ).toEqual({ global: "enam", "sync-1": "weur", "sync-2": "apac" });
-
-      const status = await durable.fetch(
-        new Request("http://localhost/_dashboard/api/sync-shards"),
-      );
-      expect(await status.json()).toMatchObject({
-        ok: true,
-        shards: 3,
-        configured: true,
-      });
     } finally {
       await state.close();
     }
