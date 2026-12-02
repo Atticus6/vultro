@@ -107,9 +107,16 @@ export function validatorJson(validator: AnyValidator | undefined): unknown {
 /**
  * 把 Convex validator 转成官方 dashboard `/api/shapes2` 的 Shape。
  *
+ * dashboard 用 zod 对响应做严格校验（`z.discriminatedUnion("type", ...)`），
+ * 任何字段缺失都会让整份 schema 解析失败、页面显示
+ * “Couldn't load the schema.”。因此这里必须逐字匹配官方 Shape：
+ *
+ * - `Float64` 必须带 `float64Range`（`{ hasSpecialValues?: boolean }`）；
+ * - `Record` 的 `valueShape` 是 `{ optional, shape }` 而不是裸 Shape；
+ * - 不认识的 validator 退化成 `Unknown`，dashboard 会显示 `v.any()`。
+ *
  * dashboard 的 Data / Schema 页用这个结构生成 “Generated schema” 和建议的
- * `defineTable()` 代码。Shape 的变体名与官方实现一致（`String` / `Float64`
- * / `Object` / `Union` ...），缺失的 `_id`、`_creationTime` 也会补上，
+ * `defineTable()` 代码。缺失的 `_id`、`_creationTime` 由 `shapesJson` 补齐，
  * 这样 `displaySchemaFromShapes` 过滤后能得到正确的字段列表。
  */
 function validatorToShape(validator: AnyValidator | undefined): unknown {
@@ -119,7 +126,9 @@ function validatorToShape(validator: AnyValidator | undefined): unknown {
       return { type: "Null" };
     case "float64":
     case "number":
-      return { type: "Float64" };
+      // 官方 Shape 的 Float64 变体把 float64Range 声明为必填字段；
+      // 省略它会让 dashboard 的 zod 校验直接失败。
+      return { type: "Float64", float64Range: {} };
     case "int64":
       return { type: "Int64" };
     case "boolean":
@@ -176,7 +185,12 @@ export function shapesJson(runtime: Runtime): Record<string, unknown> {
       documentShape && (documentShape as { type?: string }).type === "Object"
         ? [
             { fieldName: "_id", optional: false, shape: { type: "Id", tableName: table.name } },
-            { fieldName: "_creationTime", optional: false, shape: { type: "Float64" } },
+            {
+              fieldName: "_creationTime",
+              optional: false,
+              // 与 validatorToShape 保持一致：Float64 必须带 float64Range。
+              shape: { type: "Float64", float64Range: {} },
+            },
           ]
         : [];
     shapes[table.name] =

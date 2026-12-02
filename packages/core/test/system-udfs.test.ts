@@ -542,6 +542,48 @@ describe("官方 dashboard 组件数据路由", () => {
       db.close();
     }
   });
+
+  test("/api/shapes2 的 Float64 必须带 float64Range", async () => {
+    // dashboard 用 zod 的 discriminatedUnion 严格校验 Shape；Float64 的
+    // float64Range 是必填字段，缺失会让整份响应解析失败、Schema 页显示
+    // “Couldn't load the schema.”。这里锁死该契约，防止回归。
+    const { runtime, db } = setup();
+    try {
+      const api = createHttpApi(runtime, { adminToken: "secret" });
+      const response = await api(
+        new Request("http://localhost/api/shapes2", {
+          headers: { authorization: "Convex secret" },
+        }),
+      );
+      const shapes = (await response.json()) as Record<string, any>;
+
+      /** 递归收集所有 Float64 Shape，确认都带 float64Range。 */
+      const float64s: Array<Record<string, unknown>> = [];
+      const walk = (shape: any): void => {
+        if (!shape || typeof shape !== "object") return;
+        if (shape.type === "Float64") float64s.push(shape);
+        if (Array.isArray(shape.fields)) shape.fields.forEach((f: any) => walk(f.shape));
+        if (shape.shape) walk(shape.shape);
+        if (Array.isArray(shape.shapes)) shape.shapes.forEach(walk);
+        if (shape.keyShape) walk(shape.keyShape);
+        if (shape.valueShape?.shape) walk(shape.valueShape.shape);
+      };
+      Object.values(shapes).forEach(walk);
+
+      expect(float64s.length).toBeGreaterThan(0);
+      for (const shape of float64s) {
+        expect(shape).toHaveProperty("float64Range");
+        expect(typeof shape.float64Range).toBe("object");
+      }
+
+      // 系统字段 `_creationTime` 也是 Float64，同样要带 float64Range。
+      const notesFields = shapes.notes.fields as Array<{ fieldName: string; shape: any }>;
+      const creationTime = notesFields.find((f) => f.fieldName === "_creationTime");
+      expect(creationTime?.shape).toEqual({ type: "Float64", float64Range: {} });
+    } finally {
+      db.close();
+    }
+  });
 });
 
 describe("官方 dashboard json_schemas", () => {
