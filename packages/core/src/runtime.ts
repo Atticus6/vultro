@@ -58,7 +58,8 @@ import {
   type CloudAccountConfig,
   type CloudflareDomainConfig,
 } from "./project.ts";
-import { StorageService, type R2StorageOptions } from "./storage.ts";
+import { StorageService } from "./storage.ts";
+import type { BlobStore, R2StorageOptions } from "./blob-store.ts";
 import { SnapshotService } from "./snapshots.ts";
 import { createSystemModules } from "./system.ts";
 import { captureConsole, formatClientLogLine, type CapturedLogLine } from "./logging.ts";
@@ -149,7 +150,18 @@ export interface RuntimeOptions {
   deploymentUrl?: string;
   /** 存储 / 调度器命名空间；组件 Runtime 使用组件名。 */
   namespace?: string;
-  /** 文件内容 R2 后端；未配置时内容只存在 DO SQLite。 */
+  /**
+   * 文件字节后端（R2 / S3 / 本地磁盘）。
+   *
+   * 未配置时字节只存在 DO SQLite 的 base64 副本里；配置后元数据仍留在
+   * SQLite / D1，字节双写到这里并优先从这里读。
+   */
+  blobs?: BlobStore;
+  /**
+   * R2 后端的便捷写法，等价于 `blobs: createR2BlobStore(options)`。
+   *
+   * 保留它是为了不破坏已有的 `runtime({ r2 })` 调用。
+   */
   r2?: R2StorageOptions;
   /**
    * 已初始化好的 DocumentStore。
@@ -447,6 +459,8 @@ export class Runtime {
       {
         deploymentUrl: options.deploymentUrl,
         namespace: options.namespace,
+        // `blobs` 优先；只传 `r2` 时由 StorageService 内部转成 R2 BlobStore。
+        blobs: options.blobs,
         r2: options.r2,
       },
       d1Backend

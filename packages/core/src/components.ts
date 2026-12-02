@@ -185,6 +185,7 @@ export function createRuntimeGraph(options: RuntimeGraphOptions): Runtime {
       onSchedule: options.onSchedule,
       deploymentUrl: options.deploymentUrl,
       verifyToken: options.verifyToken,
+      blobs: options.blobs,
       r2: options.r2,
       backend: options.backend,
       d1: options.d1,

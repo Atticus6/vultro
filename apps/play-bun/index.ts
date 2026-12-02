@@ -16,7 +16,12 @@
  * `index.html` 用相对路径引用 `../play/src/client.tsx`，复用同一份 React 源码。
  */
 
-import { createBunHandler, createBunRuntime } from "@vultro/bun";
+import {
+  createBunHandler,
+  createBunRuntime,
+  createS3BlobStore,
+  type BlobStore,
+} from "@vultro/bun";
 import index from "./index.html";
 import { components } from "../play/convex/_generated/components";
 import schema from "../play/convex/schema";
@@ -32,14 +37,69 @@ import * as todos from "../play/convex/todos";
 /**
  * 数据目录。
  *
+ * 应用的所有持久化数据都在这里，备份一个目录就等于备份全部：
+ *
+ * ```text
+ * .vultro/
+ *   data.sqlite               # 文档、文件元数据、执行日志
+ *   blobs/objects/<id>        # 文件字节（默认本地磁盘后端）
+ * ```
+ *
  * 默认放在本应用下的 `.vultro/`，可通过 `VULTRO_DATA_DIR` 覆盖。
- * SQLite 文件名为 `data.sqlite`；整个目录已加入 `.gitignore`。
+ * 整个目录已加入 `.gitignore`。
  */
 const dataDir = process.env.VULTRO_DATA_DIR ?? `${import.meta.dir}/.vultro`;
-const database = `${dataDir}/data.sqlite`;
 
 const port = Number(process.env.PORT ?? 3000);
 const hostname = process.env.HOST ?? "0.0.0.0";
+
+/**
+ * 文件字节后端选择。
+ *
+ * 不设 `VULTRO_BLOBSTORE`（或设成 `local`）时用**默认的本地磁盘后端**：
+ * `createBunRuntime` 内部会调用 `createLocalBlobStore`，目录是
+ * `<dataDir>/blobs/`，与数据库同目录，备份数据目录即可一起备份。
+ *
+ * 设 `VULTRO_BLOBSTORE=s3` 时改用 S3（AWS 或 MinIO 等兼容实现），
+ * 需要同时提供下面这些环境变量：
+ *
+ * - `VULTRO_S3_BUCKET`（必填）
+ * - `VULTRO_S3_REGION`（默认 us-east-1）
+ * - `VULTRO_S3_ACCESS_KEY_ID` / `VULTRO_S3_SECRET_ACCESS_KEY`（必填）
+ * - `VULTRO_S3_ENDPOINT`（MinIO 必填，AWS 可省略）
+ * - `VULTRO_S3_PREFIX`（可选，同一 bucket 放多个 deployment）
+ *
+ * 选 `none` 时字节只存 SQLite 的 base64 副本，与 Cloudflare 无 R2 时一致。
+ *
+ * 返回值直接交给 `createBunRuntime({ blobs })`：`undefined` 表示用默认的
+ * 本地磁盘，其余情况是已经构造好的 `BlobStore` 实例。
+ */
+function resolveBlobs(): "none" | BlobStore | undefined {
+  const mode = process.env.VULTRO_BLOBSTORE ?? "local";
+  if (mode === "none") return "none";
+  if (mode === "s3") {
+    const bucket = process.env.VULTRO_S3_BUCKET;
+    const accessKeyId = process.env.VULTRO_S3_ACCESS_KEY_ID;
+    const secretAccessKey = process.env.VULTRO_S3_SECRET_ACCESS_KEY;
+    if (!bucket || !accessKeyId || !secretAccessKey) {
+      throw new Error(
+        "VULTRO_BLOBSTORE=s3 需要 VULTRO_S3_BUCKET / VULTRO_S3_ACCESS_KEY_ID / VULTRO_S3_SECRET_ACCESS_KEY",
+      );
+    }
+    return createS3BlobStore({
+      bucket,
+      accessKeyId,
+      secretAccessKey,
+      region: process.env.VULTRO_S3_REGION ?? "us-east-1",
+      ...(process.env.VULTRO_S3_ENDPOINT
+        ? { endpoint: process.env.VULTRO_S3_ENDPOINT }
+        : {}),
+      ...(process.env.VULTRO_S3_PREFIX ? { prefix: process.env.VULTRO_S3_PREFIX } : {}),
+    });
+  }
+  // `local`（默认）：交给 runtime 用默认的 createLocalBlobStore。
+  return undefined;
+}
 
 const runtime = await createBunRuntime({
   schema,
@@ -54,9 +114,11 @@ const runtime = await createBunRuntime({
     http,
   },
   components,
-  database,
+  // 只指定目录：SQLite 与文件字节都会落在 dataDir 下。
+  dataDir,
   deploymentUrl: process.env.VULTRO_DEPLOYMENT_URL ?? `http://localhost:${port}`,
   adminToken: process.env.VULTRO_ADMIN_TOKEN,
+  blobs: resolveBlobs(),
   // 本机免 token 默认开启（开发方便）；部署在同机反向代理后面时，
   // socket 地址会全是 127.0.0.1，此时要么设 VULTRO_TRUST_LOCALHOST=false，
   // 要么配 VULTRO_ADMIN_TOKEN。设成 false 后系统接口只认 token。
@@ -82,7 +144,7 @@ const server = Bun.serve({
 });
 
 console.log(`[vultro] play-bun listening on http://${hostname}:${server.port}`);
-console.log(`[vultro] sqlite: ${database}`);
+console.log(`[vultro] data dir: ${dataDir}`);
 
 /** 优雅退出：先落盘再关闭数据库，避免丢失最近的写入。 */
 async function shutdown(): Promise<void> {

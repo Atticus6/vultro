@@ -14,7 +14,7 @@
  * const runtime = await createBunRuntime({
  *   schema,
  *   modules: { messages },
- *   database: ".vultro/data.sqlite",
+ *   dataDir: ".vultro",
  * });
  *
  * const handler = createBunHandler(runtime);
@@ -50,6 +50,16 @@ export {
   type BunSocketData,
 } from "./handler.ts";
 export { createBunSqlDatabase, type BunSqlLike } from "./sql.ts";
+// 本地磁盘字节后端。
+export {
+  createLocalBlobStore,
+  localBlobPath,
+  type LocalBlobStoreOptions,
+} from "./blob-store.ts";
+// S3 字节后端基于 Bun 原生 `Bun.S3Client`（不依赖 AWS SDK）。
+export { createS3BlobStore, type S3BlobStoreOptions } from "./s3-blob-store.ts";
+// 便于实现自定义后端时拿到接口类型。
+export type { BlobStore, BlobStoreObject, BlobStorePutOptions } from "@vultro/core";
 
 // 注意：`isLocalHost(hostname)` 基于可伪造的 Host 头，只适合显示 / 日志；
 // 判断连接是否受信请用 `isLocalPeer(server, request)`。

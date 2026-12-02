@@ -341,7 +341,8 @@ export function defineWorker(options: DefineWorkerOptions): WorkerComposition {
       execution: { strategy: options.execution ?? "inline" },
       storage: {
         docstore,
-        blobstore: options.r2 ? "r2" : false,
+        // `blobs` 可以是任意后端（S3 / 本地磁盘）；只传 `r2` 时仍是 R2。
+        blobstore: options.blobs?.kind ?? (options.r2 ? "r2" : false),
         search: "local",
         vecstore: options.vectorize ? "vectorize" : "local",
         reads: "primary",

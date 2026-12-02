@@ -46,7 +46,8 @@ async function setup(): Promise<{ runtime: BunRuntime; file: string; dir: string
   const runtime = await createBunRuntime({
     schema,
     modules,
-    database: file,
+    // 传目录：数据库会落在 `<dir>/data.sqlite`。
+    dataDir: dir,
   });
   cleanups.push(async () => {
     await runtime.close();
@@ -104,7 +105,7 @@ describe("Bun 运行时", () => {
     await runtime.close();
 
     // 用同一个文件重新装配一个运行时，模拟进程重启。
-    const reopened = await createBunRuntime({ schema, modules, database: file });
+    const reopened = await createBunRuntime({ schema, modules, dataDir: dir });
     cleanups.push(async () => {
       await reopened.close();
       rmSync(dir, { recursive: true, force: true });

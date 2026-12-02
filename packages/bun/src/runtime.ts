@@ -32,6 +32,7 @@ import {
   D1CachedDocumentStore,
   isLocalHost,
   syncSocketDataToString,
+  type BlobStore,
   type D1DatabaseLike,
   type DocumentStore,
   type HttpApi,
@@ -39,6 +40,7 @@ import {
   type SyncConnection,
 } from "@vultro/core";
 import { createBunSqlDatabase, type BunSqlLike } from "./sql.ts";
+import { createLocalBlobStore } from "./blob-store.ts";
 
 /** 一个 Bun WebSocket 连接需要的最小能力。 */
 export interface BunSocketLike {
@@ -55,14 +57,84 @@ export interface BunRuntimeOptions {
   /** 挂载的 Convex components。 */
   components?: Record<string, unknown>;
   /**
+   * 数据目录。**推荐用法**：整个应用的数据（SQLite、文件字节）都放这里，
+   * 备份一个目录就等于备份全部数据。
+   *
+   * 目录布局（使用默认的本地磁盘后端时）：
+   *
+   * ```text
+   * <dataDir>/
+   *   data.sqlite                    # 文档、元数据、执行日志
+   *   blobs/
+   *     objects/<storageId>          # 文件字节
+   *     objects/<storageId>.meta.json
+   * ```
+   *
+   * 目录不存在会自动创建。与 `database` 二选一，不能同时传。
+   */
+  dataDir?: string;
+  /**
    * SQLite 数据库。
    *
    * 传 `Bun.SQL` 实例，或直接传文件路径（内部会用 `Bun.SQL` 打开）。
-   * 生产入口通常传 `.vultro/data.sqlite`。
+   *
+   * 传**目录**（推荐）时会自动在其下创建 `data.sqlite`；传文件路径则只
+   * 影响数据库本身，文件字节的默认目录退化为 `<文件所在目录>/blobs`。
+   * 与 `dataDir` 二选一。
    */
-  database: BunSqlLike | string;
+  database?: BunSqlLike | string;
   /** deployment 的公开地址，用于 `ctx.storage.getUrl()` 返回绝对 URL。 */
   deploymentUrl?: string;
+  /**
+   * 文件字节存哪里。**默认使用本地磁盘**（内部调用
+   * `createLocalBlobStore`，目录是 `<dataDir>/blobs`），开箱就有真正的
+   * 文件存储，不必先配对象存储。
+   *
+   * 只接受两种值：
+   *
+   * - 不传（默认）：`createLocalBlobStore({ root: <dataDir>/blobs })`；
+   * - `"none"`：字节只存 SQLite 的 base64 副本（与 Cloudflare 无 R2 时一致），
+   *   适合「文件很小、想少一个目录」的场景；
+   * - `BlobStore` 实例：任意后端。用 `createS3BlobStore({...})` 接 S3 /
+   *   MinIO，或用 `createLocalBlobStore({ root })` 换目录。
+   *
+   * 元数据始终留在 SQLite，所以切换后端不影响已登记的文件列表；
+   * 但**旧文件不会自动迁移**，换后端后旧文件的字节读不到（会回退到
+   * SQLite 副本，如果之前没开双写则返回 404）。
+   *
+   * ```ts
+   * import { createS3BlobStore } from "@vultro/bun";
+   *
+   * // 默认：本地磁盘，SQLite 与文件字节都在 dataDir 下
+   * await createBunRuntime({ modules, dataDir: ".vultro" });
+   *
+   * // S3（AWS 或 MinIO）：显式构造适配器
+   * await createBunRuntime({
+   *   modules,
+   *   dataDir: ".vultro",
+   *   blobs: createS3BlobStore({
+   *     bucket: "my-bucket",
+   *     region: "us-east-1",
+   *     accessKeyId: process.env.S3_KEY!,
+   *     secretAccessKey: process.env.S3_SECRET!,
+   *   }),
+   * });
+   *
+   * // 本地磁盘换目录
+   * await createBunRuntime({
+   *   modules,
+   *   dataDir: ".vultro",
+   *   blobs: createLocalBlobStore({ root: "/data/blobs" }),
+   * });
+   * ```
+   */
+  blobs?: "none" | BlobStore;
+  /**
+   * 默认本地磁盘后端的根目录。默认 `<dataDir>/blobs`。
+   *
+   * 已由 `blobs: createLocalBlobStore({ root })` 取代；保留是为了向后兼容。
+   */
+  blobDir?: string;
   /**
    * 系统 UDF 的 admin token。
    *
@@ -123,7 +195,8 @@ export interface BunRuntime {
  * 最后把 HTTP 与同步引擎接上。这样两个运行时的启动语义相同。
  */
 export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunRuntime> {
-  const sql = resolveSql(options.database);
+  const resolved = resolveDataDir(options);
+  const sql = resolveSql(resolved.database);
   const database = createBunSqlDatabase(sql);
 
   // 文档存储走 D1 那条「同步接口 + 异步持久化」的路径。
@@ -144,6 +217,8 @@ export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunR
     backend: "d1",
     d1: database,
     deploymentUrl: options.deploymentUrl,
+    // 字节后端：默认 `local`，目录在数据目录下的 `blobs/`。
+    blobs: resolveBlobs(options, resolved.dir),
   });
 
   // D1 后端的所有内存缓存都要从数据库恢复一次。
@@ -196,6 +271,73 @@ export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunR
       await sql.close();
     },
   };
+}
+
+/**
+ * 解析 `blobs` 选项。
+ *
+ * 默认走本地磁盘：Bun 自带文件系统，把字节写到磁盘比塞进 SQLite 更合理
+ * （数据库只留元数据，体积不会随文件增长）。
+ *
+ * `BlobStore` 实例（如 `createS3BlobStore(...)`）原样返回，runtime 不关心
+ * 具体是哪种后端；`"none"` 则关闭外部字节后端。
+ */
+function resolveBlobs(
+  options: BunRuntimeOptions,
+  dataDir: string | undefined,
+): BlobStore | undefined {
+  const mode = options.blobs;
+  // `"none"` 显式关闭外部字节后端：字节只存 SQLite 的 base64 副本。
+  if (mode === "none") return undefined;
+  // 已经是 BlobStore 实例（`createS3BlobStore` / `createLocalBlobStore`）。
+  if (mode) return mode;
+
+  // 默认：本地磁盘，目录在数据目录下的 `blobs/`。
+  const defaultRoot = dataDir ? `${dataDir}/blobs` : `${process.cwd()}/.vultro/blobs`;
+  return createLocalBlobStore({ root: options.blobDir ?? defaultRoot });
+}
+
+/**
+ * 把 `dataDir` / `database` 归一成「数据目录 + 数据库文件」。
+ *
+ * 三种输入都支持：
+ *
+ * - `dataDir: ".vultro"` → 目录 `.vultro`，数据库 `.vultro/data.sqlite`；
+ * - `database: ".vultro"`（传目录）→ 同上，目录里没有 `.sqlite` 后缀时按目录处理；
+ * - `database: ".vultro/data.sqlite"`（传文件）→ 目录 `.vultro`。
+ *
+ * 为什么允许 `database` 也传目录：很多调用方习惯只写一个路径，让它自动
+ * 识别可以少一个选项；但显式传 `dataDir` 更清晰，也是文档推荐写法。
+ */
+function resolveDataDir(options: BunRuntimeOptions): {
+  database: BunSqlLike | string;
+  dir: string | undefined;
+} {
+  if (options.dataDir) {
+    // 显式 dataDir 优先；此时 database 只能是内存实例（文件路径会和 dataDir 冲突）。
+    if (typeof options.database === "string") {
+      throw new Error("传 dataDir 时不要再传 database 文件路径，两者只能选一个");
+    }
+    return {
+      database: options.database ?? `${options.dataDir}/data.sqlite`,
+      dir: options.dataDir,
+    };
+  }
+
+  const database = options.database;
+  // 内存实例 / 未传：没有目录概念。
+  if (!database || typeof database !== "string") {
+    return { database: database as BunSqlLike, dir: undefined };
+  }
+
+  const path = database.startsWith("file://") ? database.slice(7) : database;
+  // 以 `.sqlite` / `.db` 结尾视为文件，否则视为目录。
+  if (/\.(sqlite|db)$/i.test(path)) {
+    const dir = path.slice(0, path.lastIndexOf("/"));
+    return { database, dir: dir || undefined };
+  }
+  // 传的是目录：数据库文件名固定为 `data.sqlite`。
+  return { database: `${path.replace(/\/+$/, "")}/data.sqlite`, dir: path };
 }
 
 /** 把 `Bun.SQL` 实例或文件路径统一成实例。 */

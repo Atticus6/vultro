@@ -98,10 +98,17 @@ export {
   type StorageFile,
   type StorageListOptions,
   type StorageListResult,
+} from "./storage.ts";
+// 文件字节后端适配器：R2 / S3 / 本地磁盘共用同一个 `BlobStore` 接口。
+export {
+  createR2BlobStore,
+  type BlobStore,
+  type BlobStoreObject,
+  type BlobStorePutOptions,
   type R2BucketLike,
   type R2ObjectBodyLike,
   type R2StorageOptions,
-} from "./storage.ts";
+} from "./blob-store.ts";
 export {
   D1DeploymentStore,
   D1CachedDocumentStore,

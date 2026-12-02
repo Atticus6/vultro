@@ -4,7 +4,7 @@ import { createRuntimeGraph } from "../src/components.ts";
 import type { ComponentDefinitionInput } from "../src/components.ts";
 import { Runtime } from "../src/runtime.ts";
 import { createSqlExecutorFromQueryable } from "../src/sql.ts";
-import type { R2StorageOptions } from "../src/storage.ts";
+import type { BlobStore, R2StorageOptions } from "../src/blob-store.ts";
 import type { CloudAccountConfig, CloudflareDomainConfig } from "../src/project.ts";
 import type { VectorizeIndexLike } from "../src/vector.ts";
 
@@ -19,6 +19,8 @@ export function createTestRuntime(options: {
   verifyToken?: TokenVerifier;
   components?: Record<string, ComponentDefinitionInput>;
   r2?: R2StorageOptions;
+  /** 任意字节后端（S3 / 本地磁盘）；与 `r2` 二选一。 */
+  blobs?: BlobStore;
   cloudflare?: CloudflareDomainConfig;
   cloudAccount?: CloudAccountConfig;
   vectorize?: { index: VectorizeIndexLike; namespace?: string };
@@ -34,6 +36,7 @@ export function createTestRuntime(options: {
     modules: options.modules,
     components: options.components,
     verifyToken: options.verifyToken,
+    blobs: options.blobs,
     r2: options.r2,
     cloudflare: options.cloudflare,
     cloudAccount: options.cloudAccount,

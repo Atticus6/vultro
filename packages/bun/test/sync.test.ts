@@ -48,7 +48,7 @@ async function startServer() {
   const runtime = await createBunRuntime({
     schema,
     modules,
-    database: join(dir, "data.sqlite"),
+    dataDir: dir,
   });
   // handler 由库提供，`Bun.serve` 由测试自己启动（与真实应用的用法一致）。
   const server = Bun.serve({

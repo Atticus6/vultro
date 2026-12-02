@@ -1,4 +1,10 @@
 import type { SqlExecutor } from "./sql.ts";
+import {
+  createR2BlobStore,
+  type BlobStore,
+  type BlobStorePutOptions,
+  type R2StorageOptions,
+} from "./blob-store.ts";
 
 /**
  * ============================================================================
@@ -64,35 +70,6 @@ export interface StorageSnapshotFile {
   dataBase64: string;
 }
 
-/**
- * R2 bucket 的最小结构化类型。
- *
- * 只依赖对象存储真正需要的 put/get/delete/head，不引入 workers-types，
- * 这样测试可以用内存 fake，生产直接传 `env.VULTRO_R2`。
- */
-export interface R2ObjectBodyLike {
-  arrayBuffer(): Promise<ArrayBuffer>;
-  httpMetadata?: { contentType?: string };
-  size?: number;
-}
-
-export interface R2BucketLike {
-  put(
-    key: string,
-    value: ArrayBuffer | Uint8Array | Blob | string,
-    options?: { httpMetadata?: { contentType?: string } },
-  ): Promise<unknown>;
-  get(key: string): Promise<R2ObjectBodyLike | null>;
-  delete(key: string): Promise<void>;
-  head?(key: string): Promise<unknown>;
-}
-
-export interface R2StorageOptions {
-  bucket: R2BucketLike;
-  /** 对象 key 前缀，便于同一 bucket 放多个 deployment。 */
-  prefix?: string;
-}
-
 export interface StorageServiceOptions {
   /**
    * deployment 的公开地址，例如 `https://play.example.workers.dev`。
@@ -104,8 +81,17 @@ export interface StorageServiceOptions {
   /** 组件命名空间；空字符串表示 app。 */
   namespace?: string;
   /**
-   * 配置后文件内容双写 R2：元数据和快照仍保留在 SQLite，读优先走 R2，
-   * R2 不可用 / 本地对象被清理时回退到 SQLite base64。
+   * 文件字节的后端。配置后元数据仍留在 SQLite / D1，但字节双写到这里，
+   * 读取优先走它；后端不可用 / 对象被清理时回退到 SQLite 的 base64 副本。
+   *
+   * 不同平台用不同实现：Cloudflare 传 R2，Bun 传本地磁盘或 S3。
+   */
+  blobs?: BlobStore;
+  /**
+   * R2 后端的便捷写法，等价于 `blobs: createR2BlobStore(options)`。
+   *
+   * 保留它是为了不破坏已有的 `runtime({ r2 })` 调用；新代码建议直接用
+   * `blobs`，这样 S3 / 本地磁盘走同一条路径。
    */
   r2?: R2StorageOptions;
 }
@@ -387,7 +373,8 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
 export class StorageService {
   private readonly deploymentUrl?: string;
   private readonly namespace: string;
-  private readonly r2?: R2StorageOptions;
+  /** 字节后端；未配置时字节只存 SQLite 的 base64 副本。 */
+  private readonly blobs?: BlobStore;
   private readonly persistence: StoragePersistence;
 
   constructor(
@@ -397,7 +384,9 @@ export class StorageService {
   ) {
     this.deploymentUrl = options.deploymentUrl?.replace(/\/+$/, "") || undefined;
     this.namespace = options.namespace ?? "";
-    this.r2 = options.r2;
+    // `r2` 是 `blobs` 的便捷写法；两者都传时以 `blobs` 为准。
+    this.blobs =
+      options.blobs ?? (options.r2 ? createR2BlobStore(options.r2) : undefined);
     this.persistence = persistence ?? new SqlStoragePersistence(sql);
     this.persistence.initialize();
   }
@@ -412,16 +401,30 @@ export class StorageService {
     await this.persistence.flush?.();
   }
 
-  /** R2 对象 key：`prefix + namespace/id`，组件之间不会互相覆盖。 */
-  /** Dashboard / 运维脚本用于判断当前是否启用 R2 内容后端。 */
+  /**
+   * Dashboard / 运维脚本用于判断当前是否有外部字节后端。
+   *
+   * 保留 `r2Enabled` 这个名字是为了不破坏已有的 dashboard 字段；它现在
+   * 表示「配置了任意 BlobStore」，`blobstore` 返回具体类型。
+   */
   get r2Enabled(): boolean {
-    return this.r2 !== undefined;
+    return this.blobs !== undefined;
   }
 
+  /** 当前字节后端类型（`r2` / `s3` / `local`）；未配置时是 `false`。 */
+  get blobstore(): string | false {
+    return this.blobs?.kind ?? false;
+  }
+
+  /**
+   * 逻辑对象 key：`<namespace>/objects/<id>`。
+   *
+   * **不含前缀**——前缀由各 BlobStore 自己加（R2 / S3 的 prefix、本地磁盘的
+   * 根目录）。这样元数据可以在不同后端之间迁移而不需要改 key。
+   */
   private objectKey(storageId: string): string {
-    const prefix = this.r2?.prefix?.replace(/^\/+|\/+$/g, "");
     const namespace = this.namespace ? `${this.namespace}/` : "";
-    return `${prefix ? `${prefix}/` : ""}${namespace}objects/${storageId}`;
+    return `${namespace}objects/${storageId}`;
   }
 
   /**
@@ -450,10 +453,10 @@ export class StorageService {
     const sha256 = await sha256Hex(bytes);
     const dataBase64 = bytesToBase64(bytes);
 
-    // 先写 R2，再写元数据；R2 成功后 SQL 失败会清理对象，避免孤儿文件。
-    if (this.r2) {
-      await this.r2.bucket.put(this.objectKey(id), bytes, {
-        httpMetadata: { contentType: contentType ?? "application/octet-stream" },
+    // 先写字节后端，再写元数据；字节写成功后 SQL 失败会清理对象，避免孤儿文件。
+    if (this.blobs) {
+      await this.blobs.put(this.objectKey(id), bytes, {
+        contentType: contentType ?? "application/octet-stream",
       });
     }
     try {
@@ -467,8 +470,8 @@ export class StorageService {
         namespace: this.namespace,
       });
     } catch (error) {
-      if (this.r2) {
-        await this.r2.bucket.delete(this.objectKey(id)).catch(() => undefined);
+      if (this.blobs) {
+        await this.blobs.delete(this.objectKey(id)).catch(() => undefined);
       }
       throw error;
     }
@@ -476,14 +479,14 @@ export class StorageService {
     return id;
   }
 
-  /** 读取文件字节；优先 R2，失败或对象不存在时回退 SQLite。 */
+  /** 读取文件字节；优先字节后端，失败或对象不存在时回退 SQLite。 */
   async get(storageId: string): Promise<Uint8Array | null> {
-    if (this.r2) {
+    if (this.blobs) {
       try {
-        const object = await this.r2.bucket.get(this.objectKey(storageId));
-        if (object) return new Uint8Array(await object.arrayBuffer());
+        const object = await this.blobs.get(this.objectKey(storageId));
+        if (object) return object.bytes;
       } catch {
-        // R2 短暂不可用时继续尝试本地副本，保证文件仍可下载。
+        // 后端短暂不可用时继续尝试本地副本，保证文件仍可下载。
       }
     }
     const row = this.persistence.getFile(storageId, this.namespace);
@@ -500,8 +503,8 @@ export class StorageService {
   async delete(storageId: string): Promise<boolean> {
     const deleted = this.persistence.deleteFile(storageId, this.namespace);
     if (!deleted) return false;
-    if (this.r2) {
-      await this.r2.bucket.delete(this.objectKey(storageId)).catch(() => undefined);
+    if (this.blobs) {
+      await this.blobs.delete(this.objectKey(storageId)).catch(() => undefined);
     }
     return true;
   }
@@ -674,20 +677,16 @@ export class StorageService {
    * 和文档恢复一样，删除 + 插入在同一个 SQLite 事务里完成，避免恢复一半。
    */
   async replaceAll(files: StorageSnapshotFile[]): Promise<void> {
-    // 先把内容写入 R2，再整体替换持久化元数据；这样恢复后下载 URL 立即有效。
-    if (this.r2) {
+    // 先把内容写入字节后端，再整体替换持久化元数据；这样恢复后下载 URL 立即有效。
+    if (this.blobs) {
       const existing = this.persistence.allFiles(this.namespace);
       for (const row of existing) {
-        await this.r2.bucket.delete(this.objectKey(row.id)).catch(() => undefined);
+        await this.blobs.delete(this.objectKey(row.id)).catch(() => undefined);
       }
       for (const file of files) {
-        await this.r2.bucket.put(
-          this.objectKey(file.id),
-          base64ToBytes(file.dataBase64),
-          {
-            httpMetadata: { contentType: file.contentType ?? "application/octet-stream" },
-          },
-        );
+        await this.blobs.put(this.objectKey(file.id), base64ToBytes(file.dataBase64), {
+          contentType: file.contentType ?? "application/octet-stream",
+        });
       }
     }
     await this.persistence.replaceAll(files, this.namespace);

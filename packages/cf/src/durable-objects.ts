@@ -37,7 +37,7 @@ import {
   syncShardRegion,
   type SyncRegionHint,
 } from "@vultro/core";
-import type { R2BucketLike, R2StorageOptions } from "@vultro/core";
+import type { BlobStore, R2BucketLike, R2StorageOptions } from "@vultro/core";
 import {
   D1CachedDocumentStore,
   D1DeploymentStore,
@@ -82,6 +82,13 @@ interface VultroDOOptions {
   deploymentUrl?: string;
   /** 挂载的 Convex components（显式传入 schema + modules）。 */
   components?: Record<string, ComponentDefinitionInput>;
+  /**
+   * 文件字节后端（任意 `BlobStore`，例如 S3）。
+   *
+   * 与 `r2` 二选一，优先使用 `blobs`。Cloudflare 上通常直接用 R2；
+   * 需要把文件写到外部 S3 时传这个。
+   */
+  blobs?: BlobStore;
   /** R2 文件内容后端；未配置时读取 `VULTRO_R2` 绑定。 */
   r2?: R2StorageOptions;
   /** D1 deployment 持久化；未配置时读取 `VULTRO_D1` 绑定。 */
@@ -390,6 +397,8 @@ export function createRuntime(options: VultroDOOptions) {
         },
         onSchedule: (runAt) => this.scheduleAlarm(runAt),
         deploymentUrl,
+        // `blobs` 优先（S3 / 自定义后端）；只配了 R2 时由 StorageService 转换。
+        blobs: options.blobs,
         r2,
         verifyToken,
         backend: directD1 ? "d1" : "sqlite",
@@ -614,13 +623,17 @@ export function createRuntime(options: VultroDOOptions) {
       return { restored: true, summary: this.d1Summary, documents: result.documents };
     }
 
-    /** Dashboard backend 状态：SQLite 永远可用，R2 / D1 取决于绑定。 */
+    /** Dashboard backend 状态：SQLite 永远可用，字节后端 / D1 取决于配置。 */
     async backendStatus(): Promise<Record<string, unknown>> {
       await this.ready;
       this.d1Summary = this.d1 ? await this.d1.summary() : null;
+      // `blobstore` 是具体类型（`r2` / `s3` / `local` / false）；
+      // `r2` 字段保留给已有的 dashboard 代码，语义变成「有外部字节后端」。
+      const blobstore = this.runtime.storage.blobstore;
       return {
         sql: { kind: "durable-object-sqlite", configured: true },
-        r2: { configured: this.runtime.storage.r2Enabled },
+        blobstore,
+        r2: { configured: blobstore !== false, kind: blobstore },
         d1: {
           configured: this.d1Mode !== "none",
           mode: this.d1Mode,
