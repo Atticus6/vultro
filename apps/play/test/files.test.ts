@@ -345,12 +345,18 @@ describe("files 业务函数", () => {
 
       const seen: string[] = [];
       let cursor: string | null = null;
+      // 单独声明分页结果类型，而不要把对象字面量直接写进泛型参数：
+      // Bun 的类型检查器在「内联泛型 + 循环里被 cursor 反向引用」的组合下
+      // 会报 TS7022（result 隐式 any），抽成命名类型即可正确推导。
+      type FilesPage = {
+        page: Array<{ title: string }>;
+        isDone: boolean;
+        continueCursor: string;
+      };
       for (let guard = 0; guard < 10; guard += 1) {
-        const result = await t.query<{
-          page: Array<{ title: string }>;
-          isDone: boolean;
-          continueCursor: string;
-        }>("files:paginated", { paginationOpts: { cursor, numItems: 2 } });
+        const result: FilesPage = await t.query<FilesPage>("files:paginated", {
+          paginationOpts: { cursor, numItems: 2 },
+        });
         seen.push(...result.page.map((f) => f.title));
         if (result.isDone) break;
         cursor = result.continueCursor;
