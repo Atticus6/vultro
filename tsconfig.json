@@ -27,5 +27,5 @@
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false
   },
-  "exclude": ["node_modules", "apps/dashboard-official"]
+  "exclude": ["node_modules"]
 }

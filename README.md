@@ -31,7 +31,7 @@ bun run dev:dashboard
 
 核心还实现了 `ctx.storage`（文件存储，可选 R2 内容后端）、D1 直连文档存储 / deployment 快照写穿与冷启动恢复、usage limits 持久化与 enforce、动态 createTable、`ctx.scheduler`（runAfter / runAt /
 cancel + Durable Object alarm）、`convex/crons.ts` 周期任务和
-`convex/http.ts` HTTP actions、JWT 身份校验（`ctx.auth`）和 Convex components（`convex.config.ts` 自动发现，支持嵌套 `parent.child` 组件，组件拥有独立的表 / 文件 / 计划任务命名空间）；文档变更历史和 Deployment 快照（创建 / 下载 / 恢复 / 导入）在 Dashboard 的「历史」页；同步层支持 `VULTRO_SYNC_SHARDS` 分片与 `VULTRO_SYNC_REGIONS` 区域亲和（DO locationHint），提交版本会 fan-out 到所有 shard；`apps/dashboard-official` vendored fork 也包含官方 dashboard 的 Project Settings / Project Usage / Custom Domains 页面；官方 Convex 自托管 dashboard 的 Data / Functions / Schema / Files / Schedules / History / Logs 页也可以直接连接 Vultro（通过 `_system/frontend/*`、`/api/shapes2` 与 `/api/app_metrics/*` 兼容层，组件数据可按 `componentId` 浏览和编辑；Logs 页会显示 `console.*` 结构化日志与 usageStats，`/api/usage` 提供调用统计）。`apps/play/convex/demo.ts` / `http.ts` / `crons.ts` 有可直接运行的示例，
+`convex/http.ts` HTTP actions、JWT 身份校验（`ctx.auth`）和 Convex components（`convex.config.ts` 自动发现，支持嵌套 `parent.child` 组件，组件拥有独立的表 / 文件 / 计划任务命名空间）；文档变更历史和 Deployment 快照（创建 / 下载 / 恢复 / 导入）在 Dashboard 的「历史」页；同步层支持 `VULTRO_SYNC_SHARDS` 分片与 `VULTRO_SYNC_REGIONS` 区域亲和（DO locationHint），提交版本会 fan-out 到所有 shard；官方 Convex 自托管 dashboard 的 Data / Functions / Schema / Files / Schedules / History / Logs 页可以直接连接 Vultro（通过 `_system/frontend/*`、`/api/shapes2` 与 `/api/app_metrics/*` 兼容层，组件数据可按 `componentId` 浏览和编辑；Logs 页会显示 `console.*` 结构化日志与 usageStats，`/api/usage` 提供调用统计）。`apps/play/convex/demo.ts` / `http.ts` / `crons.ts` 有可直接运行的示例，
 Dashboard 的「文件」「计划任务」页可以上传文件、查看并立即执行计划任务。
 
 Dashboard 只有 **embedded page** 一个入口，打开

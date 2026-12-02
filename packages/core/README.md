@@ -312,18 +312,8 @@ POST  /_dashboard/api/project/domains/:domain/delete
 官方 dashboard 的自托管设置页会禁用 Project Settings / Project Usage /
 Custom Domains 入口（官方 UI 的既定行为），但对应平台接口和 `_system/frontend`
 查询已返回真实持久化数据；`apps/dashboard-embedded` 的「设置」页提供完整的
-编辑 / 查看 / 域名 CRUD。
-
-官方 self-hosted dashboard 已在 `apps/dashboard-official` 中 vendor fork：
-
-- `/settings/project` — Project Settings
-- `/settings/project-usage` — Project Usage
-- `/settings/custom-domains` — Custom Domains
-
-`SettingsSidebar` 已为 self-hosted deployment 启用这三个入口，页面通过
-admin key 调用 `/_dashboard/api/project*`。构建和运行方式见
-`apps/dashboard-official/README.md`。Convex Cloud 团队计费、真实账单、云备份、
-项目级集成仍明确排除在自托管 runtime-cf 等价范围之外。
+编辑 / 查看 / 域名 CRUD。Convex Cloud 团队计费、真实账单、云备份、项目级集成
+仍明确排除在自托管 runtime-cf 等价范围之外。
 
 自定义域名验证 / 绑定需要以下环境变量（可选；未配置时页面会显示 TXT 指引）：
 
