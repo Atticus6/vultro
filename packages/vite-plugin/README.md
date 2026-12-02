@@ -89,9 +89,13 @@ export default defineConfig({
 1. 用 `resolveVultroConfig()` 把用户配置归一化（`defineConfig` 只是恒等
    函数；默认值 / 运行时预设 / 路径解析都在 resolver 里，类似 Nitro 的
    `loadOptions`），再应用挂在结果上的不可枚举元数据：
-   - `convexDir`：codegen 与 watcher 使用的 `convex/` 目录；
-   - `entryPath`：虚拟入口 `virtual:vultro/entry`（或自定义入口路径）；
-   - `entryOptions`：传给 `createRuntime` 的 `prefix` / `docstore` 等选项；
+   - `runtime`：`cloudflare` / `bun` / `node`；命令行可通过 `VULTRO_RUNTIME`
+     覆盖（`vultro dev --bun`），优先级高于配置文件，默认 `node`；
+
+- `convexDir`：codegen 与 watcher 使用的 `convex/` 目录；
+  - `entryPath`：虚拟入口 `virtual:vultro/entry`（或自定义入口路径）；
+  - `entryOptions`：传给 `createRuntime` 的 `prefix` / `docstore` 等选项；
+
 2. 把 wrangler 配置合并上 Vultro 的 `run_worker_first` 路由，写到项目根目录
    的隐藏文件 `node_modules/.vultro/vultro-wrangler.jsonc`；
 3. 设置 `CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH`，`cloudflare()` 在自己的

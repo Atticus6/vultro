@@ -242,9 +242,13 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
 
       // 与 Nitro 相同的分层：配置文件只导出用户意图（defineConfig 是恒等
       // 函数），真正的默认值 / 平台预设 / 路径归一化在这里完成。
+      //
+      // 优先级：命令行（VULTRO_RUNTIME）> vultro.config.ts > 默认 node。
+      const raw = loaded as VultroConfig;
+      const override = readRuntimeOverride();
       const resolved = readVultroConfigMetadata(loaded)
         ? loaded
-        : resolveVultroConfig(loaded as VultroConfig);
+        : resolveVultroConfig(override ? { ...raw, runtime: override } : raw);
       const metadata = readVultroConfigMetadata(resolved);
       if (!metadata) return;
 
@@ -620,6 +624,14 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
       });
     },
   };
+}
+
+/** 读取 CLI 传入的运行时覆盖（`vultro dev --cf` 等）。 */
+function readRuntimeOverride(): "cloudflare" | "bun" | "node" | undefined {
+  const value = process.env.VULTRO_RUNTIME;
+  return value === "cloudflare" || value === "bun" || value === "node"
+    ? value
+    : undefined;
 }
 
 /**
