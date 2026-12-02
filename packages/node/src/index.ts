@@ -1,0 +1,20 @@
+/**
+ * ============================================================================
+ * @vultro/node
+ * ============================================================================
+ *
+ * `@vultro/core` 的 Node 适配层：
+ *
+ * - `createNodeRuntime()`：`node:sqlite` + 与 Bun 相同的内核组合；
+ * - `createNodeServer()`：`node:http` + `ws`，提供 Convex HTTP API、同步
+ *   WebSocket 与 `dist/client` 静态托管。
+ *
+ * 与 `@vultro/cf` / `@vultro/bun` 共享同一份 core，业务函数不需要任何改动。
+ */
+export {
+  createNodeRuntime,
+  type NodeRuntime,
+  type NodeRuntimeOptions,
+} from "./runtime.ts";
+export { createNodeServer, type NodeServer, type NodeServerOptions } from "./server.ts";
+export { createNodeSql, type NodeSql } from "./sql.ts";

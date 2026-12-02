@@ -1,7 +1,7 @@
 node_modules/
 
-# 由 @vultro/vite-plugin 在 dev / build 时注入的临时 wrangler 配置
-.vultro-wrangler.jsonc
+# 由 @vultro/vite-plugin 生成的 Bun / Node 开发数据
+.vultro/
 dist/
 .cloudflare/
 .wrangler/

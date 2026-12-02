@@ -86,6 +86,14 @@ export interface BunHandlerOptions {
    * handler 剥离前缀和 `deploymentUrl` 拼接。这里只用于测试或特殊场景。
    */
   prefix?: string;
+  /**
+   * 传输方式；默认 `"tcp"`。
+   *
+   * `Bun.serve({ unix })` 的 `server.requestIP()` 会返回 `null`，此时无法用
+   * socket 地址判断来源。Unix socket 只能被本机进程访问（例如 Vite dev
+   * proxy），所以显式传 `"unix"` 时把「拿不到 peer 地址」视为本机连接。
+   */
+  transport?: "tcp" | "unix";
 }
 
 /**
@@ -115,7 +123,7 @@ export function createBunHandler(
     // 一旦用 `new Request(url, request)` 克隆，再传进 requestIP 会返回
     // `null`（已实测）。而下面的双斜杠规范化正好会重建 Request，若在那之后
     // 判定，本机请求会被误判成外部请求，dashboard 直接 403。
-    const local = trustLocalhost && isLocalPeer(server, request);
+    const local = trustLocalhost && isLocalPeer(server, request, options.transport);
 
     // 记录原始请求：WebSocket 升级必须用它，不能用重建后的。
     //
@@ -215,11 +223,14 @@ export function createBunHandler(
 export function isLocalPeer(
   server: Pick<BunServerHandle, "requestIP">,
   request: Request,
+  transport: "tcp" | "unix" = "tcp",
 ): boolean {
   // 有转发头说明前面有代理，socket 地址不再代表真实来源。
   if (hasForwardingHeaders(request)) return false;
   const peer = server.requestIP?.(request);
-  if (!peer?.address) return false;
+  // Unix socket 拿不到 peer；它本身不对外网暴露，按本机处理。
+  if (!peer) return transport === "unix";
+  if (!peer.address) return false;
   // IPv4-mapped IPv6（`::ffff:127.0.0.1`）也要认。
   const address = peer.address.replace(/^::ffff:/, "");
   return isLocalHost(address);

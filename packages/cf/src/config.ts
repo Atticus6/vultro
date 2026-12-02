@@ -5,46 +5,41 @@ import { relative, resolve, sep } from "node:path";
  * vultro.config.ts 的 defineConfig
  * ============================================================================
  *
- * 把应用级配置（Worker 名称、入口、存储、同步）一次性翻译成标准
- * Cloudflare 工具链需要的两份产物：
+ * 一份应用配置可以描述多个运行时：
  *
- * 1. **wrangler 配置对象**：Worker 主入口、DO export / migrations、D1 / R2 /
- *    Vectorize 绑定、`vars`、compatibility flags。由 `vite.config.ts` 直接
- *    交给 `@cloudflare/vite-plugin`，**不写项目根目录文件**；构建产物里的
- *    `dist/play/wrangler.json` 才是部署使用的配置。
- * 2. **Worker 入口选项**：`entry` 里的 prefix / docstore 会作为元数据交给
- *    `@vultro/vite-plugin`，由它在编译期注入 `virtual:vultro/entry`，
- *    用户不需要再手写 `src/index.ts` 模板代码，也不会污染 `_generated/`。
+ * ```ts
+ * export default defineConfig({
+ *   convexDir: "convex",
+ *   runtime: "bun",
+ *   bun: { port: 3000 },
+ *   cloudflare: { worker: { ... } },
+ * });
+ * ```
  *
- * 这里**不依赖** `cf` CLI / `cf/config`：写出的就是 wrangler 原生配置，
- * 项目因此可以使用稳定的 `wrangler` + `@cloudflare/vite-plugin` 组合。
+ * - `runtime` 选择当前部署真正使用的运行时；
+ * - `entry` 是两种运行时共享的入口选项（prefix / docstore）；
+ * - `cloudflare` / `bun` 放各自平台的专属配置；
+ * - 只有 `runtime: "cloudflare"` 时才会生成 wrangler 配置对象。
  *
- * 这个模块只用于构建期配置，不参与 Worker 运行时打包；`@vultro/cf` 的
- * 主入口（`src/index.ts`）刻意不 re-export 它。
+ * Worker 入口本身不落盘：`@vultro/vite-plugin` 在编译期注入
+ * `virtual:vultro/entry`，`convex/_generated/` 保持 Convex 标准结构。
  */
+
+/** 支持的运行时。 */
+export type VultroRuntime = "cloudflare" | "bun" | "node";
 
 /** 生成的 Worker 入口里传给 `createRuntime` 的可序列化选项。 */
 export interface VultroEntryOptions {
   /** API 路由前缀，例如 `"/v1"`；空串表示不加前缀。 */
   prefix?: string;
-  /** 文档存储后端；默认由 `d1` 配置推导（配了 D1 就是 `d1`，否则 `sqlite`）。 */
+  /** 文档存储后端；默认由 `cloudflare.d1` 配置推导。 */
   docstore?: "sqlite" | "d1" | "sharded";
   /** sharded docstore 的 shard 数量。 */
   d1ShardCount?: number;
 }
 
-/** `defineConfig` 的输入。 */
-export interface VultroDefineConfigOptions {
-  /** 项目根目录；默认 `process.cwd()`（Vite / wrangler 都在项目根目录执行）。 */
-  root?: string;
-  /** `convex/` 相对 root 的路径，默认 `"convex"`。 */
-  convexDir?: string;
-  /**
-   * Worker 入口：
-   * - 省略 / 传对象：由 Vite 插件在编译期注入虚拟入口；
-   * - 传字符串：使用用户自己的入口文件（相对 root）。
-   */
-  entry?: VultroEntryOptions | string;
+/** Cloudflare 专属配置。 */
+export interface VultroCloudflareOptions {
   /** 基础 Worker 配置：name / compatibilityDate / assets / placement / triggers 等。 */
   worker: {
     /** Worker 名称；DO binding 的 `worker` 字段也会用它。 */
@@ -83,12 +78,45 @@ export interface VultroDefineConfigOptions {
    * 本地用 `.dev.vars`，生产用 `wrangler secret put`。
    */
   env?: Record<string, string | number | boolean>;
-  /**
-   * Vectorize 索引绑定；省略 / `false` 表示不声明。
-   *
-   * `binding` 默认 `"VULTRO_VECTORIZE"`，与运行时读取的绑定名一致。
-   */
+  /** Vectorize 索引绑定；省略 / `false` 表示不声明。 */
   vectorize?: { index: string; binding?: string } | false;
+}
+
+/** Bun 专属配置。 */
+export interface VultroBunOptions {
+  /** HTTP 端口，默认 3000。 */
+  port?: number;
+  /** 监听地址，默认 `0.0.0.0`。 */
+  hostname?: string;
+  /** 数据目录（SQLite + 文件字节），默认 `"<app>/.vultro"`。 */
+  dataDir?: string;
+}
+
+/**
+ * 用户配置（`vultro.config.ts` 的输入）。
+ *
+ * 参考 Nitro 的 `NitroConfig`：这里只描述**用户意图**，允许省略；默认值、
+ * 平台预设和路径归一化由 `resolveVultroConfig()` 的 resolver 链完成。
+ */
+export interface VultroConfig {
+  /** 项目根目录；默认 `process.cwd()`。 */
+  root?: string;
+  /** `convex/` 相对 root 的路径，默认 `"convex"`。 */
+  convexDir?: string;
+  /** 当前部署使用的运行时；默认 `"cloudflare"`。 */
+  runtime?: VultroRuntime;
+  /**
+   * Worker 入口：
+   * - 省略 / 传对象：由 Vite 插件在编译期注入虚拟入口；
+   * - 传字符串：使用用户自己的入口文件（相对 root）。
+   */
+  entry?: VultroEntryOptions | string;
+  /** Cloudflare 配置；`runtime: "cloudflare"` 时必填 `worker`。 */
+  cloudflare?: VultroCloudflareOptions;
+  /** Bun 配置；`runtime: "bun"` 时可选。 */
+  bun?: VultroBunOptions;
+  /** Node 配置；字段与 Bun 相同（端口 / 监听地址 / 数据目录）。 */
+  node?: VultroBunOptions;
 }
 
 /**
@@ -99,35 +127,15 @@ export interface VultroDefineConfigOptions {
  */
 export const VIRTUAL_ENTRY_ID = "virtual:vultro/entry";
 
-/**
- * 挂在配置对象上的元数据键。
- *
- * 用**不可枚举**属性挂载，避免它被 JSON 序列化 / spread 带进其它工具；
- * Vite 插件按这个字符串键读取 `convexDir` / 入口路径即可。
- */
-export const VULTRO_CONFIG_METADATA_KEY = "__vultro";
-
-/** 配置对象上挂载的元数据。 */
-export interface VultroConfigMetadata {
-  /** 项目根目录（绝对路径）。 */
-  rootDir: string;
-  /** `convex/` 目录（绝对路径）。 */
-  convexDir: string;
-  /** 实际使用的 Worker 入口：生成入口时为虚拟模块 id，否则是绝对路径。 */
-  entryPath: string;
-  /** 生成入口时传给 `createRuntime` 的选项；自定义入口时为 undefined。 */
-  entryOptions: VultroEntryOptions | undefined;
-  /** 入口是否由 Vite 插件在编译期注入（false 表示用户自定义入口）。 */
-  generatedEntry: boolean;
+/** 解析后的 Bun / Node 配置（带默认值）。 */
+export interface ResolvedBunConfig {
+  port: number;
+  hostname: string;
+  dataDir: string;
 }
 
-/** `defineConfig` 的返回值。 */
-export interface VultroResolvedConfig {
-  /** 与写入 `wrangler.jsonc` 完全一致的对象，便于测试 / 工具读取。 */
-  wrangler: WranglerConfig;
-  /** 挂载在对象上的项目结构元数据（不可枚举）。 */
-  [VULTRO_CONFIG_METADATA_KEY]?: VultroConfigMetadata;
-}
+/** Node 的解析结果与 Bun 结构一致。 */
+export type ResolvedNodeConfig = ResolvedBunConfig;
 
 /** wrangler 配置的最小子集；其它字段原样透传。 */
 export interface WranglerConfig {
@@ -153,6 +161,57 @@ export interface WranglerConfig {
   [key: string]: unknown;
 }
 
+/**
+ * 挂在配置对象上的元数据键。
+ *
+ * 用**不可枚举**属性挂载，避免它被 JSON 序列化 / spread 带进其它工具；
+ * Vite 插件按这个字符串键读取 `convexDir` / 入口路径即可。
+ */
+export const VULTRO_CONFIG_METADATA_KEY = "__vultro";
+
+/** 配置对象上挂载的元数据。 */
+export interface VultroConfigMetadata {
+  /** 项目根目录（绝对路径）。 */
+  rootDir: string;
+  /** `convex/` 目录（绝对路径）。 */
+  convexDir: string;
+  /** 当前运行时。 */
+  runtime: VultroRuntime;
+  /** 实际使用的 Worker 入口：生成入口时为虚拟模块 id，否则是绝对路径。 */
+  entryPath: string;
+  /** 生成入口时传给 `createRuntime` 的选项；自定义入口时为 undefined。 */
+  entryOptions: VultroEntryOptions | undefined;
+  /** 入口是否由 Vite 插件在编译期注入（false 表示用户自定义入口）。 */
+  generatedEntry: boolean;
+  /** `runtime: "bun"` 时的解析结果（端口 / 监听地址 / 数据目录）。 */
+  bun?: ResolvedBunConfig;
+  /** `runtime: "node"` 时的解析结果（端口 / 监听地址 / 数据目录）。 */
+  node?: ResolvedNodeConfig;
+}
+
+/** 归一化后的配置（对应 Nitro 的 `NitroOptions`）。 */
+export interface VultroOptions {
+  /** 当前运行时。 */
+  runtime: VultroRuntime;
+  /** `convex/` 绝对路径。 */
+  convexDir: string;
+  /** 项目根目录。 */
+  rootDir: string;
+  /** 入口选项（原样返回，便于工具读取）。 */
+  entry: VultroEntryOptions | string | undefined;
+  /** `runtime: "cloudflare"` 时的 wrangler 配置对象。 */
+  wrangler?: WranglerConfig;
+  /** `runtime: "bun"` 时的解析结果。 */
+  bun?: ResolvedBunConfig;
+  /** `runtime: "node"` 时的解析结果。 */
+  node?: ResolvedNodeConfig;
+  /** 挂在对象上的项目结构元数据（不可枚举）。 */
+  [VULTRO_CONFIG_METADATA_KEY]?: VultroConfigMetadata;
+}
+
+/** 兼容别名：旧代码用 `VultroResolvedConfig` 指代归一化结果。 */
+export type VultroResolvedConfig = VultroOptions;
+
 /** 读取 `defineConfig` 挂载的元数据；不是 Vultro 配置时返回 undefined。 */
 export function readVultroConfigMetadata(
   config: unknown,
@@ -167,24 +226,39 @@ export function readVultroConfigMetadata(
  * 声明 Vultro 应用配置。
  *
  * ```ts
- * // vultro.config.ts
  * export default defineConfig({
- *   worker: { name: "play", compatibilityDate: "2026-11-23" },
+ *   convexDir: "convex",
+ *   runtime: "cloudflare",
  *   entry: { prefix: "/v1", docstore: "d1" },
- *   d1: { name: "vultro-play" },
- *   r2: { name: "vultro-play-storage" },
+ *   cloudflare: {
+ *     worker: { name: "play", compatibilityDate: "2026-11-23" },
+ *     d1: { name: "vultro-play" },
+ *     r2: { name: "vultro-play-storage" },
+ *   },
  * });
  * ```
  */
-export function defineConfig(options: VultroDefineConfigOptions): VultroResolvedConfig {
-  const rootDir = resolve(options.root ?? process.cwd());
-  const convexDirName = options.convexDir ?? "convex";
-  const convexDir = resolve(rootDir, convexDirName);
+export function defineConfig(config: VultroConfig): VultroConfig {
+  // 与 Nitro 的 `defineConfig` 一样，只做类型收窄；默认值 / 平台预设 / 路径
+  // 归一化都交给 `resolveVultroConfig()`，避免配置文件求值时产生副作用。
+  return config;
+}
 
+/**
+ * 归一化用户配置：默认值 → 运行时预设 → 入口 / 路径 → 平台配置。
+ *
+ * 对应 Nitro 的 `loadOptions()` + 一组 `resolve*Options()` resolver：
+ * - `resolveRuntime`：默认 `"cloudflare"`；
+ * - `resolvePaths`：rootDir / convexDir；
+ * - `resolveEntry`：虚拟入口或自定义入口；
+ * - `resolveCloudflare` / `resolveBun`：只解析当前 runtime 的分支。
+ */
+export function resolveVultroConfig(config: VultroConfig): VultroOptions {
+  const options: VultroConfig = { runtime: "cloudflare", ...config };
+  const runtime = options.runtime ?? "cloudflare";
+  const rootDir = resolve(options.root ?? process.cwd());
+  const convexDir = resolve(rootDir, options.convexDir ?? "convex");
   const generatedEntry = typeof options.entry !== "string";
-  // 生成入口不落到磁盘：`_generated/` 只保留 Convex 标准产物（api /
-  // dataModel / server / components），Worker 入口由 Vite 插件在编译期以
-  // 虚拟模块注入，避免污染用户的 convex 目录。
   const entrySpecifier = generatedEntry
     ? VIRTUAL_ENTRY_ID
     : `./${toPosix(relative(rootDir, resolve(rootDir, options.entry as string)))}`;
@@ -197,26 +271,57 @@ export function defineConfig(options: VultroDefineConfigOptions): VultroResolved
         ...((options.entry as VultroEntryOptions | undefined) ?? {}),
         docstore:
           (options.entry as VultroEntryOptions | undefined)?.docstore ??
-          (options.d1 ? "d1" : "sqlite"),
+          (options.cloudflare?.d1 ? "d1" : "sqlite"),
       }
     : undefined;
 
-  const wrangler = buildWranglerConfig(options, rootDir, entrySpecifier);
+  const resolved: VultroOptions = {
+    runtime,
+    rootDir,
+    convexDir,
+    entry: options.entry,
+  };
 
-  const config: VultroResolvedConfig = { wrangler };
-  Object.defineProperty(config, VULTRO_CONFIG_METADATA_KEY, {
-    value: {
-      rootDir,
-      convexDir,
-      entryPath,
-      entryOptions,
-      generatedEntry,
-    } satisfies VultroConfigMetadata,
+  if (runtime === "cloudflare") {
+    if (!options.cloudflare) {
+      throw new Error('runtime: "cloudflare" 时必须提供 `cloudflare.worker` 配置。');
+    }
+    resolved.wrangler = buildWranglerConfig(options.cloudflare, rootDir, entrySpecifier);
+  } else if (runtime === "bun") {
+    resolved.bun = resolveBunConfig(options.bun, rootDir);
+  } else {
+    resolved.node = resolveBunConfig(options.node, rootDir);
+  }
+
+  const metadata: VultroConfigMetadata = {
+    rootDir,
+    convexDir,
+    runtime,
+    entryPath,
+    entryOptions,
+    generatedEntry,
+    ...(resolved.bun ? { bun: resolved.bun } : {}),
+    ...(resolved.node ? { node: resolved.node } : {}),
+  };
+  Object.defineProperty(resolved, VULTRO_CONFIG_METADATA_KEY, {
+    value: metadata,
     enumerable: false,
     configurable: true,
   });
 
-  return config;
+  return resolved;
+}
+
+/** 解析 Bun 配置的默认值。 */
+function resolveBunConfig(
+  options: VultroBunOptions | undefined,
+  rootDir: string,
+): ResolvedBunConfig {
+  return {
+    port: options?.port ?? 3000,
+    hostname: options?.hostname ?? "0.0.0.0",
+    dataDir: resolve(rootDir, options?.dataDir ?? ".vultro"),
+  };
 }
 
 /** 合并 compatibility flags，保证 `nodejs_compat` 始终存在且不重复。 */
@@ -224,9 +329,9 @@ function mergeFlags(extra: string[] | undefined): string[] {
   return [...new Set(["nodejs_compat", ...(extra ?? [])])];
 }
 
-/** 把 defineConfig 选项翻译成 wrangler 配置对象。 */
+/** 把 Cloudflare 配置翻译成 wrangler 配置对象。 */
 function buildWranglerConfig(
-  options: VultroDefineConfigOptions,
+  options: VultroCloudflareOptions,
   rootDir: string,
   entrySpecifier: string,
 ): WranglerConfig {

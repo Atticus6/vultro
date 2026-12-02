@@ -1,0 +1,19 @@
+{
+  // Node 适配层只跑在 Node 上；`node:sqlite` / `node:http` 的类型由
+  // `@types/node` 提供，测试仍使用 bun:test。
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "Preserve",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "noUncheckedIndexedAccess": true,
+    "types": ["bun", "node"]
+  },
+  "include": ["src", "test"]
+}

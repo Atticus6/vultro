@@ -243,7 +243,7 @@ export default config;
     // 不应注入无前缀版本。
     expect(wrangler.assets.run_worker_first).not.toContain("/api/*");
     expect(process.env.CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH).toBe(
-      ".vultro-wrangler.jsonc",
+      "node_modules/.vultro/vultro-wrangler.jsonc",
     );
     void config;
   });
@@ -284,13 +284,94 @@ export default config;
     await plugin.config({ root: rootDir }, { command: "serve", mode: "development" });
 
     const written = JSON.parse(
-      readFileSync(join(rootDir, ".vultro-wrangler.jsonc"), "utf8"),
+      readFileSync(join(rootDir, "node_modules/.vultro/vultro-wrangler.jsonc"), "utf8"),
     ) as { main: string; assets: { run_worker_first: string[] } };
     expect(written.main).toBe("virtual:vultro/entry");
     expect(written.assets.run_worker_first).toContain("/v1/api/*");
     expect(process.env.CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH).toBe(
-      ".vultro-wrangler.jsonc",
+      "node_modules/.vultro/vultro-wrangler.jsonc",
     );
+  });
+
+  test("runtime 不是 cloudflare 时禁用 @cloudflare/vite-plugin", async () => {
+    const rootDir = createTempProject();
+    const cloudflarePlugin = {
+      name: "vite-plugin-cloudflare",
+      config: () => undefined,
+      configResolved: () => undefined,
+      configureServer: () => undefined,
+      buildStart: () => undefined,
+      transform: () => undefined,
+    };
+    const configObject = {
+      runtime: "bun",
+      bun: {},
+      __vultro: {
+        rootDir,
+        convexDir: join(rootDir, "convex"),
+        runtime: "bun",
+        entryPath: "virtual:vultro/entry",
+        entryOptions: { prefix: "/v1" },
+        generatedEntry: true,
+      },
+    };
+
+    const plugin = vultroCodegen({ config: configObject }) as unknown as {
+      config: (
+        userConfig: { root: string; plugins: unknown[] },
+        env: { command: "build"; mode: string },
+      ) => Promise<unknown>;
+    };
+
+    await plugin.config(
+      { root: rootDir, plugins: [cloudflarePlugin] },
+      { command: "build", mode: "production" },
+    );
+
+    // 名称保留，方便排障；钩子被替换成 no-op，等价于插件不存在。
+    expect(cloudflarePlugin.name).toBe("vite-plugin-cloudflare");
+    for (const hook of [
+      cloudflarePlugin.config,
+      cloudflarePlugin.configResolved,
+      cloudflarePlugin.configureServer,
+      cloudflarePlugin.buildStart,
+      cloudflarePlugin.transform,
+    ]) {
+      expect(typeof hook).toBe("function");
+      expect(hook()).toBeUndefined();
+    }
+  });
+
+  test("cloudflare 运行时保留 @cloudflare/vite-plugin", async () => {
+    const rootDir = createTempProject();
+    const transform = () => undefined;
+    const cloudflarePlugin = { name: "vite-plugin-cloudflare", transform };
+    const configObject = {
+      runtime: "cloudflare",
+      wrangler: { name: "play", main: "index.js" },
+      __vultro: {
+        rootDir,
+        convexDir: join(rootDir, "convex"),
+        runtime: "cloudflare",
+        entryPath: "virtual:vultro/entry",
+        entryOptions: { prefix: "/v1" },
+        generatedEntry: true,
+      },
+    };
+
+    const plugin = vultroCodegen({ config: configObject }) as unknown as {
+      config: (
+        userConfig: { root: string; plugins: unknown[] },
+        env: { command: "build"; mode: string },
+      ) => Promise<unknown>;
+    };
+
+    await plugin.config(
+      { root: rootDir, plugins: [cloudflarePlugin] },
+      { command: "build", mode: "production" },
+    );
+
+    expect(cloudflarePlugin.transform).toBe(transform);
   });
 
   test("没有 convex/ 目录时静默跳过，不注册 watcher", async () => {

@@ -1,11 +1,22 @@
-import { existsSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { request as httpRequest } from "node:http";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
+  build as viteBuild,
   loadConfigFromFile,
   type Plugin,
   type ResolvedConfig,
   type ViteDevServer,
 } from "vite";
+import { resolveVultroConfig, type VultroConfig } from "@vultro/cf/config";
 import {
   RESOLVED_VIRTUAL_ENTRY_ID,
   VIRTUAL_ENTRY_ID,
@@ -13,6 +24,8 @@ import {
   workerFirstRoutes,
   type EntryRuntimeOptions,
 } from "./entry.ts";
+import { removeStaleSocket, startBunBackend, writeBunEntry } from "./bun-dev.ts";
+import { startNodeBackend, writeNodeEntry, writeNodeRunner } from "./node-dev.ts";
 import { runCodegen, type CodegenFileStatus, type CodegenRunResult } from "./codegen.ts";
 import { CodegenQueue, shouldTriggerCodegen } from "./watch.ts";
 
@@ -132,9 +145,12 @@ const VULTRO_CONFIG_METADATA_KEY = "__vultro";
 interface VultroConfigMetadata {
   rootDir: string;
   convexDir: string;
+  runtime?: "cloudflare" | "bun" | "node";
   entryPath: string;
   entryOptions?: EntryRuntimeOptions;
   generatedEntry: boolean;
+  bun?: { port: number; hostname: string; dataDir: string };
+  node?: { port: number; hostname: string; dataDir: string };
 }
 
 /** 读取配置对象上的 Vultro 元数据；非 Vultro 配置返回 undefined。 */
@@ -176,6 +192,13 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
   let vultroMetadata: VultroConfigMetadata | undefined;
   /** 是否新增 / 删除了模块文件；虚拟入口的 import 列表需要重建。 */
   let moduleListChanged = false;
+  /** runtime: "bun" / "node" 时的 Unix socket、子进程与代理是否已安装。 */
+  let runtimeSocketPath: string | undefined;
+  let runtimeChild: import("node:child_process").ChildProcess | undefined;
+  let unixProxyInstalled = false;
+  /** bun / node 构建时生成的服务器入口与是否已经完成打包。 */
+  let serverBuildEntry: string | undefined;
+  let serverBuilt = false;
 
   /** 应用 `defineConfig` 挂载的元数据。 */
   const applyMetadata = (value: VultroConfigMetadata): void => {
@@ -215,11 +238,18 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
 
     try {
       const loaded = await loadVultroConfig(command, mode);
-      const metadata = readVultroConfigMetadata(loaded);
+      if (!loaded) return;
+
+      // 与 Nitro 相同的分层：配置文件只导出用户意图（defineConfig 是恒等
+      // 函数），真正的默认值 / 平台预设 / 路径归一化在这里完成。
+      const resolved = readVultroConfigMetadata(loaded)
+        ? loaded
+        : resolveVultroConfig(loaded as VultroConfig);
+      const metadata = readVultroConfigMetadata(resolved);
       if (!metadata) return;
 
       applyMetadata(metadata);
-      injectWranglerConfig(loaded, metadata, projectRoot);
+      injectWranglerConfig(resolved, metadata, projectRoot);
     } catch (error) {
       // 配置本身写错时不能静默：把原始错误抛给 Vite，用户能看到堆栈。
       config?.logger.error(
@@ -265,6 +295,106 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
     }
   };
 
+  /** 启动 Bun API 子进程（仅 runtime: "bun" 的 dev 模式）。 */
+  const startBunRuntime = (devServer: ViteDevServer): void => {
+    if (!vultroMetadata?.bun) return;
+    const socketPath = join(projectRoot, "node_modules", ".vultro", "dev.sock");
+    removeStaleSocket(socketPath);
+    runtimeSocketPath = socketPath;
+
+    const entryPath = writeBunEntry({
+      rootDir: projectRoot,
+      convexDir,
+      entryOptions: vultroMetadata.entryOptions,
+      bun: vultroMetadata.bun,
+      mode: "dev",
+      socketPath,
+    });
+
+    // 与 Vite 共用同一个 HTTP 端口：HTTP / WebSocket 通过 Unix socket
+    // 转发给 Bun，不再额外监听一个 TCP 端口。
+    if (!unixProxyInstalled) {
+      installUnixProxy(devServer, socketPath, vultroMetadata.entryOptions?.prefix ?? "");
+      unixProxyInstalled = true;
+    }
+
+    try {
+      runtimeChild = startBunBackend({
+        bunBinary: options.bunBinary ?? process.env.VULTRO_BUN ?? "bun",
+        entryPath,
+        cwd: projectRoot,
+        onLog: (line) => devServer.config.logger.info(`[vultro:bun] ${line}`),
+        onError: (error) =>
+          devServer.config.logger.error(
+            `[vultro:bun] 启动失败：${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          ),
+      });
+    } catch (error) {
+      reportError(error, false);
+    }
+  };
+
+  /** 启动 Node API 子进程（runtime: "node" 的 dev 模式）。 */
+  const startNodeRuntime = (devServer: ViteDevServer): void => {
+    if (!vultroMetadata?.node) return;
+    const socketPath = join(projectRoot, "node_modules", ".vultro", "dev.sock");
+    removeStaleSocket(socketPath);
+    runtimeSocketPath = socketPath;
+
+    writeNodeEntry({
+      rootDir: projectRoot,
+      convexDir,
+      entryOptions: vultroMetadata.entryOptions,
+      node: vultroMetadata.node,
+      mode: "dev",
+      socketPath,
+    });
+    const runnerPath = writeNodeRunner(projectRoot);
+    if (!unixProxyInstalled) {
+      installUnixProxy(devServer, socketPath, vultroMetadata.entryOptions?.prefix ?? "");
+      unixProxyInstalled = true;
+    }
+
+    try {
+      runtimeChild = startNodeBackend({
+        runnerPath,
+        cwd: projectRoot,
+        onLog: (line) => devServer.config.logger.info(`[vultro:node] ${line}`),
+        onError: (error) =>
+          devServer.config.logger.error(
+            `[vultro:node] 启动失败：${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          ),
+      });
+    } catch (error) {
+      reportError(error, false);
+    }
+  };
+
+  /** 结束当前 Node 子进程并清理 socket；用于 codegen 后重启。 */
+  const stopNodeRuntime = async (): Promise<void> => {
+    const child = runtimeChild;
+    runtimeChild = undefined;
+    if (child && !child.killed) {
+      await new Promise<void>((resolveStop) => {
+        const timer = setTimeout(() => {
+          child.kill("SIGKILL");
+          resolveStop();
+        }, 1500);
+        child.once("exit", () => {
+          clearTimeout(timer);
+          resolveStop();
+        });
+        child.kill("SIGTERM");
+      });
+    }
+    if (runtimeSocketPath) removeStaleSocket(runtimeSocketPath);
+    runtimeSocketPath = undefined;
+  };
+
   /** 把 codegen 错误转成可读信息；dev 下只提示，build 下由调用方抛出。 */
   const reportError = (error: unknown, fatal: boolean): void => {
     const message = error instanceof Error ? error.message : String(error);
@@ -286,6 +416,18 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
       projectRoot = resolve(options.root ?? userConfig.root ?? process.cwd());
       convexDir = join(projectRoot, "convex");
       await applyVultroConfig(env.command, env.mode);
+
+      // 非 Cloudflare 运行时：把 `@cloudflare/vite-plugin` 的 hooks 全部移除，
+      // 相当于让它在本次 Vite 生命周期里“失效”。这样同一个 vite.config.ts
+      // 既能构建 Cloudflare Worker，也能在 runtime: "bun" 时只做普通前端构建。
+      if (vultroMetadata && vultroMetadata.runtime !== "cloudflare") {
+        disableCloudflarePlugins(userConfig.plugins);
+      }
+
+      if (vultroMetadata?.runtime === "bun" || vultroMetadata?.runtime === "node") {
+        // 与 Cloudflare 构建对齐：前端资源进 dist/client，服务端进 dist/server。
+        return { build: { outDir: "dist/client", emptyOutDir: true } };
+      }
       return null;
     },
 
@@ -332,6 +474,55 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
         buildGenerated = false;
         reportError(error, true);
       }
+
+      if (vultroMetadata?.runtime === "bun" && vultroMetadata.bun) {
+        serverBuildEntry = writeBunEntry({
+          rootDir: projectRoot,
+          convexDir,
+          entryOptions: vultroMetadata.entryOptions,
+          bun: vultroMetadata.bun,
+          mode: "build",
+        });
+      } else if (vultroMetadata?.runtime === "node" && vultroMetadata.node) {
+        serverBuildEntry = writeNodeEntry({
+          rootDir: projectRoot,
+          convexDir,
+          entryOptions: vultroMetadata.entryOptions,
+          node: vultroMetadata.node,
+          mode: "build",
+        });
+      }
+    },
+
+    async closeBundle() {
+      // Bun / Node 服务端构建：把生成的入口打成 dist/server/index.js。
+      // 使用与 Vite 客户端相同的 logLevel，保证服务端产物、chunk 大小和耗时
+      // 都完整打印出来（此前用 warn 级别导致日志缺失）。
+      if (config.command !== "build" || serverBuilt || !serverBuildEntry) return;
+      serverBuilt = true;
+
+      config.logger.info(
+        `[vultro] building server (${vultroMetadata?.runtime ?? "unknown"})`,
+      );
+      await viteBuild({
+        configFile: false,
+        root: projectRoot,
+        logLevel: config.logLevel,
+        // workspace 包是 TS 源码（@vultro/node、@vultro/core ...），
+        // Node 不能直接 import；构建时强制打进 bundle。
+        ssr: { noExternal: [/^@vultro\//] },
+        build: {
+          ssr: serverBuildEntry,
+          outDir: join(projectRoot, "dist/server"),
+          emptyOutDir: false,
+          target: "esnext",
+          sourcemap: true,
+          rollupOptions: {
+            output: { entryFileNames: "index.js" },
+          },
+        },
+      });
+      config.logger.info(`[vultro] server -> dist/server/index.js`);
     },
 
     async configureServer(devServer) {
@@ -358,6 +549,10 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
           if (moduleListChanged && server) {
             moduleListChanged = false;
             await server.restart();
+          } else if (server && vultroMetadata?.runtime === "node") {
+            // Node 通过 jiti 加载源码，没有内置 watch；codegen 后重启子进程。
+            await stopNodeRuntime();
+            startNodeRuntime(server);
           }
         },
         onError: (error) => reportError(error, false),
@@ -406,13 +601,63 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
         reportError(error, false);
       }
 
-      // 关闭 dev server 时释放计时器与 watcher 回调，避免热重启后重复生成。
+      if (vultroMetadata?.runtime === "bun") {
+        startBunRuntime(devServer);
+      } else if (vultroMetadata?.runtime === "node") {
+        startNodeRuntime(devServer);
+      }
+
+      // 关闭 dev server 时释放计时器、watcher 回调与 Bun 子进程，
+      // 避免热重启后端口占用 / 重复生成。
       devServer.httpServer?.once("close", () => {
         if (watcherHandler) devServer.watcher.off("all", watcherHandler);
         queue?.dispose();
+        runtimeChild?.kill("SIGTERM");
+        runtimeChild = undefined;
+        if (runtimeSocketPath) removeStaleSocket(runtimeSocketPath);
+        runtimeSocketPath = undefined;
+        unixProxyInstalled = false;
       });
     },
   };
+}
+
+/**
+ * 把根目录的 `.dev.vars*` / `.env*` 镜像到缓存目录。
+ *
+ * Cloudflare 插件按 wrangler 配置文件所在目录查找本地变量；配置文件移到
+ * `node_modules/.vultro` 后，用符号链接保持根目录文件仍然生效。符号链接失败
+ * （例如 Windows 权限不足）时退化为复制。
+ */
+function mirrorDevVars(rootDir: string, targetDir: string): void {
+  let names: string[];
+  try {
+    names = readdirSync(rootDir).filter(
+      (name) =>
+        !name.endsWith(".example") &&
+        (name === ".dev.vars" ||
+          name.startsWith(".dev.vars.") ||
+          name === ".env" ||
+          name.startsWith(".env.")),
+    );
+  } catch {
+    return;
+  }
+
+  for (const name of names) {
+    const source = join(rootDir, name);
+    const target = join(targetDir, name);
+    try {
+      if (existsSync(target)) rmSync(target, { force: true, recursive: true });
+      symlinkSync(source, target, "file");
+    } catch {
+      try {
+        copyFileSync(source, target);
+      } catch {
+        // 忽略单个文件的镜像失败，避免阻断构建。
+      }
+    }
+  }
 }
 
 /**
@@ -420,13 +665,14 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
  *
  * 应用不再需要 `import vultroConfig`，也不需要给 `cloudflare()` 传 `config`：
  * - 先按 `entryOptions.prefix` 合并 Vultro 的 `run_worker_first` 路由；
- * - 把结果写到项目根目录的 `.vultro-wrangler.jsonc`（隐藏文件，已 gitignore；
+ * - 把结果写到 `node_modules/.vultro/vultro-wrangler.jsonc`（与 `.vite` 一样
+ *   属于缓存目录；
  * - 设置 `CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH`，Cloudflare 插件在自己的
  *   `config` 钩子里会通过 `vite.loadEnv` 读到它。
  *
- * 为什么放在项目根目录而不是 `.wrangler/`：Cloudflare 插件按 **wrangler
- * 配置文件所在目录** 查找 `.dev.vars`；放到子目录会让项目根目录的
- * `.dev.vars` 失效。文件名刻意不叫 `wrangler.jsonc`，且已 gitignore。
+ * Cloudflare 插件按 **wrangler 配置文件所在目录** 查找 `.dev.vars`；
+ * 因此这里会把项目根目录的 `.dev.vars*` / `.env*` 以符号链接镜像到缓存目录，
+ * 保证 `.dev.vars` 仍然生效。
  *
  * 本插件排在 `cloudflare()` 之前，所以环境变量一定先于它生效；最终部署
  * 配置在 `dist/play/wrangler.json`。
@@ -437,6 +683,7 @@ function injectWranglerConfig(
   rootDir: string,
 ): void {
   if (!configObject || typeof configObject !== "object") return;
+  if (metadata.runtime === "bun") return;
   const wrangler = (configObject as { wrangler?: Record<string, unknown> }).wrangler;
   if (!wrangler) return;
 
@@ -461,14 +708,173 @@ function injectWranglerConfig(
     ],
   };
 
-  const configPath = join(rootDir, ".vultro-wrangler.jsonc");
+  const directory = join(rootDir, "node_modules", ".vultro");
+  mkdirSync(directory, { recursive: true });
+  const configPath = join(directory, "vultro-wrangler.jsonc");
   writeFileSync(configPath, `${JSON.stringify(wrangler, null, 2)}\n`, "utf8");
+  mirrorDevVars(rootDir, directory);
 
   // Cloudflare 插件用 `vite.loadEnv(..., ["CLOUDFLARE_"])` 读取，因此这里
   // 设置进程环境变量即可，无需它暴露额外的插件选项。
   process.env.CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH = relative(rootDir, configPath)
     .split(sep)
     .join("/");
+}
+
+/** 判断请求路径是否属于 Vultro 的 API / 系统接口。 */
+export function shouldProxyToVultro(pathname: string, prefix: string): boolean {
+  const normalized = prefix.trim().replace(/^\/+|\/+$/g, "");
+  if (normalized) {
+    const base = `/${normalized}`;
+    return (
+      pathname === base ||
+      pathname.startsWith(`${base}/`) ||
+      pathname.startsWith(`${base}?`)
+    );
+  }
+  return workerFirstRoutes("").some((route) =>
+    new RegExp(
+      `^${route.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\*/g, ".*")}`,
+    ).test(pathname),
+  );
+}
+
+/**
+ * 把 Bun 子进程的 Unix socket 接到 Vite 的同一个 HTTP 端口。
+ *
+ * - HTTP：connect middleware 直接转发并 pipe 响应；
+ * - WebSocket：监听 `upgrade`，只接管 Vultro 路径，Vite HMR 的 upgrade
+ *   （非 `/v1/*`）原样放行；
+ * - 不额外监听 TCP 端口。
+ */
+function installUnixProxy(
+  devServer: ViteDevServer,
+  socketPath: string,
+  prefix: string,
+): void {
+  devServer.middlewares.use((request, response, next) => {
+    const url = request.url ?? "/";
+    const pathname = url.split("?")[0] ?? "/";
+    if (!shouldProxyToVultro(pathname, prefix)) {
+      next();
+      return;
+    }
+
+    const upstream = httpRequest(
+      {
+        socketPath,
+        path: url,
+        method: request.method,
+        headers: { ...request.headers, host: "localhost" },
+      },
+      (upstreamResponse) => {
+        response.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.headers);
+        upstreamResponse.pipe(response);
+      },
+    );
+    upstream.on("error", (error) => {
+      if (!response.headersSent) {
+        response.writeHead(502, { "content-type": "text/plain; charset=utf-8" });
+      }
+      response.end(`Bun backend unavailable: ${error.message}`);
+    });
+    request.pipe(upstream);
+  });
+
+  const onUpgrade = (
+    request: import("node:http").IncomingMessage,
+    socket: import("node:net").Socket,
+    head: Buffer,
+  ): void => {
+    const pathname = (request.url ?? "/").split("?")[0] ?? "/";
+    // 不是 Vultro 路径：交给 Vite HMR 的 upgrade 监听器。
+    if (!shouldProxyToVultro(pathname, prefix)) return;
+
+    const upstream = httpRequest({
+      socketPath,
+      path: request.url,
+      method: request.method,
+      headers: {
+        ...request.headers,
+        host: "localhost",
+        connection: "Upgrade",
+        upgrade: request.headers.upgrade ?? "websocket",
+      },
+    });
+
+    upstream.on("upgrade", (upstreamResponse, upstreamSocket, upstreamHead) => {
+      const lines = ["HTTP/1.1 101 Switching Protocols"];
+      for (let index = 0; index < upstreamResponse.rawHeaders.length; index += 2) {
+        lines.push(
+          `${upstreamResponse.rawHeaders[index]}: ${
+            upstreamResponse.rawHeaders[index + 1]
+          }`,
+        );
+      }
+      socket.write(`${lines.join("\r\n")}\r\n\r\n`);
+      if (upstreamHead.length > 0) socket.write(upstreamHead);
+      if (head.length > 0) upstreamSocket.write(head);
+
+      upstreamSocket.on("error", () => socket.destroy());
+      socket.on("error", () => upstreamSocket.destroy());
+      upstreamSocket.pipe(socket);
+      socket.pipe(upstreamSocket);
+    });
+    upstream.on("error", () => socket.destroy());
+    upstream.end();
+  };
+
+  devServer.httpServer?.on("upgrade", onUpgrade);
+  devServer.httpServer?.once("close", () => {
+    devServer.httpServer?.off("upgrade", onUpgrade);
+  });
+}
+
+/**
+ * 递归展开 Vite 的 plugins 数组（允许插件数组嵌套）。
+ *//**
+ * 递归展开 Vite 的 plugins 数组（允许插件数组嵌套）。
+ */
+function flattenPlugins(input: unknown, output: unknown[] = []): unknown[] {
+  if (!Array.isArray(input)) {
+    if (input) output.push(input);
+    return output;
+  }
+  for (const entry of input) flattenPlugins(entry, output);
+  return output;
+}
+
+/**
+ * 让 `@cloudflare/vite-plugin` 在非 Cloudflare 运行时失效。
+ *
+ * 为什么不是在 vite.config 里条件展开 `cloudflare()`：应用只写一份配置，
+ * 运行时由 `vultro.config.ts` 决定。Vite 在运行 `config` 钩子之前就完成了
+ * `apply` 过滤，因此这里直接删除插件对象上的全部 hook；后续阶段
+ * （`configResolved` / `configureServer` / `buildStart` / transform ...）
+ * 读取到的就是空对象，等价于插件不存在。
+ */
+export function disableCloudflarePlugins(plugins: unknown): void {
+  for (const plugin of flattenPlugins(plugins)) {
+    if (!plugin || typeof plugin !== "object") continue;
+    const record = plugin as Record<string, unknown>;
+    if (typeof record.name !== "string") continue;
+    if (!record.name.startsWith("vite-plugin-cloudflare")) continue;
+
+    for (const key of Object.keys(record)) {
+      if (key === "name" || key === "apply" || key === "enforce") continue;
+      const value = record[key];
+      if (typeof value === "function") {
+        // 不能直接 delete：Vite 在 config 钩子循环开始时就缓存了插件列表，
+        // 轮到它时会对 `undefined` 调 `.call()`。用 no-op 替换最安全。
+        record[key] = () => undefined;
+      } else if (value && typeof value === "object" && "handler" in value) {
+        record[key] = {
+          ...(value as Record<string, unknown>),
+          handler: () => undefined,
+        };
+      }
+    }
+  }
 }
 
 /**

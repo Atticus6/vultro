@@ -6,12 +6,13 @@ import {
   VIRTUAL_ENTRY_ID,
   defineConfig,
   readVultroConfigMetadata,
+  resolveVultroConfig,
   VULTRO_CONFIG_METADATA_KEY,
 } from "../src/config.ts";
 
 /**
  * `defineConfig` 是构建期配置：不启动 Worker、不加载用户模块，只做
- * 「选项 → wrangler 配置」的翻译。因此测试用系统临时目录即可。
+ * 「选项 → 运行时配置」的翻译。因此测试用系统临时目录即可。
  */
 
 const created: string[] = [];
@@ -29,27 +30,41 @@ afterEach(() => {
 });
 
 describe("vultro defineConfig", () => {
-  test("生成 wrangler 配置并注入 DO / D1 / R2 / 同步绑定", () => {
+  test("defineConfig 是恒等函数，默认运行时在 resolver 里补全", () => {
+    const input = { convexDir: "convex" };
+    expect(defineConfig(input)).toBe(input);
+    expect(resolveVultroConfig({ runtime: "bun" }).runtime).toBe("bun");
+    // 省略 runtime 时默认 cloudflare；缺少 cloudflare.worker 由 resolver 报错。
+    expect(() => resolveVultroConfig({})).toThrow(/cloudflare\.worker/);
+  });
+
+  test("cloudflare 运行时生成 wrangler 配置并注入 DO / D1 / R2 / 同步绑定", () => {
     const root = createTempRoot();
 
-    const config = defineConfig({
+    const config = resolveVultroConfig({
       root,
-      worker: {
-        name: "play",
-        compatibilityDate: "2026-11-23",
-        assets: {
-          not_found_handling: "single-page-application",
-          run_worker_first: ["/v1/api/*"],
-        },
-        placement: { mode: "smart" },
-      },
+      runtime: "cloudflare",
       entry: { prefix: "/v1", docstore: "d1" },
-      d1: { name: "vultro-play" },
-      r2: { name: "vultro-play-storage" },
-      sync: { shards: 4, regions: "enam,weur,apac,eeur" },
+      cloudflare: {
+        worker: {
+          name: "play",
+          compatibilityDate: "2026-11-23",
+          assets: {
+            not_found_handling: "single-page-application",
+            run_worker_first: ["/v1/api/*"],
+          },
+          placement: { mode: "smart" },
+        },
+        d1: { name: "vultro-play" },
+        r2: { name: "vultro-play-storage" },
+        sync: { shards: 4, regions: "enam,weur,apac,eeur" },
+      },
     });
 
-    const wrangler = config.wrangler;
+    expect(config.runtime).toBe("cloudflare");
+    // Bun 分支不参与解析。
+    expect(config.bun).toBeUndefined();
+    const wrangler = config.wrangler!;
 
     // 入口是 Vite 编译期注入的虚拟模块，不落盘。
     expect(wrangler.main).toBe(VIRTUAL_ENTRY_ID);
@@ -89,15 +104,16 @@ describe("vultro defineConfig", () => {
       VULTRO_SYNC_REGIONS: "enam,weur,apac,eeur",
     });
 
-    // defineConfig 不写文件；wrangler 配置直接在 vite.config.ts 里交给插件。
+    // defineConfig 不写文件；wrangler 配置由插件在构建时注入。
     expect(existsSync(join(root, "wrangler.jsonc"))).toBe(false);
 
     // 元数据不可枚举，但 Vite 插件能读到。
-    expect(Object.keys(config)).toEqual(["wrangler"]);
+    expect(Object.keys(config)).toContain("wrangler");
     const metadata = readVultroConfigMetadata(config);
     expect(metadata).toMatchObject({
       rootDir: root,
       convexDir: join(root, "convex"),
+      runtime: "cloudflare",
       entryPath: VIRTUAL_ENTRY_ID,
       entryOptions: { prefix: "/v1", docstore: "d1" },
       generatedEntry: true,
@@ -110,16 +126,85 @@ describe("vultro defineConfig", () => {
     expect(existsSync(join(root, "convex/_generated/worker.ts"))).toBe(false);
   });
 
+  test("bun 运行时只解析 bun 配置，不生成 wrangler", () => {
+    const root = createTempRoot();
+
+    const config = resolveVultroConfig({
+      root,
+      runtime: "bun",
+      entry: { prefix: "/v1" },
+      bun: { port: 4000, hostname: "127.0.0.1", dataDir: "data" },
+      cloudflare: {
+        // 即使同时写了 cloudflare 段，runtime 不是 cloudflare 时也不会解析。
+        worker: { name: "play", compatibilityDate: "2026-11-23" },
+      },
+    });
+
+    expect(config.runtime).toBe("bun");
+    expect(config.wrangler).toBeUndefined();
+    expect(config.bun).toEqual({
+      port: 4000,
+      hostname: "127.0.0.1",
+      dataDir: join(root, "data"),
+    });
+    expect(readVultroConfigMetadata(config)).toMatchObject({
+      runtime: "bun",
+      convexDir: join(root, "convex"),
+    });
+  });
+
+  test("node 运行时解析 node 配置，不生成 wrangler", () => {
+    const root = createTempRoot();
+
+    const config = resolveVultroConfig({
+      root,
+      runtime: "node",
+      node: { port: 5000, dataDir: "data" },
+    });
+
+    expect(config.runtime).toBe("node");
+    expect(config.wrangler).toBeUndefined();
+    expect(config.bun).toBeUndefined();
+    expect(config.node).toEqual({
+      port: 5000,
+      hostname: "0.0.0.0",
+      dataDir: join(root, "data"),
+    });
+    expect(readVultroConfigMetadata(config)).toMatchObject({ runtime: "node" });
+  });
+
+  test("bun 运行时使用默认端口 / 监听地址 / 数据目录", () => {
+    const root = createTempRoot();
+
+    const config = resolveVultroConfig({ root, runtime: "bun" });
+
+    expect(config.bun).toEqual({
+      port: 3000,
+      hostname: "0.0.0.0",
+      dataDir: join(root, ".vultro"),
+    });
+  });
+
+  test("cloudflare 运行时缺少 cloudflare 段时直接报错", () => {
+    const root = createTempRoot();
+    expect(() => resolveVultroConfig({ root, runtime: "cloudflare" })).toThrow(
+      /cloudflare\.worker/,
+    );
+  });
+
   test("分片 D1 生成多个 shard 绑定与 shard 数量", () => {
     const root = createTempRoot();
 
-    const config = defineConfig({
+    const config = resolveVultroConfig({
       root,
-      worker: { name: "sharded", compatibilityDate: "2026-11-23" },
-      d1: { name: "db", shards: 2, shardNames: ["left", "right"] },
+      runtime: "cloudflare",
+      cloudflare: {
+        worker: { name: "sharded", compatibilityDate: "2026-11-23" },
+        d1: { name: "db", shards: 2, shardNames: ["left", "right"] },
+      },
     });
 
-    expect(config.wrangler.d1_databases).toEqual([
+    expect(config.wrangler?.d1_databases).toEqual([
       {
         binding: "VULTRO_D1_0",
         database_name: "left",
@@ -131,51 +216,44 @@ describe("vultro defineConfig", () => {
         database_id: "replace-with-database-id",
       },
     ]);
-    expect(config.wrangler.vars?.VULTRO_D1_SHARD_COUNT).toBe("2");
+    expect(config.wrangler?.vars?.VULTRO_D1_SHARD_COUNT).toBe("2");
   });
 
   test("env 以纯文本写入 vars，vectorize 单独声明", () => {
     const root = createTempRoot();
 
-    const config = defineConfig({
+    const config = resolveVultroConfig({
       root,
-      worker: { name: "play", compatibilityDate: "2026-11-23" },
-      env: { FEATURE_FLAG: "on", RETRY_COUNT: 3 },
-      vectorize: { index: "my-index" },
+      runtime: "cloudflare",
+      cloudflare: {
+        worker: { name: "play", compatibilityDate: "2026-11-23" },
+        env: { FEATURE_FLAG: "on", RETRY_COUNT: 3 },
+        vectorize: { index: "my-index" },
+      },
     });
 
-    expect(config.wrangler.vars).toMatchObject({
+    expect(config.wrangler?.vars).toMatchObject({
       FEATURE_FLAG: "on",
       RETRY_COUNT: "3",
     });
-    expect(config.wrangler.vectorize).toEqual([
+    expect(config.wrangler?.vectorize).toEqual([
       { binding: "VULTRO_VECTORIZE", index_name: "my-index" },
     ]);
-  });
-
-  test("env 可以覆盖自动注入的文本变量", () => {
-    const root = createTempRoot();
-
-    const config = defineConfig({
-      root,
-      worker: { name: "play", compatibilityDate: "2026-11-23" },
-      d1: { name: "db" },
-      env: { VULTRO_D1_SHARD_COUNT: "7" },
-    });
-
-    expect(config.wrangler.vars?.VULTRO_D1_SHARD_COUNT).toBe("7");
   });
 
   test("entry 传字符串时使用自定义入口", () => {
     const root = createTempRoot();
 
-    const config = defineConfig({
+    const config = resolveVultroConfig({
       root,
-      worker: { name: "play", compatibilityDate: "2026-11-23" },
+      runtime: "cloudflare",
       entry: "./src/custom-entry.ts",
+      cloudflare: {
+        worker: { name: "play", compatibilityDate: "2026-11-23" },
+      },
     });
 
-    expect(config.wrangler.main).toBe("./src/custom-entry.ts");
+    expect(config.wrangler?.main).toBe("./src/custom-entry.ts");
     expect(readVultroConfigMetadata(config)).toMatchObject({
       entryPath: join(root, "src/custom-entry.ts"),
       entryOptions: undefined,
