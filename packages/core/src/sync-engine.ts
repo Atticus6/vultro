@@ -92,7 +92,7 @@ export interface SyncConnection {
 export interface SyncEngineOptions {
   /** 与事务器通信的通道。 */
   transactor: SyncTransactor;
-  /** 系统 UDF 的 admin token；未配置时仅 localhost 受信。 */
+  /** 系统 UDF 的 admin token；未配置时仅本机连接受信。 */
   adminToken?: string;
   /**
    * 定时 Ping。
@@ -139,6 +139,10 @@ export class SyncEngine {
    *
    * 平台层负责完成 WebSocket 握手（CF 的 `WebSocketPair`、Bun 的
    * `server.upgrade`），然后把「服务端这一半」交给引擎。
+   *
+   * `options.local` 表示「这次连接是否来自本机」。它**必须**由平台层基于
+   * 真实连接来源判定（Bun 用 `server.requestIP`），不能从 hostname 推导；
+   * 拿不准时传 `false`。
    */
   attach(ws: SyncSocketLike, options: { local?: boolean } = {}): SyncConnection {
     const connection: SyncConnection = {
@@ -781,7 +785,17 @@ export function syncSocketDataToString(data: unknown): string {
   return String(data);
 }
 
-/** 判断 hostname 是否为本机；本地 dashboard 的 Admin 连接默认受信。 */
+/**
+ * 判断 hostname 是否为本机。
+ *
+ * **不要用它来决定「是否受信」**：hostname 来自请求的 Host 头，客户端可以
+ * 伪造（实测伪造 `Host: localhost` 就能让 `new URL(request.url).hostname`
+ * 变成 `localhost`）。这个函数只适合「显示 / 日志」这类无安全后果的场景。
+ *
+ * 判断连接是否真的来自本机，要用平台提供的真实远端地址：
+ * - Bun：`server.requestIP(request)?.address`；
+ * - Cloudflare：DO 内无法区分公网来源，只能依赖 adminToken。
+ */
 export function isLocalHost(hostname: string): boolean {
   return (
     hostname === "localhost" ||

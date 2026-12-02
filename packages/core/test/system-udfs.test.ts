@@ -1004,3 +1004,44 @@ describe("双斜杠路径兼容", () => {
     }
   });
 });
+
+describe("本机信任来源", () => {
+  /**
+   * 回归：不能用请求的 hostname 判断「是否本机」。
+   *
+   * 修复前 `isSystemRequest` 在没配 adminToken 时回退到
+   * `isLocalHost(new URL(request.url).hostname)`，而 hostname 来自可伪造的
+   * Host 头。已实测：从外部地址发 `Host: localhost` 请求
+   * `/api/json_schemas` 会返回 200（正常请求是 403）。
+   *
+   * 修复后信任只能由平台层通过 `HttpApi(request, { local })` 显式给出。
+   */
+  test("未配置 adminToken 时，伪造 Host 不能拿到系统接口", async () => {
+    const { runtime, db } = setup();
+    try {
+      const api = createHttpApi(runtime);
+      const forged = new Request("http://localhost/api/json_schemas", {
+        headers: { authorization: "Convex anything" },
+      });
+      // 未声明 local：即使 Host 是 localhost 也必须拒绝。
+      expect((await api(forged)).status).toBe(403);
+
+      // 平台层明确声明来自本机时才放行。
+      expect((await api(forged, { local: true })).status).toBe(200);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("平台设置接口同样不信任伪造的 Host", async () => {
+    const { runtime, db } = setup();
+    try {
+      const api = createHttpApi(runtime);
+      const forged = new Request("http://localhost/list_usage_limits");
+      expect((await api(forged)).status).toBe(403);
+      expect((await api(forged, { local: true })).status).toBe(200);
+    } finally {
+      db.close();
+    }
+  });
+});

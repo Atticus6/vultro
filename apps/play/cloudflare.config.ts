@@ -60,6 +60,16 @@ export default defineConfig({
 				worker: "play",
 				exportName: "VultroSyncDO",
 			}),
+			// 是否把 SyncDO 的连接当作「本机受信」。
+			//
+			// DO 收到的请求是 Worker 转发的，hostname 来自可伪造的 Host 头，
+			// 所以**不能**用它判断来源。默认不受信，靠 VULTRO_ADMIN_TOKEN 鉴权。
+			//
+			// 本地开发不想配 token 时显式设置 VULTRO_TRUST_LOCALHOST=true
+			// （`cf dev` 会读 .dev.vars 或当前 shell 的环境变量）。
+			VULTRO_TRUST_LOCALHOST: bindings.text(
+				process.env.VULTRO_TRUST_LOCALHOST === "true" ? "true" : "false",
+			),
 			// 文件内容写入 R2；本地 `cf dev` 会自动启动 R2 模拟器。
 			VULTRO_R2: bindings.r2({ name: "vultro-play-storage" }),
 			// deployment 快照写穿到 D1；本地 `cf dev` 会自动创建 D1 模拟库。

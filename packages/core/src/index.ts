@@ -72,7 +72,12 @@ export {
 } from "./sync-topology.ts";
 
 // Convex HTTP API（含 /_storage 与自定义 httpRouter）
-export { createHttpApi, type HttpApi, type HttpApiOptions } from "./http.ts";
+export {
+  createHttpApi,
+  type HttpApi,
+  type HttpApiOptions,
+  type HttpRequestContext,
+} from "./http.ts";
 
 // 身份（ctx.auth）
 export {

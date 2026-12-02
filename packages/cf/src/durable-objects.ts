@@ -27,7 +27,7 @@ import {
   type SyncVersion,
   type TransitionMessage,
 } from "@vultro/core";
-import { SyncEngine, isLocalHost, type SyncConnection } from "@vultro/core";
+import { SyncEngine, type SyncConnection } from "@vultro/core";
 import {
   resolveSyncRegions,
   resolveSyncShardCount,
@@ -184,6 +184,17 @@ export function createRuntime(options: VultroDOOptions) {
     private readonly syncShardCount: number;
     /** shard 索引对应的 Cloudflare locationHint。 */
     private readonly syncRegions: SyncRegionHint[];
+    /**
+     * 是否把进入本 DO 的 HTTP 请求都当作「本机受信」。
+     *
+     * DO 收到的请求是 Worker 转发来的，`request.url` 的 hostname 来自
+     * 客户端可伪造的 Host 头，**不能**用它判断来源（实测伪造
+     * `Host: localhost` 即可绕过 admin token 读取 `/api/json_schemas`）。
+     *
+     * 因此默认不受信，只有显式设置 `VULTRO_TRUST_LOCALHOST=true`
+     * （本地开发）才放开。
+     */
+    private readonly trustLocalhost: boolean;
     /** 最近一次 fan-out 的 shard 状态；dashboard 展示用。 */
     private syncShardStatus: Array<{
       shard: number;
@@ -208,6 +219,7 @@ export function createRuntime(options: VultroDOOptions) {
         env.VULTRO_SYNC_REGIONS,
         options.sync?.regions ?? [],
       );
+      this.trustLocalhost = env.VULTRO_TRUST_LOCALHOST === "true";
 
       if (!state.storage.sql) {
         throw new Error(
@@ -487,8 +499,11 @@ export function createRuntime(options: VultroDOOptions) {
 
       // 系统 UDF（`_system/frontend/*`）的 admin token。
       // 设置 `VULTRO_ADMIN_TOKEN` 后，只有携带
-      // `Authorization: Convex <token>` 的请求才能调用；未设置时仅允许
-      // localhost，避免公网请求直接读取系统 UDF。
+      // `Authorization: Convex <token>` 的请求才能调用。
+      //
+      // 未设置时**不再**按 localhost 放行：请求的 hostname 来自可伪造的
+      // Host 头。要免 token 访问，显式设置 `VULTRO_TRUST_LOCALHOST=true`
+      // （见 `fetch()` 里的 `local`）。
       const adminToken =
         typeof env.VULTRO_ADMIN_TOKEN === "string" && env.VULTRO_ADMIN_TOKEN
           ? env.VULTRO_ADMIN_TOKEN
@@ -505,7 +520,8 @@ export function createRuntime(options: VultroDOOptions) {
      */
     async fetch(request: Request): Promise<Response> {
       await this.ready;
-      const response = await this.http(request);
+      // `local` 只能来自部署配置，不能从请求的 Host 头推断。
+      const response = await this.http(request, { local: this.trustLocalhost });
       // query 不触发 flushBackends；在返回响应前统一把执行日志写入
       // SQLite / D1，保证 DO 重启后 Project Usage 和 usage limits 不归零。
       await this.runtime.flushExecutionLogs();
@@ -827,6 +843,14 @@ export function createRuntime(options: VultroDOOptions) {
     /** 连接 id -> 引擎里的连接对象，用于收到 message / close 时定位。 */
     private readonly connections = new Map<string, SyncConnection>();
     private readonly adminToken?: string;
+    /**
+     * 是否把本 DO 的所有连接都当作「本机受信」。
+     *
+     * 仅供本地开发：DO 内部无法区分公网来源（请求的 hostname 可被伪造），
+     * 所以生产环境必须靠 `VULTRO_ADMIN_TOKEN`。这里要求显式设置
+     * `VULTRO_TRUST_LOCALHOST=true` 才放开，避免误判成「反正 localhost 安全」。
+     */
+    private readonly trustLocalhost: boolean;
 
     constructor(state: DurableObjectStateLike, env: RuntimeEnv) {
       this.state = state;
@@ -835,6 +859,7 @@ export function createRuntime(options: VultroDOOptions) {
         typeof env.VULTRO_ADMIN_TOKEN === "string" && env.VULTRO_ADMIN_TOKEN
           ? env.VULTRO_ADMIN_TOKEN
           : undefined;
+      this.trustLocalhost = env.VULTRO_TRUST_LOCALHOST === "true";
 
       const namespace = env.VULTRO_DO as DurableObjectNamespaceLike | undefined;
       this.engine = new SyncEngine({
@@ -906,7 +931,13 @@ export function createRuntime(options: VultroDOOptions) {
       server.accept();
 
       const connection = this.engine.attach(server, {
-        local: isLocalHost(new URL(request.url).hostname),
+        // DO 收到的请求是 Worker 转发来的，`request.url` 的 hostname 来自
+        // 客户端可伪造的 Host 头，**不能**用它判断「是否本机」。
+        //
+        // 因此默认不受信（必须配 VULTRO_ADMIN_TOKEN）。本地开发如果不想配
+        // token，可以显式设置 VULTRO_TRUST_LOCALHOST=true——这是一个明确
+        // 的部署选择，而不是靠请求内容猜测。
+        local: this.trustLocalhost,
       });
       this.connections.set(connection.id, connection);
 

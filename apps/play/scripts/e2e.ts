@@ -20,8 +20,15 @@ const url = process.env.VULTRO_URL ?? "http://localhost:8787";
 /**
  * 系统 UDF 的 admin key。
  *
- * 本地 dev 未配置 `VULTRO_ADMIN_TOKEN` 时，SyncDO 按 localhost 受信，
- * 任意值都能通过；部署到非 localhost 时需要与 Worker secret 保持一致。
+ * 生产 / 非本机部署必须与 Worker secret 的 `VULTRO_ADMIN_TOKEN` 一致。
+ *
+ * 本地开发：SyncDO **默认不再按 localhost 受信**——DO 收到的 hostname 来自
+ * 可伪造的 Host 头，用它判断来源是安全漏洞。要免 token 跑 E2E，先启动
+ * dev server 时显式设置 `VULTRO_TRUST_LOCALHOST=true`：
+ *
+ * ```bash
+ * VULTRO_TRUST_LOCALHOST=true bunx cf dev --port 8787
+ * ```
  */
 const adminKey = process.env.VULTRO_ADMIN_TOKEN ?? "e2e-admin-key";
 

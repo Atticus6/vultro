@@ -55,6 +55,10 @@ const runtime = await createBunRuntime({
   database,
   deploymentUrl: process.env.VULTRO_DEPLOYMENT_URL ?? `http://localhost:${port}`,
   adminToken: process.env.VULTRO_ADMIN_TOKEN,
+  // 本机免 token 默认开启（开发方便）；部署在同机反向代理后面时，
+  // socket 地址会全是 127.0.0.1，此时要么设 VULTRO_TRUST_LOCALHOST=false，
+  // 要么配 VULTRO_ADMIN_TOKEN。设成 false 后系统接口只认 token。
+  trustLocalhost: process.env.VULTRO_TRUST_LOCALHOST !== "false",
 });
 
 const handler = createBunHandler(runtime);

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "@vultro/core";
-import { createBunHandler, createBunRuntime } from "../src/index.ts";
+import { createBunHandler, createBunRuntime, isLocalPeer } from "../src/index.ts";
 
 /**
  * WebSocket 同步协议的端到端测试。
@@ -159,6 +159,63 @@ describe("Bun 运行时 WebSocket 同步", () => {
     const updated = await nextUpdate;
     const doc = updated.modifications.find((m) => m.queryId === 1);
     expect(doc?.value?.[0]?.text).toBe("from ws");
+  });
+
+  /**
+   * 回归：不能用 hostname 判断「是否本机」。
+   *
+   * 之前的实现是 `attach({ local: isLocalHost(url.hostname) })`，而 hostname
+   * 来自请求的 Host 头——外部客户端发 `Host: localhost` 就能在没配置
+   * adminToken 时拿到系统 UDF 权限（已用真实 WebSocket 复现）。
+   *
+   * 修复后改用 `server.requestIP()` 的真实远端地址。这里直接测判定函数，
+   * 因为端到端测试只能从 loopback 发起，两种实现都会「受信」，测不出差别。
+   */
+  test("isLocalPeer 只看真实远端地址，忽略可伪造的 Host 头", () => {
+    const request = (host: string) => new Request(`http://${host}/api/1/sync`);
+
+    // 外部地址 + 伪造 Host: localhost —— 必须拒绝。
+    expect(
+      isLocalPeer(
+        { requestIP: () => ({ address: "203.0.113.9" }) },
+        request("localhost"),
+      ),
+    ).toBe(false);
+
+    // 真 loopback —— 受信。
+    expect(
+      isLocalPeer({ requestIP: () => ({ address: "127.0.0.1" }) }, request("localhost")),
+    ).toBe(true);
+    // IPv4-mapped IPv6 也要认。
+    expect(
+      isLocalPeer(
+        { requestIP: () => ({ address: "::ffff:127.0.0.1" }) },
+        request("localhost"),
+      ),
+    ).toBe(true);
+
+    // 拿不到远端地址时按不受信处理（安全默认）。
+    expect(isLocalPeer({ requestIP: () => null }, request("localhost"))).toBe(false);
+    expect(isLocalPeer({}, request("localhost"))).toBe(false);
+  });
+
+  /**
+   * 回归：反向代理后的公网请求不能被判成本机。
+   *
+   * 同机 nginx / Caddy 转发后 socket 地址一律是 127.0.0.1。若只看 socket，
+   * 所有公网请求都会「来自本机」，从而在没配 adminToken 时白拿系统接口。
+   * 这里锁死「带转发头就不认本机」。
+   */
+  test("带转发头时即使 socket 是本机也不受信", () => {
+    const loopback = { requestIP: () => ({ address: "127.0.0.1" }) };
+    for (const header of ["x-forwarded-for", "x-real-ip", "forwarded"]) {
+      const request = new Request("http://localhost/api/1/sync", {
+        headers: { [header]: "203.0.113.9" },
+      });
+      expect(isLocalPeer(loopback, request)).toBe(false);
+    }
+    // 没有转发头时仍然按 socket 判定。
+    expect(isLocalPeer(loopback, new Request("http://localhost/api/1/sync"))).toBe(true);
   });
 
   test("/health 反映连接数", async () => {

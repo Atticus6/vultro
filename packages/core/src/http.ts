@@ -74,18 +74,54 @@ interface ApiRequestBody {
 export interface HttpApiOptions {
   /**
    * 系统 UDF 的 admin token。设置后 `Authorization: Convex <token>` 才能
-   * 调用 `_system/frontend/*` 系统 UDF；未设置时只允许 localhost。
+   * 调用 `_system/frontend/*` 系统 UDF。
+   *
+   * 未设置时**不会**退化成「localhost 免 token」：请求的 hostname 来自
+   * 客户端可伪造的 Host 头，用它判断来源是安全漏洞（实测外部地址发
+   * `Host: localhost` 就能拿到 `/api/json_schemas` 数据）。要放开本机访问，
+   * 由平台层在调用时通过 `HttpRequestContext.local` 显式声明。
    */
   adminToken?: string;
 }
 
+/**
+ * 单次请求的平台上下文。
+ *
+ * 由适配层（`@vultro/cf` / `@vultro/bun`）填写，内核不自己推断。
+ */
+export interface HttpRequestContext {
+  /**
+   * 这次请求是否来自本机（受信）。
+   *
+   * **必须**基于真实连接来源判定，例如 Bun 的 `server.requestIP()`；
+   * 不能从 hostname / Host 头推导。拿不准时省略（按不受信处理）。
+   *
+   * Cloudflare 侧 DO 收到的请求都经过 Worker 转发，无法区分公网来源，
+   * 因此只在显式配置 `VULTRO_TRUST_LOCALHOST=true` 时传 `true`。
+   */
+  local?: boolean;
+}
+
 export interface HttpApi {
-  (request: Request): Promise<Response>;
+  (request: Request, context?: HttpRequestContext): Promise<Response>;
 }
 
 export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): HttpApi {
   // 公开 API 中间件把验签后的身份挂在 context 上，供各 handler 读取。
-  const app = new Hono<{ Variables: { identity?: unknown } }>();
+  //
+  // `Bindings.local` 由 `handle()` 每次调用时从平台上下文注入——Hono 的
+  // `app.fetch(request, env)` 第二个参数就是 Bindings，这样不需要全局变量，
+  // 并发请求之间也不会互相污染。
+  const app = new Hono<{
+    Variables: { identity?: unknown; local?: boolean };
+    Bindings: { local?: boolean };
+  }>();
+
+  // 把本次请求的「是否来自本机」搬进 Variables，供各 handler 统一读取。
+  app.use("*", async (c, next) => {
+    c.set("local", c.env?.local === true);
+    await next();
+  });
 
   // CORS：使用 Hono 官方中间件统一处理预检与实际响应头。
   //
@@ -104,7 +140,7 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
   // `/api/v1` 前缀。用一个前缀无关的注册 helper，把鉴权中间件和 handler
   // 都注册两次，避免子应用挂到 `/` 时它的 `use("*")` 变成全局中间件。
   const requireSettings = async (c: Context, next: () => Promise<void>) => {
-    if (!isSettingsRequest(c.req.raw, options.adminToken)) {
+    if (!isSettingsRequest(c.req.raw, options.adminToken, c.get("local") === true)) {
       return c.json({ message: "Permission denied" }, 403);
     }
     await next();
@@ -136,7 +172,7 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
   // - 未授权时在进入 handler 前就返回 403，不会浪费解析请求体的开销；
   // - 新增系统接口只要在对应路径上 `app.use(...)` 即可，不会漏鉴权。
   const requireSystem = async (c: Context, next: () => Promise<void>) => {
-    if (!isSystemRequest(c.req.raw, options.adminToken)) {
+    if (!isSystemRequest(c.req.raw, options.adminToken, c.get("local") === true)) {
       return c.json({ message: "Permission denied" }, 403);
     }
     await next();
@@ -252,7 +288,7 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
 
   const identityOf = (c: Context): unknown => c.get("identity");
   const allowSystemOf = (c: Context): boolean =>
-    isSystemRequest(c.req.raw, options.adminToken);
+    isSystemRequest(c.req.raw, options.adminToken, c.get("local") === true);
 
   app.all("/api/query", (c) => handleQuery(c, runtime, identityOf(c), allowSystemOf(c)));
   app.all("/api/query_at_ts", (c) =>
@@ -497,7 +533,10 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
     c.json({ status: "error", errorMessage: errorMessage(error), logLines: [] }, 400),
   );
 
-  return async function handle(request: Request): Promise<Response> {
+  return async function handle(
+    request: Request,
+    context: HttpRequestContext = {},
+  ): Promise<Response> {
     // 折叠重复的起始斜杠。
     //
     // 官方 dashboard 用字符串拼接请求地址（`deploymentUrl + "/api/shapes2"`），
@@ -509,7 +548,9 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
       url.pathname = url.pathname.replace(/^\/{2,}/, "/");
       request = new Request(url, request);
     }
-    return await app.fetch(request);
+    // `context.local` 由适配层基于真实连接来源给出（见 `HttpRequestContext`）。
+    // 通过 Hono 的 Bindings 传进去，避免用模块级变量造成并发串味。
+    return await app.fetch(request, { local: context.local === true });
   };
 }
 
@@ -717,27 +758,6 @@ function emptyTimeseries(url: URL): Array<[unknown, number]> {
 }
 
 /**
- * 解析 `Authorization: Bearer <jwt>`。
- *
- * 没有 header 时按匿名处理；有 header 但验签失败时返回 401。
- */
-function isLocalHost(hostname: string): boolean {
-  return (
-    hostname === "localhost" ||
-    hostname === "127.0.0.1" ||
-    hostname === "0.0.0.0" ||
-    hostname === "::1" ||
-    hostname.endsWith(".localhost")
-  );
-}
-
-/**
- * 判断请求是否可以调用 `_system/frontend/*`。
- *
- * 官方 dashboard 使用 `Authorization: Convex <admin key>`；本地开发没有
- * 配置 token 时只允许 localhost，避免公网请求直接读取系统 UDF。
- */
-/**
  * 最小平台 API 兼容层。
  *
  * 官方 dashboard 的 General / Usage Limits / Integrations 页会直接请求
@@ -810,10 +830,15 @@ async function readUsageLimitConfig(request: Request): Promise<UsageLimitConfig>
  *
  * 官方 dashboard 可能发送 `Authorization: Bearer <admin key>`，而
  * `_system/frontend/*` 使用 `Convex <admin key>`；这里两者都接受。
+ *
+ * `local` 来自平台层的真实连接来源，**不**看 hostname。
  */
-function isSettingsRequest(request: Request, adminToken?: string): boolean {
-  const hostname = new URL(request.url).hostname;
-  if (!adminToken) return isLocalHost(hostname);
+function isSettingsRequest(
+  request: Request,
+  adminToken: string | undefined,
+  local: boolean,
+): boolean {
+  if (!adminToken) return local;
   const auth = request.headers.get("authorization") ?? "";
   const key = auth.startsWith("Convex ")
     ? auth.slice("Convex ".length).trim()
@@ -824,12 +849,21 @@ function isSettingsRequest(request: Request, adminToken?: string): boolean {
   return key === adminToken || headerKey === adminToken;
 }
 
-function isSystemRequest(request: Request, adminToken?: string): boolean {
+/**
+ * 判断请求是否可以调用 `_system/frontend/*`。
+ *
+ * `local` 同样来自平台层，不再从 hostname 推断。
+ */
+function isSystemRequest(
+  request: Request,
+  adminToken: string | undefined,
+  local: boolean,
+): boolean {
   const header = request.headers.get("authorization") ?? "";
   if (!header.startsWith("Convex ")) return false;
   const key = header.slice("Convex ".length).trim();
   if (adminToken) return key === adminToken;
-  return isLocalHost(new URL(request.url).hostname);
+  return local;
 }
 
 async function authenticateRequest(

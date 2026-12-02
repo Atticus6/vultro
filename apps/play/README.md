@@ -47,11 +47,20 @@ bunx cf dev --port 8787
 
 Vultro 不自带 dashboard 页面，可以直接用 Convex 官方的
 <https://dashboard-embedded.convex.dev/> 连接本地 deployment：在登录框填
-`http://localhost:8787` 和 admin key（本地未配置 token 时可填任意值）。
+`http://localhost:8787` 和 admin key（设置 `VULTRO_TRUST_LOCALHOST=true` 后
+本地可填任意值，否则要与 `VULTRO_ADMIN_TOKEN` 一致）。
 兼容层由 `_system/frontend/*` 系统 UDF 与 `/api/shapes2`、`/api/json_schemas`、
 `/api/app_metrics/*` 提供，可以浏览 `messages` / `todos` 表、搜索和编辑文档、
 运行任意 query / mutation / action、查看 Schema 与执行日志。
-默认只允许 localhost 访问；生产环境必须设置 `VULTRO_ADMIN_TOKEN`。
+
+本地开发默认**不再**按 localhost 自动放行（Host 头可伪造）。要免 token
+访问 dashboard，启动 dev server 时显式设置：
+
+```bash
+VULTRO_TRUST_LOCALHOST=true bunx cf dev --port 8787
+```
+
+生产环境必须设置 `VULTRO_ADMIN_TOKEN`。
 
 ## 测试
 

@@ -63,8 +63,29 @@ export interface BunRuntimeOptions {
   database: BunSqlLike | string;
   /** deployment 的公开地址，用于 `ctx.storage.getUrl()` 返回绝对 URL。 */
   deploymentUrl?: string;
-  /** 系统 UDF 的 admin token；未配置时仅 localhost 受信。 */
+  /**
+   * 系统 UDF 的 admin token。
+   *
+   * 未设置时**不会**按 localhost 自动放行：请求 hostname 来自可伪造的
+   * Host 头，用它判断来源是安全漏洞。本机开发靠 `handle()` 的
+   * `context.local`（`createBunHandler` 已用 `server.requestIP()` 判定）。
+   */
   adminToken?: string;
+  /**
+   * 是否允许「本机连接」免 token 访问系统接口。默认 `true`。
+   *
+   * 默认放开是因为直连场景下 `server.requestIP()` 给出的就是真实远端
+   * 地址，公网客户端不会被判成本机。
+   *
+   * **反向代理场景**：nginx / Caddy 等同机代理转发后，socket 地址一律是
+   * `127.0.0.1`，公网请求会被误判为本机。为此 `isLocalPeer()` 只要看到
+   * 转发头（`x-forwarded-for` / `x-real-ip` / `forwarded`）就直接拒绝本机
+   * 判定，不再依赖 socket 地址。
+   *
+   * 如果代理不写转发头、或者部署方希望**彻底**关掉本机免 token，把它设为
+   * `false`——此时系统接口只能靠 `adminToken` 访问。
+   */
+  trustLocalhost?: boolean;
 }
 
 /** 运行时组合结果。 */
@@ -75,8 +96,20 @@ export interface BunRuntime {
   http: HttpApi;
   /** 同步引擎；`Bun.serve` 的 websocket handler 直接驱动它。 */
   sync: SyncEngine;
-  /** 处理一次 HTTP 请求。 */
-  handle(request: Request): Promise<Response>;
+  /**
+   * 是否允许本机连接免 token 访问系统接口。
+   *
+   * 由 `createBunRuntime` 的 `trustLocalhost` 决定（默认 true）。
+   * `createBunHandler` 会读取它，应用不需要再传一次。
+   */
+  trustLocalhost: boolean;
+  /**
+   * 处理一次 HTTP 请求。
+   *
+   * `context.local` 表示请求是否来自本机（受信），由调用方基于
+   * `server.requestIP()` 等真实来源给出；省略时按不受信处理。
+   */
+  handle(request: Request, context?: { local?: boolean }): Promise<Response>;
   /** 等待异步后端（SQLite 写入）落盘。 */
   flush(): Promise<void>;
   /** 关闭底层数据库连接。 */
@@ -146,8 +179,9 @@ export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunR
     runtime,
     http,
     sync,
-    async handle(request: Request): Promise<Response> {
-      const response = await http(request);
+    trustLocalhost: options.trustLocalhost !== false,
+    async handle(request: Request, context: { local?: boolean } = {}): Promise<Response> {
+      const response = await http(request, { local: context.local });
       // query 不触发 flushBackends；返回前把执行日志落盘，
       // 保证进程重启后 Project Usage / usage limits 不归零。
       await runtime.flushExecutionLogs();
@@ -208,5 +242,7 @@ export function attachBunSocket(
   return connection;
 }
 
+// `isLocalHost` 只判断字符串形式的本机 hostname，适合显示 / 日志。
+// 判断连接是否受信请用 `handler.ts` 的 `isLocalPeer`（基于真实远端地址）。
 export { syncSocketDataToString, isLocalHost };
 export type { D1DatabaseLike };

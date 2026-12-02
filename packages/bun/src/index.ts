@@ -43,8 +43,14 @@ export {
   type BunRuntimeOptions,
   type BunSocketLike,
 } from "./runtime.ts";
-export { createBunHandler, type BunHandler, type BunSocketData } from "./handler.ts";
+export {
+  createBunHandler,
+  isLocalPeer,
+  type BunHandler,
+  type BunSocketData,
+} from "./handler.ts";
 export { createBunSqlDatabase, type BunSqlLike } from "./sql.ts";
 
-// 便于用户直接判断来源（与 `@vultro/cf` 的 isLocalHost 行为一致）
+// 注意：`isLocalHost(hostname)` 基于可伪造的 Host 头，只适合显示 / 日志；
+// 判断连接是否受信请用 `isLocalPeer(server, request)`。
 export { isLocalHost, syncSocketDataToString } from "@vultro/core";

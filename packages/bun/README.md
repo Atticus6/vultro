@@ -80,3 +80,31 @@ WebSocket 升级依赖 `server.upgrade()`。写成 `fetch(req)` 会导致
 `createBunRuntime` 会通过 `runtime.setCommitListener()` 把每次提交转给
 `SyncEngine`。这是实时订阅的关键：Cloudflare 版由 `VultroDO` 的 `onCommit`
 通知 `SyncDO`，Bun 版没有独立 DO，必须在同一进程内完成这次转发。
+
+## 系统接口与「本机」信任
+
+`_system/frontend/*`、`/api/json_schemas`、`/api/shapes2`、`/api/app_metrics/*`
+这些系统接口只允许两类请求：
+
+1. 携带正确 `adminToken`（`Authorization: Convex <token>`）；
+2. 来自**本机**的连接（默认开启，方便本地开发）。
+
+「是否本机」由 `server.requestIP()` 的真实 socket 地址判定，**不是** Host 头
+（`Host` 客户端可伪造，用它会直接绕过鉴权）。
+
+### 部署在反向代理后面时
+
+同机 nginx / Caddy 转发后，socket 地址一律是 `127.0.0.1`，公网请求会被
+误判成本机。为此只要请求带转发头（`x-forwarded-for` / `x-real-ip` /
+`forwarded`），就**不再**认本机——真实来源只有代理知道，而这些头客户端
+也能伪造，与其猜不如不信任。
+
+这类部署请二选一：
+
+```ts
+// 1. 配 adminToken，系统接口只认 token
+await createBunRuntime({ ..., adminToken: process.env.VULTRO_ADMIN_TOKEN });
+
+// 2. 彻底关闭本机免 token
+await createBunRuntime({ ..., trustLocalhost: false });
+```

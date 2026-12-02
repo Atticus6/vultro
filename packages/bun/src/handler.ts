@@ -38,7 +38,12 @@ import { attachBunSocket, isLocalHost, syncSocketDataToString } from "./runtime.
  * `websocket.open(ws)` 的 `ws.data` 上。
  */
 export interface BunSocketData {
-  /** 握手时记录的来源判断（localhost 的 Admin 连接默认受信）。 */
+  /**
+   * 这次连接是否来自本机（受信）。
+   *
+   * 用 `server.requestIP()` 的真实远端地址判定，**不是** hostname——
+   * hostname 来自 Host 头，客户端可以伪造。
+   */
   local: boolean;
   /** `open` 之后由 `SyncEngine` 创建的连接状态。 */
   connection?: ReturnType<typeof attachBunSocket>;
@@ -52,6 +57,8 @@ export interface BunSocketData {
  */
 interface BunServerHandle {
   upgrade(request: Request, options?: { data: BunSocketData }): boolean;
+  /** 真实远端地址；用于判断连接是否来自本机。 */
+  requestIP?(request: Request): { address: string } | null;
 }
 
 /**
@@ -79,10 +86,21 @@ export interface BunHandler {
  * 3. 其余：返回 404（页面由调用方的 `routes` 处理）。
  */
 export function createBunHandler(runtime: BunRuntime): BunHandler {
+  // 本机免 token 是否开启由 runtime 决定（见 `BunRuntimeOptions.trustLocalhost`），
+  // 这样应用只需要配置一处。
+  const { trustLocalhost } = runtime;
   const fetchHandler = async (
     request: Request,
     server: BunServerHandle,
   ): Promise<Response | undefined> => {
+    // 「是否来自本机」必须在**任何 Request 重建之前**算出来。
+    //
+    // Bun 的 `server.requestIP()` 只认得它自己创建的那个 Request 对象；
+    // 一旦用 `new Request(url, request)` 克隆，再传进 requestIP 会返回
+    // `null`（已实测）。而下面的双斜杠规范化正好会重建 Request，若在那之后
+    // 判定，本机请求会被误判成外部请求，dashboard 直接 403。
+    const local = trustLocalhost && isLocalPeer(server, request);
+
     // 折叠重复的起始斜杠。
     //
     // 官方 dashboard 用字符串拼接请求地址（`deploymentUrl + "/api/shapes2"`），
@@ -99,16 +117,16 @@ export function createBunHandler(runtime: BunRuntime): BunHandler {
 
     // WebSocket 同步：Convex 客户端固定连接 /api/<version>/sync。
     if (url.pathname === "/sync" || url.pathname.endsWith("/sync")) {
-      const upgraded = server.upgrade(request, {
-        data: { local: isLocalHost(url.hostname) },
-      });
+      const upgraded = server.upgrade(request, { data: { local } });
       return upgraded
         ? undefined
         : new Response("WebSocket upgrade failed", { status: 400 });
     }
 
     if (isApiPath(url.pathname)) {
-      return runtime.handle(request);
+      // `local` 用真实远端地址判定（`server.requestIP`），不是 Host 头。
+      // 这决定了能否调用 `_system/frontend/*` 等受信接口。
+      return runtime.handle(request, { local });
     }
 
     return new Response("Not found", { status: 404 });
@@ -139,6 +157,45 @@ export function createBunHandler(runtime: BunRuntime): BunHandler {
       },
     },
   };
+}
+
+/**
+ * 判断连接是否来自本机。
+ *
+ * 用 `server.requestIP()` 拿真实远端地址，**不能**用 hostname：hostname
+ * 来自请求的 Host 头，客户端伪造 `Host: localhost` 就能绕过鉴权。
+ *
+ * **反向代理**：同机 nginx / Caddy 转发后 socket 地址一律是 `127.0.0.1`，
+ * 公网请求会被误判为本机。所以只要请求带转发头，就**不**认本机——
+ * 真实来源只有代理知道，而 `X-Forwarded-For` 本身又可被客户端伪造，
+ * 与其猜，不如直接不信任。这类部署应当配 `adminToken`。
+ *
+ * 拿不到远端地址时同样按「不受信」处理（安全默认）。
+ */
+export function isLocalPeer(
+  server: Pick<BunServerHandle, "requestIP">,
+  request: Request,
+): boolean {
+  // 有转发头说明前面有代理，socket 地址不再代表真实来源。
+  if (hasForwardingHeaders(request)) return false;
+  const peer = server.requestIP?.(request);
+  if (!peer?.address) return false;
+  // IPv4-mapped IPv6（`::ffff:127.0.0.1`）也要认。
+  const address = peer.address.replace(/^::ffff:/, "");
+  return isLocalHost(address);
+}
+
+/**
+ * 请求是否经过反向代理（带任一标准转发头）。
+ *
+ * 只用来**否定**本机判定，不用来推导真实来源——这些头客户端也能伪造。
+ */
+function hasForwardingHeaders(request: Request): boolean {
+  return (
+    request.headers.has("x-forwarded-for") ||
+    request.headers.has("x-real-ip") ||
+    request.headers.has("forwarded")
+  );
 }
 
 /** 与 Cloudflare 版 `worker.ts` 一致的 API 路由前缀。 */
