@@ -250,7 +250,8 @@ VULTRO_CLOUDFLARE_API_BASE           # 可选；代理 / 本地 mock 用
 `cf secret put <NAME>` / `wrangler secret put <NAME>` 注入。**不要把 token
 写进 `cloudflare.config.ts` 或任何提交文件。**
 
-云团队 / 账单可选配置：
+云团队 / 账单可选配置（供 `runtime.project.fetchCloudAccount()` 读取用户自己的
+云账单 JSON；未配置时返回本地 team / project 信息）：
 
 ```text
 VULTRO_CLOUD_TEAM_NAME
