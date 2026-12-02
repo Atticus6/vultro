@@ -1292,15 +1292,16 @@ export function createRuntime(options: VultroDOOptions) {
           connection.version.identity,
           message.baseVersion + 1,
         );
-        await this.enqueueSend(connection, () =>
-          this.sendTransition(
-            connection,
-            [],
-            latest,
-            connection.version.querySet,
-            identityVersion,
-          ),
-        );
+        // 认证完成后重跑已有订阅。
+        //
+        // 如果客户端在 Admin 认证**之前**就订阅了 `_system/frontend/*`，那次
+        // 查询会因 allowSystem=false 以 QueryFailed 结束，且不会被自动重试；
+        // 这里补一次重跑，让这类连接在认证后恢复。
+        //
+        // 注意：官方 dashboard 的登录流程是「先认证、再渲染并订阅」，正常
+        // 情况下不会触发这个时序，因此它不是 Schema 页 loading 的原因
+        // （那个问题出在请求路径的双斜杠上）。这里只是补齐协议健壮性。
+        await this.refreshConnection(connection, latest, identityVersion);
         return;
       }
       connection.allowSystem = false;
@@ -1322,15 +1323,8 @@ export function createRuntime(options: VultroDOOptions) {
               connection.version.identity,
               message.baseVersion + 1,
             );
-            await this.enqueueSend(connection, () =>
-              this.sendTransition(
-                connection,
-                [],
-                latest,
-                connection.version.querySet,
-                identityVersion,
-              ),
-            );
+            // 身份变化后重跑订阅：之前的查询可能是按匿名身份执行的。
+            await this.refreshConnection(connection, latest, identityVersion);
             return;
           }
         } catch {
@@ -1353,15 +1347,8 @@ export function createRuntime(options: VultroDOOptions) {
         connection.version.identity,
         message.baseVersion + 1,
       );
-      await this.enqueueSend(connection, () =>
-        this.sendTransition(
-          connection,
-          [],
-          latest,
-          connection.version.querySet,
-          identityVersion,
-        ),
-      );
+      // 身份变化后重跑订阅，让依赖 ctx.auth 的 query 拿到新结果。
+      await this.refreshConnection(connection, latest, identityVersion);
     }
 
     // ------------------------------------------------------------------------
@@ -1379,54 +1366,80 @@ export function createRuntime(options: VultroDOOptions) {
       if (version > this.latestVersion) this.latestVersion = version;
       for (const connection of [...this.connections.values()]) {
         if (!connection.connected || connection.closed) continue;
-        const queries = [...connection.queries.values()];
-        const modifications: QueryResultModification[] = [];
+        await this.refreshConnection(connection, version);
+      }
+    }
 
-        if (queries.length > 0) {
-          try {
-            const results = await this.runQueries(
-              queries,
-              connection.identity,
-              connection.allowSystem,
-            );
-            for (const result of results) {
-              if (result.ok) {
-                modifications.push({
-                  type: "QueryUpdated",
-                  queryId: result.id,
-                  value: result.value,
-                  logLines: [],
-                });
-              } else {
-                modifications.push({
-                  type: "QueryFailed",
-                  queryId: result.id,
-                  errorMessage: result.errorMessage ?? "Query failed",
-                  errorData: result.errorData,
-                  logLines: [],
-                });
-              }
-            }
-          } catch (error) {
-            for (const query of queries) {
-              const serialized = serializeError(error);
+    /**
+     * 重新执行单个连接的全部订阅并下发结果。
+     *
+     * 两处调用：
+     * - 数据变更广播（`broadcast`），让所有订阅拿到新快照；
+     * - 认证状态变化（`handleAuthenticate`），重跑此前以 `QueryFailed`
+     *   结束的订阅（例如认证前就订阅的系统 UDF）。
+     *
+     * 说明：官方 dashboard 登录时是「先认证、再订阅」，正常流程不会在认证
+     * 前订阅系统 UDF，所以这个方法不是 Schema 页 loading 的修复；那个问题
+     * 是请求路径出现双斜杠导致 CORS 预检失败，见 `http.ts` 的路径规范化。
+     */
+    private async refreshConnection(
+      connection: SyncConnection,
+      version: number,
+      identityVersion?: number,
+    ): Promise<void> {
+      const queries = [...connection.queries.values()];
+      const modifications: QueryResultModification[] = [];
+
+      if (queries.length > 0) {
+        try {
+          const results = await this.runQueries(
+            queries,
+            connection.identity,
+            connection.allowSystem,
+          );
+          for (const result of results) {
+            if (result.ok) {
+              modifications.push({
+                type: "QueryUpdated",
+                queryId: result.id,
+                value: result.value,
+                logLines: [],
+              });
+            } else {
               modifications.push({
                 type: "QueryFailed",
-                queryId: query.queryId,
-                errorMessage: serialized.errorMessage,
-                errorData: serialized.errorData,
+                queryId: result.id,
+                errorMessage: result.errorMessage ?? "Query failed",
+                errorData: result.errorData,
                 logLines: [],
               });
             }
           }
+        } catch (error) {
+          for (const query of queries) {
+            const serialized = serializeError(error);
+            modifications.push({
+              type: "QueryFailed",
+              queryId: query.queryId,
+              errorMessage: serialized.errorMessage,
+              errorData: serialized.errorData,
+              logLines: [],
+            });
+          }
         }
-
-        // 即使没有订阅，也要下发一个空 Transition 推进 ts；
-        // 客户端需要它来 resolve 刚刚完成的 mutation。
-        await this.enqueueSend(connection, () =>
-          this.sendTransition(connection, modifications, version),
-        );
       }
+
+      // 即使没有订阅，也要下发一个空 Transition 推进 ts；
+      // 客户端需要它来 resolve 刚刚完成的 mutation / 认证。
+      await this.enqueueSend(connection, () =>
+        this.sendTransition(
+          connection,
+          modifications,
+          version,
+          undefined,
+          identityVersion,
+        ),
+      );
     }
 
     /**

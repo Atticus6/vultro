@@ -17,6 +17,14 @@ import { api, internal } from "../convex/_generated/api.js";
 
 const url = process.env.VULTRO_URL ?? "http://localhost:8787";
 
+/**
+ * 系统 UDF 的 admin key。
+ *
+ * 本地 dev 未配置 `VULTRO_ADMIN_TOKEN` 时，SyncDO 按 localhost 受信，
+ * 任意值都能通过；部署到非 localhost 时需要与 Worker secret 保持一致。
+ */
+const adminKey = process.env.VULTRO_ADMIN_TOKEN ?? "e2e-admin-key";
+
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`断言失败：${message}`);
 }
@@ -309,6 +317,67 @@ async function main() {
   unsubscribe2();
   wsClient.close();
   wsClient2.close();
+
+  // ---------------------------------------------------------------------
+  // 认证前订阅系统 UDF 的恢复行为。
+  //
+  // 如果客户端在 Admin 认证**之前**就订阅了 `_system/frontend/getSchemas`，
+  // 那次查询会因 allowSystem=false 以 QueryFailed 结束。SyncDO 在认证成功后
+  // 会重跑已有订阅，让这条连接恢复。
+  //
+  // 注意：官方 dashboard 的登录流程是「先认证、再订阅」，正常不会触发这个
+  // 时序；这里验证的是协议健壮性，不是 Schema 页 loading 的回归用例
+  // （那个问题由双斜杠路径导致，见 http.ts / worker.ts / vite.config.ts）。
+  // ---------------------------------------------------------------------
+  step("Admin 认证后重跑此前失败的系统 UDF 订阅");
+  const adminClient = new ConvexClient(url, {
+    skipConvexDeploymentUrlCheck: true,
+    logger: false,
+    unsavedChangesWarning: false,
+  } as never);
+
+  let schemaValue: { active?: string } | undefined;
+  let schemaUpdates = 0;
+  const adminWaiters: Array<() => void> = [];
+  const adminUnsub = adminClient.onUpdate(
+    "_system/frontend/getSchemas:default" as never,
+    { componentId: null } as never,
+    (value: { active?: string }) => {
+      schemaValue = value;
+      schemaUpdates += 1;
+      for (const wake of adminWaiters.splice(0)) wake();
+    },
+    () => {
+      // 首次（未认证）订阅必然失败，这里忽略；关键是认证后能恢复。
+    },
+  );
+
+  // 先让未认证的订阅失败一次，再完成 Admin 认证。
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  (adminClient as unknown as { setAdminAuth: (token: string) => void }).setAdminAuth(
+    adminKey,
+  );
+
+  await withTimeout(
+    new Promise<void>((resolve) => {
+      const check = () => {
+        if (schemaValue?.active) resolve();
+        else adminWaiters.push(check);
+      };
+      check();
+    }),
+    10_000,
+    "Admin 认证后系统 UDF 订阅恢复",
+  );
+  assert(schemaUpdates >= 1, "认证后应至少收到一次系统 UDF 结果");
+  assert(
+    typeof schemaValue?.active === "string" && schemaValue.active.length > 0,
+    "getSchemas 应返回非空的 active schema",
+  );
+  console.log(`  认证后收到 active schema（${schemaValue!.active!.length} 字节）`);
+  adminUnsub();
+  adminClient.close();
+
   console.log("\n✅ 全部端到端检查通过\n");
 }
 
