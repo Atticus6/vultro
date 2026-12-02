@@ -34,9 +34,28 @@ export function createRuntimeWorker(
   defaultShards = DEFAULT_SYNC_SHARDS,
   defaultRegions: readonly SyncRegionHint[] = [],
   defaultRouting: SyncRoutingConfig = {},
+  /** 路由前缀，例如 `"/v"`；空串表示不加前缀。 */
+  prefix = "",
 ) {
+  // 规范化一次即可：`v` / `/v` / `/v/` 都变成 `/v`。
+  const routePrefix = normalizePrefix(prefix);
+
   return {
     async fetch(request: Request, env: RuntimeEnv, _ctx?: unknown): Promise<Response> {
+      // 先剥离路由前缀，再做后续的所有匹配。
+      //
+      // 只重写**进入 Worker 时的路径**，转发给 DO 的是剥掉前缀的原始路径，
+      // 所以内核完全不知道前缀的存在——Convex 客户端协议、`/_storage/*`、
+      // 系统 UDF 都不需要改。这也是「不修改内部路径」的含义。
+      if (routePrefix) {
+        const prefixed = stripPrefix(request, routePrefix);
+        if (!prefixed) {
+          // 不在前缀下：交给调用方的其他路由（静态资源 / 404）。
+          return new Response("Not found", { status: 404 });
+        }
+        request = prefixed;
+      }
+
       // 折叠重复的起始斜杠。
       //
       // 官方 dashboard 用字符串拼接请求地址（`deploymentUrl + "/api/shapes2"`），
@@ -135,6 +154,33 @@ export function createRuntimeWorker(
       return new Response("Not found", { status: 404 });
     },
   };
+}
+
+/**
+ * 把前缀规范成 `/xxx` 形式。
+ *
+ * 接受 `"v"` / `"/v"` / `"/v/"` 三种写法，统一成 `/v`；空串原样返回。
+ */
+function normalizePrefix(prefix: string): string {
+  const trimmed = prefix.trim().replace(/^\/+|\/+$/g, "");
+  return trimmed ? `/${trimmed}` : "";
+}
+
+/**
+ * 从请求路径里剥掉前缀，返回**新路径**的 Request。
+ *
+ * 前缀不匹配时返回 `null`，由调用方决定怎么处理（当前是 404）。
+ * 只改 pathname，保留 method / headers / body，DO 那边看到的与直接访问
+ * 原始路径完全一致。
+ */
+function stripPrefix(request: Request, prefix: string): Request | null {
+  const url = new URL(request.url);
+  // 精确匹配 `/v`，或 `/v/` 开头（避免 `/version` 被误判成 `/v` 下的路径）。
+  if (url.pathname !== prefix && !url.pathname.startsWith(`${prefix}/`)) {
+    return null;
+  }
+  url.pathname = url.pathname.slice(prefix.length) || "/";
+  return new Request(url, request);
 }
 
 /** 解析 global-auto map 或静态拓扑，返回最终路由目标。 */

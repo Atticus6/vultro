@@ -1,4 +1,6 @@
 import { createRuntime } from "@vultro/cf";
+// 前后端共用的 API 前缀；页面资源不跟随它（见 `route-prefix.ts`）。
+import { ROUTE_PREFIX } from "./route-prefix";
 import { components } from "../convex/_generated/components";
 import schema from "../convex/schema";
 import * as crons from "../convex/crons";
@@ -47,6 +49,12 @@ const runtime = createRuntime({
   },
   components,
   docstore: "d1",
+  // API 路由前缀：只在 Worker 的 handler 层剥离，内核看到的仍是
+  // `/api/...` 原始路径。改这里就能给整个 deployment 换个挂载点，
+  // 不需要动 `convex/` 下的任何代码。
+  //
+  // `deploymentUrl` 由 runtime 自动加前缀，应用不需要手动拼。
+  prefix: ROUTE_PREFIX,
 });
 
 export const VultroDO = runtime.VultroDO;

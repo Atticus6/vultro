@@ -14,6 +14,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ConvexProvider, ConvexReactClient } from "convex/react";
 import App from "../../play/src/App";
+// 前后端共用的 API 前缀（页面资源不跟随它）。
+import { ROUTE_PREFIX } from "../../play/src/route-prefix";
 // 本应用的 Tailwind 入口；由 bun-plugin-tailwind 在 Bun.serve 内编译
 // （见 bunfig.toml 的 [serve.static].plugins）。
 import "./styles.css";
@@ -24,10 +26,16 @@ import "./styles.css";
  * 页面与后端同源，因此默认用 `window.location.origin`；
  * 也可以用 `VITE_CONVEX_URL` 指向别的 deployment。Bun 没有 Vite 的
  * `import.meta.env`，所以这里做可选链兜底。
+ *
+ * 后端接口可能挂在 `ROUTE_PREFIX` 下（见 `play/src/route-prefix.ts`），
+ * 而页面资源仍在根路径。`ConvexReactClient` 会把传入的地址当作 origin
+ * 再拼 `/api/<version>/sync`，所以这里要把前缀加上。
  */
 const configuredUrl = (import.meta as { env?: Record<string, string | undefined> }).env
   ?.VITE_CONVEX_URL;
-const address = configuredUrl ?? window.location.origin;
+const apiPrefix = ROUTE_PREFIX.trim().replace(/^\/+|\/+$/g, "");
+const address =
+  configuredUrl ?? `${window.location.origin}${apiPrefix ? `/${apiPrefix}` : ""}`;
 
 const convex = new ConvexReactClient(address, {
   skipConvexDeploymentUrlCheck: true,

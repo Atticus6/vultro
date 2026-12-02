@@ -47,6 +47,7 @@ export {
   createBunHandler,
   isLocalPeer,
   type BunHandler,
+  type BunHandlerOptions,
   type BunSocketData,
 } from "./handler.ts";
 export { createBunSqlDatabase, type BunSqlLike } from "./sql.ts";

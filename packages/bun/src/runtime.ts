@@ -87,6 +87,17 @@ export interface BunRuntimeOptions {
   /** deployment 的公开地址，用于 `ctx.storage.getUrl()` 返回绝对 URL。 */
   deploymentUrl?: string;
   /**
+   * API 路由前缀，例如 `"/v"`。空串表示不加前缀。
+   *
+   * 配了之后 runtime 会自动处理两件事，应用**不需要**再手动拼：
+   *
+   * 1. `ctx.storage.getUrl()` / `generateUploadUrl()` 返回的地址带上前缀；
+   * 2. `createBunHandler` 从传入路径里剥掉前缀再交给内核。
+   *
+   * 内核看到的仍是 `/api/...` 原始路径，所以 `convex/` 下的代码不用改。
+   */
+  prefix?: string;
+  /**
    * 文件字节存哪里。**默认使用本地磁盘**（内部调用
    * `createLocalBlobStore`，目录是 `<dataDir>/blobs`），开箱就有真正的
    * 文件存储，不必先配对象存储。
@@ -187,6 +198,12 @@ export interface BunRuntime {
   flush(): Promise<void>;
   /** 关闭底层数据库连接。 */
   close(): Promise<void>;
+  /**
+   * 规范化后的路由前缀（`""` 表示不加前缀）。
+   *
+   * `createBunHandler` 会读取它，应用只需要在 `createBunRuntime` 配一次。
+   */
+  prefix: string;
 }
 
 /**
@@ -197,6 +214,10 @@ export interface BunRuntime {
  */
 export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunRuntime> {
   const resolved = resolveDataDir(options);
+  // 规范化前缀，并把 deploymentUrl 也带上它——这样 `ctx.storage.getUrl()`
+  // 返回的地址天然会经过 handler，应用不需要手动拼接。
+  const prefix = normalizePrefix(options.prefix ?? "");
+  const deploymentUrl = withPrefix(options.deploymentUrl, prefix);
   const sql = resolveSql(resolved.database);
   const database = createBunSqlDatabase(sql);
 
@@ -217,7 +238,7 @@ export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunR
     },
     backend: "d1",
     d1: database,
-    deploymentUrl: options.deploymentUrl,
+    deploymentUrl,
     // 字节后端：默认 `local`，目录在数据目录下的 `blobs/`。
     blobs: resolveBlobs(options, resolved.dir),
   });
@@ -255,6 +276,7 @@ export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunR
     runtime,
     http,
     sync,
+    prefix,
     trustLocalhost: options.trustLocalhost !== false,
     async handle(request: Request, context: { local?: boolean } = {}): Promise<Response> {
       const response = await http(request, { local: context.local });
@@ -272,6 +294,31 @@ export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunR
       await sql.close();
     },
   };
+}
+
+/**
+ * 把前缀规范成 `/xxx` 形式。
+ *
+ * 接受 `"v"` / `"/v"` / `"/v/"` 三种写法，统一成 `/v`；空串原样返回。
+ */
+function normalizePrefix(prefix: string): string {
+  const trimmed = prefix.trim().replace(/^\/+|\/+$/g, "");
+  return trimmed ? `/${trimmed}` : "";
+}
+
+/**
+ * 给 deploymentUrl 加上前缀（幂等）。
+ *
+ * 已经带前缀时原样返回，避免应用重复配置时拼成 `/v/v`。
+ */
+function withPrefix(
+  deploymentUrl: string | undefined,
+  prefix: string,
+): string | undefined {
+  if (!deploymentUrl || !prefix) return deploymentUrl;
+  const base = deploymentUrl.replace(/\/+$/, "");
+  if (base === prefix || base.endsWith(prefix)) return base;
+  return `${base}${prefix}`;
 }
 
 /**

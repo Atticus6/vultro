@@ -77,6 +77,17 @@ export interface BunHandler {
   };
 }
 
+/** `createBunHandler` 的选项。 */
+export interface BunHandlerOptions {
+  /**
+   * 覆盖 runtime 的路由前缀。
+   *
+   * **通常不需要传**：`createBunRuntime({ prefix })` 已经处理好了
+   * handler 剥离前缀和 `deploymentUrl` 拼接。这里只用于测试或特殊场景。
+   */
+  prefix?: string;
+}
+
 /**
  * 创建一个 Bun handler。
  *
@@ -85,10 +96,15 @@ export interface BunHandler {
  * 2. `/api/*`、`/_storage/*`、`/health` 等：交给 Convex HTTP API；
  * 3. 其余：返回 404（页面由调用方的 `routes` 处理）。
  */
-export function createBunHandler(runtime: BunRuntime): BunHandler {
+export function createBunHandler(
+  runtime: BunRuntime,
+  options: BunHandlerOptions = {},
+): BunHandler {
   // 本机免 token 是否开启由 runtime 决定（见 `BunRuntimeOptions.trustLocalhost`），
   // 这样应用只需要配置一处。
   const { trustLocalhost } = runtime;
+  // 默认用 runtime 已规范化的前缀；显式传 options.prefix 时才覆盖。
+  const routePrefix = options.prefix ? normalizePrefix(options.prefix) : runtime.prefix;
   const fetchHandler = async (
     request: Request,
     server: BunServerHandle,
@@ -100,6 +116,28 @@ export function createBunHandler(runtime: BunRuntime): BunHandler {
     // `null`（已实测）。而下面的双斜杠规范化正好会重建 Request，若在那之后
     // 判定，本机请求会被误判成外部请求，dashboard 直接 403。
     const local = trustLocalhost && isLocalPeer(server, request);
+
+    // 记录原始请求：WebSocket 升级必须用它，不能用重建后的。
+    //
+    // `server.upgrade()` 只认 Bun 自己创建的那个 Request 对象；传
+    // `new Request(url, request)` 重建出来的对象会让握手直接失败
+    // （已实测：原始请求成功、重建后 ERROR）。
+    const originalRequest = request;
+
+    // 剥离路由前缀：只改进入 handler 时的路径，交给内核的是原始路径。
+    //
+    // 这一步必须在 `requestIP()` 之后做——它会重建 Request，而
+    // `requestIP()` 只认 Bun 自己创建的那个对象（见上面的注释）。
+    if (routePrefix) {
+      const stripped = stripPrefix(request, routePrefix);
+      if (!stripped) {
+        // 不在前缀下：handler 只管前缀内的路径，其余交给调用方的 `routes`
+        // 或 404。这里不能返回 `undefined`——Bun 会报
+        // "Expected a Response object"（已实测）。
+        return new Response("Not found", { status: 404 });
+      }
+      request = stripped;
+    }
 
     // 折叠重复的起始斜杠。
     //
@@ -117,7 +155,9 @@ export function createBunHandler(runtime: BunRuntime): BunHandler {
 
     // WebSocket 同步：Convex 客户端固定连接 /api/<version>/sync。
     if (url.pathname === "/sync" || url.pathname.endsWith("/sync")) {
-      const upgraded = server.upgrade(request, { data: { local } });
+      // 用原始请求升级（重建过的 Request 会让握手失败），路径判断已经
+      // 用剥离前缀后的 `url.pathname` 完成。
+      const upgraded = server.upgrade(originalRequest, { data: { local } });
       return upgraded
         ? undefined
         : new Response("WebSocket upgrade failed", { status: 400 });
@@ -196,6 +236,32 @@ function hasForwardingHeaders(request: Request): boolean {
     request.headers.has("x-real-ip") ||
     request.headers.has("forwarded")
   );
+}
+
+/**
+ * 把前缀规范成 `/xxx` 形式。
+ *
+ * 接受 `"v"` / `"/v"` / `"/v/"` 三种写法，统一成 `/v`；空串原样返回。
+ */
+function normalizePrefix(prefix: string): string {
+  const trimmed = prefix.trim().replace(/^\/+|\/+$/g, "");
+  return trimmed ? `/${trimmed}` : "";
+}
+
+/**
+ * 从请求路径里剥掉前缀，返回新路径的 Request。
+ *
+ * 前缀不匹配时返回 `null`。只改 pathname，保留 method / headers / body，
+ * 内核看到的与直接访问原始路径完全一致。
+ */
+function stripPrefix(request: Request, prefix: string): Request | null {
+  const url = new URL(request.url);
+  // 精确匹配 `/v`，或 `/v/` 开头（避免 `/version` 被误判成 `/v` 下的路径）。
+  if (url.pathname !== prefix && !url.pathname.startsWith(`${prefix}/`)) {
+    return null;
+  }
+  url.pathname = url.pathname.slice(prefix.length) || "/";
+  return new Request(url, request);
 }
 
 /** 与 Cloudflare 版 `worker.ts` 一致的 API 路由前缀。 */

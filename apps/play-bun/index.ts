@@ -22,6 +22,8 @@ import {
   createS3BlobStore,
   type BlobStore,
 } from "@vultro/bun";
+// 前后端共用的 API 前缀；页面资源不跟随它（见 `route-prefix.ts`）。
+import { ROUTE_PREFIX } from "../play/src/route-prefix";
 import index from "./index.html";
 import { components } from "../play/convex/_generated/components";
 import schema from "../play/convex/schema";
@@ -116,7 +118,9 @@ const runtime = await createBunRuntime({
   components,
   // 只指定目录：SQLite 与文件字节都会落在 dataDir 下。
   dataDir,
+  // runtime 会自动把 `prefix` 拼进 deploymentUrl，这里不需要手动加。
   deploymentUrl: process.env.VULTRO_DEPLOYMENT_URL ?? `http://localhost:${port}`,
+  prefix: ROUTE_PREFIX,
   adminToken: process.env.VULTRO_ADMIN_TOKEN,
   blobs: resolveBlobs(),
   // 本机免 token 默认开启（开发方便）；部署在同机反向代理后面时，
@@ -132,6 +136,10 @@ const server = Bun.serve({
   hostname,
   // 只把首页注册成 HTML 路由；其余路径（`/api/*`、`/health`、`/_storage/*` …）
   // 都落到下面的 fetch，由 handler 判断。
+  //
+  // 首页**不跟随 API 前缀**：前缀只用于后端接口，页面资源仍在根路径。
+  // 前端通过 `window.location.origin + 前缀` 作为 Convex 客户端地址
+  // （见 `apps/play/src/client.tsx`），所以不需要给 HTML 也加前缀。
   routes: {
     "/": index,
   },
@@ -145,6 +153,7 @@ const server = Bun.serve({
 
 console.log(`[vultro] play-bun listening on http://${hostname}:${server.port}`);
 console.log(`[vultro] data dir: ${dataDir}`);
+if (ROUTE_PREFIX) console.log(`[vultro] route prefix: ${ROUTE_PREFIX}`);
 
 /** 优雅退出：先落盘再关闭数据库，避免丢失最近的写入。 */
 async function shutdown(): Promise<void> {

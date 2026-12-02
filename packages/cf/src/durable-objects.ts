@@ -80,6 +80,19 @@ interface VultroDOOptions {
    * 未配置时读取 `VULTRO_DEPLOYMENT_URL`，再退化为相对路径。
    */
   deploymentUrl?: string;
+  /**
+   * 给 Worker 的所有路由加统一前缀，例如 `"/v"`。
+   *
+   * 只在 **Worker 的 handler 层**剥离前缀再转发，内核（HTTP API、同步
+   * 协议、`/_storage/*`）看到的仍然是原来的路径——所以 Convex 客户端的
+   * 请求格式、上传 / 下载 URL、系统 UDF 都不需要任何改动。
+   *
+   * 用途：同一域名下挂多个 deployment / 与其他服务共用一个 Worker。
+   *
+   * 配了之后 `ctx.storage.getUrl()` / `generateUploadUrl()` 返回的地址会
+   * 自动带上前缀，应用不需要手动拼接。
+   */
+  prefix?: string;
   /** 挂载的 Convex components（显式传入 schema + modules）。 */
   components?: Record<string, ComponentDefinitionInput>;
   /**
@@ -242,11 +255,14 @@ export function createRuntime(options: VultroDOOptions) {
 
       const sql = createDurableObjectSqlExecutor(state.storage.sql, transactionSync);
 
-      const deploymentUrl =
+      const rawDeploymentUrl =
         options.deploymentUrl ??
         (typeof env.VULTRO_DEPLOYMENT_URL === "string" && env.VULTRO_DEPLOYMENT_URL.trim()
           ? env.VULTRO_DEPLOYMENT_URL
           : undefined);
+      // 配了路由前缀时，`ctx.storage.getUrl()` 返回的地址也要带上它，
+      // 否则下载 / 上传 URL 不会经过 Worker。应用不需要手动拼。
+      const deploymentUrl = appendPrefix(rawDeploymentUrl, options.prefix);
 
       // R2 绑定是可选的：没有配置时文件仍然存 DO SQLite，保持本地开发零配置。
       const r2 =
@@ -983,8 +999,26 @@ export function createRuntime(options: VultroDOOptions) {
         defaultRegion: options.sync?.defaultRegion,
         useColoAsRegion: options.sync?.useColoAsRegion,
       },
+      options.prefix,
     ),
   };
+}
+
+/**
+ * 给 deploymentUrl 加上路由前缀（幂等）。
+ *
+ * 已经带前缀时原样返回，避免重复配置时拼成 `/v/v`。
+ */
+function appendPrefix(
+  deploymentUrl: string | undefined,
+  prefix: string | undefined,
+): string | undefined {
+  if (!deploymentUrl || !prefix) return deploymentUrl;
+  const normalized = `/${prefix.trim().replace(/^\/+|\/+$/g, "")}`;
+  if (normalized === "/") return deploymentUrl;
+  const base = deploymentUrl.replace(/\/+$/, "");
+  if (base.endsWith(normalized)) return base;
+  return `${base}${normalized}`;
 }
 
 /** WebSocket 事件数据可能是 string / ArrayBuffer / TypedArray。 */

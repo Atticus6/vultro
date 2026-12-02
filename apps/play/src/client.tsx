@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ConvexProvider, ConvexReactClient } from "convex/react";
 import App from "./App";
+import { ROUTE_PREFIX } from "./route-prefix";
 // 先加载 @vultro/ui 的 Tailwind / shadcn 主题，再加载 play 自己的样式，
 // 让 play 的深色主题变量可以覆盖默认值。
 import "@vultro/ui/globals.css";
@@ -22,7 +23,17 @@ import "./styles.css";
  */
 const configuredUrl = (import.meta as { env?: Record<string, string | undefined> }).env
   ?.VITE_CONVEX_URL;
-const address = configuredUrl ?? window.location.origin;
+
+/**
+ * 后端接口前缀。
+ *
+ * 页面资源仍在根路径，但接口挂在 `ROUTE_PREFIX` 下。`ConvexReactClient`
+ * 会把这里当作 origin 再拼 `/api/<version>/sync`，所以传入带前缀的地址
+ * 就能连上；`index.html` 和静态资源不需要跟着改。
+ */
+const apiPrefix = ROUTE_PREFIX.trim().replace(/^\/+|\/+$/g, "");
+const address =
+  configuredUrl ?? `${window.location.origin}${apiPrefix ? `/${apiPrefix}` : ""}`;
 // 我们的后端可能部署在 workers.dev 或自定义域名，不是 Convex 官方的
 // `*.convex.cloud`，因此关闭客户端默认的部署 URL 校验。
 const convex = new ConvexReactClient(address, {
