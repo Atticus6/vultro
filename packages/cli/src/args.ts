@@ -15,7 +15,7 @@
  */
 
 /** 当前 CLI 支持的命令。 */
-export type Command = "codegen" | "check" | "help" | "version";
+export type Command = "codegen" | "check" | "dev" | "build" | "help" | "version";
 
 /** codegen 的 TypeScript 检查策略，与 Concave 的 `--typecheck` 保持一致。 */
 export type TypecheckMode = "enable" | "try" | "disable";
@@ -34,6 +34,19 @@ export interface CliOptions {
   json: boolean;
   fix: boolean;
   strict: boolean;
+  /**
+   * `dev` / `build` 的运行时覆盖（`--cf` / `--bun` / `--node`）。
+   *
+   * 优先级：命令行 > vultro.config.ts > 默认 `"node"`。
+   */
+  runtime?: "cloudflare" | "bun" | "node";
+  /**
+   * `dev` / `build` 透传给 Vite 的参数。
+   *
+   * 例如 `vultro dev --port 8787 --host` 会把 `--port 8787 --host` 原样
+   * 交给 `vite`，CLI 本身不解释端口 / host 等选项。
+   */
+  passthrough: string[];
 }
 
 /** 参数错误；入口层会把它转成中文提示和退出码 2。 */
@@ -50,6 +63,7 @@ export function defaultOptions(): CliOptions {
     json: false,
     fix: false,
     strict: false,
+    passthrough: [],
   };
 }
 
@@ -70,6 +84,12 @@ export function parseArgs(argv: string[]): CliOptions {
   for (let index = 0; index < argv.length; index++) {
     const token = argv[index]!;
 
+    if (token === "--") {
+      // `--` 之后的全部参数透传给 dev / build。
+      options.passthrough.push(...argv.slice(index + 1));
+      break;
+    }
+
     if (token === "--help" || token === "-h") {
       options.helpFor = hasCommand ? options.command : undefined;
       options.command = "help";
@@ -85,6 +105,9 @@ export function parseArgs(argv: string[]): CliOptions {
       if (!hasCommand) {
         options.command = parseCommand(token);
         hasCommand = true;
+      } else if (options.command === "dev" || options.command === "build") {
+        // dev / build 的位置参数全部交给 Vite（例如 `vultro dev 5173`）。
+        options.passthrough.push(token);
       } else if (options.dir === undefined) {
         options.dir = token;
       } else {
@@ -115,6 +138,16 @@ export function parseArgs(argv: string[]): CliOptions {
       case "--strict":
         options.strict = parseBoolean(name, inlineValue, true);
         break;
+      case "--cf":
+      case "--cloudflare":
+        options.runtime = "cloudflare";
+        break;
+      case "--bun":
+        options.runtime = "bun";
+        break;
+      case "--node":
+        options.runtime = "node";
+        break;
       case "--no-typecheck":
         // 显式传 `--no-typecheck=false` 时仍保持默认的 try；只有 true 才关闭。
         if (inlineValue === undefined || parseBoolean(name, inlineValue, true)) {
@@ -138,6 +171,11 @@ export function parseArgs(argv: string[]): CliOptions {
         break;
       }
       default:
+        if (options.command === "dev" || options.command === "build") {
+          // Vite 的选项由 Vite 自己解析，CLI 只负责透传。
+          options.passthrough.push(token);
+          break;
+        }
         throw new UsageError(`未知选项：${name}`);
     }
   }
@@ -147,8 +185,15 @@ export function parseArgs(argv: string[]): CliOptions {
 
 /** 把字符串转成命令枚举。 */
 function parseCommand(value: string): Command {
-  if (value === "codegen" || value === "check") return value;
-  throw new UsageError(`未知命令：${value}（可用命令：codegen、check）`);
+  if (
+    value === "codegen" ||
+    value === "check" ||
+    value === "dev" ||
+    value === "build"
+  ) {
+    return value;
+  }
+  throw new UsageError(`未知命令：${value}（可用命令：codegen、check、dev、build）`);
 }
 
 /** 拆分 `--flag=value`。 */

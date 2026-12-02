@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { parseArgs, UsageError, type Command } from "./args.ts";
 import { runCheck } from "./check.ts";
+import { runVite } from "./run.ts";
 import { runCodegen } from "./codegen.ts";
 
 /**
@@ -39,7 +40,9 @@ async function main(argv: string[]): Promise<number> {
   }
 
   if (options.command === "codegen") return runCodegen(options);
-  return runCheck(options);
+  if (options.command === "check") return runCheck(options);
+  if (options.command === "dev") return runVite("dev", options);
+  return runVite("build", options);
 }
 
 /** 从 package.json 读取版本号，避免硬编码后忘记同步。 */
@@ -72,6 +75,37 @@ function printHelp(command?: Command): void {
     return;
   }
 
+  if (command === "dev") {
+    console.log(`用法：vultro dev [选项] [-- <vite 参数>]
+
+在项目根目录启动 Vite dev server。运行时由 vultro.config.ts 的 runtime 决定。
+
+选项：
+  --cf                  强制使用 Cloudflare 运行时
+  --bun                 强制使用 Bun 运行时
+  --node                强制使用 Node 运行时（默认）
+  --dir <path>          指定项目目录（默认当前目录，自动向上查找 convex/）
+  <其它参数>            原样透传给 vite，例如 --port 8787、--host
+  -h, --help            显示帮助`);
+    return;
+  }
+
+  if (command === "build") {
+    console.log(`用法：vultro build [选项] [-- <vite 参数>]
+
+在项目根目录执行 vite build。runtime 为 bun / node 时同时产出
+dist/client 与 dist/server；cloudflare 时产出 Worker 与静态资源。
+
+选项：
+  --cf                  强制使用 Cloudflare 运行时
+  --bun                 强制使用 Bun 运行时
+  --node                强制使用 Node 运行时（默认）
+  --dir <path>          指定项目目录（默认当前目录，自动向上查找 convex/）
+  <其它参数>            原样透传给 vite build
+  -h, --help            显示帮助`);
+    return;
+  }
+
   if (command === "check") {
     console.log(`用法：vultro check [目录] [选项]
 
@@ -96,6 +130,8 @@ function printHelp(command?: Command): void {
 命令：
   codegen   生成 convex/_generated 下的 API / DataModel / 函数构建器类型
   check     校验项目结构、schema、生成文件、兼容性告警与 TypeScript 类型
+  dev       在项目根目录启动 Vite dev server
+  build     执行 vite build（按 runtime 生成客户端 / 服务端产物）
 
 常用示例：
   vultro codegen
@@ -103,6 +139,9 @@ function printHelp(command?: Command): void {
   vultro check
   vultro check --json --strict
   vultro check --fix
+  vultro dev --port 8787
+  vultro dev --bun
+  vultro build --cf
 
 运行 vultro codegen --help 或 vultro check --help 查看命令选项。`);
 }

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vultro dev",
     "build": "vite build",
     "deploy": "vite build && wrangler deploy",
     "typecheck": "bun check",

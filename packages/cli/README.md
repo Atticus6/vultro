@@ -4,7 +4,8 @@
 工作流实现，但**不依赖任何 `@concavejs/*` 包**。
 
 - [`codegen`](#codegen)：扫描 `convex/`，生成 `convex/_generated/`；
-- [`check`](#check)：校验项目结构、schema、生成文件、兼容性告警与 TypeScript。
+- [`check`](#check)：校验项目结构、schema、生成文件、兼容性告警与 TypeScript；
+- [`dev` / `build`](#dev--build)：在项目根目录启动 Vite / 执行构建。
 
 ## 安装与运行
 
@@ -62,6 +63,36 @@ vultro codegen --typecheck enable
 | `--static`            | `--static-api` 的兼容别名                                                      |
 
 `codegen` 只写内容发生变化的文件，不会因为 mtime 变化而重写。
+
+## dev / build
+
+```bash
+vultro dev --port 8787
+vultro dev --dir apps/play --host
+vultro dev --bun
+vultro build --cf
+```
+
+运行时优先级：**命令行 > `vultro.config.ts` > 默认 `node`**。
+
+| CLI 选项 | 运行时         |
+| -------- | -------------- |
+| `--cf`   | `cloudflare`   |
+| `--bun`  | `bun`          |
+| `--node` | `node`（默认） |
+
+CLI 会把选择写入 `VULTRO_RUNTIME` 环境变量，Vite 插件读取后覆盖配置里的
+`runtime`。
+
+- `dev` → `vite`
+- `build` → `vite build`
+
+运行时差异交给 `vultro.config.ts` 的 `runtime` 和 `@vultro/vite-plugin`：
+
+- `cloudflare`：Worker + Durable Objects；
+- `bun` / `node`：`dist/client` + `dist/server/index.js`。
+
+CLI 只解释 `--dir` / `--help`，其余参数原样透传给 Vite（也支持 `--` 分隔）。
 
 ## check
 
