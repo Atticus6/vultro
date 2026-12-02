@@ -107,7 +107,8 @@ SQLite-backed Durable Object；React 静态资源由 Cloudflare Assets 提供。
 - `VULTRO_D1`：D1 绑定；
 - `VULTRO_DOCSTORE=d1`：文档查询 / mutation 走全异步 D1 事务与
   QueryBuilder；scheduler、cron、文件元数据和快照也都直接存 D1，重启自动
-  恢复；不设置时使用 DO SQLite 或 D1 快照写穿模式。
+  恢复；`VULTRO_DOCSTORE` 未设置时默认也是 `d1`，需要 SQLite 时必须显式
+  设置 `VULTRO_DOCSTORE=sqlite`。
 
 本地 `cf dev` 会自动启动 R2 / D1 模拟器；`GET /_dashboard/api/backends`
 可以查看三者状态，`POST /_dashboard/api/backends/d1/persist|restore` 可手动

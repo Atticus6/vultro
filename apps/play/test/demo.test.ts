@@ -20,7 +20,7 @@ describe("demo: ctx.storage / ctx.scheduler", () => {
   test("保存并读取文件", async () => {
     const t = setup();
     try {
-      const saved = await t.mutation<{ storageId: string; url: string }>(
+      const saved = await t.action<{ storageId: string; url: string }>(
         api.demo.saveText,
         { content: "hello from vultro storage" },
       );

@@ -36,18 +36,23 @@ export function FilesPage({ client, readOnly, refreshToken }: FilesPageProps) {
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const loadRequest = useRef(0);
 
   const load = useCallback(async () => {
+    const requestId = ++loadRequest.current;
+    const isCurrent = () => requestId === loadRequest.current;
     setLoading(true);
     try {
       const response = await client.storageFiles({ limit: PAGE_SIZE, offset });
+      if (!isCurrent()) return;
       setFiles(response.files);
       setTotal(response.total);
       setError(null);
     } catch (loadError) {
+      if (!isCurrent()) return;
       setError(errorMessage(loadError));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [client, offset]);
 
@@ -61,13 +66,20 @@ export function FilesPage({ client, readOnly, refreshToken }: FilesPageProps) {
 
     setUploading(true);
     setError(null);
+    let uploaded = 0;
     try {
       for (const file of list) {
         await client.uploadStorageFile(file, file.type || undefined);
+        uploaded += 1;
       }
       if (offset === 0) await load();
       else setOffset(0);
     } catch (uploadError) {
+      // 部分文件已经上传成功时也要刷新列表，否则界面会遗漏已落盘文件。
+      if (uploaded > 0) {
+        await load();
+        if (offset !== 0) setOffset(0);
+      }
       setError(errorMessage(uploadError));
     } finally {
       setUploading(false);

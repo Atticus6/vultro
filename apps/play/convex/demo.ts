@@ -18,7 +18,7 @@ import { action, mutation } from "./_generated/server";
  */
 
 /** 保存一段文本到文件存储，返回 storageId 和下载 URL。 */
-export const saveText = mutation({
+export const saveText = action({
   args: { content: v.string() },
   handler: async (ctx, args) => {
     const storageId = await ctx.storage.store(

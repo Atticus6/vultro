@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@vultro/ui/components/badge";
 import { Button } from "@vultro/ui/components/button";
 import {
@@ -57,8 +57,11 @@ export function SchedulesPage({ client, readOnly, refreshToken }: SchedulesPageP
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const loadRequest = useRef(0);
 
   const load = useCallback(async () => {
+    const requestId = ++loadRequest.current;
+    const isCurrent = () => requestId === loadRequest.current;
     setLoading(true);
     try {
       const response = await client.schedules({
@@ -66,14 +69,18 @@ export function SchedulesPage({ client, readOnly, refreshToken }: SchedulesPageP
         limit: PAGE_SIZE,
         offset,
       });
+      if (!isCurrent()) return null;
       setJobs(response.jobs);
       setCrons(response.crons ?? []);
       setTotal(response.total);
       setError(null);
+      return response;
     } catch (loadError) {
+      if (!isCurrent()) return null;
       setError(errorMessage(loadError));
+      return null;
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [client, offset, state]);
 
@@ -91,7 +98,15 @@ export function SchedulesPage({ client, readOnly, refreshToken }: SchedulesPageP
       if (action === "cancel") await client.cancelSchedule(job.id);
       else if (action === "run") await client.runSchedule(job.id);
       else await client.deleteSchedule(job.id);
-      await load();
+      const response = await load();
+      if (
+        action === "delete" &&
+        response &&
+        response.total <= offset &&
+        offset > 0
+      ) {
+        setOffset(Math.max(0, offset - PAGE_SIZE));
+      }
     } catch (actionError) {
       setError(errorMessage(actionError));
     } finally {

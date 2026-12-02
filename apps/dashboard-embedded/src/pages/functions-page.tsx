@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@vultro/ui/components/badge";
 import { Button } from "@vultro/ui/components/button";
 import {
@@ -45,6 +45,7 @@ export function FunctionsPage({ client, readOnly, refreshToken }: FunctionsPageP
   const [runError, setRunError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
+  const runRequest = useRef(0);
   const [listError, setListError] = useState<string | null>(null);
 
   const loadFunctions = useCallback(async () => {
@@ -73,6 +74,8 @@ export function FunctionsPage({ client, readOnly, refreshToken }: FunctionsPageP
   const blockedByReadOnly = readOnly && selected !== null && selected.kind !== "query";
 
   const selectFunction = (fn: DashboardFunction) => {
+    runRequest.current += 1;
+    setRunning(false);
     setSelectedPath(fn.path);
     setArgsText("{}");
     setResult(null);
@@ -94,11 +97,14 @@ export function FunctionsPage({ client, readOnly, refreshToken }: FunctionsPageP
       return;
     }
 
+    const requestId = ++runRequest.current;
+    const isCurrent = () => requestId === runRequest.current;
     setRunning(true);
     setRunError(null);
     setResult(null);
     try {
       const response = await client.runFunction(selected.path, parsed);
+      if (!isCurrent()) return;
       setResult(
         prettyJson({
           kind: response.kind,
@@ -107,9 +113,10 @@ export function FunctionsPage({ client, readOnly, refreshToken }: FunctionsPageP
         }),
       );
     } catch (executeError) {
+      if (!isCurrent()) return;
       setRunError(errorMessage(executeError));
     } finally {
-      setRunning(false);
+      if (isCurrent()) setRunning(false);
     }
   };
 
@@ -194,6 +201,8 @@ export function FunctionsPage({ client, readOnly, refreshToken }: FunctionsPageP
               <Button
                 variant="ghost"
                 onClick={() => {
+                  runRequest.current += 1;
+                  setRunning(false);
                   setArgsText("{}");
                   setResult(null);
                   setRunError(null);

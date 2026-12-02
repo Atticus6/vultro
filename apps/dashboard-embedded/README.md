@@ -1,7 +1,9 @@
 # dashboard-embedded
 
 `@vultro/core` 的 Dashboard 前端。**纯前端**：没有 Worker、没有后端代码，
-`vite build` 的 `dist/` 可以部署到任何静态托管。
+`vite build` 的 `dist/` 可以部署到静态托管。页面使用 History API 路由
+（`/data`、`/logs` 等），静态主机必须把未知路径回退到 `index.html`；
+例如 Cloudflare Workers Assets 使用 `not_found_handling = "single-page-application"`。
 
 ## 为什么单独做一个应用
 

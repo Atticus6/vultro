@@ -41,7 +41,7 @@ export const search = action({
     ctx.vectorSearch("documents", "by_embedding", {
       vector: args.vector,
       limit: args.limit ?? 10,
-      ...(args.channel
+      ...(args.channel !== undefined
         ? { filter: (q) => q.eq("channel", args.channel!) }
         : {}),
     }),

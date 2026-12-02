@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@vultro/ui/components/badge";
 import { Button } from "@vultro/ui/components/button";
 import {
@@ -35,8 +35,11 @@ export function LogsPage({ client, readOnly, refreshToken }: LogsPageProps) {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const loadRequest = useRef(0);
 
   const loadLogs = useCallback(async () => {
+    const requestId = ++loadRequest.current;
+    const isCurrent = () => requestId === loadRequest.current;
     setLoading(true);
     try {
       const response = await client.logs({
@@ -44,12 +47,14 @@ export function LogsPage({ client, readOnly, refreshToken }: LogsPageProps) {
         status: status || undefined,
         search: search || undefined,
       });
+      if (!isCurrent()) return;
       setLogs(response.logs);
       setError(null);
     } catch (loadError) {
+      if (!isCurrent()) return;
       setError(errorMessage(loadError));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [client, kind, search, status]);
 

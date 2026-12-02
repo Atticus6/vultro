@@ -31,8 +31,11 @@ interface SettingsPageProps {
 
 /** 宿主页面嵌入本应用时需要发送的凭据示例。 */
 const EMBED_SNIPPET = `const iframe = document.querySelector("iframe");
+const DASHBOARD_ORIGIN = "http://localhost:5174";
 
 window.addEventListener("message", (event) => {
+  if (event.origin !== DASHBOARD_ORIGIN) return;
+  if (event.source !== iframe.contentWindow) return;
   if (event.data?.type !== "dashboard-credentials-request") return;
   iframe.contentWindow.postMessage(
     {
@@ -42,7 +45,7 @@ window.addEventListener("message", (event) => {
       deploymentName: "play",
       visiblePages: ["data", "functions", "logs"],
     },
-    "*",
+    DASHBOARD_ORIGIN,
   );
 });`;
 
@@ -409,8 +412,18 @@ export function SettingsPage({
                       variant="destructive"
                       size="sm"
                       onClick={async () => {
-                        await client.removeDomain(domain.domain);
-                        setDomains((await client.domains()).domains);
+                        try {
+                          await client.removeDomain(domain.domain);
+                        } catch (error) {
+                          setMessage(`删除域名失败：${errorMessage(error)}`);
+                          return;
+                        }
+                        try {
+                          setDomains((await client.domains()).domains);
+                          setMessage("域名已删除");
+                        } catch (error) {
+                          setMessage(`域名已删除，但刷新列表失败：${errorMessage(error)}`);
+                        }
                       }}
                     >
                       删除

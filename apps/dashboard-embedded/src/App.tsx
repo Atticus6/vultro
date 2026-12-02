@@ -145,6 +145,8 @@ export function App() {
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
+  const [reloadToken, setReloadToken] = useState(0);
+  const loadRequest = useRef(0);
 
   const client = useMemo(
     () =>
@@ -161,15 +163,18 @@ export function App() {
    * `/session` 做真实验证，避免进入后台后每个请求都 401。
    */
   const loadSession = useCallback(async () => {
+    const requestId = ++loadRequest.current;
+    const isCurrent = () => requestId === loadRequest.current;
     if (!client) {
       // 嵌入模式还没有收到 deploymentUrl：保持等待状态，不请求任何地址。
-      setStatus("waiting");
+      if (isCurrent()) setStatus("waiting");
       return;
     }
     setStatus((current) => (current === "ready" ? current : "loading"));
     setConnectionError(null);
     try {
       const info = await client.session();
+      if (!isCurrent()) return;
       setSession(info);
 
       if (!info.authRequired) {
@@ -184,13 +189,16 @@ export function App() {
 
       try {
         await client.login(adminKey);
+        if (!isCurrent()) return;
         setAuthError(null);
         setStatus("ready");
       } catch (loginError) {
+        if (!isCurrent()) return;
         setAuthError(errorMessage(loginError));
         setStatus("auth");
       }
     } catch (error) {
+      if (!isCurrent()) return;
       setConnectionError(errorMessage(error));
       setStatus("error");
     }
@@ -198,7 +206,7 @@ export function App() {
 
   useEffect(() => {
     void loadSession();
-  }, [loadSession]);
+  }, [loadSession, reloadToken]);
 
   // 切换 deployment 时先清空旧 session，避免短暂展示上一个 deployment 的数据。
   useEffect(() => {
@@ -262,7 +270,7 @@ export function App() {
 
   const refresh = () => {
     setRefreshToken((value) => value + 1);
-    void loadSession();
+    setReloadToken((value) => value + 1);
   };
 
   /** 清除 admin key 并回到登录页；deployment 本身不变。 */
@@ -292,6 +300,7 @@ export function App() {
       setDeploymentUrl(normalized);
       setAdminKey(key);
       setStatus("loading");
+      setReloadToken((value) => value + 1);
     } catch (error) {
       setAuthError(errorMessage(error));
     }
@@ -368,7 +377,10 @@ export function App() {
   const pages = DASHBOARD_PAGE_KEYS.filter((key) => isPageVisible(key, visiblePages));
   // Convex 的语义：visiblePages 传空数组表示隐藏整个侧边栏。
   const hideSidebar = visiblePages !== undefined && visiblePages.length === 0;
-  const meta = PAGE_META[page];
+  // URL 可能指向宿主未授权的页面；侧边栏可见时收敛到第一个可见页面。
+  const activePage =
+    !hideSidebar && !pages.includes(page) && pages.length > 0 ? pages[0]! : page;
+  const meta = PAGE_META[activePage];
   const readOnly = session.readOnly;
 
   return (
@@ -381,7 +393,7 @@ export function App() {
               {pages.map((key) => (
                 <NavButton
                   key={key}
-                  active={key === page}
+                  active={key === activePage}
                   onClick={() => navigate(key)}
                   label={PAGE_META[key].label}
                 />
@@ -425,7 +437,7 @@ export function App() {
                 {pages.map((key) => (
                   <NavButton
                     key={key}
-                    active={key === page}
+                    active={key === activePage}
                     onClick={() => navigate(key)}
                     label={PAGE_META[key].label}
                     compact
@@ -437,7 +449,7 @@ export function App() {
 
           <main className="min-w-0 flex-1 px-4 py-5">
             <PageContent
-              page={page}
+              page={activePage}
               client={client}
               session={session}
               readOnly={readOnly}

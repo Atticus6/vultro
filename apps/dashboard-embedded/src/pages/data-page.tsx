@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Badge } from "@vultro/ui/components/badge";
 import { Button } from "@vultro/ui/components/button";
@@ -52,6 +52,10 @@ export function DataPage({ client, readOnly, refreshToken }: DataPageProps) {
   const [loadingTables, setLoadingTables] = useState(true);
   const [loadingDocuments, setLoadingDocuments] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [documentError, setDocumentError] = useState<string | null>(null);
+  const selectedTableRef = useRef<string | null>(selectedTable);
+  const documentsRequest = useRef(0);
+  const editorSession = useRef(0);
 
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [editorValue, setEditorValue] = useState("");
@@ -75,6 +79,10 @@ export function DataPage({ client, readOnly, refreshToken }: DataPageProps) {
 
   const loadDocuments = useCallback(
     async (table: string) => {
+      const requestId = ++documentsRequest.current;
+      const isCurrent = () =>
+        requestId === documentsRequest.current &&
+        table === selectedTableRef.current;
       setLoadingDocuments(true);
       try {
         const response = await client.documents(table, {
@@ -82,13 +90,17 @@ export function DataPage({ client, readOnly, refreshToken }: DataPageProps) {
           offset,
           search: search || undefined,
         });
+        if (!isCurrent()) return null;
         setDocumentList(response);
-        setError(null);
+        setDocumentError(null);
+        return response;
       } catch (loadError) {
+        if (!isCurrent()) return null;
         setDocumentList(null);
-        setError(errorMessage(loadError));
+        setDocumentError(errorMessage(loadError));
+        return null;
       } finally {
-        setLoadingDocuments(false);
+        if (isCurrent()) setLoadingDocuments(false);
       }
     },
     [client, offset, search],
@@ -99,6 +111,7 @@ export function DataPage({ client, readOnly, refreshToken }: DataPageProps) {
   }, [loadTables, refreshToken]);
 
   useEffect(() => {
+    selectedTableRef.current = selectedTable;
     if (!selectedTable) {
       setDocumentList(null);
       return;
@@ -121,6 +134,8 @@ export function DataPage({ client, readOnly, refreshToken }: DataPageProps) {
 
   /** 切换表时同时重置分页、搜索和编辑器，避免把上一张表的状态带过去。 */
   const selectTable = (table: string) => {
+    editorSession.current += 1;
+    setSaving(false);
     setSelectedTable(table);
     setOffset(0);
     setSearch("");
@@ -131,6 +146,8 @@ export function DataPage({ client, readOnly, refreshToken }: DataPageProps) {
 
   const openInsert = () => {
     if (!selectedTable) return;
+    editorSession.current += 1;
+    setSaving(false);
     setEditor({ mode: "insert", table: selectedTable });
     setEditorValue("{\n  \n}");
     setEditorError(null);
@@ -142,6 +159,8 @@ export function DataPage({ client, readOnly, refreshToken }: DataPageProps) {
     if (!id) return;
     // `_id` 与 `_creationTime` 由数据库维护，编辑时不应提交回去。
     const { _id: _ignoredId, _creationTime: _ignoredCreatedAt, ...rest } = document;
+    editorSession.current += 1;
+    setSaving(false);
     setEditor({ mode: "edit", table: selectedTable, id });
     setEditorValue(prettyJson(rest));
     setEditorError(null);
@@ -161,6 +180,8 @@ export function DataPage({ client, readOnly, refreshToken }: DataPageProps) {
       return;
     }
 
+    const sessionId = editorSession.current;
+    const isCurrent = () => sessionId === editorSession.current;
     setSaving(true);
     setEditorError(null);
     try {
@@ -169,13 +190,15 @@ export function DataPage({ client, readOnly, refreshToken }: DataPageProps) {
       } else {
         await client.patchDocument(editor.table, editor.id, parsed);
       }
+      if (!isCurrent()) return;
       setEditor(null);
       await loadTables();
       await loadDocuments(editor.table);
     } catch (saveError) {
+      if (!isCurrent()) return;
       setEditorError(errorMessage(saveError));
     } finally {
-      setSaving(false);
+      if (isCurrent()) setSaving(false);
     }
   };
 
@@ -184,7 +207,10 @@ export function DataPage({ client, readOnly, refreshToken }: DataPageProps) {
     try {
       await client.deleteDocument(table, id);
       await loadTables();
-      await loadDocuments(table);
+      const response = await loadDocuments(table);
+      if (response && response.total <= offset && offset > 0) {
+        setOffset(Math.max(0, offset - PAGE_SIZE));
+      }
     } catch (removeError) {
       setError(errorMessage(removeError));
     }
@@ -242,9 +268,9 @@ export function DataPage({ client, readOnly, refreshToken }: DataPageProps) {
       </Card>
 
       <div className="min-w-0 space-y-4">
-        {error && (
+        {(error ?? documentError) && (
           <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {error}
+            {error ?? documentError}
           </div>
         )}
 
@@ -260,7 +286,16 @@ export function DataPage({ client, readOnly, refreshToken }: DataPageProps) {
                   {editor.mode === "edit" ? ` · ${editor.id}` : ""}
                 </CardDescription>
               </div>
-              <Button variant="ghost" size="sm" onClick={() => setEditor(null)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  editorSession.current += 1;
+                  setSaving(false);
+                  setEditor(null);
+                  setEditorError(null);
+                }}
+              >
                 关闭
               </Button>
             </CardHeader>
@@ -276,7 +311,15 @@ export function DataPage({ client, readOnly, refreshToken }: DataPageProps) {
                 <Button onClick={save} disabled={saving}>
                   {saving ? "保存中…" : "保存"}
                 </Button>
-                <Button variant="ghost" onClick={() => setEditor(null)}>
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    editorSession.current += 1;
+                    setSaving(false);
+                    setEditor(null);
+                    setEditorError(null);
+                  }}
+                >
                   取消
                 </Button>
                 <span className="text-xs text-muted-foreground">

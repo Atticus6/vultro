@@ -53,8 +53,11 @@ export function HistoryPage({ client, readOnly, refreshToken, onRestored }: Hist
   const [op, setOp] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const loadRequest = useRef(0);
 
   const load = useCallback(async () => {
+    const requestId = ++loadRequest.current;
+    const isCurrent = () => requestId === loadRequest.current;
     setLoading(true);
     try {
       const response = await client.history({
@@ -63,13 +66,15 @@ export function HistoryPage({ client, readOnly, refreshToken, onRestored }: Hist
         limit: PAGE_SIZE,
         offset,
       });
+      if (!isCurrent()) return;
       setEntries(response.entries);
       setTotal(response.total);
       setError(null);
     } catch (loadError) {
+      if (!isCurrent()) return;
       setError(errorMessage(loadError));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [client, offset, op, table]);
 
@@ -85,6 +90,7 @@ export function HistoryPage({ client, readOnly, refreshToken, onRestored }: Hist
     <SnapshotPanel
       client={client}
       readOnly={readOnly}
+      refreshToken={refreshToken}
       onRestored={onRestored}
     />
     <Card size="sm">
@@ -258,10 +264,12 @@ export function HistoryPage({ client, readOnly, refreshToken, onRestored }: Hist
 function SnapshotPanel({
   client,
   readOnly,
+  refreshToken,
   onRestored,
 }: {
   client: DashboardClient;
   readOnly: boolean;
+  refreshToken: number;
   onRestored?: () => void;
 }) {
   const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([]);
@@ -271,22 +279,28 @@ function SnapshotPanel({
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const loadRequest = useRef(0);
 
   const load = useCallback(async () => {
+    const requestId = ++loadRequest.current;
+    const isCurrent = () => requestId === loadRequest.current;
     setLoading(true);
     try {
-      setSnapshots(await client.snapshots());
+      const list = await client.snapshots();
+      if (!isCurrent()) return;
+      setSnapshots(list);
       setError(null);
     } catch (loadError) {
+      if (!isCurrent()) return;
       setError(errorMessage(loadError));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [client]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, refreshToken]);
 
   const create = async () => {
     setBusy(true);

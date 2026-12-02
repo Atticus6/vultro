@@ -41,7 +41,9 @@ export const search = query({
       .query("messages")
       .withSearchIndex("search_body", (q) => {
         const searched = q.search("body", args.term);
-        return args.author ? searched.eq("author", args.author) : searched;
+        return args.author !== undefined
+          ? searched.eq("author", args.author)
+          : searched;
       });
     return builder.take(50);
   },
