@@ -37,6 +37,18 @@ export function createRuntimeWorker(
 ) {
   return {
     async fetch(request: Request, env: RuntimeEnv, _ctx?: unknown): Promise<Response> {
+      // 折叠重复的起始斜杠。
+      //
+      // 官方 dashboard 用字符串拼接请求地址（`deploymentUrl + "/api/shapes2"`），
+      // 用户填带尾斜杠的 deployment URL 时会得到 `//api/...`。若不规范化，
+      // 下面的 `startsWith("/api/")` 不会命中，请求会落到静态资源而不是 Worker。
+      {
+        const probe = new URL(request.url);
+        if (probe.pathname.startsWith("//")) {
+          probe.pathname = probe.pathname.replace(/^\/{2,}/, "/");
+          request = new Request(probe, request);
+        }
+      }
       const url = new URL(request.url);
       const shardCount = resolveSyncShardCount(env.VULTRO_SYNC_SHARDS, defaultShards);
       const regions = resolveSyncRegions(env.VULTRO_SYNC_REGIONS, defaultRegions);

@@ -804,3 +804,48 @@ describe("D1 异步事务下的 dashboard 写操作", () => {
     }
   });
 });
+
+describe("双斜杠路径兼容", () => {
+  /**
+   * 官方 dashboard 用字符串拼接请求地址：`deploymentUrl + "/api/shapes2"`。
+   * 用户在登录框里填带尾斜杠的 URL（`http://localhost:8787/`）时，请求会变成
+   * `//api/shapes2`。Hono 按字面匹配会 404，Vite 会 307 重定向并丢掉 CORS 头，
+   * 最终表现为 “blocked by CORS policy”。这里锁死规范化行为。
+   */
+  test("重复起始斜杠会被规范化，路由与 CORS 均正常", async () => {
+    const { runtime, db } = setup();
+    try {
+      const api = createHttpApi(runtime, { adminToken: "secret" });
+      const auth = { authorization: "Convex secret" };
+
+      for (const path of [
+        "//api/shapes2",
+        "///api/shapes2",
+        "//api/json_schemas",
+        "//api/usage",
+        "//health",
+      ]) {
+        const response = await api(new Request(`http://localhost${path}`, { headers: auth }));
+        expect(response.status).toBe(200);
+        // 规范化后的请求仍然要带 CORS 头，否则浏览器预检会失败。
+        expect(response.headers.get("access-control-allow-origin")).toBe("*");
+      }
+
+      // 预检也必须成功（修复前 Vite 会对双斜杠返回 405）。
+      const preflight = await api(
+        new Request("http://localhost//api/shapes2", {
+          method: "OPTIONS",
+          headers: {
+            origin: "https://dashboard-embedded.convex.dev",
+            "access-control-request-method": "GET",
+            "access-control-request-headers": "authorization",
+          },
+        }),
+      );
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+    } finally {
+      db.close();
+    }
+  });
+});

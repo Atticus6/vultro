@@ -37,6 +37,19 @@ function needsDashboardCors(pathname: string): boolean {
 }
 
 /**
+ * 把重复的起始斜杠折叠成单个。
+ *
+ * 官方 dashboard 用字符串拼接请求地址（`deploymentUrl + "/api/shapes2"`），
+ * 用户在登录框里填 `http://localhost:5173/`（带尾斜杠）时就会得到
+ * `http://localhost:5173//api/shapes2`。Vite 会把这种路径 307 重定向到
+ * `/api/shapes2`，而浏览器对重定向响应不做预检，最终报
+ * “No 'Access-Control-Allow-Origin' header”。这里先规范化再匹配。
+ */
+function normalizePathname(pathname: string): string {
+  return pathname.replace(/^\/{2,}/, "/");
+}
+
+/**
  * 开发期 CORS / 预检中间件。
  *
  * 生产环境由 Hono 的 `cors()` 中间件处理；但 Vite dev server 会自己拦截
@@ -53,7 +66,14 @@ function dashboardDevCors(): Plugin {
     name: "vultro-dashboard-dev-cors",
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
-        const pathname = (request.url ?? "/").split("?")[0] ?? "/";
+        const rawPathname = (request.url ?? "/").split("?")[0] ?? "/";
+        // 双斜杠路径（`//api/...`）先规范化，否则会被 Vite 307 重定向，
+        // 导致预检拿不到 CORS 头。改写 request.url 让后续 handler 也走单斜杠。
+        const pathname = normalizePathname(rawPathname);
+        if (pathname !== rawPathname) {
+          const query = (request.url ?? "").slice(rawPathname.length);
+          request.url = pathname + query;
+        }
         if (!needsDashboardCors(pathname)) {
           next();
           return;

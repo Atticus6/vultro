@@ -472,6 +472,17 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
   );
 
   return async function handle(request: Request): Promise<Response> {
+    // 折叠重复的起始斜杠。
+    //
+    // 官方 dashboard 用字符串拼接请求地址（`deploymentUrl + "/api/shapes2"`），
+    // 用户在登录框里填带尾斜杠的 deployment URL（`http://host:8787/`）时就会
+    // 得到 `//api/shapes2`。Hono 按字面匹配，会直接 404；这里在路由前规范化，
+    // 让两种写法等价（生产环境不会像 Vite 那样自动 307 重定向）。
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("//")) {
+      url.pathname = url.pathname.replace(/^\/{2,}/, "/");
+      request = new Request(url, request);
+    }
     return await app.fetch(request);
   };
 }
