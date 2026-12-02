@@ -7,6 +7,7 @@ Cloudflare Durable Objects 或 Bun 上。
   包含文档存储、事务、查询引擎、索引、action、实时订阅协议与 HTTP API；
 - Cloudflare 适配层：[`packages/cf`](./packages/cf)（`@vultro/cf`）——Durable Objects + Worker；
 - Bun 适配层：[`packages/bun`](./packages/bun)（`@vultro/bun`）——`Bun.serve` + `Bun.SQL`；
+- Node 适配层：[`packages/node`](./packages/node)（`@vultro/node`）——`node:http` + `node:sqlite` + `ws`；
 - 测试工具包：[`packages/test`](./packages/test)（`@vultro/test`，`bun:test` 内存后端）；
 - CLI：[`packages/cli`](./packages/cli)（`@vultro/cli`，生成 `convex/_generated/` 并做项目检查）；
 - Vite 插件：[`packages/vite-plugin`](./packages/vite-plugin)（`@vultro/vite-plugin`，`convex/` 变化时自动 codegen）；

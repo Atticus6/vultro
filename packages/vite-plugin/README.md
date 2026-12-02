@@ -86,12 +86,14 @@ export default defineConfig({
 
 插件在 Vite `config` 钩子里完成三件事：
 
-1. 应用 `defineConfig` 挂在对象上的不可枚举元数据：
+1. 用 `resolveVultroConfig()` 把用户配置归一化（`defineConfig` 只是恒等
+   函数；默认值 / 运行时预设 / 路径解析都在 resolver 里，类似 Nitro 的
+   `loadOptions`），再应用挂在结果上的不可枚举元数据：
    - `convexDir`：codegen 与 watcher 使用的 `convex/` 目录；
    - `entryPath`：虚拟入口 `virtual:vultro/entry`（或自定义入口路径）；
    - `entryOptions`：传给 `createRuntime` 的 `prefix` / `docstore` 等选项；
 2. 把 wrangler 配置合并上 Vultro 的 `run_worker_first` 路由，写到项目根目录
-   的隐藏文件 `.vultro-wrangler.jsonc`（已 gitignore）；
+   的隐藏文件 `node_modules/.vultro/vultro-wrangler.jsonc`；
 3. 设置 `CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH`，`cloudflare()` 在自己的
    `config` 钩子里读取它。
 
@@ -108,6 +110,41 @@ dist/play/wrangler.json
 
 `vultroCodegen({ config })` 仍然支持传入预先加载的配置对象（测试或特殊
 运行方式），省略时才会读取文件。
+
+`vultro.config.ts` 的 `runtime` 不是 `"cloudflare"` 时（例如 `"bun"`），插件会
+移除 `@cloudflare/vite-plugin` 对象上的全部钩子，让它在本次 Vite 生命周期里
+失效：同一个 `vite.config.ts` 既能构建 Cloudflare Worker，也能在 Bun 运行时
+下工作，不需要条件展开 `cloudflare()`。
+
+`runtime: "bun"` 的 dev 模式还会：
+
+1. 生成 `node_modules/.vultro/bun-entry.ts`（调用 `createBunRuntime` + `Bun.serve`）；
+2. 用 `bun --watch` 启动 API 子进程，convex 文件变化自动重启；
+3. Bun 监听 `node_modules/.vultro/dev.sock` **Unix socket**，Vite 在同一个 HTTP 端口上把
+   `/v1/*`（HTTP 与 WebSocket）转发过去——不会额外占用 TCP 端口；
+4. 页面与 HMR 仍由 Vite 提供；dev server 关闭时会清理子进程与 socket 文件。
+
+因此 `bun run dev` 在两种运行时下都能打开同一个 Todo List。
+
+`runtime: "bun"` / `"node"` 的 `vite build` 与 Worker 构建对齐，产出两份：
+
+```text
+dist/client/          前端静态资源
+dist/server/index.js  Bun / Node 服务端（API + dist/client 静态托管）
+```
+
+- `runtime: "bun"` → `@vultro/bun`（`Bun.serve` + `Bun.SQL`）；
+- `runtime: "node"` → `@vultro/node`（`node:http` + `node:sqlite` + `ws`）；
+- dev 时两种运行时都把 API 放到 `node_modules/.vultro/dev.sock`，由 Vite 在同一端口
+  转发；Node 入口通过 `jiti` 加载 TypeScript。
+
+部署后直接用 Bun 运行：
+
+```bash
+PORT=3000 VULTRO_DATA_DIR=.vultro bun dist/server/index.js
+```
+
+`PORT` / `HOST` / `VULTRO_DATA_DIR` 都在运行时读取，不会烘焙构建机路径。
 
 Worker 入口不落盘：插件通过 `resolveId` / `load` 注入
 `virtual:vultro/entry`，内容来自对 `convex/` 的静态扫描（schema、所有函数

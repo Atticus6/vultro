@@ -10,6 +10,7 @@ Vultro 是一个 **Convex 兼容后端运行时**，内核与平台解耦，可�
   查询引擎、索引、同步协议、HTTP API、官方 dashboard 兼容层；
 - Cloudflare 适配层：`packages/cf`（`@vultro/cf`）——Durable Objects + Worker；
 - Bun 适配层：`packages/bun`（`@vultro/bun`）——`Bun.serve` + `Bun.SQL`（SQLite 文件）；
+- Node 适配层：`packages/node`（`@vultro/node`）——`node:http` + `node:sqlite` + `ws`；
 - 测试工具包：`packages/test`（`@vultro/test`）；
 - CLI：`packages/cli`（`@vultro/cli`，提供 `codegen` 与 `check`）；
 - Vite 插件：`packages/vite-plugin`（`@vultro/vite-plugin`，`convex/` 变化时自动 codegen）；
