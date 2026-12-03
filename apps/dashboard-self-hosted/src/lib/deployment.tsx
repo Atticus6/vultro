@@ -13,6 +13,7 @@ import {
   checkDeploymentInfo,
   fetchCurrentDeployment,
   normalizeDeploymentUrl,
+  type DeploymentCheckFailure,
   type DeploymentPermissions,
   type DeploymentTarget,
 } from "./api";
@@ -138,35 +139,37 @@ export function DeploymentProvider({ children }: { children: ReactNode }) {
   const bootstrapped = useRef(false);
 
   const applyCredentials = useCallback(
-    async (credentials: BootstrapCredentials): Promise<boolean> => {
+    async (credentials: BootstrapCredentials): Promise<DeploymentCheckFailure | null> => {
       const normalized = normalizeDeploymentUrl(credentials.url);
       if (!normalized) {
-        setError("Invalid deployment URL: must start with http:// or https://.");
+        setError(failureMessage("invalid-url"));
         setStatus("unauthenticated");
-        return false;
+        return "invalid-url";
       }
       setStatus("checking");
       setError(null);
       const result = await checkDeploymentInfo(normalized, credentials.key);
-      if (!result) {
+      if (!result.ok) {
         // 只清理同一份凭据，避免用户刚在表单里输入新值又被旧请求清空。
         clearStoredCredentials();
         setTarget(null);
         setStatus("unauthenticated");
+        // 自动登录（query / env / storage / iframe）失败时保持一致：静默
+        // 回到登录页，不把上一次尝试的错误当成当前输入的错误展示。
         setError(null);
-        return false;
+        return result.reason;
       }
       writeSession(STORAGE_URL_KEY, normalized);
       writeSession(STORAGE_KEY_KEY, credentials.key);
       writeSession(STORAGE_NAME_KEY, credentials.name ?? "");
-      setPermissions(result);
+      setPermissions(result.permissions);
       setTarget({
         url: normalized,
         adminKey: credentials.key,
         ...(credentials.name ? { name: credentials.name } : {}),
       });
       setStatus("ready");
-      return true;
+      return null;
     },
     [],
   );
@@ -182,19 +185,19 @@ export function DeploymentProvider({ children }: { children: ReactNode }) {
         return false;
       }
       if (!normalizeDeploymentUrl(input.deploymentUrl)) {
-        setError("Invalid deployment URL: must start with http:// or https://.");
+        setError(failureMessage("invalid-url"));
         return false;
       }
-      const ok = await applyCredentials({
+      const failure = await applyCredentials({
         url: input.deploymentUrl,
         key: input.adminKey,
         name: input.deploymentName,
         source: "query",
       });
-      if (!ok) {
-        setError("Invalid deployment URL or admin key. Check both and try again.");
+      if (failure) {
+        setError(failureMessage(failure));
       }
-      return ok;
+      return failure === null;
     },
     [applyCredentials],
   );
@@ -335,6 +338,24 @@ function ConnectedDeployment({
 
   if (!client) return null;
   return <ConvexProvider client={client}>{children}</ConvexProvider>;
+}
+
+/**
+ * 把登录失败原因转成用户能直接照做的提示。
+ *
+ * 以前所有失败都显示「URL 或 admin key 无效」，而最常见的真实原因是
+ * 本地部署没有配置 `VULTRO_TRUST_LOCALHOST=true`，用户改 key 也改不好。
+ * 这里按原因给出不同的排查方向。
+ */
+function failureMessage(reason: DeploymentCheckFailure): string {
+  switch (reason) {
+    case "invalid-url":
+      return "Invalid deployment URL: must start with http:// or https://.";
+    case "unauthorized":
+      return "Admin key rejected. Set VULTRO_ADMIN_TOKEN on the deployment (or VULTRO_TRUST_LOCALHOST=true for local dev) and enter the matching key.";
+    case "unreachable":
+      return "Cannot reach the deployment. Check the URL, network and CORS settings.";
+  }
 }
 
 /** 读取部署连接上下文；必须在 `DeploymentProvider` 内使用。 */

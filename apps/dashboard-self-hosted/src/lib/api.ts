@@ -85,6 +85,21 @@ const RETRY_DELAY_MS = 500;
 const REQUEST_TIMEOUT_MS = 10_000;
 
 /**
+ * 登录失败的原因。区分「凭据不对」「地址连不上」「地址格式不对」，
+ * 这样登录页能给出可操作的提示，而不是统一报「URL 或 key 无效」。
+ *
+ * 实际排查中最常见的是 `unauthorized`：Vultro 的 Cloudflare 运行时
+ * 默认不信任 localhost，必须显式配置 `VULTRO_ADMIN_TOKEN` 或
+ * `VULTRO_TRUST_LOCALHOST=true`，否则 `/api/usage` 会返回 403。
+ */
+export type DeploymentCheckFailure = "invalid-url" | "unauthorized" | "unreachable";
+
+/** 登录校验结果：成功时带权限，失败时带可展示的原因。 */
+export type DeploymentCheckResult =
+  | { ok: true; permissions: DeploymentPermissions }
+  | { ok: false; reason: DeploymentCheckFailure };
+
+/**
  * 校验 deployment URL + admin key 是否可用。
  *
  * 先请求 `/api/check_admin_key`（Convex 官方协议，404 视为旧后端、允许
@@ -92,17 +107,18 @@ const REQUEST_TIMEOUT_MS = 10_000;
  *
  * - Vultro 的 `check_admin_key` 为了兼容官方 dashboard 总是返回 200，
  *   单看它无法发现错误的 admin key；
- * - `/api/usage` 注册在 `requireSystem` 之后，403 才是「密钥错误」的
- *   可靠信号。
+ * - `/api/usage` 注册在 `requireSystem` 之后，401 / 403 才是「密钥错误」
+ *   或「部署未放行 localhost」的可靠信号。
  *
- * 网络错误重试 3 次后返回 `null`，调用方展示登录表单。
+ * 网络错误重试 3 次后返回 `unreachable`，调用方可据此提示检查地址 /
+ * 网络 / CORS，而不是误导用户去改 admin key。
  */
 export async function checkDeploymentInfo(
   deploymentUrl: string,
   adminKey: string,
-): Promise<DeploymentPermissions | null> {
+): Promise<DeploymentCheckResult> {
   const url = normalizeDeploymentUrl(deploymentUrl);
-  if (!url || !adminKey.trim()) return null;
+  if (!url || !adminKey.trim()) return { ok: false, reason: "invalid-url" };
 
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     try {
@@ -112,11 +128,18 @@ export async function checkDeploymentInfo(
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (response.status === 404) {
-        return { allowedOps: [], isReadOnly: false };
+        // 旧后端没有这个端点，按完整权限放行。
+        return { ok: true, permissions: { allowedOps: [], isReadOnly: false } };
       }
       if (!response.ok) {
-        // 401 / 403 / 5xx 都不算有效登录，但值得重试一次网络抖动。
-        if (attempt === MAX_RETRIES - 1) return null;
+        // 鉴权拒绝无需重试：重试只会让用户多等 1 秒，结果不会变。
+        if (response.status === 401 || response.status === 403) {
+          return { ok: false, reason: "unauthorized" };
+        }
+        // 5xx 才算服务端抖动，值得重试一次。
+        if (attempt === MAX_RETRIES - 1) {
+          return { ok: false, reason: "unreachable" };
+        }
         await sleep(RETRY_DELAY_MS);
         continue;
       }
@@ -144,14 +167,18 @@ export async function checkDeploymentInfo(
         headers: authHeaders(adminKey),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      if (probe.status === 401 || probe.status === 403) return null;
-      return permissions;
+      if (probe.status === 401 || probe.status === 403) {
+        return { ok: false, reason: "unauthorized" };
+      }
+      return { ok: true, permissions };
     } catch {
-      if (attempt === MAX_RETRIES - 1) return null;
+      if (attempt === MAX_RETRIES - 1) {
+        return { ok: false, reason: "unreachable" };
+      }
       await sleep(RETRY_DELAY_MS);
     }
   }
-  return null;
+  return { ok: false, reason: "unreachable" };
 }
 
 /** `/api/json_schemas` 的返回：表名 -> validator JSON。 */
