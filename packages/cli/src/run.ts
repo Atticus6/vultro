@@ -12,13 +12,19 @@ import type { CliOptions } from "./args.ts";
  * - `dev`   → `vite`
  * - `build` → `vite build`
  *
- * 额外参数原样透传（例如 `vultro dev --port 8787`）。Vite 通过 Bun 的
- * `bun x` 启动，与仓库其它脚本的解析规则一致。
+ * 默认使用项目本地安装的 `node_modules/.bin/vite`，其次 `npx --no-install
+ * vite`；只有显式设置 `VULTRO_BUN` 时才退回 `bun x vite`。这样 CLI 不需要
+ * 依赖 Bun，也避免 `bun x` 临时下载不同版本的 Vite。
  */
 
-/** 构造 `bun` 的完整参数；抽出来便于测试。 */
-export function viteArgs(mode: "dev" | "build", passthrough: string[] = []): string[] {
-  return ["x", "vite", ...(mode === "build" ? ["build"] : []), ...passthrough];
+/** 构造 Vite 参数；`viaBun` 时保留 `bun x vite` 的写法。 */
+export function viteArgs(
+  mode: "dev" | "build",
+  passthrough: string[] = [],
+  viaBun = false,
+): string[] {
+  const base = mode === "build" ? ["build"] : [];
+  return viaBun ? ["x", "vite", ...base, ...passthrough] : [...base, ...passthrough];
 }
 
 /**
@@ -46,13 +52,63 @@ export function findAppDir(start = process.cwd()): string {
   }
 }
 
+/** 跨平台的可执行文件名后缀。 */
+function binaryName(name: string): string {
+  return process.platform === "win32" ? `${name}.cmd` : name;
+}
+
+/** 从应用目录向上找本地安装的 Vite 可执行文件。 */
+export function findLocalVite(startDir: string): string | undefined {
+  const executable = binaryName("vite");
+  let current = resolve(startDir);
+  while (true) {
+    const candidate = join(current, "node_modules", ".bin", executable);
+    if (existsSync(candidate)) return candidate;
+    const parent = dirname(current);
+    if (parent === current) return undefined;
+    current = parent;
+  }
+}
+
+/** 解析出的 Vite 启动命令。 */
+export interface ViteCommand {
+  command: string;
+  args: string[];
+  label: string;
+}
+
+/** 选择 Vite 启动方式：本地 bin → npx → 显式 Bun。 */
+export function viteCommand(
+  rootDir: string,
+  mode: "dev" | "build",
+  passthrough: string[],
+): ViteCommand {
+  const bun = process.env.VULTRO_BUN;
+  if (bun) {
+    return {
+      command: bun,
+      args: viteArgs(mode, passthrough, true),
+      label: `${bun} x vite`,
+    };
+  }
+  const local = findLocalVite(rootDir);
+  if (local) {
+    return { command: local, args: viteArgs(mode, passthrough), label: "vite (local)" };
+  }
+  return {
+    command: "npx",
+    args: ["--no-install", "vite", ...viteArgs(mode, passthrough)],
+    label: "npx vite",
+  };
+}
+
 /** 在应用根目录启动 Vite，并返回退出码。 */
 export function runVite(mode: "dev" | "build", options: CliOptions): Promise<number> {
   const rootDir = findAppDir(options.dir);
-  const bun = process.env.VULTRO_BUN ?? "bun";
+  const { command, args, label } = viteCommand(rootDir, mode, options.passthrough);
 
-  return new Promise<number>((resolve, reject) => {
-    const child = spawn(bun, viteArgs(mode, options.passthrough), {
+  return new Promise<number>((resolvePromise, reject) => {
+    const child = spawn(command, args, {
       cwd: rootDir,
       stdio: "inherit",
       env: {
@@ -65,10 +121,10 @@ export function runVite(mode: "dev" | "build", options: CliOptions): Promise<num
     child.on("error", (error) => {
       reject(
         new Error(
-          `无法启动 Vite（${bun} x vite）：${error.message}。请确认已安装 Bun 与 vite。`,
+          `无法启动 Vite（${label}）：${error.message}。请确认已安装 vite，或设置 VULTRO_BUN 改用 Bun。`,
         ),
       );
     });
-    child.on("close", (code) => resolve(code ?? 1));
+    child.on("close", (code) => resolvePromise(code ?? 1));
   });
 }

@@ -3,7 +3,7 @@
  *
  * 这里刻意不引入 commander / yargs：
  * - Vultro CLI 只有 `codegen` 和 `check` 两个命令；
- * - 依赖越少，`bunx vultro` 启动越快；
+ * - 依赖越少，`vultro` 启动越快；
  * - 参数错误时我们希望能输出项目自己的中文提示，而不是框架默认文案。
  *
  * 支持的写法：

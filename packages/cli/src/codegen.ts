@@ -243,7 +243,7 @@ export function printTypecheck(
   }
   if (result.diagnostics.length > 12) {
     console.log(
-      `  ... 还有 ${result.diagnostics.length - 12} 行，请直接运行 bun check`,
+      `  ... 还有 ${result.diagnostics.length - 12} 行，请直接运行项目类型检查（tsc / bun check）`,
     );
   }
 }

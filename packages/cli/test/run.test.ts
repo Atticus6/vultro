@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "../src/args.ts";
-import { findAppDir, viteArgs } from "../src/run.ts";
+import { findAppDir, findLocalVite, viteArgs, viteCommand } from "../src/run.ts";
 
 /**
  * `vultro dev` / `vultro build` 的参数解析与应用目录发现。
@@ -53,7 +53,9 @@ describe("vultro dev / build", () => {
 
     expect(options.command).toBe("dev");
     expect(options.passthrough).toEqual(["--port", "8787", "--host"]);
-    expect(viteArgs("dev", options.passthrough)).toEqual([
+    expect(viteArgs("dev", options.passthrough)).toEqual(["--port", "8787", "--host"]);
+    // 显式 Bun 模式仍保留 `bun x vite` 的参数形态。
+    expect(viteArgs("dev", options.passthrough, true)).toEqual([
       "x",
       "vite",
       "--port",
@@ -77,6 +79,12 @@ describe("vultro dev / build", () => {
     expect(options.dir).toBe("apps/play");
     expect(options.passthrough).toEqual(["--mode", "production", "--emptyOutDir"]);
     expect(viteArgs("build", options.passthrough)).toEqual([
+      "build",
+      "--mode",
+      "production",
+      "--emptyOutDir",
+    ]);
+    expect(viteArgs("build", options.passthrough, true)).toEqual([
       "x",
       "vite",
       "build",
@@ -105,5 +113,24 @@ describe("vultro dev / build", () => {
 
   test("codegen 仍然拒绝未知选项", () => {
     expect(() => parseArgs(["codegen", "--port", "8787"])).toThrow(/未知选项/);
+  });
+
+  test("优先使用项目本地 vite，找不到时回退 npx", () => {
+    const root = tempDir();
+    mkdirSync(join(root, "node_modules", ".bin"), { recursive: true });
+    const localVite = join(root, "node_modules", ".bin", "vite");
+    writeFileSync(localVite, "");
+    chmodSync(localVite, 0o755);
+
+    expect(findLocalVite(root)).toBe(localVite);
+    expect(viteCommand(root, "dev", ["--port", "1234"])).toEqual({
+      command: localVite,
+      args: ["--port", "1234"],
+      label: "vite (local)",
+    });
+
+    const emptyRoot = tempDir();
+    expect(findLocalVite(emptyRoot)).toBeUndefined();
+    expect(viteCommand(emptyRoot, "build", []).command).toBe("npx");
   });
 });
