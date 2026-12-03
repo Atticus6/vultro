@@ -1,0 +1,8 @@
+# Vite 产物与缓存
+dist
+.vite
+node_modules
+
+# 本地凭据：不要把 deployment URL / admin key 提交进仓库
+.env.local
+.env.*.local

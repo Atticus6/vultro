@@ -1,0 +1,209 @@
+import { useEffect, useMemo, useState } from "react";
+import { Play, Terminal } from "lucide-react";
+import { useConvex } from "convex/react";
+import { Button } from "@vultro/ui/components/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@vultro/ui/components/dialog";
+import { Label } from "@vultro/ui/components/label";
+import { Textarea } from "@vultro/ui/components/textarea";
+import { JsonBlock } from "@/components/ui-kit";
+import { useDeployment, useSystemQuery } from "@/lib/deployment";
+import { errorMessage, parseJsonObject } from "@/lib/format";
+import { parseComponentModules } from "@/lib/system-types";
+
+/**
+ * 官方 dashboard 右下角的 “Run functions” 快捷入口。
+ *
+ * `⌘/Ctrl + \`` 打开，列出全部组件 / 模块下的 query / mutation / action；
+ * 参数以 JSON 输入，运行结果直接显示在弹窗里。它复用与 Functions 页相同
+ * 的动态 FunctionReference（字符串路径 + componentPath）。
+ */
+export function RunFunctionButton() {
+  const client = useConvex();
+  const { target } = useDeployment();
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState("");
+  const [argsText, setArgsText] = useState("{}");
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<unknown>(undefined);
+  const [error, setError] = useState<string | null>(null);
+
+  const moduleTree = useSystemQuery<unknown>(
+    "_system/frontend/modules:listForAllComponents",
+  );
+
+  const functions = useMemo(() => {
+    const entries: Array<{
+      value: string;
+      label: string;
+      path: string;
+      component: string | null;
+      udfType: string;
+    }> = [];
+    for (const component of parseComponentModules(moduleTree)) {
+      for (const module of component.modules) {
+        const moduleName = module.fileName.replace(/\.js$/, "");
+        for (const fn of module.module.functions) {
+          const path = `${moduleName}:${fn.name}`;
+          entries.push({
+            value: component.component ? `${component.component}/${path}` : path,
+            label: `${component.component ? `${component.component}/` : ""}${path} (${fn.udfType})`,
+            path,
+            component: component.component,
+            udfType: fn.udfType,
+          });
+        }
+      }
+    }
+    return entries.sort((a, b) => a.label.localeCompare(b.label));
+  }, [moduleTree]);
+
+  const current = functions.find((fn) => fn.value === selected);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        (event.key === "`" || event.code === "Backquote")
+      ) {
+        event.preventDefault();
+        setOpen((value) => !value);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  async function run() {
+    if (!current) return;
+    setRunning(true);
+    setError(null);
+    setResult(undefined);
+    try {
+      const args = parseJsonObject(argsText);
+      const componentPath = current.component ?? undefined;
+      let output: unknown;
+      if (current.udfType === "Query") {
+        output = await (
+          client.query as unknown as (
+            path: string,
+            args: Record<string, unknown>,
+            options?: { componentPath?: string },
+          ) => Promise<unknown>
+        )(current.path, args, componentPath ? { componentPath } : undefined);
+      } else if (current.udfType === "Mutation") {
+        output = await (
+          client.mutation as unknown as (
+            path: string,
+            args: Record<string, unknown>,
+            options?: { componentPath?: string },
+          ) => Promise<unknown>
+        )(current.path, args, componentPath ? { componentPath } : undefined);
+      } else {
+        output = await (
+          client.action as unknown as (
+            path: string,
+            args: Record<string, unknown>,
+            componentPath?: string,
+          ) => Promise<unknown>
+        )(current.path, args, componentPath);
+      }
+      setResult(output);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  return (
+    <>
+      <Button
+        size="lg"
+        className="fixed right-4 bottom-4 z-40 gap-2 shadow-lg"
+        onClick={() => setOpen(true)}
+        title={target ? `连接 ${target.url}` : "Run functions"}
+      >
+        <Terminal />
+        Run functions
+        <kbd className="rounded border border-primary-foreground/30 px-1 text-[10px] opacity-80">
+          ⌘ + `
+        </kbd>
+      </Button>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="w-[min(44rem,calc(100vw-2rem))]">
+          <DialogHeader>
+            <DialogTitle>Run functions</DialogTitle>
+            <DialogDescription>
+              选择一个 query / mutation / action，填写 JSON 参数并直接运行。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1">
+              <Label
+                htmlFor="run-function-select"
+                className="text-xs text-muted-foreground"
+              >
+                Function
+              </Label>
+              <select
+                id="run-function-select"
+                className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                value={selected}
+                onChange={(event) => setSelected(event.target.value)}
+              >
+                <option value="">Select a function</option>
+                {functions.map((fn) => (
+                  <option key={fn.value} value={fn.value}>
+                    {fn.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label
+                htmlFor="run-function-args"
+                className="text-xs text-muted-foreground"
+              >
+                Arguments (JSON)
+              </Label>
+              <Textarea
+                id="run-function-args"
+                className="thin-scrollbar min-h-32 font-mono text-xs"
+                value={argsText}
+                spellCheck={false}
+                onChange={(event) => setArgsText(event.target.value)}
+              />
+            </div>
+            {error ? <p className="text-sm text-destructive">运行失败：{error}</p> : null}
+            {result !== undefined ? (
+              <div className="flex flex-col gap-1">
+                <Label className="text-xs text-muted-foreground">Result</Label>
+                <JsonBlock value={result} maxHeight="16rem" />
+              </div>
+            ) : null}
+            {!target ? (
+              <p className="text-sm text-destructive">当前没有连接 deployment。</p>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)}>
+              关闭
+            </Button>
+            <Button onClick={() => void run()} disabled={!current || running || !target}>
+              <Play />
+              {running ? "运行中…" : "Run"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

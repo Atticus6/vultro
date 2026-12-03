@@ -1033,6 +1033,100 @@ describe("本机信任来源", () => {
     }
   });
 
+  function activeJobs(runtime: Runtime) {
+    return runtime
+      .listAllScheduledJobs({ limit: 10 })
+      .jobs.filter((job) => job.state === "pending" || job.state === "running");
+  }
+
+  test("scheduler UDF 可以排队、取消单条与取消全部", async () => {
+    const { runtime, db } = setup();
+    try {
+      const scheduled = await runtime.runMutation(
+        "_system/frontend/scheduler:schedule",
+        {
+          path: "notes:add",
+          args: { text: "from dashboard" },
+          runAt: Date.now() + 60_000,
+        },
+        { allowSystem: true },
+      );
+      const jobId = (scheduled.result as { jobId: string }).jobId;
+      expect(typeof jobId).toBe("string");
+      expect(runtime.listAllScheduledJobs({ limit: 10 }).jobs).toHaveLength(1);
+
+      await runtime.runMutation(
+        "_system/frontend/scheduler:cancel",
+        { jobId },
+        { allowSystem: true },
+      );
+      expect(activeJobs(runtime)).toHaveLength(0);
+
+      await runtime.runMutation(
+        "_system/frontend/scheduler:schedule",
+        {
+          path: "notes:add",
+          args: { text: "one" },
+          runAt: Date.now() + 60_000,
+        },
+        { allowSystem: true },
+      );
+      await runtime.runMutation(
+        "_system/frontend/scheduler:schedule",
+        {
+          path: "notes:add",
+          args: { text: "two" },
+          runAt: Date.now() + 120_000,
+        },
+        { allowSystem: true },
+      );
+      const cancelled = await runtime.runMutation(
+        "_system/frontend/scheduler:cancelAll",
+        {},
+        { allowSystem: true },
+      );
+      expect(cancelled.result).toEqual({ cancelled: 2 });
+      expect(activeJobs(runtime)).toHaveLength(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("文件存储 UDF 支持生成上传地址、列出与删除", async () => {
+    const { runtime, db } = setup();
+    try {
+      const uploadUrl = await runtime.runMutation(
+        "_system/frontend/fileStorageV2:generateUploadUrl",
+        {},
+        { allowSystem: true },
+      );
+      expect(typeof uploadUrl.result).toBe("string");
+      expect(uploadUrl.result as string).toContain("/_storage/upload");
+
+      const storageId = await runtime.storage.store(
+        new TextEncoder().encode("hello from dashboard"),
+        { contentType: "text/plain" },
+      );
+      const listed = await runtime.runQuery(
+        "_system/frontend/fileStorageV2:fileMetadata",
+        { paginationOpts: { numItems: 10, cursor: "0" } },
+        { allowSystem: true },
+      );
+      const page = listed.result as { page: Array<{ _id: string; size: number }> };
+      expect(page.page).toEqual([expect.objectContaining({ _id: storageId, size: 20 })]);
+
+      const removed = await runtime.runMutation(
+        "_system/frontend/fileStorageV2:deleteFiles",
+        { storageIds: [storageId, "missing-id"] },
+        { allowSystem: true },
+      );
+      expect(removed.result).toEqual({ deleted: 1, missing: ["missing-id"] });
+      expect(runtime.storage.getMetadata(storageId)).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+
   test("平台设置接口同样不信任伪造的 Host", async () => {
     const { runtime, db } = setup();
     try {

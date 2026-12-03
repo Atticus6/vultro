@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vultro dev",
+    "dev:bun": "vultro dev --bun",
     "build": "vite build",
     "deploy": "vite build && wrangler deploy",
     "typecheck": "bun check",

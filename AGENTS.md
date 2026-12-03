@@ -17,7 +17,10 @@ Vultro 是一个 **Convex 兼容后端运行时**，内核与平台解耦，可�
 - UI 组件：`packages/ui`（`@vultro/ui`，shadcn + Tailwind v4）；
 - 示例应用（Cloudflare）：`apps/play`（React + `convex/react` Todo List）；
 - 示例应用（Bun）：`apps/play-bun`——复用 `apps/play/convex` 的同一份业务函数，
-  数据落在 `apps/play-bun/.vultro/data.sqlite`。
+  数据落在 `apps/play-bun/.vultro/data.sqlite`；
+- 自托管 Dashboard：`apps/dashboard-self-hosted`——TanStack Router 文件路由 +
+  `@vultro/ui` 的纯 SPA，通过 HTTP / WebSocket 连接任意部署；不新增后端，
+  不绕过 `_system/frontend/*` 与 `/api/*` 的鉴权。
 
 ### 分层原则
 
@@ -107,6 +110,13 @@ apps/play/scripts/e2e.ts      官方 Convex 客户端 E2E（Cloudflare）
 apps/play/scripts/e2e-bun.ts  官方 Convex 客户端 E2E（Bun）
 apps/play-bun/index.ts        Bun 入口（复用 apps/play/convex）
 apps/play-bun/.vultro/        SQLite 数据目录（已 gitignore）
+apps/dashboard-self-hosted/
+├── src/routes/*.tsx           TanStack Router 文件路由（自动生成 routeTree.gen.ts）
+├── src/lib/deployment.tsx     登录 / Convex 客户端 / 系统 UDF 订阅
+├── src/lib/api.ts             /api/usage、日志、schema、usage limits 的 HTTP 调用
+├── src/components/            布局、登录、表格、确认框等
+├── test/*.test.ts             URL / schema 解析 / 格式化等纯函数测试
+└── vite.config.ts             router 插件 + React + Tailwind（静态 SPA 构建）
 ```
 
 ## 中文注释规范
@@ -132,6 +142,7 @@ apps/play-bun/.vultro/        SQLite 数据目录（已 gitignore）
 - 测试包：`packages/test/test/*.test.ts`
 - CLI：`packages/cli/test/*.test.ts`
 - 业务函数 / 前端 helper：`apps/play/test/*.test.ts`（如需要）
+- 自托管 Dashboard 的纯函数：`apps/dashboard-self-hosted/test/*.test.ts`
 
 ### 后端测试必须使用 `@vultro/test`
 
@@ -220,6 +231,7 @@ E2E 覆盖 query / mutation / action、实时订阅、错误格式、internal �
 | `packages/test` | 100 | |
 | `packages/ui` | 80 + `semi = false` | shadcn 风格：不写分号，CSS 用 4 空格 |
 | `apps/play` | 90 | `convex/_generated/**` 不格式化；`vultro.config.ts` / `tsconfig.json` 保留 tab |
+| `apps/dashboard-self-hosted` | 90 | `src/routeTree.gen.ts` 由 TanStack Router 生成，不格式化 |
 
 关键点：**`bunfig.toml` 按运行时当前目录解析，不按文件所在目录**。
 所以 `cd` 到包目录再跑 `bun fmt` 才会用该包配置；从仓库根目录直接

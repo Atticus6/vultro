@@ -9,6 +9,13 @@
     "allowJs": true,
     "types": ["bun"],
 
+    // `apps/dashboard-self-hosted` 使用 `@/` 指向自己的 src；根配置也需要
+    // 这条映射，否则从仓库根执行 `bun check` 时找不到这些模块。应用自己的
+    // tsconfig.json 里还有一份等价的相对路径映射。
+    "paths": {
+      "@/*": ["./apps/dashboard-self-hosted/src/*"]
+    },
+
     // Bundler mode
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,

@@ -15,6 +15,8 @@ Cloudflare Durable Objects 或 Bun 上。
 - 示例应用：[`apps/play`](./apps/play)（Cloudflare，React + `convex/react` todo list）；
 - 示例应用：[`apps/play-bun`](./apps/play-bun)（Bun，复用 `apps/play/convex` 的同一份函数，
   数据落在 `.vultro/data.sqlite`）；
+- 自托管 Dashboard：[`apps/dashboard-self-hosted`](./apps/dashboard-self-hosted)
+  （TanStack Router 文件路由 + `@vultro/ui`，连接任意部署）；
 - **0 依赖 `@concavejs/*`**。
 
 ## 快速开始
@@ -49,13 +51,25 @@ Convex 标准结构。
 cancel + Durable Object alarm）、`convex/crons.ts` 周期任务和
 `convex/http.ts` HTTP actions、JWT 身份校验（`ctx.auth`）和 Convex components（`convex.config.ts` 自动发现，支持嵌套 `parent.child` 组件，组件拥有独立的表 / 文件 / 计划任务命名空间）；文档变更历史和 Deployment 快照（创建 / 下载 / 恢复 / 导入）通过核心 API 提供；同步层支持 `VULTRO_SYNC_SHARDS` 分片与 `VULTRO_SYNC_REGIONS` 区域亲和（DO locationHint），提交版本会 fan-out 到所有 shard；官方 Convex 自托管 dashboard 的 Data / Functions / Schema / Files / Schedules / History / Logs 页可以直接连接 Vultro（通过 `_system/frontend/*`、`/api/shapes2` 与 `/api/app_metrics/*` 兼容层，组件数据可按 `componentId` 浏览和编辑；Logs 页会显示 `console.*` 结构化日志与 usageStats，`/api/usage` 提供调用统计）。`apps/play/convex/demo.ts` / `http.ts` / `crons.ts` 有可直接运行的示例。
 
-Vultro 不自带 dashboard 页面，直接使用 Convex 官方的
-<https://dashboard-embedded.convex.dev/> 连接本地 deployment：
-在登录框填 `http://localhost:8787` 和 admin key（本地在 `.dev.vars` 设置
-`VULTRO_TRUST_LOCALHOST=true` 后，token 可填任意值）。
-可以浏览/搜索/编辑表数据、运行 query / mutation / action、查看 Schema、
-执行日志和分析数据。系统 UDF 默认只允许 localhost 访问；生产环境必须设置
-`VULTRO_ADMIN_TOKEN`。
+Dashboard 有两种用法：
+
+1. **官方 embedded dashboard**：<https://dashboard-embedded.convex.dev/>，
+   在登录框填 `http://localhost:8787` 和 admin key（本地在 `.dev.vars` 设置
+   `VULTRO_TRUST_LOCALHOST=true` 后，token 可填任意值）；
+2. **自带的自托管 dashboard**：`apps/dashboard-self-hosted`，基于 TanStack
+   Router 文件路由与 `@vultro/ui`，作为纯 SPA 连接任意部署：
+
+   ```bash
+   cd apps/dashboard-self-hosted
+   bun run dev   # http://localhost:6790
+   ```
+
+   登录 Deployment URL（例如 `http://localhost:8787/v1`）与 admin key 后，
+   可以查看 Health 指标图表、浏览 / 筛选 / 编辑表数据、运行
+   query / mutation / action、查看 Schema 图形与文件、执行日志、写入历史，
+   管理调度任务与 usage limits。
+
+系统 UDF 默认只允许 localhost 访问；生产环境必须设置 `VULTRO_ADMIN_TOKEN`。
 
 用官方 Convex 客户端验证：
 

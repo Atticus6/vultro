@@ -574,6 +574,56 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
         args: {},
         handler: () => null,
       }),
+      /** 立即取消一条等待中的调度任务。 */
+      cancel: systemMutation({
+        args: {},
+        handler: async (_ctx: SystemContext, args: any) => {
+          const jobId = String(args?.jobId ?? "");
+          if (!jobId) throw new Error("cancel requires jobId");
+          await runtime().cancelRemoteJob(jobId);
+          return { success: true };
+        },
+      }),
+      /** 取消当前所有 pending / running 任务（dashboard 的 Cancel All）。 */
+      cancelAll: systemMutation({
+        args: {},
+        handler: async () => {
+          const jobs = runtime().listAllScheduledJobs({ limit: 10_000, offset: 0 }).jobs;
+          let cancelled = 0;
+          for (const job of jobs) {
+            if (job.state !== "pending" && job.state !== "running") continue;
+            await runtime().cancelRemoteJob(job.id);
+            cancelled++;
+          }
+          return { cancelled };
+        },
+      }),
+      /**
+       * 从 dashboard 手动排一个 mutation / action。
+       *
+       * 和 `ctx.scheduler.runAt` 使用同一条 `scheduleRemoteJob` 路径，
+       * 因此参数校验 / 函数类型的限制与业务代码完全一致。
+       */
+      schedule: systemMutation({
+        args: {},
+        handler: async (_ctx: SystemContext, args: any) => {
+          const path = String(args?.path ?? "");
+          const runAt = Number(args?.runAt ?? 0);
+          if (!path) throw new Error("schedule requires path");
+          if (!Number.isFinite(runAt) || runAt <= 0) {
+            throw new Error("schedule requires a positive runAt timestamp (ms)");
+          }
+          const kind =
+            args?.kind === "mutation" || args?.kind === "action" ? args.kind : undefined;
+          const jobId = await runtime().scheduleRemoteJob(
+            path,
+            args?.args ?? {},
+            runAt,
+            kind,
+          );
+          return { jobId };
+        },
+      }),
     },
 
     "_system/frontend/listCronJobs": {
@@ -973,6 +1023,50 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
     },
 
     "_system/frontend/fileStorageV2": {
+      // 生成一次性的上传地址。官方 dashboard 的 Upload Files 会先拿到
+      // URL，再把原始字节 POST 到 `/_storage/upload?token=...`；使用
+      // mutation 是因为它会在数据库里写入一条带 TTL 的 upload token。
+      generateUploadUrl: systemMutation({
+        args: {},
+        handler: (ctx: SystemContext, args: any) => {
+          const componentId =
+            typeof args?.componentId === "string" && args.componentId !== ""
+              ? args.componentId
+              : undefined;
+          const storage = componentId
+            ? runtime().component(componentId)?.storage
+            : runtime().storage;
+          if (!storage) throw new Error(`组件 ${componentId} 没有 storage`);
+          return storage.generateUploadUrl();
+        },
+      }),
+      // 批量删除文件；dashboard 的多选删除走这里。删除是幂等的：
+      // 已不存在的 ID 只记入 missing，不让整批操作失败。
+      deleteFiles: systemMutation({
+        args: {},
+        handler: async (ctx: SystemContext, args: any) => {
+          const componentId =
+            typeof args?.componentId === "string" && args.componentId !== ""
+              ? args.componentId
+              : undefined;
+          const storage = componentId
+            ? runtime().component(componentId)?.storage
+            : runtime().storage;
+          if (!storage) return { deleted: 0, missing: [] };
+          const ids: string[] = Array.isArray(args?.storageIds)
+            ? args.storageIds.filter(
+                (id: unknown): id is string => typeof id === "string",
+              )
+            : [];
+          let deleted = 0;
+          const missing: string[] = [];
+          for (const id of ids) {
+            if (await storage.delete(id)) deleted++;
+            else missing.push(id);
+          }
+          return { deleted, missing };
+        },
+      }),
       numFiles: systemQuery({
         args: {},
         handler: (_ctx: SystemContext, args: any) => {

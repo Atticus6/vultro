@@ -1,0 +1,21 @@
+@import "@vultro/ui/globals.css";
+
+/* Dashboard 源码里的 Tailwind 类也需要被扫描：packages/ui 的 globals.css 只
+ * 显式声明了 play 等应用的路径，新应用必须自己补一条。 */
+@source "./**/*.{ts,tsx}";
+
+/* 表格 / JSON 编辑器里的等宽字体；使用系统字体栈，避免额外网络请求。 */
+:root {
+  --dashboard-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+
+.font-mono {
+  font-family: var(--dashboard-mono);
+}
+
+/* 文档 ID、日志行等长文本的横向滚动条做细一点，避免抢占内容宽度。 */
+.thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}

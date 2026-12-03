@@ -791,6 +791,8 @@ export class Runtime {
       "_system/frontend/replaceDocument",
       "_system/frontend/deleteDocuments",
       "_system/frontend/clearTablePage",
+      // 调度：组件自己的 scheduler / registry 才能校验组件函数路径。
+      "_system/frontend/scheduler",
     ]);
     if (!dataPaths.has(path.split(":")[0]!)) return undefined;
     const componentId = (args as { componentId?: unknown }).componentId;

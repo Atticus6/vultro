@@ -20,6 +20,7 @@
   "workspaces": [
     "packages/*",
     "apps/play",
-    "apps/play-bun"
+    "apps/play-bun",
+    "apps/dashboard-self-hosted"
   ]
 }

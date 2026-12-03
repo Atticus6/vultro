@@ -24,6 +24,9 @@ const DASHBOARD_DEV_ORIGINS = new Set([
   "http://localhost:5174",
   "http://127.0.0.1:5174",
   "http://127.0.0.1:5175",
+  // `apps/dashboard-self-hosted` 的 Vite dev server（见该应用的 vite.config.ts）。
+  "http://localhost:6790",
+  "http://127.0.0.1:6790",
   // 本地用官方 dashboard-self-hosted 做对比（NEXT_PUBLIC_SKIP_LOGIN）
   "http://localhost:6791",
   "http://127.0.0.1:6791",
