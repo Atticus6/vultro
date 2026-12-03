@@ -11,6 +11,7 @@
   },
   "scripts": {
     "test": "bun test",
+    "test:postgres": "bun test test/postgres.test.ts",
     "typecheck": "bun check",
     "format": "bun fmt",
     "format:check": "bun fmt --check"

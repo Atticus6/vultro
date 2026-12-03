@@ -1,23 +1,14 @@
-# 本应用的 `bun fmt` 配置。
+# 本包的 `bun fmt` 配置。
 #
 # `bunfig.toml` 按运行时当前目录解析，只在 `cd apps/play-bun && bun fmt`
-# 或 Turbo 在包目录内执行 `format` 任务时生效。
+# 或 Turbo 在包目录内执行 `format` 任务时生效。统一入口见根目录
+# `bun run format`。
 [fmt]
-# 与 `packages/core` / `apps/play` 保持一致。
+# 90 列：与 `packages/core` 一致，示例应用里调用核心 API 的代码较多，
+# 两边行宽统一后复制粘贴片段不会来回重排。
 printWidth = 90
-
-# ---------------------------------------------------------------------------
-# Bun.serve 的静态资源插件
-# ---------------------------------------------------------------------------
-#
-# Bun 的内置打包器本身**不编译 Tailwind v4**：它会把 `@import "tailwindcss"`
-# 原样拼进产物并警告 `invalid @ rule: @theme`，结果是页面完全没有工具类。
-#
-# 官方方案是 `bun-plugin-tailwind`：它挂在 `Bun.serve` 的静态资源管道上，
-# 在请求 CSS 时真正跑一遍 Tailwind 编译（`bun create` 生成的项目默认也是
-# 这么配的）。这里注册后，`index.html` 引用的 `@import "tailwindcss"` 就会
-# 得到完整编译，无需额外构建步骤。
-#
-# 注意：只对 `Bun.serve` 生效（`bun build` 需要另行传 `plugins`）。
-[serve.static]
-plugins = ["bun-plugin-tailwind"]
+# `tsconfig.json` 原本就是 tab 缩进，属于 TypeScript 官方示例风格。
+# 单独保留 tab，避免把它整体重排成空格缩进。
+[[fmt.overrides]]
+files = ["tsconfig.json"]
+options = { useTabs = true }

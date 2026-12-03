@@ -270,8 +270,13 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
 
   /** 执行一次生成，并按结果打印日志 / 让模块图失效。 */
   const runOnce = async (reason: CodegenReason): Promise<void> => {
+    // `convex/` 不一定在 app 根目录下：play 的三个运行时 app 把业务代码
+    // 放在 `packages/play-shared/convex`，通过 `vultro.config.ts` 的
+    // `convexDir` 指向它。CLI 的 codegen 以「包含 convex/ 的项目目录」
+    // 为输入，因此这里用 convexDir 的父目录，而不是 Vite 的 projectRoot。
+    const codegenRoot = dirname(convexDir);
     const result = await runCodegen({
-      rootDir: projectRoot,
+      rootDir: codegenRoot,
       staticApi: options.staticApi,
       staticDataModel: options.staticDataModel,
       typecheck: options.typecheck,
@@ -457,13 +462,22 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
     configResolved(resolved) {
       config = resolved;
       projectRoot = resolve(options.root ?? resolved.root);
-      convexDir = options.convexDir
-        ? resolve(projectRoot, options.convexDir)
-        : join(projectRoot, "convex");
 
       // 预加载配置时同步应用：必须早于 Vite 解析虚拟入口。
       const preloaded = readVultroConfigMetadata(options.config);
-      if (preloaded) applyMetadata(preloaded);
+      if (preloaded) {
+        applyMetadata(preloaded);
+      } else if (vultroMetadata) {
+        // `config` 钩子已经通过 `applyVultroConfig()` 读到了
+        // `vultro.config.ts` 的元数据。这里不能再用默认的
+        // `<projectRoot>/convex` 覆盖它——拆分后的 play app 把 `convex/`
+        // 放在 `packages/play-shared`，`convexDir` 是配置里的绝对路径。
+        applyMetadata(vultroMetadata);
+      } else {
+        convexDir = options.convexDir
+          ? resolve(projectRoot, options.convexDir)
+          : join(projectRoot, "convex");
+      }
     },
 
     resolveId(source) {

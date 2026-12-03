@@ -142,7 +142,7 @@ export class UsageLimitService {
     return `CREATE TABLE IF NOT EXISTS ${TABLE} (
       id TEXT PRIMARY KEY,
       metric TEXT NOT NULL,
-      window TEXT NOT NULL,
+      "window" TEXT NOT NULL,
       limit_type TEXT NOT NULL,
       limit_value REAL NOT NULL,
       enabled INTEGER NOT NULL
@@ -154,11 +154,11 @@ export class UsageLimitService {
     const rows = this.d1
       ? ((
           await this.d1
-            .prepare(`SELECT * FROM ${TABLE} ORDER BY metric, window, limit_type`)
+            .prepare(`SELECT * FROM ${TABLE} ORDER BY metric, "window", limit_type`)
             .all<UsageLimitRow>()
         ).results ?? [])
       : this.sql.exec<UsageLimitRow>(
-          `SELECT * FROM ${TABLE} ORDER BY metric, window, limit_type`,
+          `SELECT * FROM ${TABLE} ORDER BY metric, "window", limit_type`,
         );
     this.limits.clear();
     for (const row of rows) this.limits.set(row.id, rowToLimit(row));
@@ -207,7 +207,7 @@ export class UsageLimitService {
     this.limits.set(limit.id, limit);
     this.enqueue([
       {
-        sql: `INSERT INTO ${TABLE} (id, metric, window, limit_type, limit_value, enabled)
+        sql: `INSERT INTO ${TABLE} (id, metric, "window", limit_type, limit_value, enabled)
               VALUES (?, ?, ?, ?, ?, ?)`,
         params: [
           limit.id,
@@ -231,7 +231,7 @@ export class UsageLimitService {
     this.enqueue([
       {
         sql: `UPDATE ${TABLE}
-              SET metric = ?, window = ?, limit_type = ?, limit_value = ?, enabled = ?
+              SET metric = ?, "window" = ?, limit_type = ?, limit_value = ?, enabled = ?
               WHERE id = ?`,
         params: [
           limit.metric,

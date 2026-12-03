@@ -1,19 +1,21 @@
 {
-  // Bun 运行时：需要 DOM 类型（`Request` / `Response` / `WebSocket`）
-  // 以及 Bun 自带类型（`Bun.serve` / `Bun.SQL`）。
-  "compilerOptions": {
-    "target": "ES2022",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "module": "Preserve",
-    "moduleResolution": "bundler",
-    "moduleDetection": "force",
-    "allowImportingTsExtensions": true,
-    "verbatimModuleSyntax": true,
-    "noEmit": true,
-    "strict": true,
-    "skipLibCheck": true,
-    "noUncheckedIndexedAccess": true,
-    "types": ["bun"]
-  },
-  "include": ["index.ts", "test", "../play/convex", "../play/components"]
+	"compilerOptions": {
+		"target": "es2024",
+		"lib": ["es2024", "dom", "dom.iterable"],
+		"jsx": "react-jsx",
+		"module": "preserve",
+		"moduleResolution": "bundler",
+		// `vultro.config.ts` 通过 `@vultro/core/config` 的 `defineConfig` 获取
+		// 类型提示；该入口在配置加载阶段使用 Node 的 path/process，因此这里
+		// 需要 Node 全局类型。它不依赖任何运行时适配层（cf / bun / node）。
+		// Worker 代码仍以 Cloudflare Vite 插件生成的 `.cloudflare/types` 为准。
+		"types": ["node"],
+		"strict": true,
+		"noEmit": true,
+		"allowImportingTsExtensions": true,
+		"isolatedModules": true,
+		"verbatimModuleSyntax": true,
+		"skipLibCheck": true
+	},
+	"include": ["src", "vultro.config.ts", "playwright.config.ts"]
 }

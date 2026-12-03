@@ -34,10 +34,15 @@ export interface MysqlClientLike {
 /** 把 SQLite 风格 SQL 转成 MySQL 可执行 SQL。 */
 export function translateMysqlSql(text: string): string {
   let sql = text
+    // `window` 是 MySQL 8 的保留字；core 的 usage limits DDL 用双引号
+    // 保持 SQLite / Postgres 兼容，MySQL 需要换成反引号。
+    .replace(/"window"/g, "`window`")
     .replace(
       /INTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT/gi,
       "BIGINT AUTO_INCREMENT PRIMARY KEY",
     )
+    // SQLite 的 INTEGER 是 64 位；MySQL 的 INT 是 32 位，epoch millis 会溢出。
+    .replace(/\bINTEGER\b/g, "BIGINT")
     .replace(/\bREAL\b/g, "DOUBLE")
     .replace(/CREATE\s+INDEX\s+IF\s+NOT\s+EXISTS/gi, "CREATE INDEX");
 

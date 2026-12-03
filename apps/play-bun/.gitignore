@@ -1,41 +1,18 @@
-# 运行时数据目录（SQLite 文件）
-#
-# `apps/play-bun/index.ts` 默认把数据写到 `.vultro/data.sqlite`，
-# 可通过 `VULTRO_DATA_DIR` 覆盖。数据库文件是本地运行态产物，
-# 不应提交到仓库。
+node_modules/
+
+# 由 @vultro/vite-plugin 生成的 Bun / Node 开发数据
 .vultro/
-
-# dependencies (bun install)
-node_modules
-
-# output
-out
-dist
-*.tgz
-
-# code coverage
-coverage
-*.lcov
-
-# logs
-logs
-_.log
-report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
-
-# dotenv environment variable files
-.env
-.env.development.local
-.env.test.local
-.env.production.local
-.env.local
-
-# caches
-.eslintcache
-.cache
-*.tsbuildinfo
-
-# IntelliJ based IDEs
-.idea
-
-# Finder (MacOS) folder config
+dist/
+.cloudflare/
+.wrangler/
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+*.log
 .DS_Store
+
+# Playwright 产物
+test-results/
+playwright-report/
+blob-report/

@@ -4,8 +4,9 @@
 
 @custom-variant dark (&:is(.dark *));
 @source "../**/*.{ts,tsx}";
-@source "../../../../apps/play/src/**/*.{ts,tsx}";
-@source "../../../../apps/play/index.html";
+@source "../../../../packages/play-shared/src/**/*.{ts,tsx}";
+@source "../../../../apps/play-*/src/**/*.{ts,tsx}";
+@source "../../../../apps/play-*/index.html";
 @source "../../../../apps/dashboard-embedded/src/**/*.{ts,tsx}";
 @source "../../../../apps/dashboard-embedded/index.html";
 

@@ -2,29 +2,34 @@
   "name": "play-bun",
   "private": true,
   "type": "module",
-  "module": "index.ts",
   "scripts": {
-    "dev": "bun --watch index.ts",
-    "start": "bun index.ts",
+    "dev": "vultro dev",
+    "build": "vite build",
+    "start": "bun dist/server/index.js",
     "typecheck": "bun check",
+    "codegen": "vultro codegen ../../packages/play-shared",
+    "check:backend": "vultro check ../../packages/play-shared",
+    "test:e2e": "VULTRO_URL=http://localhost:8788 bun ../../packages/play-shared/scripts/e2e.ts",
+    "test:playwright": "playwright test",
+    "test:playwright:headed": "playwright test --headed",
     "format": "bun fmt",
-    "format:check": "bun fmt --check"
+    "format:check": "bun fmt --check",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vultro/cli": "workspace:*",
+    "vite": "^8.4.0"
   },
   "dependencies": {
     "@vultro/bun": "workspace:*",
     "@vultro/core": "workspace:*",
-    "@vultro/ui": "workspace:*",
+    "@vultro/play-shared": "workspace:*",
     "convex": "^1.49.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "tailwindcss": "^4.3.5"
-  },
-  "devDependencies": {
-    "@types/bun": "latest",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "tw-animate-css": "^1.4.0",
-    "shadcn": "^4.23.1",
-    "bun-plugin-tailwind": "latest"
+    "react-dom": "^19.3.1"
   }
 }

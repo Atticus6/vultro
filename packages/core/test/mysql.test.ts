@@ -94,6 +94,9 @@ describe("Hyperdrive / MySQL 适配", () => {
     expect(translateMysqlSql("CREATE INDEX IF NOT EXISTS idx ON t (id)")).toBe(
       "CREATE INDEX idx ON t (id)",
     );
+    expect(translateMysqlSql('CREATE TABLE t (at INTEGER NOT NULL, "window" TEXT)')).toBe(
+      "CREATE TABLE t (at BIGINT NOT NULL, `window` TEXT)",
+    );
   });
 
   test("写入 / search / vector / 重启恢复", async () => {

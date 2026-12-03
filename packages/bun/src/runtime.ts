@@ -28,10 +28,12 @@ import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
   SyncEngine,
+  PostgresD1Database,
   isLocalHost,
   syncSocketDataToString,
   type BlobStore,
   type D1DatabaseLike,
+  type HyperdriveClientLike,
   type SyncConnection,
 } from "@vultro/core";
 import {
@@ -83,6 +85,13 @@ export interface BunRuntimeOptions {
    * 与 `dataDir` 二选一。
    */
   database?: BunSqlLike | string;
+  /**
+   * 使用 Postgres（Neon / Hyperdrive）作为文档存储。
+   *
+   * 与 `database` 二选一；提供后不再创建本地 SQLite。`pg` / `postgres`
+   * 的 client 都满足 `HyperdriveClientLike`，由调用方负责连接生命周期。
+   */
+  postgres?: HyperdriveClientLike;
   /** deployment 的公开地址，用于 `ctx.storage.getUrl()` 返回绝对 URL。 */
   deploymentUrl?: string;
   /**
@@ -187,9 +196,28 @@ export type BunRuntime = SqliteRuntime;
  * BlobStore 解析成 core 需要的接口。
  */
 export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunRuntime> {
-  const resolved = resolveDataDir(options);
-  const sql = resolveSql(resolved.database);
+  if (options.postgres && options.database !== undefined) {
+    throw new Error("postgres 与 database 只能选一个");
+  }
 
+  const resolved = resolveDataDir(options);
+  if (options.postgres) {
+    return createSqliteRuntime({
+      database: new PostgresD1Database(options.postgres),
+      schema: options.schema,
+      modules: options.modules,
+      components: options.components,
+      deploymentUrl: options.deploymentUrl,
+      prefix: options.prefix,
+      // 字节后端：默认 `local`，目录在数据目录下的 `blobs/`。
+      blobs: resolveBlobs(options, resolved.dir),
+      adminToken: options.adminToken,
+      trustLocalhost: options.trustLocalhost,
+      // pg client 由调用方管理，运行时不负责关闭。
+    });
+  }
+
+  const sql = resolveSql(resolved.database);
   return createSqliteRuntime({
     database: createBunSqlDatabase(sql),
     schema: options.schema,

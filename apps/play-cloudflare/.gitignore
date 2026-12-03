@@ -1,0 +1,18 @@
+node_modules/
+
+# 由 @vultro/vite-plugin 生成的 Bun / Node 开发数据
+.vultro/
+dist/
+.cloudflare/
+.wrangler/
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+*.log
+.DS_Store
+
+# Playwright 产物
+test-results/
+playwright-report/
+blob-report/

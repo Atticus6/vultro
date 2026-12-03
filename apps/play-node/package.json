@@ -1,0 +1,36 @@
+{
+  "name": "play-node",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vultro dev",
+    "build": "vite build",
+    "start": "node dist/server/index.js",
+    "typecheck": "bun check",
+    "codegen": "vultro codegen ../../packages/play-shared",
+    "check:backend": "vultro check ../../packages/play-shared",
+    "test:e2e": "VULTRO_URL=http://localhost:8789 bun ../../packages/play-shared/scripts/e2e.ts",
+    "test:playwright": "playwright test",
+    "test:playwright:headed": "playwright test --headed",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vultro/cli": "workspace:*",
+    "jiti": "^2.7.0",
+    "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "@vultro/core": "workspace:*",
+    "@vultro/node": "workspace:*",
+    "@vultro/play-shared": "workspace:*",
+    "convex": "^1.49.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

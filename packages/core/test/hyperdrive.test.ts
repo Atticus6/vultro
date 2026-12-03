@@ -71,6 +71,12 @@ describe("Hyperdrive / Postgres 文档存储", () => {
     expect(translatePostgresSql("SELECT '?' AS q, ? AS value")).toBe(
       "SELECT '?' AS q, $1 AS value",
     );
+    expect(translatePostgresSql("PRAGMA table_info(_vultro_crons)")).toBe(
+      "SELECT column_name AS name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = '_vultro_crons'",
+    );
+    expect(translatePostgresSql("CREATE TABLE t (at INTEGER NOT NULL)")).toBe(
+      "CREATE TABLE t (at BIGINT NOT NULL)",
+    );
   });
 
   test("写入 / 读取 / search / vector / 重启恢复", async () => {

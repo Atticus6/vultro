@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import type { BunRuntimeOptions } from "@vultro/bun";
 import { createLocalBlobStore } from "@vultro/bun/blob-store";
 import { createBunSqlDatabase } from "@vultro/bun/sql";
-import type { BlobStore } from "@vultro/core";
+import { PostgresD1Database, type BlobStore } from "@vultro/core";
 import { createSqliteRuntime, type SqliteRuntime } from "@vultro/core/sqlite-runtime";
 import { createNodeSql } from "./sql.ts";
 
@@ -35,6 +35,24 @@ export interface NodeRuntimeOptions extends Omit<BunRuntimeOptions, "database"> 
 export async function createNodeRuntime(
   options: NodeRuntimeOptions,
 ): Promise<NodeRuntime> {
+  if (options.postgres) {
+    if (options.database !== undefined) {
+      throw new Error("postgres 与 database 只能选一个");
+    }
+    return createSqliteRuntime({
+      database: new PostgresD1Database(options.postgres),
+      schema: options.schema,
+      modules: options.modules,
+      components: options.components,
+      deploymentUrl: options.deploymentUrl,
+      prefix: options.prefix,
+      blobs: resolveBlobs(options),
+      adminToken: options.adminToken,
+      trustLocalhost: options.trustLocalhost,
+      // pg client 由调用方管理，运行时不负责关闭。
+    });
+  }
+
   const databasePath =
     options.database ?? join(options.dataDir ?? ".vultro", "data.sqlite");
   mkdirSync(dirname(databasePath), { recursive: true });

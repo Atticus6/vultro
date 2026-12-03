@@ -9,6 +9,7 @@
   },
   "scripts": {
     "test": "bun test",
+    "test:postgres": "bun test test/postgres.test.ts",
     "typecheck": "bun check",
     "format": "bun fmt",
     "format:check": "bun fmt --check"
@@ -22,6 +23,7 @@
   "devDependencies": {
     "@types/bun": "latest",
     "@types/node": "^26.6.11",
-    "@types/ws": "^8.18.1"
+    "@types/ws": "^8.18.1",
+    "convex": "^1.49.0"
   }
 }

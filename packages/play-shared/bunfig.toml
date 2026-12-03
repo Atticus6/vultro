@@ -1,0 +1,9 @@
+# 本包的 `bun fmt` 配置。
+#
+# `bunfig.toml` 按运行时当前目录解析；从仓库根目录直接 `bun fmt` 会忽略
+# 这里。统一入口是根目录的 `bun run format`（Turborepo 进入包目录执行）。
+[fmt]
+# 与 apps/play-* 保持一致：共享代码大多来自原来的 apps/play。
+printWidth = 90
+# `convex/_generated/**` 是 codegen 产物，不格式化。
+ignorePatterns = ["convex/_generated/**"]

@@ -7,8 +7,15 @@
   "scripts": {
     "typecheck": "bun check",
     "test": "bun test",
-    "codegen": "bun packages/cli/src/index.ts codegen apps/play",
-    "check:backend": "bun packages/cli/src/index.ts check apps/play",
+    "test:playwright": "bun run test:playwright:cloudflare && bun run test:playwright:bun && bun run test:playwright:node",
+    "test:playwright:cloudflare": "cd apps/play-cloudflare && bun run test:playwright",
+    "test:playwright:bun": "cd apps/play-bun && bun run test:playwright",
+    "test:playwright:node": "cd apps/play-node && bun run test:playwright",
+    "test:postgres": "bun run test:postgres:node && bun run test:postgres:bun",
+    "test:postgres:node": "cd packages/node && bun run test:postgres",
+    "test:postgres:bun": "cd packages/bun && bun run test:postgres",
+    "codegen": "bun packages/cli/src/index.ts codegen packages/play-shared",
+    "check:backend": "bun packages/cli/src/index.ts check packages/play-shared",
     "format": "bun fmt && turbo run format",
     "format:check": "bun fmt --check && turbo run format:check"
   },
@@ -19,8 +26,6 @@
   },
   "workspaces": [
     "packages/*",
-    "apps/play",
-    "apps/play-bun",
-    "apps/dashboard-self-hosted"
+    "apps/*"
   ]
 }

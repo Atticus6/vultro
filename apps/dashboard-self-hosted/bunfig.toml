@@ -2,7 +2,7 @@
 # `cd apps/dashboard-self-hosted && bun fmt`（或 Turbo 在包目录内执行）
 # 时生效。
 [fmt]
-# 与 `apps/play` 保持一致的 90 列，方便在两个应用之间复制组件片段。
+# 与 `apps/play-*` 保持一致的 90 列，方便在两个应用之间复制组件片段。
 printWidth = 90
 # `routeTree.gen.ts` 由 @tanstack/router-plugin 生成，格式由插件决定；
 # 格式化它会在每次 dev/build 后产生无意义的 diff。

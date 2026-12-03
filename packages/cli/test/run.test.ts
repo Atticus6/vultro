@@ -1,14 +1,53 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseArgs } from "../src/args.ts";
-import { viteArgs } from "../src/run.ts";
+import { findAppDir, viteArgs } from "../src/run.ts";
 
 /**
- * `vultro dev` / `vultro build` 的参数解析。
+ * `vultro dev` / `vultro build` 的参数解析与应用目录发现。
  *
  * CLI 只解释自己的 `--dir` / `--help` 等选项，其余参数原样透传给 Vite。
  */
 
+const created: string[] = [];
+
+afterEach(() => {
+  for (const directory of created.splice(0)) {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+function tempDir(): string {
+  const directory = mkdtempSync(join(tmpdir(), "vultro-run-"));
+  created.push(directory);
+  return directory;
+}
+
 describe("vultro dev / build", () => {
+  test("findAppDir 从子目录向上找到 vite.config.ts", () => {
+    const root = tempDir();
+    const app = join(root, "apps", "demo");
+    mkdirSync(join(app, "src"), { recursive: true });
+    writeFileSync(join(app, "vite.config.ts"), "export default {};");
+
+    expect(findAppDir(join(app, "src"))).toBe(app);
+  });
+
+  test("findAppDir 也接受只有 vultro.config.ts 的 app", () => {
+    const app = tempDir();
+    writeFileSync(join(app, "vultro.config.ts"), "export default {};");
+
+    expect(findAppDir(app)).toBe(app);
+  });
+
+  test("findAppDir 找不到配置时退回起始目录", () => {
+    const directory = tempDir();
+
+    expect(findAppDir(directory)).toBe(directory);
+  });
+
   test("dev 透传 Vite 参数", () => {
     const options = parseArgs(["dev", "--port", "8787", "--host"]);
 

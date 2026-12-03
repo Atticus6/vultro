@@ -38,8 +38,20 @@ export interface HyperdriveClientLike {
 
 /** 把 D1/SQLite 风格 SQL 转成 Postgres 可执行 SQL。 */
 export function translatePostgresSql(text: string): string {
+  // SQLite 的 `PRAGMA table_info(t)` 用于「列是否存在」的兼容检查；
+  // Postgres 对应 information_schema.columns。表名来自 core 内部常量，
+  // 这里仍用白名单正则，避免把任意 SQL 拼进查询。
+  const pragma =
+    /^\s*PRAGMA\s+table_info\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*;?\s*$/i.exec(text);
+  if (pragma) {
+    return `SELECT column_name AS name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = '${pragma[1]}'`;
+  }
+
   let sql = text
     .replace(/INTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT/gi, "BIGSERIAL PRIMARY KEY")
+    // SQLite 的 INTEGER 是 64 位；Postgres 的 INTEGER 是 32 位，存 epoch
+    // millis（例如执行日志的 at）会溢出。统一提升到 BIGINT。
+    .replace(/\bINTEGER\b/g, "BIGINT")
     .replace(/\bREAL\b/g, "DOUBLE PRECISION");
 
   if (/^\s*INSERT\s+OR\s+(REPLACE|IGNORE)\s+INTO/i.test(sql)) {

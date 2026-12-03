@@ -55,7 +55,7 @@ export function normalizeDeploymentUrl(input: string): string | null {
 /**
  * 拼接部署地址与 API 路径。
  *
- * 部署可能挂在 `/v1` 这样的前缀下（见 `apps/play/vultro.config.ts`），
+ * 部署可能挂在 `/v1` 这样的前缀下（见 `apps/play-cloudflare/vultro.config.ts`），
  * 因此不能假设 API 一定在根路径；先把 base 的尾斜杠、path 的首斜杠
  * 都去掉，再拼一次。
  */

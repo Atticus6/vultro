@@ -1,7 +1,9 @@
 # vultro
 
+[![CI](https://github.com/Atticus6/vultro/actions/workflows/ci.yml/badge.svg)](https://github.com/Atticus6/vultro/actions/workflows/ci.yml)
+
 一个 **Convex 兼容后端** 的实验项目：内核与平台解耦，同一份用户函数可以跑在
-Cloudflare Durable Objects 或 Bun 上。
+Cloudflare Durable Objects、Bun 或 Node 上。
 
 - 核心运行时：[`packages/core`](./packages/core)（`@vultro/core`）——**平台无关**，
   包含文档存储、事务、查询引擎、索引、action、实时订阅协议与 HTTP API；
@@ -12,28 +14,47 @@ Cloudflare Durable Objects 或 Bun 上。
 - CLI：[`packages/cli`](./packages/cli)（`@vultro/cli`，生成 `convex/_generated/` 并做项目检查）；
 - Vite 插件：[`packages/vite-plugin`](./packages/vite-plugin)（`@vultro/vite-plugin`，`convex/` 变化时自动 codegen）；
 - UI 组件：[`packages/ui`](./packages/ui)（`@vultro/ui`，shadcn + Tailwind v4）；
-- 示例应用：[`apps/play`](./apps/play)（Cloudflare，React + `convex/react` todo list）；
-- 示例应用：[`apps/play-bun`](./apps/play-bun)（Bun，复用 `apps/play/convex` 的同一份函数，
-  数据落在 `.vultro/data.sqlite`）；
+- 示例应用共享代码：[`packages/play-shared`](./packages/play-shared)（`convex/` + React UI + Playwright 用例）；
+- 示例应用（Cloudflare）：[`apps/play-cloudflare`](./apps/play-cloudflare)；
+- 示例应用（Bun）：[`apps/play-bun`](./apps/play-bun)；
+- 示例应用（Node）：[`apps/play-node`](./apps/play-node)；
+- 自定义 Bun.serve 示例：[`apps/custom`](./apps/custom)；
 - 自托管 Dashboard：[`apps/dashboard-self-hosted`](./apps/dashboard-self-hosted)
   （TanStack Router 文件路由 + `@vultro/ui`，连接任意部署）；
 - **0 依赖 `@concavejs/*`**。
 
 ## 快速开始
 
-Cloudflare（Durable Objects）：
-
 ```bash
 bun install
-cd apps/play
+```
+
+Cloudflare（Durable Objects，端口 8787）：
+
+```bash
+cd apps/play-cloudflare
 bun run dev
 ```
 
-Bun（`Bun.serve` + SQLite 文件）：
+Bun（端口 8788）：
 
 ```bash
 cd apps/play-bun
-bun index.ts          # http://localhost:3000，数据在 .vultro/data.sqlite
+bun run dev
+```
+
+Node（端口 8789）：
+
+```bash
+cd apps/play-node
+bun run dev
+```
+
+Bun 原生 `Bun.serve` 示例（端口 3000，数据在 `.vultro/data.sqlite`）：
+
+```bash
+cd apps/custom
+bun index.ts
 ```
 
 打开 <http://localhost:8787/> 可以看到一个 **React + `convex/react` 的 Todo List**。

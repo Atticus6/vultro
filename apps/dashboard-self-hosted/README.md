@@ -18,7 +18,7 @@ Vultro 的自托管 Dashboard：连接任意 Vultro / Convex 兼容部署，浏�
 
 ```bash
 # 先在另一个终端启动一个 Vultro 部署
-cd apps/play
+cd apps/play-cloudflare
 cp .dev.vars.example .dev.vars       # 本地免 token 登录所需（已 gitignore）
 bun run dev                          # http://localhost:8787/v1
 

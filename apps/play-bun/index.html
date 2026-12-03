@@ -8,14 +8,6 @@
   </head>
   <body>
     <div id="root"></div>
-    <!--
-      复用 `apps/play` 的 React 前端源码。
-
-      这里必须用**相对路径**（`../play/src/client.tsx`）而不是
-      `apps/play/index.html` 里的 `/src/client.tsx`：Bun 的 HTML 打包器把
-      `/` 开头的路径解析为「项目根」，在 play-bun 里会指向不存在的文件。
-      相对路径则以当前 HTML 所在目录为基准，能正确找到 play 的源码。
-    -->
-    <script type="module" src="./src/client.tsx"></script>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
