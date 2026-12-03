@@ -10,6 +10,7 @@
   "scripts": {
     "test": "bun test",
     "test:postgres": "bun test test/postgres.test.ts",
+    "test:mysql": "bun test test/mysql.test.ts",
     "typecheck": "bun check",
     "format": "bun fmt",
     "format:check": "bun fmt --check"
@@ -23,7 +24,10 @@
   "devDependencies": {
     "@types/bun": "latest",
     "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.1",
-    "convex": "^1.49.0"
+    "convex": "^1.49.0",
+    "mysql2": "^3.26.1",
+    "pg": "^8.23.1"
   }
 }

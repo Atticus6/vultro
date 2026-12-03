@@ -32,16 +32,20 @@ const rawSchema = defineSchema({
 
 /** 把 adapter 生成的 MySQL SQL 再转回 SQLite，用于无 MySQL 环境的流程测试。 */
 function mysqlToSqlite(sql: string): string {
-  return sql
-    .replace(/\bREPLACE\s+INTO\b/gi, "INSERT OR REPLACE INTO")
-    .replace(/\bINSERT\s+IGNORE\s+INTO\b/gi, "INSERT OR IGNORE INTO")
-    .replace(
-      /BIGINT\s+AUTO_INCREMENT\s+PRIMARY\s+KEY/gi,
-      "INTEGER PRIMARY KEY AUTOINCREMENT",
-    )
-    .replace(/\bDOUBLE\b/g, "REAL")
-    .replace(/CREATE\s+INDEX\s+(?!IF\s+NOT\s+EXISTS)/gi, "CREATE INDEX IF NOT EXISTS ")
-    .replace(/START TRANSACTION/gi, "BEGIN");
+  return (
+    sql
+      .replace(/\bREPLACE\s+INTO\b/gi, "INSERT OR REPLACE INTO")
+      .replace(/\bINSERT\s+IGNORE\s+INTO\b/gi, "INSERT OR IGNORE INTO")
+      .replace(
+        /BIGINT\s+AUTO_INCREMENT\s+PRIMARY\s+KEY/gi,
+        "INTEGER PRIMARY KEY AUTOINCREMENT",
+      )
+      .replace(/\bDOUBLE\b/g, "REAL")
+      // MySQL 给 TEXT 键列补的前缀长度，SQLite 不支持，转回去时去掉。
+      .replace(/\b(\w+)\(191\)/gi, "$1")
+      .replace(/CREATE\s+INDEX\s+(?!IF\s+NOT\s+EXISTS)/gi, "CREATE INDEX IF NOT EXISTS ")
+      .replace(/START TRANSACTION/gi, "BEGIN")
+  );
 }
 
 function createFakeMysql(): MysqlClientLike {

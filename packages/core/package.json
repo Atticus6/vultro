@@ -9,8 +9,7 @@
     "./config": "./src/config.ts",
     "./quickjs-default": "./src/quickjs-default.ts",
     "./sqlite-runtime": "./src/sqlite-runtime.ts",
-    "./test": "./test/helpers.ts",
-    "./test/postgres": "./test/postgres.ts"
+    "./test": "./test/helpers.ts"
   },
   "scripts": {
     "test": "bun test",
@@ -25,8 +24,6 @@
     "quickjs-emscripten-core": "0.32.0"
   },
   "devDependencies": {
-    "@types/bun": "latest",
-    "@types/pg": "^8.23.1",
-    "pg": "^8.23.1"
+    "@types/bun": "latest"
   }
 }

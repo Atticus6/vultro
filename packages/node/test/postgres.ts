@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import type { HyperdriveClientLike } from "../src/hyperdrive.ts";
+import type { HyperdriveClientLike } from "@vultro/core";
 
 /**
  * 真实 Postgres（Neon / Hyperdrive）测试上下文。

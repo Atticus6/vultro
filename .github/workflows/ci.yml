@@ -120,3 +120,27 @@ jobs:
       - run: bun run test:postgres
         env:
           VULTRO_TEST_POSTGRES_URL: ${{ secrets.VULTRO_TEST_POSTGRES_URL }}
+
+  mysql:
+    name: MySQL (Node / Bun)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
+
+      - run: bun install --frozen-lockfile
+
+      # 没有配置 secret 时 env 为空，测试会自动 skip；配置后跑真实 MySQL / TiDB。
+      - run: bun run test:mysql
+        env:
+          VULTRO_TEST_MYSQL_URL: ${{ secrets.VULTRO_TEST_MYSQL_URL }}

@@ -29,11 +29,13 @@ import { dirname, join, resolve } from "node:path";
 import {
   SyncEngine,
   PostgresD1Database,
+  MysqlD1Database,
   isLocalHost,
   syncSocketDataToString,
   type BlobStore,
   type D1DatabaseLike,
   type HyperdriveClientLike,
+  type MysqlClientLike,
   type SyncConnection,
 } from "@vultro/core";
 import {
@@ -92,6 +94,14 @@ export interface BunRuntimeOptions {
    * 的 client 都满足 `HyperdriveClientLike`，由调用方负责连接生命周期。
    */
   postgres?: HyperdriveClientLike;
+  /**
+   * 使用 MySQL / TiDB 作为文档存储。
+   *
+   * 与 `database` / `postgres` 三选一；提供后不再创建本地 SQLite。
+   * `mysql2/promise` 的 connection 满足 `MysqlClientLike`，由调用方负责
+   * 连接生命周期。
+   */
+  mysql?: MysqlClientLike;
   /** deployment 的公开地址，用于 `ctx.storage.getUrl()` 返回绝对 URL。 */
   deploymentUrl?: string;
   /**
@@ -196,11 +206,29 @@ export type BunRuntime = SqliteRuntime;
  * BlobStore 解析成 core 需要的接口。
  */
 export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunRuntime> {
-  if (options.postgres && options.database !== undefined) {
-    throw new Error("postgres 与 database 只能选一个");
+  const documentBackends = [options.database, options.postgres, options.mysql].filter(
+    (value) => value !== undefined,
+  );
+  if (documentBackends.length > 1) {
+    throw new Error("database / postgres / mysql 只能选一个");
   }
 
   const resolved = resolveDataDir(options);
+  if (options.mysql) {
+    return createSqliteRuntime({
+      database: new MysqlD1Database(options.mysql),
+      schema: options.schema,
+      modules: options.modules,
+      components: options.components,
+      deploymentUrl: options.deploymentUrl,
+      prefix: options.prefix,
+      blobs: resolveBlobs(options, resolved.dir),
+      adminToken: options.adminToken,
+      trustLocalhost: options.trustLocalhost,
+      // MySQL client 由调用方管理，运行时不负责关闭。
+    });
+  }
+
   if (options.postgres) {
     return createSqliteRuntime({
       database: new PostgresD1Database(options.postgres),

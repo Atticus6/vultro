@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "@vultro/core";
-import { createPostgresTestContext } from "@vultro/core/test/postgres";
+import { createPostgresTestContext } from "./postgres";
 import { createNodeRuntime, type NodeRuntime } from "../src/index.ts";
 
 /**

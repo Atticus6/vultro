@@ -224,6 +224,22 @@ VULTRO_TEST_POSTGRES_URL='postgresql://...' bun run test:postgres
 创建独立 schema，结束后 `DROP SCHEMA ... CASCADE`，不会污染 `public`。
 远端 Neon 延迟较高，单测超时为 120s。
 
+### MySQL / TiDB 集成测试
+
+`packages/node` 与 `packages/bun` 各有一组真实 MySQL 测试。Node 没有内置
+SQL 客户端，测试用 `mysql2` 连接；Bun 1.4 起用内置 `SQL` 原生连接 MySQL /
+TiDB，不需要 `mysql2`。测试默认跳过；需要显式提供连接串：
+
+```bash
+VULTRO_TEST_MYSQL_URL='mysql://...' bun run test:mysql
+```
+
+连接串只从环境变量读取，**不要写进代码、`.env` 或提交记录**。`pg` /
+`mysql2` 只作为 `packages/node` 的 devDependencies 存在，core 仅保留
+`HyperdriveClientLike` / `MysqlClientLike` 抽象接口，不依赖任何驱动。
+每个测试创建独立 database，结束后 `DROP DATABASE`，不会污染连接串里的
+默认库。远端 TiDB 延迟较高，单测超时为 120s。
+
 ### 端到端测试
 
 三个运行时 app 各自启动，官方 Convex 客户端脚本从共享包运行：
