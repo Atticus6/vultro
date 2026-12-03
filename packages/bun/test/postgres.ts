@@ -12,7 +12,7 @@ import type { HyperdriveClientLike } from "@vultro/core";
  * 为什么每个测试用独立 schema：
  * - `D1CachedDocumentStore` 使用固定的 `_vultro_*` 表名，多个测试共用一个
  *   database 会互相看到数据；
- * - 通过 `search_path` 把本次测试的建表 / 查询限定在独立 schema 里，测试结束
+ * - 用 `SET search_path` 把本次测试的建表 / 查询限定在独立 schema 里，测试结束
  *   `DROP SCHEMA ... CASCADE`，不会污染远端数据库的 `public`。
  *
  * 连接串从环境变量传入，**不要写进代码或提交**：
@@ -33,8 +33,9 @@ export interface PostgresTestContext {
 /**
  * 创建一个隔离 schema 的 Postgres 测试上下文。
  *
- * 注意 Bun 的 `SQL` 是连接池：只在某条查询里 `SET search_path` 会随连接漂移，
- * 所以用 `connection` 选项让驱动在每条新连接建立时就设置好 schema。
+ * 先建 schema，再 `reserve()` 一条独占连接执行 `SET search_path`：Bun 的
+ * `SQL` 默认使用连接池，普通 `SET` 会随连接漂移，独占连接才能保证后续
+ * 建表 / 查询都落在本次测试的 schema 里。
  */
 export async function createPostgresTestContext(
   connectionString: string,
@@ -48,14 +49,13 @@ export async function createPostgresTestContext(
     await bootstrap.close();
   }
 
-  const sql = new SQL(connectionString, {
-    connection: { search_path: schema },
-    max: 1,
-  });
+  const sql = new SQL(connectionString, { max: 1 });
+  const reserved = await sql.reserve();
+  await reserved.unsafe(`SET search_path TO "${schema}"`);
 
   const client: HyperdriveClientLike = {
     async query<T = Record<string, unknown>>(text: string, values?: unknown[]) {
-      const result = await sql.unsafe<T[]>(text, values as unknown[]);
+      const result = await reserved.unsafe<T[]>(text, values as unknown[]);
       return { rows: result as T[], rowCount: result.affectedRows };
     },
   };
@@ -72,6 +72,7 @@ export async function createPostgresTestContext(
           await cleanup.close();
         }
       } finally {
+        await reserved.release();
         await sql.close();
       }
     },
