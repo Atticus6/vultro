@@ -271,6 +271,11 @@ bun run test:playwright
 E2E 覆盖 query / mutation / action、实时订阅、错误格式、internal 隔离和 Todo CRUD。
 涉及前端改动时，还应在浏览器中实际操作页面（添加、切换、删除、过滤等）。
 
+GitHub Actions 的 `e2e` job 会按 cloudflare / bun / node 矩阵自动跑完上面的客户端
+脚本（不依赖任何外部数据库），与 `playwright` job 的页面测试互为补充。CI 里
+Cloudflare 的 `.dev.vars` 由 workflow 临时写入 `VULTRO_TRUST_LOCALHOST=true`，
+不需要也不应该把该文件提交。
+
 ## 代码格式化
 
 格式化统一用 Bun 内置的 `bun fmt`（与 Prettier 输出一致，无需安装依赖）。

@@ -97,6 +97,77 @@ jobs:
       - run: bunx playwright install --with-deps chromium
       - run: bun run test:playwright
 
+  e2e:
+    name: E2E (${{ matrix.runtime }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runtime: cloudflare
+            app: play-cloudflare
+            port: 8787
+          - runtime: bun
+            app: play-bun
+            port: 8788
+          - runtime: node
+            app: play-node
+            port: 8789
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
+
+      - run: bun install --frozen-lockfile
+
+      # Cloudflare dev 不再按 Host 头默认信任 localhost，必须写 .dev.vars
+      # 开启本地免 token 访问；该文件已被 gitignore，只在 CI 里临时生成。
+      - name: 允许本地免 token 访问（Cloudflare）
+        if: matrix.runtime == 'cloudflare'
+        run: echo 'VULTRO_TRUST_LOCALHOST=true' > apps/play-cloudflare/.dev.vars
+
+      # 后台启动对应运行时的 dev server，日志留到失败时排查。
+      - name: 启动 ${{ matrix.runtime }} dev server
+        working-directory: apps/${{ matrix.app }}
+        run: |
+          nohup bun run dev > /tmp/vultro-e2e-dev.log 2>&1 &
+          echo $! > /tmp/vultro-e2e-dev.pid
+
+      # 等后端的 /v1/health，而不是只等 Vite 首页：Worker / Bun / Node 子进程
+      # 就绪后健康检查才会返回 200。
+      - name: 等待后端就绪
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS "http://localhost:${{ matrix.port }}/v1/health" > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::后端 120s 内未就绪，dev 日志如下："
+          cat /tmp/vultro-e2e-dev.log
+          exit 1
+
+      # 官方 Convex 客户端脚本：query / mutation / action、实时订阅、
+      # internal 隔离、参数校验、Todo CRUD、全文 / 向量搜索、admin 系统 UDF。
+      - name: 运行官方 Convex 客户端 E2E
+        working-directory: apps/${{ matrix.app }}
+        env:
+          VULTRO_URL: http://localhost:${{ matrix.port }}
+        run: bun run test:e2e
+
+      - name: 输出 dev 日志（失败时）
+        if: failure()
+        run: cat /tmp/vultro-e2e-dev.log
+
   postgres:
     name: Postgres (Node / Bun)
     runs-on: ubuntu-latest
