@@ -60,6 +60,29 @@ Cloudflare 运行时除默认的 DO SQLite / D1 外，还支持两类外部后�
 不会静默回退到 SQLite。`postgres` 是 `hyperdrive` 的别名，两者都对应 core 的
 `HyperdriveClientLike`。
 
+### 本地持久化目录（统一 `.vultro/`）
+
+三个运行时的本地开发数据都放在 app 根目录的 `.vultro/` 下，共享同一套
+gitignore / 清理 / 备份流程：
+
+- **Cloudflare**：`.vultro/state/v3/{do,d1,r2,kv,...}` —— 由
+  `createPlayViteConfig` 给 `@cloudflare/vite-plugin` 传
+  `persistState: { path: ".vultro/state" }` 实现（Miniflare 会在后面拼
+  版本号 `v3`）；不再产生 `.wrangler/state`。
+- **Bun / Node**：`.vultro/data.sqlite` + `.vultro/blobs/objects/<id>`。
+
+**数据格式本来就是同一套**：所有运行时共用 core 的 `_vultro_*` 表
+（`_vultro_documents` / `_vultro_storage_files` 等的列完全一致）和相同的
+文档 JSON 编码，差异只在物理布局——Cloudflare 是 Miniflare 管理的
+「每个 DO 实例一个 sqlite 文件」，Bun / Node 是单个 `data.sqlite`。
+因此 DO 的 sqlite 文件不能直接复制给 Bun 用。
+
+跨运行时迁移走 [`DeploymentSnapshot`](/home/atticus/projects/vultro/packages/core/src/snapshots.ts)
+（`format: "vultro-snapshot"`、version 1 的运行时无关 JSON）：从一个运行时
+导出，在另一个运行时恢复；恢复走真实事务 + schema 校验。生产环境要真正的
+「同一份数据」则用外部 SQL（Hyperdrive / D1 / Postgres / MySQL）+ R2/S3，
+见上文「Cloudflare 外部 SQL 文档存储」。
+
 ### 绝对约束
 
 1. **禁止新增任何 `@concavejs/*` 依赖。**

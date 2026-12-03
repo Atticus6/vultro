@@ -135,6 +135,19 @@ function dashboardDevCors(): Plugin {
 export interface PlayViteConfigOptions {
   /** 当前应用的 Vite dev server 端口；三个运行时各用一个端口，避免测试互相复用。 */
   port: number;
+  /**
+   * Cloudflare 本地持久化目录（相对 app 根目录），默认 `.vultro/state`。
+   *
+   * Miniflare 会在该目录下再追加版本号 `v3`，所以默认落到
+   * `.vultro/state/v3`。统一成 `.vultro` 后，`vultro dev` 在 Cloudflare /
+   * Bun / Node 三个运行时下都把数据放在同一个目录：
+   *
+   * - Cloudflare：`.vultro/state/v3/{do,d1,r2,...}`（Miniflare 模拟状态）
+   * - Bun / Node：`.vultro/data.sqlite` + `.vultro/blobs`
+   *
+   * 清理、备份、gitignore 规则因此只需要一套。
+   */
+  cloudflarePersistDir?: string;
 }
 
 /**
@@ -154,7 +167,15 @@ export function createPlayViteConfig(options: PlayViteConfigOptions) {
       tailwindcss(),
       // 不需要手动 import vultro.config.ts：vultroCodegen 会读取它，并把
       // wrangler 配置（含 run_worker_first）注入给 cloudflare 插件。
-      cloudflare(),
+      //
+      // `persistState.path` 让 Cloudflare 的本地模拟状态也落在 `.vultro/`，
+      // 与 Bun / Node 的数据目录一致；默认值仍是 wrangler 的 `.wrangler/state`。
+      cloudflare({
+        persistState: {
+          // Miniflare 会在此目录后再拼 `v3`，因此这里写 `.vultro/state`。
+          path: options.cloudflarePersistDir ?? ".vultro/state",
+        },
+      }),
     ],
     server: {
       port: options.port,
