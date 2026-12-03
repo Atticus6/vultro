@@ -9,9 +9,20 @@ import { setCustomQueryVariant } from "@vultro/core";
  *
  * `quickjs.wasm` 复制自 `@jitl/quickjs-wasmfile-release-sync@0.32.0`
  * （MIT License），仅作为 Vite/Workers 的静态 WASM module 使用。
+ *
+ * 注意：这个模块会被 `@vultro/cf` 的入口间接加载，测试环境（Bun）没有
+ * Vite 的 `?module` 转换，拿到的不是 `WebAssembly.Module`。此时不能注入
+ * 一个无效 variant，否则会污染同进程内其它测试（例如 core 的 Custom
+ * Query 测试）的全局 QuickJS 状态。真正的 Worker 构建里类型一定是
+ * `WebAssembly.Module`，注入才会生效。
  */
-setCustomQueryVariant(
-  newVariant(baseVariant, {
-    wasmModule: quickJsWasmModule,
-  }),
-);
+if (
+  typeof WebAssembly !== "undefined" &&
+  quickJsWasmModule instanceof WebAssembly.Module
+) {
+  setCustomQueryVariant(
+    newVariant(baseVariant, {
+      wasmModule: quickJsWasmModule,
+    }),
+  );
+}

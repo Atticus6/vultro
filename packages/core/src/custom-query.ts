@@ -1,5 +1,4 @@
 import type { QuickJSContext, QuickJSHandle } from "quickjs-emscripten-core";
-import defaultVariant from "@jitl/quickjs-singlefile-cjs-release-sync";
 import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
 
 /**
@@ -17,14 +16,52 @@ import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
  * 只暴露只读 API（query / get），与官方 Custom Query 的 query 语义一致。
  */
 
-let customQueryVariant: unknown = defaultVariant;
+/**
+ * 平台注入的 QuickJS variant。
+ *
+ * 为什么不在 core 里静态 import 默认 variant：
+ * - Cloudflare 必须使用「静态 `?module` wasm」的 variant，且这份 wasm 已经由
+ *   `@vultro/cf` 单独打包成资产；如果 core 再静态引入一份完整 QuickJS，
+ *   Worker 会把两套实现都带上，体积明显变大。
+ * - Bun / Node 可以按需从 node_modules 读取独立 `.wasm` 文件；静态 import
+ *   会把 WASM 和 emscripten glue 全部塞进服务器主 bundle。
+ *
+ * 因此 core 只保存「variant」，真正需要执行 Custom Query 时才通过动态
+ * import 加载默认实现；平台适配层可以提前 `setCustomQueryVariant()` 覆盖它。
+ */
+let customQueryVariant: unknown;
 
 /**
- * 平台适配层可以注入针对自身 WASM 加载方式优化过的 QuickJS variant。
+ * 平台适配层注入针对自身 WASM 加载方式优化过的 QuickJS variant。
  * Cloudflare 必须使用静态 `?module` wasm，不能动态实例化字节码。
  */
 export function setCustomQueryVariant(variant: unknown): void {
   customQueryVariant = variant;
+}
+
+/**
+ * 解析当前可用的 QuickJS variant。
+ *
+ * 优先级：显式注入的 variant > 内置 wasmfile variant。
+ * 内置版本用动态 `import()`：Vite 会把它拆成独立 chunk，Cloudflare 构建则
+ * 由 `@vultro/vite-plugin` 别名成占位模块（CF 一定会先注入静态 variant）。
+ */
+async function resolveCustomQueryVariant(): Promise<unknown> {
+  if (customQueryVariant) return customQueryVariant;
+
+  // 默认使用「独立 .wasm 文件」的 variant：Bun / Node 可以从 node_modules
+  // 读取 wasm 并编译；比单文件版（内嵌 wasm，约 1.4MB）小得多。
+  // 动态 import 保证只有第一次执行 Custom Query 时才加载。
+  // 通过 `@vultro/core/quickjs-default` 子路径引入，Cloudflare 构建可以把
+  // 这个入口整体别名成占位模块，而不影响 `@vultro/cf` 的静态 wasm variant。
+  const { loadDefaultQuickJsVariant } = await import("@vultro/core/quickjs-default");
+  customQueryVariant = await loadDefaultQuickJsVariant();
+  if (!customQueryVariant) {
+    throw new Error(
+      "Custom query is unavailable: no QuickJS variant was provided by the platform adapter.",
+    );
+  }
+  return customQueryVariant;
 }
 
 export interface CustomQueryHost {
@@ -73,8 +110,8 @@ let quickJsModulePromise: Promise<unknown> | undefined;
 
 /** QuickJS WASM 模块较重，进程内只加载一次。 */
 function loadQuickJs(): Promise<unknown> {
-  quickJsModulePromise ??= newQuickJSWASMModuleFromVariant(
-    customQueryVariant as never,
+  quickJsModulePromise ??= resolveCustomQueryVariant().then((variant) =>
+    newQuickJSWASMModuleFromVariant(variant as never),
   ) as Promise<unknown>;
   return quickJsModulePromise;
 }

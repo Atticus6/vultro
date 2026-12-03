@@ -28,18 +28,17 @@ import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
   SyncEngine,
-  createHttpApi,
-  createRuntimeGraph,
-  D1CachedDocumentStore,
   isLocalHost,
   syncSocketDataToString,
   type BlobStore,
   type D1DatabaseLike,
-  type DocumentStore,
-  type HttpApi,
-  type Runtime,
   type SyncConnection,
 } from "@vultro/core";
+import {
+  createSqliteRuntime,
+  normalizePrefix,
+  type SqliteRuntime,
+} from "@vultro/core/sqlite-runtime";
 import { createBunSqlDatabase, type BunSqlLike } from "./sql.ts";
 import { createLocalBlobStore } from "./blob-store.ts";
 
@@ -172,155 +171,38 @@ export interface BunRuntimeOptions {
   trustLocalhost?: boolean;
 }
 
-/** 运行时组合结果。 */
-export interface BunRuntime {
-  /** 底层 Runtime，测试 / 高级用法可直接访问。 */
-  runtime: Runtime;
-  /** Convex HTTP API（`(request) => Promise<Response>`）。 */
-  http: HttpApi;
-  /** 同步引擎；`Bun.serve` 的 websocket handler 直接驱动它。 */
-  sync: SyncEngine;
-  /**
-   * 是否允许本机连接免 token 访问系统接口。
-   *
-   * 由 `createBunRuntime` 的 `trustLocalhost` 决定（默认 true）。
-   * `createBunHandler` 会读取它，应用不需要再传一次。
-   */
-  trustLocalhost: boolean;
-  /**
-   * 处理一次 HTTP 请求。
-   *
-   * `context.local` 表示请求是否来自本机（受信），由调用方基于
-   * `server.requestIP()` 等真实来源给出；省略时按不受信处理。
-   */
-  handle(request: Request, context?: { local?: boolean }): Promise<Response>;
-  /** 等待异步后端（SQLite 写入）落盘。 */
-  flush(): Promise<void>;
-  /** 关闭底层数据库连接。 */
-  close(): Promise<void>;
-  /**
-   * 规范化后的路由前缀（`""` 表示不加前缀）。
-   *
-   * `createBunHandler` 会读取它，应用只需要在 `createBunRuntime` 配一次。
-   */
-  prefix: string;
-}
+/**
+ * 运行时组合结果。
+ *
+ * 与 Node 共享 `SqliteRuntime` 结构（见 `@vultro/core/sqlite-runtime`）；
+ * 差异只在创建时使用的 SQL 驱动。
+ */
+export type BunRuntime = SqliteRuntime;
 
 /**
  * 创建一个 Bun 运行时。
  *
- * 装配顺序与 Cloudflare 版保持一致：先建异步文档存储，再建 Runtime 图，
- * 最后把 HTTP 与同步引擎接上。这样两个运行时的启动语义相同。
+ * 平台无关的装配（文档存储 / HTTP API / 同步引擎）在
+ * `@vultro/core/sqlite-runtime`；这里只负责把 `Bun.SQL` 和本地磁盘
+ * BlobStore 解析成 core 需要的接口。
  */
 export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunRuntime> {
   const resolved = resolveDataDir(options);
-  // 规范化前缀，并把 deploymentUrl 也带上它——这样 `ctx.storage.getUrl()`
-  // 返回的地址天然会经过 handler，应用不需要手动拼接。
-  const prefix = normalizePrefix(options.prefix ?? "");
-  const deploymentUrl = withPrefix(options.deploymentUrl, prefix);
   const sql = resolveSql(resolved.database);
-  const database = createBunSqlDatabase(sql);
 
-  // 文档存储走 D1 那条「同步接口 + 异步持久化」的路径。
-  // 这与 CF 的 d1 直连模式完全相同，只是底层换成了本地 SQLite 文件。
-  let store: D1CachedDocumentStore | undefined;
-  const runtime = createRuntimeGraph({
-    // `sql` 在异步后端下不会被 DocumentStore 使用，但 Runtime 的若干
-    // 内部服务（execution logs / usage limits / project）仍然需要它。
-    // 这里传入一个惰性抛错的占位执行器，避免误用到同步路径。
-    sql: createUnavailableSql(),
+  return createSqliteRuntime({
+    database: createBunSqlDatabase(sql),
     schema: options.schema,
     modules: options.modules,
-    components: options.components as never,
-    storeFactory: (schema) => {
-      store = new D1CachedDocumentStore(schema, database);
-      return store as unknown as DocumentStore;
-    },
-    backend: "d1",
-    d1: database,
-    deploymentUrl,
-    // deploymentUrl 为空时，存储 URL 用相对前缀 `/v1/_storage/...`。
-    prefix: prefix || undefined,
+    components: options.components,
+    deploymentUrl: options.deploymentUrl,
+    prefix: options.prefix,
     // 字节后端：默认 `local`，目录在数据目录下的 `blobs/`。
     blobs: resolveBlobs(options, resolved.dir),
-  });
-
-  // D1 后端的所有内存缓存都要从数据库恢复一次。
-  await runtime.loadBackends();
-
-  const http = createHttpApi(runtime, { adminToken: options.adminToken });
-
-  const sync = new SyncEngine({
-    // Bun 是单进程：同步引擎直接调用同一个 http API，不需要经过网络。
-    transactor: { fetch: (request: Request) => http(request) },
     adminToken: options.adminToken,
-    // Bun 没有 DO alarm，用 setTimeout 调度 Ping。
-    schedulePing: (runAt) => {
-      const delay = Math.max(0, runAt - Date.now());
-      const timer = setTimeout(() => {
-        sync.ping();
-      }, delay);
-      // 不阻止进程退出。
-      (timer as unknown as { unref?: () => void }).unref?.();
-    },
+    trustLocalhost: options.trustLocalhost,
+    closeDatabase: () => sql.close(),
   });
-
-  // 提交后广播给所有订阅者。
-  //
-  // 这是实时订阅的关键一环：Cloudflare 版由 VultroDO 的 `onCommit` 通知
-  // SyncDO，Bun 版没有独立的 DO，必须在同一进程里把提交版本转给
-  // `SyncEngine`，否则 WebSocket 订阅永远收不到 mutation 之后的更新。
-  runtime.setCommitListener?.((version: number) => {
-    void sync.notify(version);
-  });
-
-  return {
-    runtime,
-    http,
-    sync,
-    prefix,
-    trustLocalhost: options.trustLocalhost !== false,
-    async handle(request: Request, context: { local?: boolean } = {}): Promise<Response> {
-      const response = await http(request, { local: context.local });
-      // query 不触发 flushBackends；返回前把执行日志落盘，
-      // 保证进程重启后 Project Usage / usage limits 不归零。
-      await runtime.flushExecutionLogs();
-      return response;
-    },
-    async flush(): Promise<void> {
-      if (store) await store.flush();
-      await runtime.flushExecutionLogs();
-    },
-    async close(): Promise<void> {
-      await store?.flush();
-      await sql.close();
-    },
-  };
-}
-
-/**
- * 把前缀规范成 `/xxx` 形式。
- *
- * 接受 `"v"` / `"/v"` / `"/v/"` 三种写法，统一成 `/v`；空串原样返回。
- */
-function normalizePrefix(prefix: string): string {
-  const trimmed = prefix.trim().replace(/^\/+|\/+$/g, "");
-  return trimmed ? `/${trimmed}` : "";
-}
-
-/**
- * 给 deploymentUrl 加上前缀（幂等）。
- *
- * 已经带前缀时原样返回，避免应用重复配置时拼成 `/v/v`。
- */
-function withPrefix(
-  deploymentUrl: string | undefined,
-  prefix: string,
-): string | undefined {
-  if (!deploymentUrl || !prefix) return deploymentUrl;
-  const base = deploymentUrl.replace(/\/+$/, "");
-  if (base === prefix || base.endsWith(prefix)) return base;
-  return `${base}${prefix}`;
 }
 
 /**
@@ -435,22 +317,6 @@ function resolveSql(database: BunSqlLike | string): BunSqlLike {
     throw new Error("Bun.SQL is not available in this runtime");
   }
   return new BunSql({ url, adapter: "sqlite" });
-}
-
-/**
- * 同步 SQL 执行器的占位实现。
- *
- * 异步后端（D1 / Bun.SQL）下，文档读写全部走 `storeFactory`，同步 SQL
- * 只会被「误用」时触达。这里显式抛错，避免静默走错路径。
- */
-function createUnavailableSql() {
-  return {
-    exec(): never {
-      throw new Error(
-        "Synchronous SQL is not available in the Bun runtime; use the async document store",
-      );
-    },
-  };
 }
 
 /** 把 Bun 的 WebSocket 连接接到同步引擎上。 */

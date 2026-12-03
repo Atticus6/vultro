@@ -5,7 +5,9 @@
   "type": "module",
   "description": "Bun runtime adapter for @vultro/core (Bun.serve + Bun.SQL SQLite)",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./blob-store": "./src/blob-store.ts",
+    "./sql": "./src/sql.ts"
   },
   "scripts": {
     "test": "bun test",

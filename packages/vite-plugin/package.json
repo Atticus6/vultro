@@ -14,14 +14,15 @@
     "format:check": "bun fmt --check"
   },
   "dependencies": {
-    "@vultro/cf": "workspace:*",
-    "@vultro/cli": "workspace:*"
+    "@vultro/cli": "workspace:*",
+    "@vultro/core": "workspace:*"
   },
   "peerDependencies": {
     "vite": "^7.0.0 || ^8.0.0"
   },
   "devDependencies": {
     "@types/bun": "latest",
+    "convex": "^1.49.0",
     "vite": "^8.4.0"
   }
 }

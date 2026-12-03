@@ -30,6 +30,7 @@
     "wrangler": "^4.170.0"
   },
   "dependencies": {
+    "@vultro/bun": "workspace:*",
     "@vultro/core": "workspace:*",
     "@vultro/ui": "workspace:*",
     "convex": "^1.49.0",

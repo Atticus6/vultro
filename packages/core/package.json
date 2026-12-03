@@ -6,6 +6,9 @@
   "description": "Convex-compatible backend runtime on Cloudflare Durable Objects (zero @concavejs dependencies)",
   "exports": {
     ".": "./src/index.ts",
+    "./config": "./src/config.ts",
+    "./quickjs-default": "./src/quickjs-default.ts",
+    "./sqlite-runtime": "./src/sqlite-runtime.ts",
     "./test": "./test/helpers.ts"
   },
   "scripts": {
@@ -15,7 +18,7 @@
     "format:check": "bun fmt --check"
   },
   "dependencies": {
-    "@jitl/quickjs-singlefile-cjs-release-sync": "0.32.0",
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "convex": "^1.49.0",
     "hono": "^4.13.23",
     "quickjs-emscripten-core": "0.32.0"

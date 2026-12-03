@@ -1,14 +1,18 @@
-import { defineConfig } from "@vultro/cf/config";
+import { defineConfig } from "@vultro/core/config";
 import { ROUTE_PREFIX } from "./src/route-prefix.ts";
 
-// `vultro.config.ts` 只描述**静态部署结构**（运行时、Worker 名、绑定、入口
-// 选项）。`defineConfig` 是恒等函数；默认值 / 运行时预设 / 路径归一化由
-// `@vultro/cf/config` 的 `resolveVultroConfig()` 在 Vite / Bun 读取时完成。
-// 环境变量不在这里读取：它们由平台在运行时注入（`.dev.vars`、
-// `wrangler secret put`、wrangler `vars` 或宿主进程环境）。
+// `vultro.config.ts` 只描述**静态部署结构**，并且刻意只依赖
+// `@vultro/core/config` 这个运行时无关的入口：
+// - `defineConfig` 是恒等函数，仅用于给下面的对象提供类型提示；
+// - 它不 import `@vultro/cf` / `@vultro/bun` / `@vultro/node`，
+//   因此加载配置不会把任何运行时适配层的依赖带进来。
 //
-// 同一份配置也支持 `runtime: "cloudflare"`（见 `bun` 段）：`cloudflare` 与 `bun`
-// 各自放平台专属配置，`runtime` 决定当前部署读取哪一段。
+// 运行时选择、默认值、wrangler 配置生成都不在这里做：`@vultro/vite-plugin`
+// 读取这个对象后交给 `@vultro/core/config` 的 `resolveVultroConfig()` 归一化。
+// 同一份配置可以被 Cloudflare / Bun / Node 任意一种运行时使用。
+//
+// 环境变量也不在这里读取：它们由平台在运行时注入（`.dev.vars`、
+// `wrangler secret put`、wrangler `vars` 或宿主进程环境）。
 
 /**
  * ============================================================================
