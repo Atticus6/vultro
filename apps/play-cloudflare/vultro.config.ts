@@ -17,6 +17,9 @@ export default defineConfig({
   runtime: "cloudflare",
   prefix: ROUTE_PREFIX,
   cloudflare: {
+    // 显式声明文档存储类型：本示例用 DO SQLite，不需要 pg / mysql2 驱动。
+    // 只有把 docstore 改成 "postgres" / "mysql" 时才需要安装对应驱动。
+    docstore: "sqlite",
     // 可选：Cloudflare account id。写进生成的 wrangler `account_id`；
     // 不填时 `wrangler deploy` 会读取 CLOUDFLARE_ACCOUNT_ID 环境变量。
     accountId: "your-account-id",

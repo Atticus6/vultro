@@ -208,4 +208,31 @@ describe("defineWorker 组合 API", () => {
     await data.mutation("messages:add", JSON.stringify({ body: "x" }));
     expect(fake.calls[0]!.url).toContain("/internal/mutation");
   });
+
+  test("postgres / hyperdrive 声明 Hyperdrive 绑定，mysql 不声明", () => {
+    const postgres = defineWorker({
+      schema,
+      modules,
+      docstore: "postgres",
+      postgres: { client: { query: async () => ({ rows: [] }) } },
+    });
+    expect(postgres.requiredBindings.map((binding) => binding.binding)).toContain(
+      "HYPERDRIVE",
+    );
+    expect(postgres.wrangler().hyperdrive?.[0]?.binding).toBe("HYPERDRIVE");
+    expect(postgres.runtime.storage.docstore).toBe("postgres");
+    expect(postgres.checkWrangler(postgres.wrangler())).toEqual([]);
+
+    const mysql = defineWorker({
+      schema,
+      modules,
+      docstore: "mysql",
+      mysql: { client: { query: async () => ({ rows: [] }) } },
+    });
+    expect(mysql.requiredBindings.map((binding) => binding.binding)).not.toContain(
+      "HYPERDRIVE",
+    );
+    expect(mysql.wrangler().hyperdrive).toBeUndefined();
+    expect(mysql.runtime.storage.docstore).toBe("mysql");
+  });
 });

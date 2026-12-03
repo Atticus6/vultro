@@ -41,8 +41,12 @@ export interface VultroEntryOptions {
  * `cloudflare.docstore` / `cloudflare.d1ShardCount` 推导，不再放在公共
  * `entry` 配置里。
  */
+/** Cloudflare 文档存储后端；`postgres` 是 `hyperdrive` 的别名。 */
+export type VultroCloudflareDocstore =
+  "sqlite" | "d1" | "sharded" | "hyperdrive" | "postgres" | "mysql";
+
 export interface ResolvedEntryOptions extends VultroEntryOptions {
-  docstore?: "sqlite" | "d1" | "sharded";
+  docstore?: VultroCloudflareDocstore;
   d1ShardCount?: number;
 }
 
@@ -85,6 +89,25 @@ interface VultroCloudflareCommon {
   d1ShardCount?: number;
   /** R2 文件存储；传字符串等价于 `{ name }`。 */
   r2?: { name: string } | string | false;
+  /**
+   * Cloudflare Hyperdrive（Postgres）绑定。
+   *
+   * `docstore: "hyperdrive" | "postgres"` 时必须声明；`binding` 默认
+   * `HYPERDRIVE`。连接串来自绑定本身，不要把密码写进 vars / 代码。
+   */
+  hyperdrive?: { binding?: string } | boolean;
+  /**
+   * `hyperdrive` 的别名，让配置里可以直接写成 `postgres: true`。
+   * 两者同时存在时优先用 `hyperdrive` 的 binding。
+   */
+  postgres?: { binding?: string } | boolean;
+  /**
+   * MySQL 连接串的环境变量名（secret），默认 `VULTRO_MYSQL_URL`。
+   *
+   * 只声明变量名，值由 `wrangler secret put VULTRO_MYSQL_URL` 注入；
+   * `docstore: "mysql"` 时必须声明。
+   */
+  mysql?: { urlVar?: string } | boolean;
   /** 同步分片配置；写入 `VULTRO_SYNC_SHARDS` / `VULTRO_SYNC_REGIONS`。 */
   sync?: { shards?: number; regions?: string };
   /**
@@ -116,6 +139,17 @@ export type VultroCloudflareOptions = VultroCloudflareCommon &
         /** 文档直连 D1 / 分片 D1；必须同时提供 `d1`。 */
         docstore: "d1" | "sharded";
         d1: VultroD1Options;
+      }
+    | {
+        /** 文档存到 Hyperdrive 后面的 Postgres；必须声明 `hyperdrive` 或 `postgres`。 */
+        docstore: "hyperdrive" | "postgres";
+        hyperdrive?: { binding?: string } | boolean;
+        postgres?: { binding?: string } | boolean;
+      }
+    | {
+        /** 文档存到外部 MySQL；必须声明 `mysql`（连接串从 secret 读取）。 */
+        docstore: "mysql";
+        mysql: { urlVar?: string } | boolean;
       }
   );
 
@@ -198,6 +232,7 @@ export interface WranglerConfig {
   }>;
   r2_buckets?: Array<{ binding: string; bucket_name: string }>;
   vectorize?: Array<{ binding: string; index_name: string }>;
+  hyperdrive?: Array<{ binding: string; id: string }>;
   vars?: Record<string, string>;
   [key: string]: unknown;
 }
@@ -313,6 +348,9 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
   if (cloudflare) {
     const docstore = (cloudflare as { docstore?: string }).docstore;
     const d1 = (cloudflare as { d1?: unknown }).d1;
+    const hyperdrive = (cloudflare as { hyperdrive?: unknown }).hyperdrive;
+    const postgres = (cloudflare as { postgres?: unknown }).postgres;
+    const mysql = (cloudflare as { mysql?: unknown }).mysql;
     if ((docstore === "d1" || docstore === "sharded") && !d1) {
       throw new Error(`cloudflare.docstore: "${docstore}" 需要同时配置 cloudflare.d1。`);
     }
@@ -323,6 +361,19 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
       !(d1 as { shards?: number }).shards
     ) {
       throw new Error('cloudflare.docstore: "sharded" 需要 cloudflare.d1.shards > 0。');
+    }
+    // 外部 SQL 必须显式声明绑定 / secret 变量名，否则运行时会静默回退到 DO SQLite。
+    if (
+      (docstore === "hyperdrive" || docstore === "postgres") &&
+      !hyperdrive &&
+      !postgres
+    ) {
+      throw new Error(
+        `cloudflare.docstore: "${docstore}" 需要同时配置 cloudflare.hyperdrive 或 cloudflare.postgres。`,
+      );
+    }
+    if (docstore === "mysql" && !mysql) {
+      throw new Error('cloudflare.docstore: "mysql" 需要同时配置 cloudflare.mysql。');
     }
   }
   const entryOptions: ResolvedEntryOptions | undefined = generatedEntry
@@ -401,10 +452,39 @@ function buildWranglerConfig(
 ): WranglerConfig {
   const name = options.worker.name;
   const vars: Record<string, string> = {};
+  // d1 只存在于部分联合分支里，这里统一窄化后再读，避免每个分支都写一遍。
+  const d1Config = (options as { d1?: VultroD1Options | false }).d1;
 
-  if (options.d1) {
-    const shards = options.d1.shards ?? 0;
+  if (d1Config) {
+    const shards = d1Config.shards ?? 0;
     vars.VULTRO_D1_SHARD_COUNT = String(shards);
+  }
+
+  // 外部 SQL 的 docstore 模式 + 绑定名写进 vars：生成的入口虽然会显式传
+  // docstore，但自定义入口只能靠 env 判断，这里保持一致。只写名字，绝不写连接串。
+  const docstore = (options as { docstore?: string }).docstore;
+  const hyperdrive = (options as { hyperdrive?: { binding?: string } | boolean })
+    .hyperdrive;
+  const postgres = (options as { postgres?: { binding?: string } | boolean }).postgres;
+  const mysql = (options as { mysql?: { urlVar?: string } | boolean }).mysql;
+  const usesHyperdrive =
+    docstore === "hyperdrive" ||
+    docstore === "postgres" ||
+    Boolean(hyperdrive || postgres);
+  const usesMysql = docstore === "mysql" || Boolean(mysql);
+  if (usesHyperdrive || usesMysql) {
+    // postgres 在运行时层等价于 hyperdrive，统一写成一个值。
+    vars.VULTRO_DOCSTORE = usesMysql ? "mysql" : "hyperdrive";
+  }
+  if (usesHyperdrive) {
+    vars.VULTRO_HYPERDRIVE_BINDING =
+      (typeof hyperdrive === "object" && hyperdrive.binding) ||
+      (typeof postgres === "object" && postgres.binding) ||
+      "HYPERDRIVE";
+  }
+  if (usesMysql) {
+    vars.VULTRO_MYSQL_URL_VAR =
+      (typeof mysql === "object" && mysql.urlVar) || "VULTRO_MYSQL_URL";
   }
   if (options.sync?.shards !== undefined) {
     vars.VULTRO_SYNC_SHARDS = String(options.sync.shards);
@@ -418,22 +498,22 @@ function buildWranglerConfig(
   }
 
   const d1Databases: NonNullable<WranglerConfig["d1_databases"]> = [];
-  if (options.d1) {
-    const shards = options.d1.shards ?? 0;
+  if (d1Config) {
+    const shards = d1Config.shards ?? 0;
     if (shards > 0) {
       for (let index = 0; index < shards; index++) {
         d1Databases.push({
           binding: `VULTRO_D1_${index}`,
           database_name:
-            options.d1.shardNames?.[index] ?? `${options.d1.name}-shard-${index}`,
-          database_id: options.d1.databaseId ?? "replace-with-database-id",
+            d1Config.shardNames?.[index] ?? `${d1Config.name}-shard-${index}`,
+          database_id: d1Config.databaseId ?? "replace-with-database-id",
         });
       }
     } else {
       d1Databases.push({
         binding: "VULTRO_D1",
-        database_name: options.d1.name,
-        database_id: options.d1.databaseId ?? "replace-with-database-id",
+        database_name: d1Config.name,
+        database_id: d1Config.databaseId ?? "replace-with-database-id",
       });
     }
   }
@@ -451,6 +531,15 @@ function buildWranglerConfig(
         {
           binding: options.vectorize.binding ?? "VULTRO_VECTORIZE",
           index_name: options.vectorize.index,
+        },
+      ]
+    : [];
+
+  const hyperdriveBindings: NonNullable<WranglerConfig["hyperdrive"]> = usesHyperdrive
+    ? [
+        {
+          binding: vars.VULTRO_HYPERDRIVE_BINDING ?? "HYPERDRIVE",
+          id: "replace-with-hyperdrive-id",
         },
       ]
     : [];
@@ -490,6 +579,7 @@ function buildWranglerConfig(
     ...(d1Databases.length > 0 ? { d1_databases: d1Databases } : {}),
     ...(r2Buckets.length > 0 ? { r2_buckets: r2Buckets } : {}),
     ...(vectorizeIndexes.length > 0 ? { vectorize: vectorizeIndexes } : {}),
+    ...(hyperdriveBindings.length > 0 ? { hyperdrive: hyperdriveBindings } : {}),
     vars,
   };
 }

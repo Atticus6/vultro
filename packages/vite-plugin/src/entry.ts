@@ -60,7 +60,8 @@ export const RESOLVED_VIRTUAL_ENTRY_ID = `\0${VIRTUAL_ENTRY_ID}`;
 /** 生成入口时传给 `createRuntime` 的可序列化选项。 */
 export interface EntryRuntimeOptions {
   prefix?: string;
-  docstore?: "sqlite" | "d1" | "sharded";
+  /** 与 `@vultro/core/config` 的 `VultroCloudflareDocstore` 保持一致。 */
+  docstore?: "sqlite" | "d1" | "sharded" | "hyperdrive" | "postgres" | "mysql";
   d1ShardCount?: number;
 }
 

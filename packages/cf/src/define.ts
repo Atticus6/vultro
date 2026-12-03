@@ -146,7 +146,9 @@ function requiredBindings(options: DefineWorkerOptions): RequiredBinding[] {
       });
     }
   }
-  if (options.hyperdrive || options.mysql) {
+  // Hyperdrive / Postgres 需要 Worker binding；MySQL 走 secret 里的连接串，
+  // 不需要 Hyperdrive 绑定，不要误报。
+  if (options.hyperdrive || options.postgres) {
     bindings.push({
       binding: "HYPERDRIVE",
       type: "hyperdrive",

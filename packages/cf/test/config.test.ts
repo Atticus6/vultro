@@ -297,4 +297,98 @@ describe("vultro defineConfig", () => {
       generatedEntry: false,
     });
   });
+
+  test("docstore: hyperdrive 生成 Hyperdrive 绑定与 docstore 变量", () => {
+    const root = createTempRoot();
+
+    const config = resolveVultroConfig({
+      root,
+      runtime: "cloudflare",
+      cloudflare: {
+        worker: { name: "play", compatibilityDate: "2026-11-23" },
+        docstore: "hyperdrive",
+        hyperdrive: true,
+      },
+    });
+
+    expect(config.wrangler?.hyperdrive).toEqual([
+      { binding: "HYPERDRIVE", id: "replace-with-hyperdrive-id" },
+    ]);
+    expect(config.wrangler?.vars).toMatchObject({
+      VULTRO_DOCSTORE: "hyperdrive",
+      VULTRO_HYPERDRIVE_BINDING: "HYPERDRIVE",
+    });
+    expect(readVultroConfigMetadata(config)?.entryOptions).toMatchObject({
+      docstore: "hyperdrive",
+    });
+  });
+
+  test("docstore: postgres 是 hyperdrive 的别名，支持自定义 binding", () => {
+    const root = createTempRoot();
+
+    const config = resolveVultroConfig({
+      root,
+      runtime: "cloudflare",
+      cloudflare: {
+        worker: { name: "play", compatibilityDate: "2026-11-23" },
+        docstore: "postgres",
+        postgres: { binding: "PG_HYPERDRIVE" },
+      },
+    });
+
+    expect(config.wrangler?.hyperdrive).toEqual([
+      { binding: "PG_HYPERDRIVE", id: "replace-with-hyperdrive-id" },
+    ]);
+    expect(config.wrangler?.vars).toMatchObject({
+      VULTRO_DOCSTORE: "hyperdrive",
+      VULTRO_HYPERDRIVE_BINDING: "PG_HYPERDRIVE",
+    });
+    // 连接串只写变量名，绝不写进 vars。
+    expect(JSON.stringify(config.wrangler?.vars)).not.toContain("mysql://");
+    expect(JSON.stringify(config.wrangler?.vars)).not.toContain("postgres://");
+  });
+
+  test("docstore: mysql 只声明 secret 变量名，不生成 Hyperdrive 绑定", () => {
+    const root = createTempRoot();
+
+    const config = resolveVultroConfig({
+      root,
+      runtime: "cloudflare",
+      cloudflare: {
+        worker: { name: "play", compatibilityDate: "2026-11-23" },
+        docstore: "mysql",
+        mysql: { urlVar: "VULTRO_MYSQL_URL" },
+      },
+    });
+
+    expect(config.wrangler?.hyperdrive).toBeUndefined();
+    expect(config.wrangler?.vars).toMatchObject({
+      VULTRO_DOCSTORE: "mysql",
+      VULTRO_MYSQL_URL_VAR: "VULTRO_MYSQL_URL",
+    });
+    expect(readVultroConfigMetadata(config)?.entryOptions).toMatchObject({
+      docstore: "mysql",
+    });
+  });
+
+  test("外部 docstore 缺少对应配置时报错", () => {
+    const root = createTempRoot();
+    const worker = { name: "play", compatibilityDate: "2026-11-23" };
+
+    expect(() =>
+      resolveVultroConfig({
+        root,
+        runtime: "cloudflare",
+        cloudflare: { worker, docstore: "postgres" },
+      } as unknown as VultroConfig),
+    ).toThrow(/需要同时配置 cloudflare\.hyperdrive 或 cloudflare\.postgres/);
+
+    expect(() =>
+      resolveVultroConfig({
+        root,
+        runtime: "cloudflare",
+        cloudflare: { worker, docstore: "mysql" },
+      } as unknown as VultroConfig),
+    ).toThrow(/需要同时配置 cloudflare\.mysql/);
+  });
 });

@@ -37,6 +37,26 @@ Durable Object / Worker 专属类型。** 平台能力只能通过以下扩展�
 
 新增平台能力时优先扩展这些接口，而不是把平台代码写进 core。
 
+### Cloudflare 外部 SQL 文档存储
+
+Cloudflare 运行时除默认的 DO SQLite / D1 外，还支持两类外部后端：
+
+- **Postgres（Hyperdrive）**：`vultro.config.ts` 里写
+  `cloudflare.docstore: "postgres"`（或 `"hyperdrive"`）并声明
+  `cloudflare.postgres` / `cloudflare.hyperdrive`，wrangler 会生成 Hyperdrive
+  绑定；
+- **MySQL / TiDB**：写 `cloudflare.docstore: "mysql"` 并声明
+  `cloudflare.mysql`，连接串从 Worker secret（默认 `VULTRO_MYSQL_URL`）读取，
+  **绝不能写进 wrangler vars 或代码**。
+
+**驱动不放进 `@vultro/cf`**：`pg` / `mysql2` 只装在真正使用外部数据库的 app 里，
+由自定义 Worker 入口通过 `createRuntime({ postgres: { createClient } })` /
+`mysql: { createClient }` 注入 client。这样 `apps/play-cloudflare` 的
+`docstore: "sqlite"` 部署不会引入无关驱动，也不会把 `node:process` 等 Node
+内建模块带进 Worker。配置了外部 docstore 却没注入 client 时 DO 会直接报错，
+不会静默回退到 SQLite。`postgres` 是 `hyperdrive` 的别名，两者都对应 core 的
+`HyperdriveClientLike`。
+
 ### 绝对约束
 
 1. **禁止新增任何 `@concavejs/*` 依赖。**

@@ -121,12 +121,22 @@ interface VultroDOOptions {
     createClient?: (env: RuntimeEnv) => MysqlClientLike;
   };
   /**
+   * Hyperdrive / Postgres 文档存储的别名。
+   *
+   * `defineWorker({ postgres })` 与 `{ hyperdrive }` 等价；两者同时存在时
+   * 优先使用 `hyperdrive` 的 client / createClient。
+   */
+  postgres?: {
+    client?: HyperdriveClientLike;
+    createClient?: (env: RuntimeEnv) => HyperdriveClientLike;
+  };
+  /**
    * 文档存储后端：`sqlite`（默认）或 `d1`。
    *
    * `d1` 模式把文档直接保存在 D1（内存读缓存 + 异步批量写），不再写穿
    * deployment 快照；scheduler / storage 仍使用 DO SQLite。
    */
-  docstore?: "sqlite" | "d1" | "sharded" | "hyperdrive" | "mysql";
+  docstore?: "sqlite" | "d1" | "sharded" | "hyperdrive" | "postgres" | "mysql";
   /** SyncDO 分片 / 区域亲和配置。 */
   sync?: {
     shards?: number;
@@ -333,14 +343,29 @@ export function createRuntime(options: VultroDOOptions) {
             : undefined;
         }).filter((database): database is D1DatabaseLike => Boolean(database));
       const shardedD1 = docstoreMode === "sharded" && d1Shards.length > 0;
+      // 外部 SQL 的 client 必须由应用注入：驱动（pg / mysql2）只装在使用外部
+      // 数据库的 app 里，SQLite / D1 部署不需要这些依赖也不会打进 Worker。
+      const postgresClient =
+        options.postgres?.client ?? options.postgres?.createClient?.(env);
       const hyperdriveClient =
-        options.hyperdrive?.client ?? options.hyperdrive?.createClient?.(env);
+        options.hyperdrive?.client ??
+        options.hyperdrive?.createClient?.(env) ??
+        postgresClient;
       const mysqlClient = options.mysql?.client ?? options.mysql?.createClient?.(env);
       const directD1 =
         (d1Config !== undefined || shardedD1) && (docstoreMode === "d1" || shardedD1);
-      const hyperdriveMode =
-        docstoreMode === "hyperdrive" && hyperdriveClient !== undefined;
-      const mysqlMode = docstoreMode === "mysql" && mysqlClient !== undefined;
+      const wantsHyperdrive =
+        docstoreMode === "hyperdrive" || docstoreMode === "postgres";
+      const wantsMysql = docstoreMode === "mysql";
+      if ((wantsHyperdrive && !hyperdriveClient) || (wantsMysql && !mysqlClient)) {
+        throw new Error(
+          `docstore: "${docstoreMode}" 需要注入 client；请在自定义 Worker 入口用 ` +
+            `createRuntime({ postgres: { createClient: (env) => new Client(...) } }) ` +
+            `或 mysql: { createClient } 提供，并在该 app 安装 pg / mysql2。`,
+        );
+      }
+      const hyperdriveMode = wantsHyperdrive && hyperdriveClient !== undefined;
+      const mysqlMode = wantsMysql && mysqlClient !== undefined;
       this.hyperdriveMode = hyperdriveMode || mysqlMode;
 
       // Vectorize 优先使用 Worker binding；本地 cf dev 无法运行远程 binding
@@ -423,7 +448,8 @@ export function createRuntime(options: VultroDOOptions) {
         d1: directD1 ? (shardedD1 ? d1Shards[0] : d1Config!.database) : undefined,
         vectorize,
         hyperdrive:
-          docstoreMode === "hyperdrive" && hyperdriveClient
+          (docstoreMode === "hyperdrive" || docstoreMode === "postgres") &&
+          hyperdriveClient
             ? { client: hyperdriveClient }
             : undefined,
         mysql:
