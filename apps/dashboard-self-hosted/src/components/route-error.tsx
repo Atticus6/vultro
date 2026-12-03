@@ -7,7 +7,7 @@ import { errorMessage } from "@/lib/format";
  *
  * TanStack Router 的 `errorComponent` 接收 `error` 与 `reset`，后者只重渲染
  * 出错的路由，不需要整页刷新。admin key 失效（401 / not permitted）时
- * 额外显示「重新登录」按钮。
+ * 额外显示「Log in again」按钮。
  */
 export function RouteError({
   error,
@@ -25,11 +25,11 @@ export function RouteError({
     <div className="flex min-h-64 flex-col items-center justify-center gap-4 p-8 text-center">
       <AlertTriangle className="size-8 text-destructive" />
       <div className="flex flex-col gap-1">
-        <h2 className="text-base font-semibold">页面加载失败</h2>
+        <h2 className="text-base font-semibold">Something went wrong</h2>
         <p className="max-w-lg text-sm text-muted-foreground">
           {authError
-            ? "admin key 可能已失效，或没有访问该接口的权限。"
-            : "请求部署时发生错误，可以重试；如果持续失败请检查部署状态。"}
+            ? "Your admin key may have expired, or you do not have access to this deployment."
+            : "The deployment request failed. Retry, and if it keeps failing check the deployment status."}
         </p>
         <code className="mt-2 max-h-48 overflow-auto rounded-md bg-muted p-2 text-left font-mono text-xs">
           {message}
@@ -39,7 +39,7 @@ export function RouteError({
         {reset ? (
           <Button variant="outline" onClick={reset}>
             <RotateCcw />
-            重试
+            Retry
           </Button>
         ) : null}
         {authError ? (
@@ -49,7 +49,7 @@ export function RouteError({
               window.location.reload();
             }}
           >
-            重新登录
+            Log in again
           </Button>
         ) : null}
       </div>

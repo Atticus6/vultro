@@ -20,7 +20,8 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
-  confirmLabel = "确认",
+  confirmLabel = "Confirm",
+  cancelLabel = "Cancel",
   destructive = false,
   pending = false,
   onConfirm,
@@ -30,6 +31,7 @@ export function ConfirmDialog({
   title: string;
   description?: string;
   confirmLabel?: string;
+  cancelLabel?: string;
   destructive?: boolean;
   pending?: boolean;
   onConfirm: () => void | Promise<void>;
@@ -47,14 +49,14 @@ export function ConfirmDialog({
             disabled={pending}
             onClick={() => onOpenChange(false)}
           >
-            取消
+            {cancelLabel}
           </Button>
           <Button
             variant={destructive ? "destructive" : "default"}
             disabled={pending}
             onClick={() => void onConfirm()}
           >
-            {pending ? "处理中…" : confirmLabel}
+            {pending ? "Working…" : confirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

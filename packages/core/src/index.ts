@@ -295,3 +295,10 @@ export type Id<TableName extends string = string> = string & {
   readonly __tableName?: TableName;
 };
 export type { SchemaInfo as NormalizedSchema } from "./schema.ts";
+
+export {
+  executeCustomQuery,
+  setCustomQueryVariant,
+  type CustomQueryHost,
+  type CustomQueryResult,
+} from "./custom-query.ts";

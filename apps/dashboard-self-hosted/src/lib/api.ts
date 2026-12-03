@@ -163,7 +163,7 @@ export async function fetchJsonSchemas(target: DeploymentTarget): Promise<JsonSc
     headers: authHeaders(target.adminKey),
   });
   if (!response.ok) {
-    throw new Error(`读取 schema 失败：HTTP ${response.status}`);
+    throw new Error(`Failed to load schema: HTTP ${response.status}`);
   }
   return (await response.json()) as JsonSchemas;
 }
@@ -200,7 +200,7 @@ export async function fetchUsage(target: DeploymentTarget): Promise<UsageRespons
     headers: authHeaders(target.adminKey),
   });
   if (!response.ok) {
-    throw new Error(`读取 usage 失败：HTTP ${response.status}`);
+    throw new Error(`Failed to load usage: HTTP ${response.status}`);
   }
   return (await response.json()) as UsageResponse;
 }
@@ -254,7 +254,7 @@ export async function fetchFunctionLogs(
     headers: authHeaders(target.adminKey),
   });
   if (!response.ok) {
-    throw new Error(`读取日志失败：HTTP ${response.status}`);
+    throw new Error(`Failed to load logs: HTTP ${response.status}`);
   }
   return (await response.json()) as FunctionLogsResponse;
 }
@@ -311,7 +311,7 @@ export async function fetchUsageLimits(target: DeploymentTarget): Promise<UsageL
     headers: authHeaders(target.adminKey),
   });
   if (!response.ok) {
-    throw new Error(`读取 usage limits 失败：HTTP ${response.status}`);
+    throw new Error(`Failed to load usage limits: HTTP ${response.status}`);
   }
   const body = (await response.json()) as { usageLimits?: UsageLimit[] };
   return Array.isArray(body.usageLimits) ? body.usageLimits : [];
@@ -328,7 +328,7 @@ export async function createUsageLimit(
     body: JSON.stringify(config),
   });
   if (!response.ok) {
-    throw new Error(`创建 usage limit 失败：HTTP ${response.status}`);
+    throw new Error(`Failed to create usage limit: HTTP ${response.status}`);
   }
   return (await response.json()) as UsageLimit;
 }
@@ -343,7 +343,7 @@ export async function deleteUsageLimit(
     { method: "POST", headers: authHeaders(target.adminKey) },
   );
   if (!response.ok) {
-    throw new Error(`删除 usage limit 失败：HTTP ${response.status}`);
+    throw new Error(`Failed to delete usage limit: HTTP ${response.status}`);
   }
 }
 
@@ -359,7 +359,7 @@ export async function fetchCurrentUsage(target: DeploymentTarget): Promise<Curre
     headers: authHeaders(target.adminKey),
   });
   if (!response.ok) {
-    throw new Error(`读取当前用量失败：HTTP ${response.status}`);
+    throw new Error(`Failed to load current usage: HTTP ${response.status}`);
   }
   const body = (await response.json()) as { metrics?: CurrentUsage };
   return body.metrics ?? {};
@@ -385,6 +385,6 @@ export async function setDeploymentPaused(
     },
   );
   if (!response.ok) {
-    throw new Error(`更新 deployment 状态失败：HTTP ${response.status}`);
+    throw new Error(`Failed to update deployment status: HTTP ${response.status}`);
   }
 }

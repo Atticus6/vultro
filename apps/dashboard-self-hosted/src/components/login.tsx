@@ -54,15 +54,15 @@ export function LoginPage() {
           V
         </div>
         <h1 className="text-xl font-semibold">Vultro Dashboard</h1>
-        <p className="text-sm text-muted-foreground">连接一个 Vultro / Convex 兼容部署</p>
+        <p className="text-sm text-muted-foreground">Connect to a Vultro deployment</p>
       </div>
 
       <Card className="w-full max-w-md">
         <form onSubmit={handleSubmit}>
           <CardHeader>
-            <CardTitle>登录部署</CardTitle>
+            <CardTitle>Log in to deployment</CardTitle>
             <CardDescription>
-              Admin key 只保存在当前标签页的 sessionStorage，关闭页面即失效。
+              The admin key is required every time you open the dashboard.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -78,7 +78,8 @@ export function LoginPage() {
                 onChange={(event) => setDeploymentUrl(event.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                与前端同源时可省略协议；带路径前缀时把前缀一起填进来。
+                You can omit the protocol when it matches the dashboard origin. Include
+                any path prefix.
               </p>
             </div>
 
@@ -100,7 +101,7 @@ export function LoginPage() {
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={showKey ? "隐藏 admin key" : "显示 admin key"}
+                  aria-label={showKey ? "Hide admin key" : "Show admin key"}
                   className="absolute top-1/2 right-1 -translate-y-1/2"
                   onClick={() => setShowKey((value) => !value)}
                 >
@@ -108,8 +109,8 @@ export function LoginPage() {
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">
-                对应部署的 <code className="font-mono">VULTRO_ADMIN_TOKEN</code>
-                ；本地开发在未配置 token 时由 localhost 放行。
+                Use the deployment's <code className="font-mono">VULTRO_ADMIN_TOKEN</code>
+                . Local requests are trusted when no token is configured.
               </p>
             </div>
 
@@ -122,16 +123,17 @@ export function LoginPage() {
           <CardFooter className="justify-end">
             <Button type="submit" disabled={!canSubmit || checking}>
               <LogIn />
-              {checking ? "连接中…" : "登录"}
+              {checking ? "Connecting…" : "Log In"}
             </Button>
           </CardFooter>
         </form>
       </Card>
 
       <p className="max-w-md text-center text-xs text-muted-foreground">
-        也可以在 URL 里传{" "}
-        <code className="font-mono">?deploymentUrl=…&amp;adminKey=…</code>{" "}
-        自动登录；参数读取后会立即从地址栏移除。
+        You can also pass{" "}
+        <code className="font-mono">?deploymentUrl=…&amp;adminKey=…</code> to log in
+        automatically. The parameters are removed from the address bar after they are
+        read.
       </p>
     </div>
   );

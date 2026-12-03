@@ -1,6 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Download, FolderOpen, Pause, Play, Search, Trash2, Upload } from "lucide-react";
+import {
+  CircleHelp,
+  Copy,
+  Download,
+  File,
+  FolderOpen,
+  Pause,
+  Play,
+  Search,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { useConvex, useMutation } from "convex/react";
 import { Badge } from "@vultro/ui/components/badge";
 import { Button } from "@vultro/ui/components/button";
@@ -14,26 +25,21 @@ import {
   TableHeader,
   TableRow,
 } from "@vultro/ui/components/table";
-import { EmptyState, PageBody, PageHeader } from "@/components/app-shell";
+import { PageBody, PageHeader } from "@/components/app-shell";
 import { ComponentSelector } from "@/components/component-selector";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { JsonBlock, PageSkeleton, Pagination } from "@/components/ui-kit";
+import { PageSkeleton } from "@/components/ui-kit";
 import { useDeployment } from "@/lib/deployment";
-import { errorMessage, formatBytes, formatTimestamp, shortId } from "@/lib/format";
+import { errorMessage, formatBytes, formatTimestamp } from "@/lib/format";
 import type { PaginatedFiles, StorageFile } from "@/lib/system-types";
 import { useAsyncResource } from "@/lib/use-async";
 
 /**
- * Files 页。
+ * Files 页（官方 File Storage）。
  *
- * 对齐官方 dashboard 的 FileStorageView：
- * - 组件选择、按 ID 查找、上传时间过滤、排序、暂停；
- * - 上传文件（先向 `_system/frontend/fileStorageV2:generateUploadUrl`
- *   取一次性 URL，再 POST 原始字节）；
- * - 多选删除（`deleteFiles`，会同时清理 R2 / blob 与 SQLite 元数据）。
- *
- * 文件元数据不是文档表，写入后不会自动触发订阅更新，因此这里用
- * `client.query` + 轮询 / 手动 reload。
+ * 布局：标题 + 组件选择器 + Total Files；操作行 Lookup by ID / Uploaded at /
+ * Upload Files / 拖拽上传；表格列固定为 ID / Size / Content type /
+ * Uploaded at；空状态显示 No files yet + Learn more。
  */
 export const Route = createFileRoute("/files")({
   component: FilesPage,
@@ -60,8 +66,7 @@ function FilesPage() {
   const client = useConvex();
   const [componentId, setComponentId] = useState("");
   const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(50);
-  const [search, setSearch] = useState("");
+  const [pageSize] = useState(200);
   const [timeFilter, setTimeFilter] = useState<string>("all");
   const [sortAsc, setSortAsc] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -71,8 +76,7 @@ function FilesPage() {
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [lookupId, setLookupId] = useState("");
-  const [lookupResult, setLookupResult] = useState<StorageFile | null>(null);
-  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const filesArgs = useMemo(
@@ -110,33 +114,24 @@ function FilesPage() {
   ) as unknown as (args: Record<string, unknown>) => Promise<unknown>;
 
   const rows = useMemo(() => {
-    const query = search.trim().toLowerCase();
     const minTime = TIME_FILTERS.find((entry) => entry.value === timeFilter)?.ms ?? 0;
     const cutoff = minTime > 0 ? Date.now() - minTime : 0;
-    const filtered = (files.data?.page ?? []).filter((file) => {
-      if (cutoff && file._creationTime < cutoff) return false;
-      if (!query) return true;
-      return (
-        file._id.toLowerCase().includes(query) ||
-        (file.contentType ?? "").toLowerCase().includes(query)
-      );
-    });
+    const lookup = lookupId.trim();
+    const filtered = (files.data?.page ?? []).filter(
+      (file) =>
+        (!cutoff || file._creationTime >= cutoff) && (!lookup || file._id === lookup),
+    );
     return filtered.sort((a, b) =>
       sortAsc ? a._creationTime - b._creationTime : b._creationTime - a._creationTime,
     );
-  }, [files.data?.page, search, timeFilter, sortAsc]);
-
-  // 翻页 / 切换组件时清空勾选，避免删除上一页看不到的文件。
-  useEffect(() => {
-    setSelected(new Set());
-  }, [page, pageSize, componentId]);
+  }, [files.data?.page, timeFilter, sortAsc, lookupId]);
 
   async function refresh() {
     files.reload();
     numFiles.reload();
   }
 
-  async function uploadFiles(fileList: FileList | null) {
+  async function uploadFiles(fileList: FileList | File[] | null) {
     if (!fileList || fileList.length === 0) return;
     setUploading(true);
     setError(null);
@@ -150,7 +145,9 @@ function FilesPage() {
         });
         if (!response.ok) {
           const text = await response.text();
-          throw new Error(`上传 ${file.name} 失败：HTTP ${response.status} ${text}`);
+          throw new Error(
+            `Failed to upload ${file.name}: HTTP ${response.status} ${text}`,
+          );
         }
       }
       await refresh();
@@ -180,37 +177,12 @@ function FilesPage() {
     }
   }
 
-  async function lookup() {
-    const id = lookupId.trim();
-    if (!id) return;
-    setLookupError(null);
-    setLookupResult(null);
-    try {
-      const result = await (
-        client.query as unknown as (
-          path: string,
-          args: Record<string, unknown>,
-        ) => Promise<StorageFile | null>
-      )("_system/frontend/fileStorageV2:getFile", {
-        storageId: id,
-        ...(componentId ? { componentId } : {}),
-      });
-      if (!result) {
-        setLookupError("没有找到这个 storage ID。");
-        return;
-      }
-      setLookupResult(result);
-    } catch (cause) {
-      setLookupError(errorMessage(cause));
-    }
-  }
-
   if (!files.data) {
     if (files.error) {
       return (
         <PageBody>
           <p className="text-sm text-destructive">
-            读取文件列表失败：{files.error.message}
+            Failed to load files: {files.error.message}
           </p>
         </PageBody>
       );
@@ -224,30 +196,9 @@ function FilesPage() {
     <>
       <PageHeader
         icon={FolderOpen}
-        title="Files"
-        description={`${(numFiles.data ?? 0).toLocaleString()} 个文件 · ctx.storage`}
-        actions={
-          <>
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(event) => void uploadFiles(event.target.files)}
-            />
-            <Button
-              size="sm"
-              disabled={permissions.isReadOnly || uploading}
-              onClick={() => fileInput.current?.click()}
-            >
-              <Upload />
-              {uploading ? "上传中…" : "Upload Files"}
-            </Button>
-          </>
-        }
-      />
-      <PageBody>
-        <div className="flex flex-wrap items-end gap-2">
+        title="File Storage"
+        description={`Total Files ${(numFiles.data ?? 0).toLocaleString()}`}
+        accessory={
           <ComponentSelector
             value={componentId}
             onChange={(next) => {
@@ -255,145 +206,172 @@ function FilesPage() {
               setPage(0);
               setSelected(new Set());
             }}
-            className="w-56 self-end"
+            className="w-56"
           />
-
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-muted-foreground">Lookup by ID</label>
-            <div className="flex gap-1">
-              <Input
-                className="h-8 w-64 font-mono text-xs"
-                placeholder="storageId"
-                value={lookupId}
-                onChange={(event) => setLookupId(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") void lookup();
-                }}
-              />
-              <Button variant="outline" size="sm" onClick={() => void lookup()}>
-                <Search />
-              </Button>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-muted-foreground">Uploaded at</label>
-            <select
-              className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
-              value={timeFilter}
-              onChange={(event) => setTimeFilter(event.target.value)}
-            >
-              {TIME_FILTERS.map((entry) => (
-                <option key={entry.value} value={entry.value}>
-                  {entry.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-muted-foreground">Search</label>
+        }
+      />
+      <PageBody>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-64">
+            <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
-              className="h-8 w-48"
-              placeholder="ID / MIME"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              className="h-8 pl-7"
+              placeholder="Lookup by ID"
+              value={lookupId}
+              onChange={(event) => setLookupId(event.target.value)}
             />
           </div>
+          <select
+            aria-label="Uploaded at"
+            disabled={lookupId.trim().length > 0}
+            className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm disabled:opacity-50"
+            value={timeFilter}
+            onChange={(event) => setTimeFilter(event.target.value)}
+          >
+            {TIME_FILTERS.map((entry) => (
+              <option key={entry.value} value={entry.value}>
+                Uploaded at: {entry.label}
+              </option>
+            ))}
+          </select>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setSortAsc((value) => !value)}
-          >
-            {sortAsc ? "Oldest first" : "Newest first"}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setPaused((value) => !value)}
-          >
-            {paused ? <Play /> : <Pause />}
-            {paused ? "Resume" : "Pause"}
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            className="ml-auto"
-            disabled={selected.size === 0 || permissions.isReadOnly}
-            onClick={() => setDeleteOpen(true)}
-          >
-            <Trash2 />
-            删除 {selected.size || ""}
-          </Button>
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(event) => void uploadFiles(event.target.files)}
+          />
+          <div className="ml-auto flex items-center gap-2">
+            <Button
+              size="sm"
+              disabled={permissions.isReadOnly || uploading}
+              onClick={() => fileInput.current?.click()}
+            >
+              <Upload />
+              {uploading ? "Uploading…" : "Upload Files"}
+            </Button>
+            <span className="text-xs text-muted-foreground">or drag files here</span>
+            {selected.size > 0 ? (
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={permissions.isReadOnly}
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 />
+                Delete {selected.size}
+              </Button>
+            ) : null}
+          </div>
         </div>
 
-        {error ? <p className="text-sm text-destructive">操作失败：{error}</p> : null}
-        {lookupError ? <p className="text-sm text-destructive">{lookupError}</p> : null}
-        {lookupResult ? (
-          <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-xs">{lookupResult._id}</span>
-              <Button
-                variant="outline"
-                size="sm"
-                nativeButton={false}
-                render={
-                  <a
-                    href={resolveUrl(target!.url, lookupResult.url)}
-                    target="_blank"
-                    rel="noreferrer"
-                  />
-                }
-              >
-                <Download />
-                下载
-              </Button>
-            </div>
-            <JsonBlock value={lookupResult} maxHeight="10rem" />
-          </div>
+        {error ? (
+          <p className="text-sm text-destructive">Action failed: {error}</p>
         ) : null}
-
-        {rows.length === 0 ? (
-          <EmptyState
-            icon={FolderOpen}
-            title={search || timeFilter !== "all" ? "没有匹配的文件" : "还没有文件"}
-            description={
-              search || timeFilter !== "all"
-                ? "调整搜索关键词或上传时间。"
-                : "点击 Upload Files，或在业务函数里调用 ctx.storage.store()。"
-            }
-          />
-        ) : (
-          <div className="overflow-hidden rounded-xl border border-border">
-            <Table>
-              <TableHeader>
+        <div
+          className={`min-h-[43rem] overflow-hidden rounded-xl border ${
+            dragging ? "border-primary bg-primary/5" : "border-border"
+          }`}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            void uploadFiles(event.dataTransfer.files);
+          }}
+        >
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-8">
+                  <Checkbox
+                    aria-label="Select all"
+                    checked={allSelected}
+                    onCheckedChange={(checked: boolean) => {
+                      setSelected(
+                        checked ? new Set(rows.map((file) => file._id)) : new Set(),
+                      );
+                    }}
+                  />
+                </TableHead>
+                <TableHead>
+                  <span className="inline-flex items-center gap-1">
+                    ID
+                    <span
+                      title="Storage ID returned by ctx.storage.store / generateUploadUrl."
+                      className="text-muted-foreground"
+                    >
+                      <CircleHelp className="size-3" />
+                    </span>
+                  </span>
+                </TableHead>
+                <TableHead>Size</TableHead>
+                <TableHead>Content type</TableHead>
+                <TableHead>
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 hover:text-foreground"
+                    onClick={() => setSortAsc((value) => !value)}
+                  >
+                    Uploaded at
+                    <span className="text-[10px]">{sortAsc ? "↑" : "↓"}</span>
+                  </button>
+                </TableHead>
+                <TableHead className="w-28 text-right">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPaused((value) => !value)}
+                  >
+                    {paused ? <Play /> : <Pause />}
+                    {paused ? "Resume" : "Pause"}
+                  </Button>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.length === 0 ? (
                 <TableRow>
-                  <TableHead className="w-8">
-                    <Checkbox
-                      aria-label="全选当前页"
-                      checked={allSelected}
-                      onCheckedChange={(checked: boolean) => {
-                        setSelected(
-                          checked ? new Set(rows.map((file) => file._id)) : new Set(),
-                        );
-                      }}
-                    />
-                  </TableHead>
-                  <TableHead>Storage ID</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead className="text-right">Size</TableHead>
-                  <TableHead>Uploaded</TableHead>
-                  <TableHead>SHA-256</TableHead>
-                  <TableHead className="w-8" />
+                  <TableCell colSpan={6} className="p-0">
+                    {(numFiles.data ?? 0) === 0 &&
+                    !lookupId.trim() &&
+                    timeFilter === "all" ? (
+                      <div className="flex flex-col items-center gap-3 py-20 text-center">
+                        <div className="flex size-12 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500/25 to-fuchsia-500/20 text-rose-500">
+                          <File className="size-6" />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <p className="text-base font-medium">No files yet.</p>
+                          <p className="text-sm text-muted-foreground">
+                            With Convex File Storage, you can store and serve files.
+                          </p>
+                        </div>
+                        <a
+                          href="https://docs.convex.dev/file-storage"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-sm text-primary underline-offset-4 hover:underline"
+                        >
+                          Learn more about file storage.
+                        </a>
+                      </div>
+                    ) : (
+                      <p className="py-8 text-center text-sm text-muted-foreground">
+                        No files match your filters.
+                      </p>
+                    )}
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((file) => (
+              ) : (
+                rows.map((file) => (
                   <TableRow key={file._id}>
                     <TableCell>
                       <Checkbox
-                        aria-label={`选择 ${file._id}`}
+                        aria-label={`Select ${file._id}`}
                         checked={selected.has(file._id)}
                         onCheckedChange={(checked: boolean) => {
                           setSelected((current) => {
@@ -405,85 +383,83 @@ function FilesPage() {
                         }}
                       />
                     </TableCell>
-                    <TableCell className="font-mono text-xs" title={file._id}>
-                      {shortId(file._id)}
+                    <TableCell>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="font-mono text-xs" title={file._id}>
+                          {file._id}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label="Copy Storage ID"
+                          title="Copy Storage ID"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(file._id);
+                          }}
+                        >
+                          <Copy />
+                        </Button>
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-xs tabular-nums">
+                      {formatBytes(file.size)}
                     </TableCell>
                     <TableCell className="text-xs">
                       {file.contentType ?? "application/octet-stream"}
                     </TableCell>
-                    <TableCell className="text-right text-xs tabular-nums">
-                      {formatBytes(file.size)}
-                    </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {formatTimestamp(file._creationTime)}
                     </TableCell>
-                    <TableCell
-                      className="max-w-40 truncate font-mono text-[11px] text-muted-foreground"
-                      title={file.sha256}
-                    >
-                      {file.sha256.slice(0, 16)}…
-                    </TableCell>
                     <TableCell>
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label="下载文件"
-                        title="下载文件"
-                        nativeButton={false}
-                        render={
-                          <a
-                            href={resolveUrl(target!.url, file.url)}
-                            target="_blank"
-                            rel="noreferrer"
-                            download
-                          />
-                        }
-                      >
-                        <Download />
-                      </Button>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label="Download File"
+                          title="Download File"
+                          nativeButton={false}
+                          render={
+                            <a
+                              href={resolveUrl(target!.url, file.url)}
+                              target="_blank"
+                              rel="noreferrer"
+                              download
+                            />
+                          }
+                        >
+                          <Download />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label="Delete File"
+                          title="Delete File"
+                          disabled={permissions.isReadOnly}
+                          onClick={() => {
+                            setSelected(new Set([file._id]));
+                            setDeleteOpen(true);
+                          }}
+                        >
+                          <Trash2 />
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-
-        <div className="flex items-center justify-between gap-2">
-          <select
-            aria-label="每页文件数"
-            className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
-            value={pageSize}
-            onChange={(event) => {
-              setPageSize(Number(event.target.value));
-              setPage(0);
-            }}
-          >
-            {[25, 50, 100, 200].map((size) => (
-              <option key={size} value={size}>
-                每页 {size}
-              </option>
-            ))}
-          </select>
-          <Pagination
-            page={page}
-            hasPrevious={page > 0}
-            hasNext={!files.data.isDone && rows.length > 0}
-            onPrevious={() => setPage((value) => Math.max(0, value - 1))}
-            onNext={() => setPage((value) => value + 1)}
-            total={numFiles.data}
-          />
+                ))
+              )}
+            </TableBody>
+          </Table>
         </div>
 
-        {paused ? <Badge variant="outline">实时刷新已暂停</Badge> : null}
+        {paused ? <Badge variant="outline">Live updates paused</Badge> : null}
       </PageBody>
 
       <ConfirmDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        title={`删除 ${selected.size} 个文件？`}
-        description="会同时删除文件字节与元数据；引用了这些 storageId 的业务表不会自动更新。"
-        confirmLabel="删除"
+        title={`Delete ${selected.size} file${selected.size === 1 ? "" : "s"}?`}
+        description="This deletes both the file bytes and metadata. Business tables referencing these storageIds are not updated automatically."
+        confirmLabel="Delete"
         destructive
         pending={busy}
         onConfirm={removeSelected}

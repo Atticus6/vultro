@@ -1,8 +1,16 @@
-import { useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
-import { Code2, Lock, Play, Search } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ArrowLeft, Code2, Lock, Pause, Play, Search, X } from "lucide-react";
 import { useConvex } from "convex/react";
 import { Badge } from "@vultro/ui/components/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@vultro/ui/components/dialog";
 import { Button } from "@vultro/ui/components/button";
 import { Input } from "@vultro/ui/components/input";
 import { Label } from "@vultro/ui/components/label";
@@ -14,21 +22,22 @@ import {
   TableHeader,
   TableRow,
 } from "@vultro/ui/components/table";
-import { Textarea } from "@vultro/ui/components/textarea";
-import { EmptyState, PageBody, PageHeader } from "@/components/app-shell";
+import { EmptyState } from "@/components/app-shell";
+import { CodeEditor } from "@/components/code-editor";
 import { ComponentSelector } from "@/components/component-selector";
 import { JsonBlock, PageSkeleton, TableSkeleton } from "@/components/ui-kit";
 import { CHART_COLORS, TimeSeriesChart } from "@/components/time-series-chart";
-import { fetchFunctionLogs } from "@/lib/api";
+import { fetchFunctionLogs, type FunctionLogEntry } from "@/lib/api";
 import { useDeployment, useSystemQuery } from "@/lib/deployment";
 import {
   errorMessage,
   formatDuration,
-  formatRelativeTime,
+  formatLogTimestamp,
   formatTimestamp,
   parseJsonObject,
+  shortId,
 } from "@/lib/format";
-import { fetchFunctionMetrics } from "@/lib/metrics";
+import { fetchFunctionMetrics, rateToCounts } from "@/lib/metrics";
 import { parseComponentModules } from "@/lib/system-types";
 import { useAsyncResource } from "@/lib/use-async";
 
@@ -43,6 +52,12 @@ import { useAsyncResource } from "@/lib/use-async";
  * - Logs 复用 `/api/app_metrics/stream_function_logs` 并过滤当前函数。
  */
 export const Route = createFileRoute("/functions")({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { function?: string; component?: string } => ({
+    function: typeof search.function === "string" ? search.function : undefined,
+    component: typeof search.component === "string" ? search.component : undefined,
+  }),
   component: FunctionsPage,
 });
 
@@ -55,11 +70,13 @@ interface FunctionEntry {
   visibility: string;
 }
 
-type DetailTab = "runner" | "statistics" | "logs";
+type DetailTab = "statistics" | "logs";
 
 function FunctionsPage() {
+  const routeSearch = Route.useSearch();
+  const navigate = Route.useNavigate();
   const [search, setSearch] = useState("");
-  const [componentFilter, setComponentFilter] = useState("");
+  const [componentFilter, setComponentFilter] = useState(routeSearch.component ?? "");
   const [selected, setSelected] = useState<FunctionEntry | null>(null);
 
   const moduleTree = useSystemQuery<unknown>(
@@ -86,6 +103,21 @@ function FunctionsPage() {
     }
     return entries.sort((a, b) => a.path.localeCompare(b.path));
   }, [components]);
+
+  // 官方通过 `/functions?function=demo:logDemo&component=...` 深链到具体函数，
+  // 这里在模块列表加载完成后从 URL 还原选中项；直接打开链接也能落到详情。
+  useEffect(() => {
+    const path = routeSearch.function;
+    if (!path) {
+      setSelected(null);
+      return;
+    }
+    const component = routeSearch.component ?? "";
+    const target = functions.find(
+      (entry) => entry.path === path && (entry.component ?? "") === component,
+    );
+    if (target) setSelected(target);
+  }, [routeSearch.function, routeSearch.component, functions]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -116,92 +148,99 @@ function FunctionsPage() {
   if (!moduleTree) return <PageSkeleton />;
 
   return (
-    <>
-      <PageHeader
-        icon={Code2}
-        title="Functions"
-        description="浏览已注册的 query / mutation / action，并直接在浏览器里运行"
-      />
-      <PageBody>
-        <div className="grid min-h-[32rem] gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
-          <aside className="flex min-h-0 flex-col gap-2 rounded-xl border border-border bg-card p-3">
-            <div className="flex flex-col gap-2">
-              <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  className="h-8 pl-7"
-                  placeholder="Search functions..."
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-              </div>
-              <ComponentSelector value={componentFilter} onChange={setComponentFilter} />
-              <span className="text-xs text-muted-foreground">
-                {filtered.length} 个函数 · {grouped.length} 个模块
-              </span>
-            </div>
-
-            <div className="thin-scrollbar -mx-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-1">
-              {grouped.map(([key, group]) => (
-                <details key={key} open className="rounded-md">
-                  <summary className="cursor-pointer rounded px-1 py-1 text-xs font-medium text-muted-foreground hover:bg-muted">
-                    {group.label}{" "}
-                    <span className="ml-1 text-[10px]">· {group.entries.length}</span>
-                  </summary>
-                  <div className="flex flex-col gap-0.5 py-0.5 pl-2">
-                    {group.entries.map((entry) => {
-                      const active =
-                        selected?.component === entry.component &&
-                        selected.path === entry.path;
-                      return (
-                        <button
-                          key={`${entry.component ?? ""}/${entry.path}`}
-                          type="button"
-                          onClick={() => setSelected(entry)}
-                          className={`flex items-center justify-between gap-2 rounded px-2 py-1 text-left font-mono text-xs hover:bg-muted ${
-                            active
-                              ? "bg-muted font-medium text-foreground"
-                              : "text-muted-foreground"
-                          }`}
-                        >
-                          <span className="flex min-w-0 items-center gap-1">
-                            {entry.visibility === "internal" ? (
-                              <Lock className="size-3 shrink-0 text-muted-foreground" />
-                            ) : null}
-                            <span className="truncate">{entry.name}</span>
-                          </span>
-                          <span className="shrink-0 text-[10px] uppercase">
-                            {entry.udfType}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </details>
-              ))}
-              {grouped.length === 0 ? (
-                <p className="px-2 py-4 text-xs text-muted-foreground">没有匹配的函数</p>
-              ) : null}
-            </div>
-          </aside>
-
-          {selected ? (
-            <FunctionDetail
-              key={`${selected.component ?? ""}/${selected.path}`}
-              entry={selected}
+    <div className="flex h-[calc(100dvh-3.5rem)] min-h-0 md:h-dvh">
+      <aside className="flex w-[25rem] shrink-0 flex-col border-r border-border">
+        <div className="flex flex-col gap-2 p-3">
+          <ComponentSelector
+            value={componentFilter}
+            onChange={(next) => {
+              setComponentFilter(next);
+              void navigate({
+                search: next ? { component: next } : {},
+              });
+            }}
+          />
+          <h2 className="px-1 text-lg font-semibold">Functions</h2>
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              className="h-8 pl-7"
+              placeholder="Search functions..."
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
             />
-          ) : (
-            <div className="flex min-h-64 items-center justify-center rounded-xl border border-dashed border-border p-6">
-              <EmptyState
-                icon={Code2}
-                title="选择一个函数"
-                description="左侧按模块列出所有已注册函数；选中后可以运行、查看统计与日志。"
-              />
-            </div>
-          )}
+          </div>
         </div>
-      </PageBody>
-    </>
+
+        <div className="thin-scrollbar flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-4">
+          {grouped.map(([key, group]) => (
+            <details key={key} open className="rounded-md">
+              <summary className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted">
+                <Code2 className="size-3.5" />
+                {group.label}
+              </summary>
+              <div className="flex flex-col gap-0.5 py-0.5 pl-4">
+                {group.entries.map((entry) => {
+                  const active =
+                    selected?.component === entry.component &&
+                    selected.path === entry.path;
+                  return (
+                    <button
+                      key={`${entry.component ?? ""}/${entry.path}`}
+                      type="button"
+                      onClick={() => {
+                        setSelected(entry);
+                        void navigate({
+                          search: {
+                            function: entry.path,
+                            ...(entry.component ? { component: entry.component } : {}),
+                          },
+                        });
+                      }}
+                      className={`flex items-center gap-2 rounded px-2 py-1 text-left font-mono text-xs hover:bg-muted ${
+                        active
+                          ? "bg-muted font-medium text-foreground"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      <span className="shrink-0 text-[11px]">ƒ</span>
+                      <span className="truncate">{entry.name}</span>
+                      {entry.visibility === "internal" ? (
+                        <Lock className="ml-auto size-3 shrink-0 text-muted-foreground" />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </details>
+          ))}
+          {grouped.length === 0 ? (
+            <p className="px-2 py-4 text-xs text-muted-foreground">
+              No matching functions.
+            </p>
+          ) : null}
+        </div>
+      </aside>
+
+      {selected ? (
+        <div className="min-w-0 flex-1 overflow-y-auto p-6">
+          <FunctionDetail
+            key={`${selected.component ?? ""}/${selected.path}`}
+            entry={selected}
+          />
+        </div>
+      ) : (
+        <div className="flex flex-1 items-center justify-center p-8">
+          <div className="flex w-[26rem] max-w-full items-center gap-4 rounded-lg border border-border bg-card p-6">
+            <ArrowLeft className="size-6 shrink-0 text-muted-foreground" />
+            <p className="text-sm">
+              Select a function in the expandable panel to the left to view metrics and
+              logs.
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -223,7 +262,12 @@ function StatsChartCard({
 function FunctionDetail({ entry }: { entry: FunctionEntry }) {
   const client = useConvex();
   const { target } = useDeployment();
-  const [tab, setTab] = useState<DetailTab>("runner");
+  const [tab, setTab] = useState<DetailTab>("statistics");
+  const [runOpen, setRunOpen] = useState(false);
+  const [logSearch, setLogSearch] = useState("");
+  const [logType, setLogType] = useState<"all" | "success" | "failure">("all");
+  const [logsPaused, setLogsPaused] = useState(false);
+  const [selectedLog, setSelectedLog] = useState<FunctionLogEntry | null>(null);
   const [argsText, setArgsText] = useState("{}");
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<unknown>(undefined);
@@ -251,22 +295,27 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
 
   const logs = useAsyncResource(
     () => fetchFunctionLogs(target!, 0).then((response) => response.entries),
-    [target?.url, target?.adminKey, tab],
-    { intervalMs: tab === "logs" ? 2_000 : undefined },
+    [target?.url, target?.adminKey, tab, logsPaused],
+    { intervalMs: tab === "logs" && !logsPaused ? 2_000 : undefined },
   );
 
-  const functionLogs = useMemo(
-    () =>
-      (logs.data ?? [])
-        .filter(
-          (log) =>
-            log.identifier === entry.path &&
-            (log.componentPath ?? "") === (entry.component ?? ""),
-        )
-        .slice(-30)
-        .reverse(),
-    [logs.data, entry],
-  );
+  const functionLogs = useMemo(() => {
+    const query = logSearch.trim().toLowerCase();
+    return (logs.data ?? [])
+      .filter(
+        (log) =>
+          log.identifier === entry.path &&
+          (log.componentPath ?? "") === (entry.component ?? ""),
+      )
+      .filter((log) => {
+        if (logType === "success" && log.error) return false;
+        if (logType === "failure" && !log.error) return false;
+        if (!query) return true;
+        return [log.error ?? "", ...log.logLines].join(" ").toLowerCase().includes(query);
+      })
+      .slice(-50)
+      .reverse();
+  }, [logs.data, entry, logSearch, logType]);
 
   async function run() {
     setRunning(true);
@@ -311,77 +360,111 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-col gap-1">
-          <span className="truncate font-mono text-sm font-medium">
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h3 className="text-lg font-semibold">{entry.name}</h3>
+          <Badge variant="secondary">{entry.udfType}</Badge>
+          <span className="rounded border border-border px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
             {entry.component ? `${entry.component}/` : ""}
             {entry.path}
           </span>
-          <div className="flex flex-wrap gap-1">
-            <Badge variant="outline">{entry.udfType}</Badge>
-            <Badge variant={entry.visibility === "public" ? "secondary" : "outline"}>
-              {entry.visibility}
-            </Badge>
-          </div>
         </div>
-        <Button size="sm" onClick={() => setTab("runner")}>
+        <Button size="sm" onClick={() => setRunOpen(true)}>
           <Play />
           Run Function
         </Button>
       </div>
 
-      <div className="flex items-center gap-1 border-b border-border pb-1">
+      <div className="flex gap-4 border-b border-border">
         {(
           [
-            ["runner", "Runner"],
             ["statistics", "Statistics"],
             ["logs", "Logs"],
           ] as Array<[DetailTab, string]>
         ).map(([value, label]) => (
-          <Button
+          <button
             key={value}
-            variant={tab === value ? "secondary" : "ghost"}
-            size="sm"
+            type="button"
             onClick={() => setTab(value)}
+            className={`-mb-px border-b-2 px-1 pb-2 text-sm ${
+              tab === value
+                ? "border-primary font-medium text-foreground"
+                : "border-transparent text-muted-foreground"
+            }`}
           >
             {label}
-          </Button>
+          </button>
         ))}
       </div>
 
-      {tab === "runner" ? (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1">
-            <Label className="text-xs text-muted-foreground">Args validator</Label>
-            {validatorJson === null ? (
-              <p className="text-xs text-muted-foreground">
-                没有可读取的参数 validator（组件函数或未注册参数校验）。
-              </p>
-            ) : (
-              <JsonBlock value={validatorJson} maxHeight="10rem" />
-            )}
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label className="text-xs text-muted-foreground">Arguments (JSON)</Label>
-            <Textarea
-              className="thin-scrollbar min-h-32 font-mono text-xs"
-              value={argsText}
-              spellCheck={false}
-              onChange={(event) => setArgsText(event.target.value)}
-            />
-          </div>
-          <Button onClick={() => void run()} disabled={running}>
-            <Play />
-            {running ? "运行中…" : `Run ${entry.udfType}`}
-          </Button>
-          {error ? <p className="text-sm text-destructive">运行失败：{error}</p> : null}
-          {result !== undefined ? (
-            <div className="flex flex-col gap-1">
-              <Label className="text-xs text-muted-foreground">Result</Label>
-              <JsonBlock value={result} maxHeight="16rem" />
+      {runOpen ? (
+        <div className="fixed inset-x-0 bottom-0 z-40 flex h-[46vh] flex-col border-t border-border bg-background shadow-2xl md:left-[8.125rem]">
+          <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-4">
+            <span className="text-sm font-medium">Function Input</span>
+            <div className="flex items-center gap-2">
+              {running ? (
+                <span className="text-xs text-muted-foreground">Running…</span>
+              ) : result !== undefined ? (
+                <span className="text-xs text-emerald-600">✓ success</span>
+              ) : null}
+              <span className="text-xs text-muted-foreground">Output</span>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Close panel"
+                onClick={() => setRunOpen(false)}
+              >
+                <X />
+              </Button>
             </div>
-          ) : null}
+          </div>
+          <div className="grid min-h-0 flex-1 grid-cols-2 divide-x divide-border">
+            <div className="thin-scrollbar flex min-h-0 flex-col gap-3 overflow-y-auto p-4">
+              <div className="flex items-center gap-2">
+                <span className="rounded border border-border px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                  {entry.component ? `${entry.component}/` : ""}
+                  {entry.path}
+                </span>
+                <Badge variant="secondary">{entry.udfType}</Badge>
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label className="text-xs text-muted-foreground">Args validator</Label>
+                {validatorJson === null ? (
+                  <p className="text-xs text-muted-foreground">
+                    No readable argument validator for this function.
+                  </p>
+                ) : (
+                  <JsonBlock value={validatorJson} maxHeight="6rem" />
+                )}
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label className="text-xs text-muted-foreground">Arguments (JSON)</Label>
+                <CodeEditor
+                  language="json"
+                  height="12rem"
+                  value={argsText}
+                  onChange={setArgsText}
+                />
+              </div>
+              <Button className="w-full" onClick={() => void run()} disabled={running}>
+                <Play />
+                {running ? "Running…" : `Run ${entry.udfType}`}
+              </Button>
+              {error ? (
+                <p className="text-sm text-destructive">Run failed: {error}</p>
+              ) : null}
+            </div>
+            <div className="thin-scrollbar min-h-0 overflow-auto p-4">
+              {result !== undefined ? (
+                <JsonBlock value={result} maxHeight="calc(46vh - 5rem)" />
+              ) : (
+                <p className="text-sm italic text-muted-foreground">
+                  Run this function to produce a result.
+                </p>
+              )}
+            </div>
+          </div>
         </div>
       ) : null}
 
@@ -389,21 +472,21 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
         <div className="flex flex-col gap-3">
           {functionMetrics.error ? (
             <p className="text-sm text-destructive">
-              读取 metrics 失败：{functionMetrics.error.message}
+              Failed to load metrics: {functionMetrics.error.message}
             </p>
           ) : null}
-          <div className="grid gap-3 xl:grid-cols-2">
+          <div className="grid gap-3 xl:grid-cols-3">
             <StatsChartCard title="Function Calls">
               <TimeSeriesChart
                 series={[
                   {
                     name: "calls",
                     color: CHART_COLORS[1]!,
-                    points: functionMetrics.data?.invocations ?? [],
+                    points: rateToCounts(functionMetrics.data?.invocations ?? []),
                   },
                 ]}
-                valueFormat={(value) => value.toFixed(1)}
-                emptyLabel="Data will appear here as your functions are called."
+                valueFormat={(value) => value.toFixed(0)}
+                showEmptyLabel={false}
               />
             </StatsChartCard>
             <StatsChartCard title="Errors">
@@ -412,11 +495,11 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
                   {
                     name: "errors",
                     color: CHART_COLORS[4]!,
-                    points: functionMetrics.data?.errors ?? [],
+                    points: rateToCounts(functionMetrics.data?.errors ?? []),
                   },
                 ]}
                 valueFormat={(value) => value.toFixed(0)}
-                emptyLabel="Data will appear here as your functions are called."
+                showEmptyLabel={false}
               />
             </StatsChartCard>
             <StatsChartCard title="Execution Time">
@@ -429,68 +512,111 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
                   }),
                 )}
                 valueFormat={(value) => `${(value * 1000).toFixed(1)} ms`}
-                emptyLabel="Data will appear here as your functions are called."
+                showEmptyLabel={false}
               />
             </StatsChartCard>
-            <StatsChartCard title="Cache Hit Rate">
-              <TimeSeriesChart
-                series={[
-                  {
-                    name: "cache hit",
-                    color: CHART_COLORS[0]!,
-                    points: functionMetrics.data?.cacheHitRate ?? [],
-                  },
-                ]}
-                valueFormat={(value) => `${value.toFixed(0)}%`}
-                emptyLabel="Data will appear here as your queries are called."
-              />
+            <StatsChartCard title="Subscription Invalidations">
+              <div className="flex min-h-48 items-center justify-center px-4 text-center text-sm text-muted-foreground">
+                Data will appear here as your functions are called.
+              </div>
             </StatsChartCard>
           </div>
         </div>
       ) : null}
 
       {tab === "logs" ? (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              nativeButton={false}
+              render={<Link to="/logs" />}
+            >
+              View all Logs
+            </Button>
+            <div className="relative min-w-48 flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                className="h-8 pl-7"
+                placeholder="Filter logs..."
+                value={logSearch}
+                onChange={(event) => setLogSearch(event.target.value)}
+              />
+            </div>
+            <select
+              aria-label="Log types"
+              className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
+              value={logType}
+              onChange={(event) =>
+                setLogType(event.target.value as "all" | "success" | "failure")
+              }
+            >
+              <option value="all">All log types</option>
+              <option value="success">success</option>
+              <option value="failure">failure</option>
+            </select>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setLogsPaused((value) => !value)}
+            >
+              <Pause className="size-3.5" />
+              {logsPaused ? "Resume" : "Pause"}
+            </Button>
+          </div>
+
           {!logs.data ? (
             <TableSkeleton rows={4} />
           ) : functionLogs.length === 0 ? (
-            <EmptyState
-              icon={Code2}
-              title="没有该函数的日志"
-              description="最近 5000 条执行记录里没有匹配项。"
-            />
+            <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
+              No logs match the current filters.
+            </div>
           ) : (
             <div className="overflow-hidden rounded-lg border border-border">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Time</TableHead>
+                    <TableHead>Timestamp</TableHead>
+                    <TableHead>ID</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Duration</TableHead>
-                    <TableHead>Error</TableHead>
+                    <TableHead>Function</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {functionLogs.map((log) => (
-                    <TableRow key={`${log.executionId}-${log.timestamp}`}>
-                      <TableCell
-                        className="text-xs text-muted-foreground"
-                        title={formatTimestamp(log.timestamp * 1000)}
-                      >
-                        {formatRelativeTime(log.timestamp * 1000)}
+                    <TableRow
+                      key={`${log.executionId}-${log.timestamp}`}
+                      className="cursor-pointer"
+                      onClick={() => setSelectedLog(log)}
+                    >
+                      <TableCell className="font-mono text-xs text-muted-foreground">
+                        {formatLogTimestamp(log.timestamp * 1000)}
                       </TableCell>
-                      <TableCell>
-                        {log.error ? (
-                          <Badge variant="destructive">error</Badge>
-                        ) : (
-                          <Badge variant="secondary">ok</Badge>
-                        )}
+                      <TableCell className="font-mono text-xs text-muted-foreground">
+                        {shortId(log.requestId)}
                       </TableCell>
-                      <TableCell className="text-right text-xs tabular-nums">
-                        {formatDuration(log.executionTime)}
+                      <TableCell className="text-xs">
+                        <span
+                          className={log.error ? "text-destructive" : "text-emerald-600"}
+                        >
+                          {log.error ? "failure" : "success"}
+                        </span>
                       </TableCell>
-                      <TableCell className="max-w-64 truncate text-xs text-destructive">
-                        {log.error ?? "—"}
+                      <TableCell className="text-xs">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            {log.udfType === "Mutation"
+                              ? "M"
+                              : log.udfType === "Action"
+                                ? "A"
+                                : "Q"}
+                          </span>
+                          <span className="font-mono">{log.identifier}</span>
+                          <span className="text-muted-foreground">
+                            {formatDuration(log.executionTime)}
+                          </span>
+                        </span>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -499,10 +625,66 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
             </div>
           )}
           {logs.error ? (
-            <p className="text-sm text-destructive">读取日志失败：{logs.error.message}</p>
+            <p className="text-sm text-destructive">
+              Failed to load logs: {logs.error.message}
+            </p>
           ) : null}
         </div>
       ) : null}
+
+      <Dialog
+        open={selectedLog !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedLog(null);
+        }}
+      >
+        <DialogContent className="w-[min(42rem,calc(100vw-2rem))]">
+          <DialogHeader>
+            <DialogTitle>Function log</DialogTitle>
+            <DialogDescription>
+              {selectedLog ? `${selectedLog.identifier} · ${selectedLog.udfType}` : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {selectedLog ? (
+            <div className="flex flex-col gap-3 text-sm">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <span className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">Timestamp</span>
+                  <span>{formatTimestamp(selectedLog.timestamp * 1000)}</span>
+                </span>
+                <span className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">Status</span>
+                  <span>{selectedLog.error ? "failure" : "success"}</span>
+                </span>
+                <span className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">Duration</span>
+                  <span>{formatDuration(selectedLog.executionTime)}</span>
+                </span>
+                <span className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">Request ID</span>
+                  <span className="font-mono text-xs">{selectedLog.requestId}</span>
+                </span>
+              </div>
+              {selectedLog.error ? (
+                <pre className="rounded-md bg-destructive/10 p-2 font-mono text-xs text-destructive">
+                  {selectedLog.error}
+                </pre>
+              ) : null}
+              {selectedLog.logLines.length > 0 ? (
+                <pre className="thin-scrollbar max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs">
+                  {selectedLog.logLines.join("\n")}
+                </pre>
+              ) : null}
+              <JsonBlock value={selectedLog} maxHeight="16rem" />
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSelectedLog(null)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -10,6 +10,11 @@ import {
 } from "./database.ts";
 import { decodeDocumentId } from "./id-codec.ts";
 import {
+  deliverIntegrationBatch,
+  type IntegrationFetch,
+  type IntegrationLogEvent,
+} from "./integration-delivery.ts";
+import {
   getVectorIndex,
   readSchema,
   type SchemaInfo,
@@ -108,6 +113,25 @@ class Mutex {
   }
 }
 
+/** Health 页并发指标使用的函数类型。 */
+type ConcurrencyKind = "query" | "mutation" | "action";
+
+interface ConcurrencyState {
+  running: number;
+  queued: number;
+}
+
+interface ConcurrencySample {
+  ts: number;
+  running: number;
+  queued: number;
+}
+
+export type ConcurrencyTimeseriesPoint = [
+  { secs_since_epoch: number; nanos_since_epoch: number },
+  number | null,
+];
+
 export interface RemoteStorageLike {
   get(storageId: string): Promise<Uint8Array | null>;
   getUrl(storageId: string): Promise<string | null>;
@@ -148,6 +172,10 @@ export interface RuntimeOptions {
    * `generateUploadUrl()` 返回绝对 URL。未配置时返回相对路径。
    */
   deploymentUrl?: string;
+  /**
+   * 集成投递使用的 fetch；测试可注入，生产默认 globalThis.fetch。
+   */
+  integrationFetch?: IntegrationFetch;
   /**
    * Worker 路由前缀（例如 `"/v1"`）。未配置 `deploymentUrl` 时，存储 URL 会
    * 带上它，避免 `fetch("/_storage/upload")` 绕进静态资源 404。
@@ -396,12 +424,27 @@ export class Runtime {
   readonly project: ProjectService;
   /** deployment 的公开地址；Dashboard 链接 / 集成页使用。 */
   readonly deploymentUrl?: string;
+  private readonly integrationFetch: IntegrationFetch;
+  private integrationQueue: IntegrationLogEvent[] = [];
+  private integrationDrain?: Promise<void>;
   /** 已挂载的 Convex components（名称 -> 子 Runtime）。 */
   readonly components = new Map<string, Runtime>();
   /** convex/http.ts 导出的 httpRouter。 */
   private readonly httpRouters: HttpRouterLike[] = [];
   private readonly mutex: { run<T>(fn: () => Promise<T> | T): Promise<T> };
   private readonly schedulerMutex = new Mutex();
+  /** 当前 query / mutation / action 的 running / queued 计数。 */
+  private readonly concurrency: Record<ConcurrencyKind, ConcurrencyState> = {
+    query: { running: 0, queued: 0 },
+    mutation: { running: 0, queued: 0 },
+    action: { running: 0, queued: 0 },
+  };
+  /** 最近一小时的并发采样，用于 Health 的 Rolling/Queued 图表。 */
+  private readonly concurrencySamples: Record<ConcurrencyKind, ConcurrencySample[]> = {
+    query: [],
+    mutation: [],
+    action: [],
+  };
   /**
    * 提交监听器。
    *
@@ -508,6 +551,9 @@ export class Runtime {
     this.remoteStorage = options.remote?.storage;
     this.remoteScheduler = options.remote?.scheduler;
     this.deploymentUrl = options.deploymentUrl;
+    this.integrationFetch =
+      options.integrationFetch ??
+      ((input, init) => globalThis.fetch(input as RequestInfo, init));
     this.onCommit = options.onCommit;
     this.onSchedule = options.onSchedule;
     this.verifyToken = options.verifyToken;
@@ -784,6 +830,7 @@ export class Runtime {
       "_system/frontend/indexes",
       "_system/frontend/tableSize",
       "_system/frontend/paginatedTableDocuments",
+      "_system/frontend/runCustomQuery",
       "_system/frontend/getById",
       "_system/frontend/listById",
       "_system/frontend/addDocument",
@@ -806,6 +853,110 @@ export class Runtime {
    * 查询必须是只读的；如果用户在 query 里调用写方法，会在
    * `Transaction.assertWritable` 处直接报错。
    */
+  /**
+   * 串行执行 query / mutation，并记录 running / queued 指标。
+   *
+   * Runtime 用 Mutex 保证事务串行；`queued` 是等待 Mutex 的请求数，
+   * `running` 是已经进入事务的请求数。
+   */
+  private async runSerialized<T>(
+    kind: ConcurrencyKind,
+    fn: () => Promise<T> | T,
+  ): Promise<T> {
+    const state = this.concurrency[kind];
+    state.queued += 1;
+    this.recordConcurrencySample(kind);
+    let acquired = false;
+    try {
+      return await this.mutex.run(async () => {
+        acquired = true;
+        state.queued = Math.max(0, state.queued - 1);
+        state.running += 1;
+        this.recordConcurrencySample(kind);
+        try {
+          return await fn();
+        } finally {
+          state.running = Math.max(0, state.running - 1);
+          this.recordConcurrencySample(kind);
+        }
+      });
+    } finally {
+      // Mutex 在进入回调前抛错时，排队数还没有减过。
+      if (!acquired) {
+        state.queued = Math.max(0, state.queued - 1);
+        this.recordConcurrencySample(kind);
+      }
+    }
+  }
+
+  private recordConcurrencySample(kind: ConcurrencyKind): void {
+    const state = this.concurrency[kind];
+    const samples = this.concurrencySamples[kind];
+    const now = Date.now();
+    const last = samples[samples.length - 1];
+    if (
+      last &&
+      last.running === state.running &&
+      last.queued === state.queued &&
+      now - last.ts < 1_000
+    ) {
+      return;
+    }
+    samples.push({ ts: now, running: state.running, queued: state.queued });
+    const cutoff = now - 60 * 60 * 1000;
+    while (samples.length > 0 && samples[0]!.ts < cutoff) samples.shift();
+  }
+
+  /**
+   * 生成官方 `/api/app_metrics/function_concurrency` 需要的分桶序列。
+   * 返回 `running` / `queued` 两组，每组按函数类型拆成多条序列。
+   */
+  getConcurrencyTimeseries(
+    start: number,
+    end: number,
+    numBuckets: number,
+  ): Record<string, ConcurrencyTimeseriesPoint[]> {
+    const buckets = Math.max(1, Math.min(240, Math.trunc(numBuckets) || 60));
+    const span = Math.max(1, end - start);
+    const result: Record<string, ConcurrencyTimeseriesPoint[]> = {};
+    const kinds: Array<[ConcurrencyKind, string]> = [
+      ["query", "Query"],
+      ["mutation", "Mutation"],
+      ["action", "Action"],
+    ];
+    for (const [kind, label] of kinds) {
+      const samples = this.concurrencySamples[kind];
+      // 没有任何采样时返回空序列，让官方 / 本地 Health 继续保持空状态。
+      if (samples.length === 0) continue;
+      for (const stateName of ["running", "queued"] as const) {
+        const points: ConcurrencyTimeseriesPoint[] = [];
+        let cursor = 0;
+        let current = 0;
+        for (let index = 0; index < buckets; index++) {
+          const bucketStart = start + (span * index) / buckets;
+          const bucketEnd = start + (span * (index + 1)) / buckets;
+          let max = 0;
+          while (cursor < samples.length && samples[cursor]!.ts <= bucketEnd) {
+            const sample = samples[cursor]!;
+            if (sample.ts >= bucketStart) current = sample[stateName];
+            cursor += 1;
+            max = Math.max(max, current);
+          }
+          const secs = Math.floor(bucketEnd / 1000);
+          points.push([
+            {
+              secs_since_epoch: secs,
+              nanos_since_epoch: Math.floor((bucketEnd % 1000) * 1_000_000),
+            },
+            max,
+          ]);
+        }
+        result[`outstanding_functions:isolate:${label}:${stateName}`] = points;
+      }
+    }
+    return result;
+  }
+
   async runQuery(
     path: string,
     args: Record<string, unknown>,
@@ -818,7 +969,7 @@ export class Runtime {
     const started = Date.now();
 
     try {
-      const outcome = await this.mutex.run(async () => {
+      const outcome = await this.runSerialized("query", async () => {
         const tx = this.createReadTransaction();
         const executed = await captureConsole(() =>
           this.executeQueryHandler(fn, tx, decodedArgs, path, options.identity),
@@ -872,7 +1023,7 @@ export class Runtime {
     queries: BatchQuery[],
     options: { identity?: unknown; allowSystem?: boolean } = {},
   ): Promise<BatchQueryResult[]> {
-    return this.mutex.run(async () => {
+    return this.runSerialized("query", async () => {
       const tx = this.createReadTransaction();
       const results: BatchQueryResult[] = [];
       for (const query of queries) {
@@ -945,7 +1096,7 @@ export class Runtime {
 
     try {
       const effects = createEffects();
-      const outcome = await this.mutex.run(async () => {
+      const outcome = await this.runSerialized("mutation", async () => {
         const commitTs = this.store.nextCommitTs();
         const tx = this.createWriteTransaction(commitTs);
         const executed = await captureConsole(() =>
@@ -1030,6 +1181,8 @@ export class Runtime {
     }
     const started = Date.now();
     try {
+      this.concurrency.action.running += 1;
+      this.recordConcurrencySample("action");
       const executed = await captureConsole(async () => {
         const ctx = this.createActionContext(path, decodedArgs, options.identity);
         const result = normalizeResult(
@@ -1037,6 +1190,12 @@ export class Runtime {
         );
         this.validateReturn(fn, result);
         return result;
+      }).finally(() => {
+        this.concurrency.action.running = Math.max(
+          0,
+          this.concurrency.action.running - 1,
+        );
+        this.recordConcurrencySample("action");
       });
       this.recordExecution({
         path,
@@ -1088,7 +1247,7 @@ export class Runtime {
     const started = Date.now();
     try {
       const effects = createEffects();
-      const outcome = await this.mutex.run(async () => {
+      const outcome = await this.runSerialized("mutation", async () => {
         const commitTs = this.store.nextCommitTs();
         const tx = this.createWriteTransaction(commitTs);
         const ctx = this.createMutationContext(tx, "test:run", options.identity, effects);
@@ -1706,6 +1865,60 @@ export class Runtime {
     }
     // 先写内存再持久化：即使存储失败，Dashboard 仍能立即看到本次调用。
     this.executionLogStore.append(log);
+    this.enqueueIntegrationLog(log);
+  }
+
+  private enqueueIntegrationLog(log: ExecutionLog): void {
+    if (log.path.startsWith("_system/")) return;
+    if (this.project.listIntegrations().length === 0) return;
+    this.integrationQueue.push({
+      id: log.id,
+      at: log.at,
+      path: log.path,
+      kind: log.kind,
+      status: log.status,
+      durationMs: log.durationMs,
+      error: log.error,
+      args: log.args,
+      logLines: log.logLines.map((line) => `${line.level} ${line.messages.join(" ")}`),
+    });
+    if (this.integrationQueue.length > 200) {
+      this.integrationQueue.splice(0, this.integrationQueue.length - 200);
+    }
+    if (!this.integrationDrain) {
+      this.integrationDrain = this.drainIntegrationLogs().finally(() => {
+        this.integrationDrain = undefined;
+      });
+    }
+  }
+
+  private async drainIntegrationLogs(): Promise<void> {
+    while (this.integrationQueue.length > 0) {
+      const events = this.integrationQueue.splice(0, 50);
+      await deliverIntegrationBatch(
+        this.project.listIntegrations(),
+        events,
+        this.integrationFetch,
+        this.deploymentUrl,
+      );
+    }
+  }
+
+  /** 测试 / 优雅停机时等待所有集成投递完成。 */
+  async flushIntegrationLogs(): Promise<void> {
+    for (;;) {
+      if (this.integrationDrain) {
+        await this.integrationDrain;
+        continue;
+      }
+      if (this.integrationQueue.length > 0) {
+        this.integrationDrain = this.drainIntegrationLogs().finally(() => {
+          this.integrationDrain = undefined;
+        });
+        continue;
+      }
+      break;
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -2724,6 +2937,40 @@ export class Runtime {
   }
 
   /**
+   * Dashboard / Custom Query 使用的向量搜索入口。
+   *
+   * 系统 UDF 本身已经在 Mutex 内，这里直接创建只读事务读取真实向量索引，
+   * 不再走 guest 侧的全表 cosine 近似。
+   */
+  async vectorSearchForDashboard(
+    tableName: string,
+    indexName: string,
+    vector: number[],
+    limit: number,
+    filters: Array<{
+      op: string;
+      field?: string;
+      value?: unknown;
+      clauses?: unknown[];
+    }> = [],
+  ): Promise<Array<{ _id: string; _score: number }>> {
+    const tx = this.createReadTransaction();
+    const builder = new FilterBuilder();
+    const expressions = filters.map((clause) => vectorClauseExpression(clause, builder));
+    const filter =
+      expressions.length === 0
+        ? undefined
+        : expressions.length === 1
+          ? () => expressions[0]!
+          : () => builder.and(...expressions);
+    return this.vectorSearch(tx, tableName, indexName, {
+      vector,
+      limit,
+      ...(filter ? { filter } : {}),
+    });
+  }
+
+  /**
    * 实现 `ctx.vectorSearch(table, index, { vector, limit, filter })`。
    *
    * 默认读取本地持久化向量索引；没有索引元数据时回退到文档扫描。
@@ -2986,4 +3233,39 @@ export { validateDocument };
 /** 把未知错误转成可读消息。 */
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** 把 Custom Query 传来的过滤 clause 转成核心 FilterBuilder 表达式。 */
+function vectorClauseExpression(
+  clause: { op: string; field?: string; value?: unknown; clauses?: unknown[] },
+  builder: FilterBuilder,
+): Expression {
+  if (clause.op === "and" || clause.op === "or") {
+    const items = (clause.clauses ?? []) as Array<{
+      op: string;
+      field?: string;
+      value?: unknown;
+      clauses?: unknown[];
+    }>;
+    const expressions = items.map((item) => vectorClauseExpression(item, builder));
+    return clause.op === "and" ? builder.and(...expressions) : builder.or(...expressions);
+  }
+  const field = builder.field(String(clause.field ?? ""));
+  const value = jsonToConvex(clause.value);
+  switch (clause.op) {
+    case "eq":
+      return builder.eq(field, value);
+    case "neq":
+      return builder.neq(field, value);
+    case "lt":
+      return builder.lt(field, value);
+    case "lte":
+      return builder.lte(field, value);
+    case "gt":
+      return builder.gt(field, value);
+    case "gte":
+      return builder.gte(field, value);
+    default:
+      throw new Error(`Unsupported vector filter operator "${clause.op}".`);
+  }
 }

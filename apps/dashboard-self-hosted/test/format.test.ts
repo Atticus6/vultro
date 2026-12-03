@@ -3,6 +3,8 @@ import {
   errorMessage,
   formatBytes,
   formatDuration,
+  formatRelativeTime,
+  formatTimestamp,
   parseJsonDocuments,
   parseJsonObject,
   shortId,
@@ -20,10 +22,33 @@ describe("format helpers", () => {
   });
 
   test("formatDuration 在秒与毫秒之间切换", () => {
-    expect(formatDuration(0)).toBe("0 ms");
-    expect(formatDuration(0.25)).toBe("250 ms");
-    expect(formatDuration(1.234)).toBe("1.23 s");
+    expect(formatDuration(0)).toBe("0ms");
+    expect(formatDuration(0.25)).toBe("250ms");
+    expect(formatDuration(1.234)).toBe("1.23s");
     expect(formatDuration(undefined)).toBe("—");
+  });
+
+  test("formatTimestamp 使用官方的本地时间格式", () => {
+    // 构造本地时间，避免测试机时区影响断言。
+    const timestamp = new Date(2026, 11, 3, 5, 10, 7).getTime();
+    expect(formatTimestamp(timestamp)).toBe("2026/12/3 05:10:07");
+    expect(formatTimestamp(undefined)).toBe("—");
+  });
+
+  test("formatRelativeTime 输出英文相对时间", () => {
+    const now = new Date(2026, 11, 3, 12, 0, 0).getTime();
+    const original = Date.now;
+    Date.now = () => now;
+    try {
+      expect(formatRelativeTime(now - 500)).toBe("just now");
+      expect(formatRelativeTime(now - 30_000)).toBe("30 seconds ago");
+      expect(formatRelativeTime(now - 60_000)).toBe("1 minute ago");
+      expect(formatRelativeTime(now - 3 * 60_000)).toBe("3 minutes ago");
+      expect(formatRelativeTime(now + 2 * 3_600_000)).toBe("in 2 hours");
+      expect(formatRelativeTime(now - 90_000)).toBe("1 minute ago");
+    } finally {
+      Date.now = original;
+    }
   });
 
   test("stringifyJson 支持 BigInt", () => {
@@ -35,8 +60,8 @@ describe("format helpers", () => {
   test("parseJsonObject 只接受对象", () => {
     expect(parseJsonObject("")).toEqual({});
     expect(parseJsonObject('{"text":"hi"}')).toEqual({ text: "hi" });
-    expect(() => parseJsonObject("[1,2]")).toThrow(/需要一个 JSON 对象/);
-    expect(() => parseJsonObject("{oops")).toThrow(/JSON 解析失败/);
+    expect(() => parseJsonObject("[1,2]")).toThrow(/Expected a JSON object/);
+    expect(() => parseJsonObject("{oops")).toThrow(/Failed to parse JSON/);
   });
 
   test("parseJsonDocuments 支持单对象与数组", () => {
@@ -45,8 +70,8 @@ describe("format helpers", () => {
       { text: "a" },
       { text: "b" },
     ]);
-    expect(() => parseJsonDocuments("[]")).toThrow(/不能为空/);
-    expect(() => parseJsonDocuments("[1]")).toThrow(/不是 JSON 对象/);
+    expect(() => parseJsonDocuments("[]")).toThrow(/cannot be empty/);
+    expect(() => parseJsonDocuments("[1]")).toThrow(/not a JSON object/);
   });
 
   test("shortId 只截断长 ID", () => {

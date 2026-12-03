@@ -16,8 +16,8 @@ export function ThemeToggle() {
     <Button
       variant="ghost"
       size="icon-sm"
-      aria-label={dark ? "切换到浅色主题" : "切换到深色主题"}
-      title={dark ? "切换到浅色主题" : "切换到深色主题"}
+      aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
+      title={dark ? "Switch to light theme" : "Switch to dark theme"}
       onClick={toggleTheme}
     >
       {dark ? <Sun /> : <Moon />}

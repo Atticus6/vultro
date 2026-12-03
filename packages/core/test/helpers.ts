@@ -26,6 +26,8 @@ export function createTestRuntime(options: {
   vectorize?: { index: VectorizeIndexLike; namespace?: string };
   /** Worker 路由前缀；用于验证相对存储 URL 是否带上它。 */
   prefix?: string;
+  /** 集成投递使用的 fetch；测试可注入捕获器。 */
+  integrationFetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 }) {
   const db = new Database(":memory:");
   const sql = createSqlExecutorFromQueryable({
@@ -44,6 +46,7 @@ export function createTestRuntime(options: {
     cloudflare: options.cloudflare,
     cloudAccount: options.cloudAccount,
     vectorize: options.vectorize,
+    integrationFetch: options.integrationFetch,
   });
   return { db, sql, runtime };
 }

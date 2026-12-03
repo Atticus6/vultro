@@ -14,7 +14,12 @@ import { createSqlExecutorFromQueryable } from "../src/sql.ts";
 import { createTestRuntime } from "./helpers.ts";
 
 const schema = defineSchema({
-  notes: defineTable({ text: v.string(), done: v.boolean() }).index("by_text", ["text"]),
+  notes: defineTable({ text: v.string(), done: v.boolean() })
+    .index("by_text", ["text"])
+    .searchIndex("search_text", {
+      searchField: "text",
+      filterFields: ["done"],
+    }),
 });
 
 const modules = {
@@ -76,6 +81,12 @@ describe("_system/frontend 兼容层", () => {
         },
         indexes: [{ indexDescriptor: "by_text", fields: ["text"] }],
       });
+      // 官方 dashboard 的 Schema 图与 Data 字段菜单需要真实的搜索索引信息；
+      // 兼容层不能把它固定成空数组。
+      expect(schemaJson.tables[0].searchIndexes).toEqual([
+        { indexDescriptor: "search_text", searchField: "text", filterFields: ["done"] },
+      ]);
+      expect(schemaJson.tables[0].vectorIndexes).toEqual([]);
 
       const mapping = await runtime.runQuery(
         "_system/frontend/getTableMapping:default",
@@ -130,6 +141,129 @@ describe("_system/frontend 兼容层", () => {
         { allowSystem: true },
       );
       expect((filtered.result as { page: Array<{ text: string }> }).page).toEqual([
+        expect.objectContaining({ text: "beta" }),
+      ]);
+
+      // 官方数值 / 时间过滤器的 “is between” 是闭区间，两个边界都包含。
+      const between = await runtime.runQuery(
+        "_system/frontend/paginatedTableDocuments",
+        {
+          paginationOpts: { numItems: 10, cursor: "0" },
+          table: "notes",
+          filters: btoa(
+            JSON.stringify({
+              order: "asc",
+              clauses: [
+                {
+                  field: "_creationTime",
+                  op: "between",
+                  value: [0, Number.MAX_SAFE_INTEGER],
+                },
+              ],
+            }),
+          ),
+        },
+        { allowSystem: true },
+      );
+      expect((between.result as { page: unknown[] }).page).toHaveLength(2);
+
+      // “is type” / “is not type” 必须按值的真实类型命中；`_id` 视为 id。
+      const stringType = await runtime.runQuery(
+        "_system/frontend/paginatedTableDocuments",
+        {
+          paginationOpts: { numItems: 10, cursor: "0" },
+          table: "notes",
+          filters: btoa(
+            JSON.stringify({
+              order: "asc",
+              clauses: [{ field: "text", op: "type", value: "string" }],
+            }),
+          ),
+        },
+        { allowSystem: true },
+      );
+      expect((stringType.result as { page: unknown[] }).page).toHaveLength(2);
+
+      const idType = await runtime.runQuery(
+        "_system/frontend/paginatedTableDocuments",
+        {
+          paginationOpts: { numItems: 10, cursor: "0" },
+          table: "notes",
+          filters: btoa(
+            JSON.stringify({
+              order: "asc",
+              clauses: [{ field: "_id", op: "type", value: "id" }],
+            }),
+          ),
+        },
+        { allowSystem: true },
+      );
+      expect((idType.result as { page: unknown[] }).page).toHaveLength(2);
+
+      const notNumber = await runtime.runQuery(
+        "_system/frontend/paginatedTableDocuments",
+        {
+          paginationOpts: { numItems: 10, cursor: "0" },
+          table: "notes",
+          filters: btoa(
+            JSON.stringify({
+              order: "asc",
+              clauses: [{ field: "done", op: "notType", value: "number" }],
+            }),
+          ),
+        },
+        { allowSystem: true },
+      );
+      expect((notNumber.result as { page: unknown[] }).page).toHaveLength(2);
+
+      // 索引排序必须在分页之前作用于全表，而不是只重排当前页。
+      const byTextPage = await runtime.runQuery(
+        "_system/frontend/paginatedTableDocuments",
+        {
+          paginationOpts: { numItems: 1, cursor: "0" },
+          table: "notes",
+          index: "by_text",
+          filters: null,
+          componentId: null,
+        },
+        { allowSystem: true },
+      );
+      expect((byTextPage.result as { page: Array<{ text: string }> }).page).toEqual([
+        expect.objectContaining({ text: "beta" }),
+      ]);
+      expect((byTextPage.result as { continueCursor: string }).continueCursor).toBe("1");
+
+      const byTextAsc = await runtime.runQuery(
+        "_system/frontend/paginatedTableDocuments",
+        {
+          paginationOpts: { numItems: 10, cursor: "0" },
+          table: "notes",
+          index: "by_text",
+          filters: btoa(JSON.stringify({ order: "asc" })),
+          componentId: null,
+        },
+        { allowSystem: true },
+      );
+      expect((byTextAsc.result as { page: Array<{ text: string }> }).page).toEqual([
+        expect.objectContaining({ text: "alpha" }),
+        expect.objectContaining({ text: "beta" }),
+      ]);
+
+      // 列头显式排序覆盖索引排序。
+      const explicitSort = await runtime.runQuery(
+        "_system/frontend/paginatedTableDocuments",
+        {
+          paginationOpts: { numItems: 10, cursor: "0" },
+          table: "notes",
+          index: "by_creation_time",
+          sortField: "text",
+          filters: btoa(JSON.stringify({ order: "asc" })),
+          componentId: null,
+        },
+        { allowSystem: true },
+      );
+      expect((explicitSort.result as { page: Array<{ text: string }> }).page).toEqual([
+        expect.objectContaining({ text: "alpha" }),
         expect.objectContaining({ text: "beta" }),
       ]);
 
@@ -1038,6 +1172,100 @@ describe("本机信任来源", () => {
       .listAllScheduledJobs({ limit: 10 })
       .jobs.filter((job) => job.state === "pending" || job.state === "running");
   }
+
+  test("Custom query 通过 QuickJS 执行任意 query body", async () => {
+    const { runtime, db } = setup();
+    try {
+      await runtime.runMutation("notes:add", { text: "alpha" });
+      await runtime.runMutation("notes:add", { text: "beta" });
+      const result = await runtime.runMutation(
+        "_system/frontend/runCustomQuery:default",
+        {
+          source: `export default query({
+            handler: async (ctx) => {
+              const rows = await ctx.db.query("notes").collect();
+              const first = await ctx.db.get(rows[0]._id);
+              return {
+                texts: rows.map((row) => row.text.toUpperCase()),
+                first: first.text,
+              };
+            },
+          });`,
+        },
+        { allowSystem: true },
+      );
+      expect((result.result as { value: unknown }).value).toEqual({
+        texts: ["ALPHA", "BETA"],
+        first: "alpha",
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("集成配置 UDF 可以保存并读取", async () => {
+    const { runtime, db } = setup();
+    try {
+      await runtime.runMutation(
+        "_system/frontend/dashboardIntegrations:set",
+        {
+          kind: "sentry",
+          name: "Sentry",
+          config: {
+            dsn: "https://sentry.example/1",
+            tags: '{"env":"test"}',
+          },
+        },
+        { allowSystem: true },
+      );
+      const listed = await runtime.runQuery(
+        "_system/frontend/dashboardIntegrations:default",
+        {},
+        { allowSystem: true },
+      );
+      expect(listed.result).toEqual([
+        expect.objectContaining({
+          kind: "sentry",
+          name: "Sentry",
+          endpoint: "https://sentry.example/1",
+          config: {
+            dsn: "https://sentry.example/1",
+            tags: '{"env":"test"}',
+          },
+        }),
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("环境变量 UDF 可以保存并读取", async () => {
+    const { runtime, db } = setup();
+    try {
+      await runtime.runMutation(
+        "_system/frontend/listEnvironmentVariables:set",
+        {
+          variables: [
+            { name: "B_VAR", value: "2" },
+            { name: "A_VAR", value: "1" },
+            { name: "", value: "ignored" },
+          ],
+        },
+        { allowSystem: true },
+      );
+      const listed = await runtime.runQuery(
+        "_system/frontend/listEnvironmentVariables:default",
+        {},
+        { allowSystem: true },
+      );
+      expect(listed.result).toEqual([
+        { name: "A_VAR", value: "1" },
+        { name: "B_VAR", value: "2" },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
 
   test("scheduler UDF 可以排队、取消单条与取消全部", async () => {
     const { runtime, db } = setup();

@@ -118,7 +118,9 @@ export function ComponentSelector({
               </button>
             ))}
             {options.length === 0 ? (
-              <p className="px-2 py-2 text-xs text-muted-foreground">没有匹配的组件</p>
+              <p className="px-2 py-2 text-xs text-muted-foreground">
+                No matching components
+              </p>
             ) : null}
           </div>
         </div>

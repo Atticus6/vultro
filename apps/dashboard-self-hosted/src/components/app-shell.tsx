@@ -1,4 +1,5 @@
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
+import { cn } from "@vultro/ui/lib/utils";
 import {
   Activity,
   Braces,
@@ -58,11 +59,24 @@ const NAV_ITEMS = [
   { to: "/schema", label: "Schema", icon: Braces },
   { to: "/functions", label: "Functions", icon: Code2 },
   { to: "/files", label: "Files", icon: FolderOpen },
-  { to: "/schedules", label: "Schedules", icon: CalendarClock },
+  {
+    to: "/schedules/functions",
+    match: "/schedules",
+    label: "Schedules",
+    icon: CalendarClock,
+  },
   { to: "/logs", label: "Logs", icon: ScrollText },
   { to: "/history", label: "History", icon: History },
   { to: "/settings", label: "Settings", icon: Settings },
 ] as const;
+
+/** 判断导航项是否命中当前路径；Schedules 的两个子路由共享一个入口。 */
+function isNavItemActive(item: (typeof NAV_ITEMS)[number], pathname: string): boolean {
+  const base = "match" in item ? item.match : item.to;
+  return item.to === "/"
+    ? pathname === "/"
+    : pathname === base || pathname.startsWith(`${base}/`);
+}
 
 function hostOf(url: string): string {
   try {
@@ -79,28 +93,21 @@ export function AppShell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
 
   const activeItem =
-    NAV_ITEMS.find((item) =>
-      item.to === "/"
-        ? pathname === "/"
-        : pathname === item.to || pathname.startsWith(`${item.to}/`),
-    ) ?? NAV_ITEMS[0];
+    NAV_ITEMS.find((item) => isNavItemActive(item, pathname)) ?? NAV_ITEMS[0];
 
   return (
     <TooltipProvider>
       <SidebarProvider className="h-dvh overflow-hidden">
-        <Sidebar collapsible="icon" variant="inset">
-          <SidebarHeader>
+        <Sidebar collapsible="icon" variant="sidebar">
+          <SidebarHeader className="px-3 py-0">
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton size="lg" tooltip="Vultro" render={<Link to="/" />}>
-                  <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
+                <SidebarMenuButton size="sm" tooltip="Vultro" render={<Link to="/" />}>
+                  <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary text-xs font-bold text-primary-foreground">
                     V
                   </div>
                   <div className="grid min-w-0 flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
                     <span className="truncate font-semibold">Vultro</span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {target?.name || (target ? hostOf(target.url) : "")}
-                    </span>
                   </div>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -108,20 +115,17 @@ export function AppShell() {
           </SidebarHeader>
 
           <SidebarContent>
-            <SidebarGroup>
-              <SidebarGroupLabel>Deployment</SidebarGroupLabel>
+            <SidebarGroup className="p-3">
               <SidebarGroupContent>
-                <SidebarMenu>
+                <SidebarMenu className="gap-1">
                   {NAV_ITEMS.map((item) => {
-                    const active =
-                      item.to === "/"
-                        ? pathname === "/"
-                        : pathname === item.to || pathname.startsWith(`${item.to}/`);
+                    const active = isNavItemActive(item, pathname);
                     return (
                       <SidebarMenuItem key={item.to}>
                         <SidebarMenuButton
                           isActive={active}
                           tooltip={item.label}
+                          className="text-[13px]"
                           render={<Link to={item.to} />}
                         >
                           <item.icon />
@@ -135,35 +139,18 @@ export function AppShell() {
             </SidebarGroup>
           </SidebarContent>
 
-          <SidebarFooter>
+          <SidebarFooter className="p-3">
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton tooltip="断开连接" onClick={() => disconnect()}>
-                  <LogOut />
-                  <span>断开连接</span>
-                </SidebarMenuButton>
+                <CollapseSidebarButton />
               </SidebarMenuItem>
             </SidebarMenu>
-            <div className="flex items-center gap-2 px-1 group-data-[collapsible=icon]:hidden">
-              <span
-                aria-hidden
-                className={`size-2 shrink-0 rounded-full ${connection.isWebSocketConnected ? "bg-emerald-500" : "bg-amber-500"}`}
-              />
-              <span className="truncate text-xs text-muted-foreground">
-                {connection.isWebSocketConnected ? "实时连接正常" : "正在重连…"}
-              </span>
-              {permissions.isReadOnly ? (
-                <Badge variant="outline" className="ml-auto">
-                  只读
-                </Badge>
-              ) : null}
-            </div>
           </SidebarFooter>
           <SidebarRail />
         </Sidebar>
 
         <SidebarInset className="h-dvh overflow-hidden">
-          <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4">
+          <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4 md:hidden">
             <SidebarTrigger className="-ml-1" />
             <Separator orientation="vertical" className="mr-1 h-4" />
             <h1 className="text-sm font-semibold">{activeItem.label}</h1>
@@ -203,27 +190,47 @@ export function PageHeader({
   title,
   description,
   actions,
-  icon: Icon,
+  accessory,
+  bordered = true,
+  padded = true,
+  dense = false,
+  className,
 }: {
   title: string;
   description?: string;
   actions?: React.ReactNode;
+  /** 紧跟标题显示的控件（官方 Files / Schedules 的组件选择器）。 */
+  accessory?: React.ReactNode;
+  /** 是否显示底部边框；Data 页的标题属于表格内容区，不需要分隔线。 */
+  bordered?: boolean;
   icon?: React.ComponentType<{ className?: string }>;
+  /** 是否保留默认左右内边距；Data 页由外层容器统一控制。 */
+  padded?: boolean;
+  /** 更紧凑的上下内边距（Data 页的工具栏紧贴标题）。 */
+  dense?: boolean;
+  /** 允许页面覆盖其它样式。 */
+  className?: string;
 }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-4 sm:px-6">
+    <div
+      className={cn(
+        "flex flex-wrap items-start justify-between gap-3",
+        dense ? "py-3" : "py-4",
+        padded && "px-4 sm:px-6",
+        bordered ? "border-b border-border" : "",
+        className,
+      )}
+    >
       <div className="flex min-w-0 items-start gap-3">
-        {Icon ? (
-          <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-            <Icon className="size-4" />
-          </div>
-        ) : null}
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 className="truncate text-base font-semibold">{title}</h2>
+          <h2 className="truncate text-xl font-semibold">{title}</h2>
           {description ? (
             <p className="text-sm text-muted-foreground">{description}</p>
           ) : null}
         </div>
+        {accessory ? (
+          <div className="mt-0.5 flex shrink-0 items-center gap-2">{accessory}</div>
+        ) : null}
       </div>
       {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
     </div>

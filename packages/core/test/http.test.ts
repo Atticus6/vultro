@@ -151,6 +151,69 @@ describe("Convex HTTP API", () => {
     db.close();
   });
 
+  test("官方 /api/run_test_function 执行任意只读 query", async () => {
+    const { runtime, db } = createTestRuntime({ schema, modules });
+    const api = createHttpApi(runtime, { adminToken: "test-key" });
+    try {
+      await runtime.runMutation("messages:send", { body: "alpha" });
+      const response = await post(api, "/api/run_test_function", {
+        adminKey: "test-key",
+        bundle: {
+          path: "testQuery.js",
+          source: `import { query, internalQuery } from "convex:/_system/repl/wrappers.js";
+export default query({
+  handler: async (ctx) => {
+    const rows = await ctx.db.query("messages").collect();
+    return rows.map((row) => row.body.toUpperCase());
+  },
+});`,
+        },
+        args: {},
+        format: "convex_encoded_json",
+      });
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as any;
+      expect(body).toMatchObject({
+        status: "success",
+        value: ["ALPHA"],
+        logLines: [],
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("function_concurrency 返回真实的 running / queued 序列", async () => {
+    const { runtime, db } = createTestRuntime({ schema, modules });
+    const api = createHttpApi(runtime, { adminToken: "test-key" });
+    try {
+      await runtime.runMutation("messages:send", { body: "alpha" });
+      const now = Date.now();
+      const window = {
+        start: {
+          secs_since_epoch: Math.floor((now - 60 * 60 * 1000) / 1000),
+          nanos_since_epoch: 0,
+        },
+        end: { secs_since_epoch: Math.floor(now / 1000), nanos_since_epoch: 0 },
+        num_buckets: 60,
+      };
+      const response = await api(
+        new Request(
+          `http://localhost/api/app_metrics/function_concurrency?window=${encodeURIComponent(
+            JSON.stringify(window),
+          )}`,
+          { headers: { Authorization: "Convex test-key" } },
+        ),
+      );
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as Record<string, unknown[]>;
+      expect(body["outstanding_functions:isolate:Mutation:running"]).toBeDefined();
+      expect(body["outstanding_functions:isolate:Mutation:queued"]).toBeDefined();
+    } finally {
+      db.close();
+    }
+  });
+
   test("官方 ConvexHttpClient 可直接调用（无需任何适配代码）", async () => {
     const { api, db } = setup();
     const customFetch = ((input: any, init?: any) =>

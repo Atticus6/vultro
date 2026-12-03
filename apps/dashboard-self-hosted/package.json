@@ -13,8 +13,12 @@
     "format:check": "bun fmt --check"
   },
   "dependencies": {
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-json": "^6.0.2",
     "@tanstack/react-router": "^1.170.46",
+    "@uiw/react-codemirror": "^4.25.14",
     "@vultro/ui": "workspace:*",
+    "@xyflow/react": "~12.3.0",
     "convex": "^1.51.0",
     "lucide-react": "^1.85.0",
     "react": "19.3.1",

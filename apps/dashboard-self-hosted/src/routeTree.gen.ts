@@ -15,9 +15,11 @@ import { Route as FilesRouteImport } from './routes/files'
 import { Route as FunctionsRouteImport } from './routes/functions'
 import { Route as HistoryRouteImport } from './routes/history'
 import { Route as LogsRouteImport } from './routes/logs'
-import { Route as SchedulesRouteImport } from './routes/schedules'
 import { Route as SchemaRouteImport } from './routes/schema'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as SchedulesIndexRouteImport } from './routes/schedules.index'
+import { Route as SchedulesCronsRouteImport } from './routes/schedules.crons'
+import { Route as SchedulesFunctionsRouteImport } from './routes/schedules.functions'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
 import { Route as SettingsAuthenticationRouteImport } from './routes/settings/authentication'
 import { Route as SettingsBackupRestoreRouteImport } from './routes/settings/backup-restore'
@@ -60,11 +62,6 @@ const LogsRoute = LogsRouteImport.update({
   path: '/logs',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SchedulesRoute = SchedulesRouteImport.update({
-  id: '/schedules',
-  path: '/schedules',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const SchemaRoute = SchemaRouteImport.update({
   id: '/schema',
   path: '/schema',
@@ -73,6 +70,21 @@ const SchemaRoute = SchemaRouteImport.update({
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SchedulesIndexRoute = SchedulesIndexRouteImport.update({
+  id: '/schedules/',
+  path: '/schedules/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SchedulesCronsRoute = SchedulesCronsRouteImport.update({
+  id: '/schedules/crons',
+  path: '/schedules/crons',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SchedulesFunctionsRoute = SchedulesFunctionsRouteImport.update({
+  id: '/schedules/functions',
+  path: '/schedules/functions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsIndexRoute = SettingsIndexRouteImport.update({
@@ -139,9 +151,10 @@ export interface FileRoutesByFullPath {
   '/functions': typeof FunctionsRoute
   '/history': typeof HistoryRoute
   '/logs': typeof LogsRoute
-  '/schedules': typeof SchedulesRoute
   '/schema': typeof SchemaRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/schedules/crons': typeof SchedulesCronsRoute
+  '/schedules/functions': typeof SchedulesFunctionsRoute
   '/settings/authentication': typeof SettingsAuthenticationRoute
   '/settings/backup-restore': typeof SettingsBackupRestoreRoute
   '/settings/components': typeof SettingsComponentsRoute
@@ -152,6 +165,7 @@ export interface FileRoutesByFullPath {
   '/settings/project-settings': typeof SettingsProjectSettingsRoute
   '/settings/project-usage': typeof SettingsProjectUsageRoute
   '/settings/usage-limits': typeof SettingsUsageLimitsRoute
+  '/schedules/': typeof SchedulesIndexRoute
   '/settings/': typeof SettingsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -161,8 +175,9 @@ export interface FileRoutesByTo {
   '/functions': typeof FunctionsRoute
   '/history': typeof HistoryRoute
   '/logs': typeof LogsRoute
-  '/schedules': typeof SchedulesRoute
   '/schema': typeof SchemaRoute
+  '/schedules/crons': typeof SchedulesCronsRoute
+  '/schedules/functions': typeof SchedulesFunctionsRoute
   '/settings/authentication': typeof SettingsAuthenticationRoute
   '/settings/backup-restore': typeof SettingsBackupRestoreRoute
   '/settings/components': typeof SettingsComponentsRoute
@@ -173,6 +188,7 @@ export interface FileRoutesByTo {
   '/settings/project-settings': typeof SettingsProjectSettingsRoute
   '/settings/project-usage': typeof SettingsProjectUsageRoute
   '/settings/usage-limits': typeof SettingsUsageLimitsRoute
+  '/schedules': typeof SchedulesIndexRoute
   '/settings': typeof SettingsIndexRoute
 }
 export interface FileRoutesById {
@@ -183,9 +199,10 @@ export interface FileRoutesById {
   '/functions': typeof FunctionsRoute
   '/history': typeof HistoryRoute
   '/logs': typeof LogsRoute
-  '/schedules': typeof SchedulesRoute
   '/schema': typeof SchemaRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/schedules/crons': typeof SchedulesCronsRoute
+  '/schedules/functions': typeof SchedulesFunctionsRoute
   '/settings/authentication': typeof SettingsAuthenticationRoute
   '/settings/backup-restore': typeof SettingsBackupRestoreRoute
   '/settings/components': typeof SettingsComponentsRoute
@@ -196,6 +213,7 @@ export interface FileRoutesById {
   '/settings/project-settings': typeof SettingsProjectSettingsRoute
   '/settings/project-usage': typeof SettingsProjectUsageRoute
   '/settings/usage-limits': typeof SettingsUsageLimitsRoute
+  '/schedules/': typeof SchedulesIndexRoute
   '/settings/': typeof SettingsIndexRoute
 }
 export interface FileRouteTypes {
@@ -207,9 +225,10 @@ export interface FileRouteTypes {
     | '/functions'
     | '/history'
     | '/logs'
-    | '/schedules'
     | '/schema'
     | '/settings'
+    | '/schedules/crons'
+    | '/schedules/functions'
     | '/settings/authentication'
     | '/settings/backup-restore'
     | '/settings/components'
@@ -220,6 +239,7 @@ export interface FileRouteTypes {
     | '/settings/project-settings'
     | '/settings/project-usage'
     | '/settings/usage-limits'
+    | '/schedules/'
     | '/settings/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -229,8 +249,9 @@ export interface FileRouteTypes {
     | '/functions'
     | '/history'
     | '/logs'
-    | '/schedules'
     | '/schema'
+    | '/schedules/crons'
+    | '/schedules/functions'
     | '/settings/authentication'
     | '/settings/backup-restore'
     | '/settings/components'
@@ -241,6 +262,7 @@ export interface FileRouteTypes {
     | '/settings/project-settings'
     | '/settings/project-usage'
     | '/settings/usage-limits'
+    | '/schedules'
     | '/settings'
   id:
     | '__root__'
@@ -250,9 +272,10 @@ export interface FileRouteTypes {
     | '/functions'
     | '/history'
     | '/logs'
-    | '/schedules'
     | '/schema'
     | '/settings'
+    | '/schedules/crons'
+    | '/schedules/functions'
     | '/settings/authentication'
     | '/settings/backup-restore'
     | '/settings/components'
@@ -263,6 +286,7 @@ export interface FileRouteTypes {
     | '/settings/project-settings'
     | '/settings/project-usage'
     | '/settings/usage-limits'
+    | '/schedules/'
     | '/settings/'
   fileRoutesById: FileRoutesById
 }
@@ -273,9 +297,11 @@ export interface RootRouteChildren {
   FunctionsRoute: typeof FunctionsRoute
   HistoryRoute: typeof HistoryRoute
   LogsRoute: typeof LogsRoute
-  SchedulesRoute: typeof SchedulesRoute
   SchemaRoute: typeof SchemaRoute
   SettingsRoute: typeof SettingsRouteWithChildren
+  SchedulesCronsRoute: typeof SchedulesCronsRoute
+  SchedulesFunctionsRoute: typeof SchedulesFunctionsRoute
+  SchedulesIndexRoute: typeof SchedulesIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -322,13 +348,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LogsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/schedules': {
-      id: '/schedules'
-      path: '/schedules'
-      fullPath: '/schedules'
-      preLoaderRoute: typeof SchedulesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/schema': {
       id: '/schema'
       path: '/schema'
@@ -341,6 +360,27 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/schedules/': {
+      id: '/schedules/'
+      path: '/schedules'
+      fullPath: '/schedules/'
+      preLoaderRoute: typeof SchedulesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/schedules/crons': {
+      id: '/schedules/crons'
+      path: '/schedules/crons'
+      fullPath: '/schedules/crons'
+      preLoaderRoute: typeof SchedulesCronsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/schedules/functions': {
+      id: '/schedules/functions'
+      path: '/schedules/functions'
+      fullPath: '/schedules/functions'
+      preLoaderRoute: typeof SchedulesFunctionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings/': {
@@ -462,9 +502,11 @@ const rootRouteChildren: RootRouteChildren = {
   FunctionsRoute: FunctionsRoute,
   HistoryRoute: HistoryRoute,
   LogsRoute: LogsRoute,
-  SchedulesRoute: SchedulesRoute,
   SchemaRoute: SchemaRoute,
   SettingsRoute: SettingsRouteWithChildren,
+  SchedulesCronsRoute: SchedulesCronsRoute,
+  SchedulesFunctionsRoute: SchedulesFunctionsRoute,
+  SchedulesIndexRoute: SchedulesIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -41,7 +41,7 @@ function RootGate() {
     return (
       <div className="flex min-h-dvh items-center justify-center gap-2 bg-background text-sm text-muted-foreground">
         <Loader2 className="size-4 animate-spin" />
-        正在连接部署…
+        Connecting to deployment…
       </div>
     );
   }
@@ -56,9 +56,9 @@ function NotFound() {
       <div className="flex items-center gap-3 text-sm">
         <h2 className="text-2xl font-semibold">404</h2>
         <span className="h-8 w-px bg-border" />
-        <p className="text-muted-foreground">页面不存在。</p>
+        <p className="text-muted-foreground">This page does not exist.</p>
         <Button variant="link" nativeButton={false} render={<Link to="/" />}>
-          返回首页
+          Go home
         </Button>
       </div>
     </div>

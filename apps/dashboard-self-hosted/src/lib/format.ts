@@ -30,38 +30,39 @@ export function formatBytes(bytes: number): string {
  */
 export function formatTimestamp(ms: number | null | undefined): string {
   if (ms === null || ms === undefined || !Number.isFinite(ms)) return "—";
-  return new Date(ms).toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+  // 官方 dashboard 固定使用 `2026/12/3 05:10:07` 这种本地时间格式：
+  // 月 / 日不补零，时分秒补零。不要依赖系统 locale，否则中文系统会
+  // 渲染成 `2026年12月3日`，与官方截图不一致。
+  const date = new Date(ms);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-/** 相对时间，例如 `3 分钟前`；用于日志 / 调度列表。 */
+/** 相对时间，例如 `3 minutes ago`；与官方调度 / 历史列表一致。 */
 export function formatRelativeTime(ms: number | null | undefined): string {
   if (ms === null || ms === undefined || !Number.isFinite(ms)) return "—";
   const diff = Date.now() - ms;
   const abs = Math.abs(diff);
   const future = diff < 0;
   const units: Array<[number, string]> = [
-    [1000, "秒"],
-    [60_000, "分钟"],
-    [3_600_000, "小时"],
-    [86_400_000, "天"],
+    [1000, "second"],
+    [60_000, "minute"],
+    [3_600_000, "hour"],
+    [86_400_000, "day"],
   ];
-  let label = "刚刚";
+  let label = "just now";
   for (let i = units.length - 1; i >= 0; i--) {
     const [size, unit] = units[i]!;
     if (abs >= size) {
-      label = `${Math.floor(abs / size)} ${unit}`;
+      const count = Math.floor(abs / size);
+      label = `${count} ${unit}${count === 1 ? "" : "s"}`;
       break;
     }
   }
-  if (label === "刚刚") return label;
-  return future ? `${label}后` : `${label}前`;
+  if (label === "just now") return label;
+  return future ? `in ${label}` : `${label} ago`;
 }
 
 /** 把 `executionTime`（秒）格式化成毫秒 / 秒。 */
@@ -69,8 +70,8 @@ export function formatDuration(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) {
     return "—";
   }
-  if (seconds < 1) return `${Math.round(seconds * 1000)} ms`;
-  return `${seconds.toFixed(2)} s`;
+  if (seconds < 1) return `${Math.round(seconds * 1000)}ms`;
+  return `${seconds.toFixed(2)}s`;
 }
 
 /**
@@ -103,11 +104,11 @@ export function parseJsonObject(text: string): Record<string, unknown> {
     parsed = JSON.parse(trimmed);
   } catch (error) {
     throw new Error(
-      `JSON 解析失败：${error instanceof Error ? error.message : String(error)}`,
+      `Failed to parse JSON: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error('需要一个 JSON 对象，例如 { "text": "hello" }');
+    throw new Error('Expected a JSON object, e.g. { "text": "hello" }');
   }
   return parsed as Record<string, unknown>;
 }
@@ -140,21 +141,35 @@ export function errorMessage(error: unknown): string {
  */
 export function parseJsonDocuments(text: string): Record<string, unknown>[] {
   const trimmed = text.trim();
-  if (!trimmed) throw new Error("请输入至少一个 JSON 对象");
+  if (!trimmed) throw new Error("Enter at least one JSON object.");
   let parsed: unknown;
   try {
     parsed = JSON.parse(trimmed);
   } catch (error) {
     throw new Error(
-      `JSON 解析失败：${error instanceof Error ? error.message : String(error)}`,
+      `Failed to parse JSON: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
   const documents = Array.isArray(parsed) ? parsed : [parsed];
-  if (documents.length === 0) throw new Error("文档数组不能为空");
+  if (documents.length === 0) throw new Error("The documents array cannot be empty.");
   for (const [index, document] of documents.entries()) {
     if (!document || typeof document !== "object" || Array.isArray(document)) {
-      throw new Error(`第 ${index + 1} 项不是 JSON 对象`);
+      throw new Error(`Item ${index + 1} is not a JSON object.`);
     }
   }
   return documents as Record<string, unknown>[];
+}
+
+/** 官方 Logs 行时间格式：`Dec 03, 00:26:57.945`。 */
+export function formatLogTimestamp(ms: number): string {
+  const date = new Date(ms);
+  const text = date.toLocaleString("en-US", {
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+  return `${text}.${String(ms % 1000).padStart(3, "0")}`;
 }

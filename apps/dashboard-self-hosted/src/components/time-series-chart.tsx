@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { cn } from "@vultro/ui/lib/utils";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import {
   ChartContainer,
@@ -43,17 +44,30 @@ export function TimeSeriesChart({
   series,
   height = 220,
   valueFormat = (value: number) => value.toFixed(2),
-  emptyLabel = "暂无数据",
+  emptyLabel = "No data",
   yMax: yMaxOverride,
+  hiddenSeries,
+  onToggleSeries,
+  variant = "line",
+  showEmptyLabel = true,
 }: {
   series: ChartSeries[];
   height?: number;
   valueFormat?: (value: number) => string;
   emptyLabel?: string;
   yMax?: number;
+  hiddenSeries?: Set<string>;
+  onToggleSeries?: (name: string) => void;
+  variant?: "line" | "heatmap";
+  /** 是否在无数据时显示居中的空状态文案。 */
+  showEmptyLabel?: boolean;
 }) {
+  const visibleSeries = useMemo(
+    () => series.filter((entry) => !hiddenSeries?.has(entry.name)),
+    [series, hiddenSeries],
+  );
   const { rows, config, hasData } = useMemo(() => {
-    const valuesBySeries = series.map((entry) => {
+    const valuesBySeries = visibleSeries.map((entry) => {
       const map = new Map<number, number | null>();
       for (const [timestamp, value] of entry.points) {
         map.set(timestampToMillis(timestamp), value);
@@ -62,7 +76,7 @@ export function TimeSeriesChart({
     });
 
     const timestamps = new Set<number>();
-    for (const entry of series) {
+    for (const entry of visibleSeries) {
       for (const [timestamp] of entry.points) {
         timestamps.add(timestampToMillis(timestamp));
       }
@@ -77,7 +91,7 @@ export function TimeSeriesChart({
     });
 
     const config: ChartConfig = Object.fromEntries(
-      series.map((entry, index) => [
+      visibleSeries.map((entry, index) => [
         `s${index}`,
         { label: entry.name, color: entry.color },
       ]),
@@ -86,66 +100,105 @@ export function TimeSeriesChart({
     return {
       rows,
       config,
-      hasData: series.some((entry) =>
+      hasData: visibleSeries.some((entry) =>
         entry.points.some(([, value]) => value !== null && Number(value) !== 0),
       ),
     };
-  }, [series]);
+  }, [visibleSeries]);
 
   const now = Date.now();
   const data = rows.length > 0 ? rows : [{ time: now - 60 * 60 * 1000 }, { time: now }];
+  // 官方在没有实际数据点时只保留空状态文案，不画坐标轴；Function
+  // Statistics 需要坐标轴骨架，因此 showEmptyLabel=false 时仍渲染图表。
+  const showChart = rows.length > 0 && (hasData || !showEmptyLabel);
+
+  if (!showChart) {
+    return (
+      <div className="relative" style={{ height }}>
+        {showEmptyLabel ? (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-muted-foreground">
+            {emptyLabel}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
-    <div className="relative">
-      <ChartContainer config={config} className="aspect-auto w-full" style={{ height }}>
-        <LineChart data={data} margin={{ left: 4, right: 12, top: 8, bottom: 0 }}>
-          <CartesianGrid vertical={false} />
-          <XAxis
-            dataKey="time"
-            tickLine={false}
-            axisLine={false}
-            minTickGap={36}
-            tickFormatter={(value: number) =>
-              new Date(value).toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-              })
-            }
-          />
-          <YAxis
-            tickLine={false}
-            axisLine={false}
-            width={48}
-            domain={[0, yMaxOverride ?? "auto"]}
-            tickFormatter={(value: number) => valueFormat(Number(value))}
-          />
-          <ChartLegend content={<ChartLegendContent className="flex-wrap" />} />
-          {series.map((entry, index) => (
-            <Line
-              key={`${entry.name}-${index}`}
-              type="monotone"
-              dataKey={`s${index}`}
-              name={entry.name}
-              stroke={entry.color}
-              strokeWidth={2}
-              dot={false}
-              connectNulls={false}
-              isAnimationActive={false}
+    <div className="flex flex-col">
+      <div className="relative" style={{ height }}>
+        <ChartContainer config={config} className="aspect-auto w-full" style={{ height }}>
+          <LineChart data={data} margin={{ left: 4, right: 12, top: 8, bottom: 0 }}>
+            <CartesianGrid vertical={false} />
+            <XAxis
+              dataKey="time"
+              tickLine={false}
+              axisLine={false}
+              minTickGap={36}
+              tickFormatter={(value: number) =>
+                new Date(value).toLocaleTimeString("en-US", {
+                  hour: "numeric",
+                  minute: "2-digit",
+                })
+              }
             />
-          ))}
-        </LineChart>
-      </ChartContainer>
-      {rows.length > 0 ? (
-        <HoverLayer
-          rows={rows}
-          series={series}
-          valueFormat={valueFormat}
-          height={height}
-        />
-      ) : null}
-      {!hasData ? (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center pb-8 text-xs text-muted-foreground">
-          {emptyLabel}
+            <YAxis
+              tickLine={false}
+              axisLine={false}
+              width={48}
+              domain={[0, yMaxOverride ?? "auto"]}
+              tickFormatter={(value: number) => valueFormat(Number(value))}
+            />
+            {!onToggleSeries && rows.length > 0 ? (
+              <ChartLegend content={<ChartLegendContent className="flex-wrap" />} />
+            ) : null}
+            {visibleSeries.map((entry, index) => (
+              <Line
+                key={`${entry.name}-${index}`}
+                type="monotone"
+                dataKey={`s${index}`}
+                name={entry.name}
+                stroke={entry.color}
+                strokeWidth={2}
+                dot={false}
+                connectNulls={false}
+                isAnimationActive={false}
+              />
+            ))}
+          </LineChart>
+        </ChartContainer>
+        {rows.length > 0 ? (
+          <HoverLayer
+            rows={rows}
+            series={series}
+            valueFormat={valueFormat}
+            height={height}
+          />
+        ) : null}
+      </div>
+      {onToggleSeries && hasData ? (
+        <div className="mt-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs">
+          {series.map((entry) => {
+            const hidden = hiddenSeries?.has(entry.name);
+            return (
+              <button
+                key={entry.name}
+                type="button"
+                onClick={() => onToggleSeries(entry.name)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded px-1 py-0.5 hover:bg-muted",
+                  hidden && "opacity-45",
+                )}
+              >
+                <span
+                  aria-hidden
+                  className="h-0.5 w-2 rounded-full"
+                  style={{ backgroundColor: entry.color }}
+                />
+                <span className="text-muted-foreground">{entry.name}</span>
+              </button>
+            );
+          })}
         </div>
       ) : null}
     </div>
@@ -233,7 +286,7 @@ function HoverLayer({
                 <div key={`${entry.name}-${index}`} className="flex items-center gap-2">
                   <span
                     aria-hidden
-                    className="size-2 shrink-0 rounded-full"
+                    className="h-0.5 w-2 shrink-0 rounded-full"
                     style={{ backgroundColor: entry.color }}
                   />
                   <span className="text-muted-foreground">{entry.name}</span>

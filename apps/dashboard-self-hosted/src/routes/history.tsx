@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { History, Search } from "lucide-react";
-import { Badge } from "@vultro/ui/components/badge";
+import { CalendarDays } from "lucide-react";
 import { Button } from "@vultro/ui/components/button";
 import {
   Dialog,
@@ -12,28 +11,17 @@ import {
   DialogTitle,
 } from "@vultro/ui/components/dialog";
 import { Input } from "@vultro/ui/components/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@vultro/ui/components/table";
-import { EmptyState, PageBody, PageHeader } from "@/components/app-shell";
-import { PageSkeleton, Pagination } from "@/components/ui-kit";
+import { PageBody, PageHeader } from "@/components/app-shell";
+import { JsonBlock, PageSkeleton } from "@/components/ui-kit";
 import { useSystemQuery } from "@/lib/deployment";
-import { formatRelativeTime, formatTimestamp, shortId } from "@/lib/format";
+import { formatTimestamp, shortId } from "@/lib/format";
 import type { DeploymentEvent, PaginatedDeploymentEvents } from "@/lib/system-types";
-import { JsonBlock } from "@/components/ui-kit";
 
 /**
  * History 页。
  *
- * 部署的写入历史（insert / update / delete）由核心的 commit log 提供，
- * 这里通过 `paginatedDeploymentEvents` 分页展示，并支持按日期过滤。
- * 每条事件只带表名与文档 ID；完整的字段 diff 需要在 Data 页打开对应
- * 文档查看。
+ * 对齐官方 Deployment History：日期范围 + 事件时间线（An admin / a document /
+ * 相对时间），点击事件查看详情。分页复用 `paginatedDeploymentEvents`。
  */
 export const Route = createFileRoute("/history")({
   component: HistoryPage,
@@ -53,17 +41,81 @@ function endOfDayMs(value: string): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-function actionVariant(action: string): "secondary" | "destructive" | "outline" {
-  if (action === "add_documents") return "secondary";
-  if (action === "delete_documents") return "destructive";
-  return "outline";
+/** 事件句子的动词与介词，与官方文案一致。 */
+function eventParts(event: DeploymentEvent): {
+  verb: string;
+  preposition: string;
+  table: string;
+  component: string;
+} {
+  const verb =
+    event.action === "add_documents"
+      ? "added"
+      : event.action === "delete_documents"
+        ? "deleted"
+        : "updated";
+  const preposition =
+    event.action === "add_documents"
+      ? "to"
+      : event.action === "delete_documents"
+        ? "from"
+        : "in";
+  return {
+    verb,
+    preposition,
+    table: event.metadata.table ?? "a table",
+    component: event.metadata.component
+      ? ` in component ${event.metadata.component}`
+      : "",
+  };
+}
+
+function eventSentence(event: DeploymentEvent): string {
+  const parts = eventParts(event);
+  return `An admin ${parts.verb} a document ${parts.preposition} ${parts.table}${parts.component}`;
+}
+
+/** 官方 History 使用英文相对时间，例如 “1 hour ago”。 */
+function relativeTimeEn(ms: number): string {
+  const diff = Date.now() - ms;
+  const minutes = Math.max(1, Math.round(diff / 60_000));
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  const days = Math.round(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"} ago`;
+}
+
+/** 官方默认展示最近 7 天；日期按本地时区取 yyyy-mm-dd。 */
+function isoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function defaultRange(): { from: string; to: string } {
+  const now = new Date();
+  const start = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  return { from: isoDate(start), to: isoDate(now) };
+}
+
+function formatRangeDate(value: string): string {
+  return new Date(`${value}T00:00:00`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "2-digit",
+    year: "numeric",
+  });
 }
 
 function HistoryPage() {
   const [page, setPage] = useState(0);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [search, setSearch] = useState("");
+  const initialRange = useMemo(defaultRange, []);
+  const [from, setFrom] = useState(initialRange.from);
+  const [to, setTo] = useState(initialRange.to);
+  const [draftFrom, setDraftFrom] = useState(initialRange.from);
+  const [draftTo, setDraftTo] = useState(initialRange.to);
+  const [rangeOpen, setRangeOpen] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<DeploymentEvent | null>(null);
 
   const filters = useMemo(() => {
@@ -83,34 +135,78 @@ function HistoryPage() {
     },
   );
 
-  const rows = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const all = history?.page ?? [];
-    if (!query) return all;
-    return all.filter((event) =>
-      [event.action, event.metadata.table ?? "", event.metadata.component ?? ""]
-        .join(" ")
-        .toLowerCase()
-        .includes(query),
-    );
-  }, [history?.page, search]);
+  const rows = history?.page ?? [];
+  const rangeLabel = `${from ? formatRangeDate(from) : "…"} – ${
+    to ? formatRangeDate(to) : "…"
+  }`;
 
   if (!history) return <PageSkeleton />;
 
   return (
     <>
-      <PageHeader
-        icon={History}
-        title="History"
-        description="文档写入历史（insert / update / delete）"
-      />
+      <PageHeader title="Deployment History" />
       <PageBody>
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setRangeOpen(true)}>
+            <CalendarDays />
+            {rangeLabel}
+          </Button>
+        </div>
+
+        <div className="max-h-[calc(100dvh-11rem)] max-w-6xl overflow-y-auto rounded-xl border border-border">
+          {rows.length === 0 ? (
+            <div className="p-10 text-center text-sm text-muted-foreground">
+              No deployment history matches the current range.
+            </div>
+          ) : (
+            <div className="flex flex-col divide-y divide-border">
+              {rows.map((event) => {
+                const parts = eventParts(event);
+                return (
+                  <button
+                    key={event._id}
+                    type="button"
+                    className="flex items-center justify-between gap-4 px-5 py-3 text-left hover:bg-muted/50"
+                    onClick={() => setSelectedEvent(event)}
+                  >
+                    <span className="min-w-0 truncate text-sm">
+                      An admin {parts.verb}{" "}
+                      <span className="underline underline-offset-4 decoration-muted-foreground/50">
+                        a document
+                      </span>{" "}
+                      {parts.preposition}{" "}
+                      <span className="font-semibold">{parts.table}</span>
+                      {parts.component ? (
+                        <span className="text-muted-foreground">{parts.component}</span>
+                      ) : null}
+                    </span>
+                    <span
+                      className="shrink-0 text-xs text-muted-foreground"
+                      title={formatTimestamp(event._creationTime)}
+                    >
+                      {relativeTimeEn(event._creationTime)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </PageBody>
+
+      <Dialog open={rangeOpen} onOpenChange={setRangeOpen}>
+        <DialogContent className="w-[min(30rem,calc(100vw-2rem))]">
+          <DialogHeader>
+            <DialogTitle>Date range</DialogTitle>
+            <DialogDescription>
+              Filter deployment history by creation time.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-wrap gap-2">
             {[
-              [1, "24 小时"],
-              [7, "7 天"],
-              [30, "30 天"],
+              [1, "24 hours"],
+              [7, "7 days"],
+              [30, "30 days"],
             ].map(([days, label]) => (
               <Button
                 key={days}
@@ -121,151 +217,56 @@ function HistoryPage() {
                   const start = new Date(
                     now.getTime() - (days as number) * 24 * 60 * 60 * 1000,
                   );
-                  const toDate = (date: Date) => date.toISOString().slice(0, 10);
-                  setFrom(toDate(start));
-                  setTo(toDate(now));
-                  setPage(0);
+                  const format = (date: Date) => date.toISOString().slice(0, 10);
+                  setDraftFrom(format(start));
+                  setDraftTo(format(now));
                 }}
               >
                 {label}
               </Button>
             ))}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              From
+              <Input
+                type="date"
+                value={draftFrom}
+                onChange={(event) => setDraftFrom(event.target.value)}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              To
+              <Input
+                type="date"
+                value={draftTo}
+                onChange={(event) => setDraftTo(event.target.value)}
+              />
+            </label>
+          </div>
+          <DialogFooter>
             <Button
               variant="ghost"
-              size="sm"
               onClick={() => {
-                setFrom("");
-                setTo("");
-                setPage(0);
+                setDraftFrom("");
+                setDraftTo("");
               }}
             >
-              All time
+              Clear
             </Button>
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="history-from" className="text-xs text-muted-foreground">
-              从
-            </label>
-            <Input
-              id="history-from"
-              type="date"
-              className="h-8 w-36"
-              value={from}
-              onChange={(event) => {
-                setFrom(event.target.value);
-                setPage(0);
-              }}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="history-to" className="text-xs text-muted-foreground">
-              到
-            </label>
-            <Input
-              id="history-to"
-              type="date"
-              className="h-8 w-36"
-              value={to}
-              onChange={(event) => {
-                setTo(event.target.value);
-                setPage(0);
-              }}
-            />
-          </div>
-          {from || to ? (
             <Button
-              variant="ghost"
-              size="sm"
               onClick={() => {
-                setFrom("");
-                setTo("");
+                setFrom(draftFrom);
+                setTo(draftTo);
                 setPage(0);
+                setRangeOpen(false);
               }}
             >
-              清除日期
+              Apply
             </Button>
-          ) : null}
-          <div className="relative ml-auto w-full sm:w-64">
-            <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              className="h-8 pl-7"
-              placeholder="搜索表 / 动作"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
-        </div>
-
-        {rows.length === 0 ? (
-          <EmptyState
-            icon={History}
-            title={search || from || to ? "没有匹配的历史记录" : "还没有写入历史"}
-            description={
-              search || from || to
-                ? "调整日期范围或搜索关键词。"
-                : "应用写入文档后，这里会记录每次 insert / update / delete。"
-            }
-          />
-        ) : (
-          <>
-            <div className="overflow-hidden rounded-xl border border-border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Time</TableHead>
-                    <TableHead>When</TableHead>
-                    <TableHead>Action</TableHead>
-                    <TableHead>Table</TableHead>
-                    <TableHead>Component</TableHead>
-                    <TableHead>Document</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((event) => (
-                    <TableRow
-                      key={event._id}
-                      className="cursor-pointer"
-                      onClick={() => setSelectedEvent(event)}
-                    >
-                      <TableCell className="text-xs text-muted-foreground">
-                        {formatTimestamp(event._creationTime)}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {formatRelativeTime(event._creationTime)}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={actionVariant(event.action)}>
-                          {event.action}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">
-                        {event.metadata.table ?? "—"}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {event.metadata.component ?? "app"}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">
-                        {(event.metadata.document_ids ?? []).map((id) => (
-                          <span key={id} title={id}>
-                            {shortId(id)}
-                          </span>
-                        ))}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-            <Pagination
-              page={page}
-              hasPrevious={page > 0}
-              hasNext={!history.isDone && rows.length > 0}
-              onPrevious={() => setPage((value) => Math.max(0, value - 1))}
-              onNext={() => setPage((value) => value + 1)}
-            />
-          </>
-        )}
-      </PageBody>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={selectedEvent !== null}
@@ -277,9 +278,7 @@ function HistoryPage() {
           <DialogHeader>
             <DialogTitle>Deployment event</DialogTitle>
             <DialogDescription>
-              {selectedEvent
-                ? `${selectedEvent.action} · ${selectedEvent.metadata.table ?? "unknown table"}`
-                : ""}
+              {selectedEvent ? eventSentence(selectedEvent) : ""}
             </DialogDescription>
           </DialogHeader>
           {selectedEvent ? (
@@ -288,10 +287,6 @@ function HistoryPage() {
                 <span className="flex justify-between gap-2">
                   <span className="text-muted-foreground">Time</span>
                   <span>{formatTimestamp(selectedEvent._creationTime)}</span>
-                </span>
-                <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Action</span>
-                  <span className="font-mono text-xs">{selectedEvent.action}</span>
                 </span>
                 <span className="flex justify-between gap-2">
                   <span className="text-muted-foreground">Table</span>
@@ -305,23 +300,26 @@ function HistoryPage() {
                     {selectedEvent.metadata.component ?? "app"}
                   </span>
                 </span>
+                <span className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">Action</span>
+                  <span className="font-mono text-xs">{selectedEvent.action}</span>
+                </span>
               </div>
               <div className="flex flex-col gap-1">
                 <span className="text-xs text-muted-foreground">Document IDs</span>
                 <JsonBlock
-                  value={selectedEvent.metadata.document_ids ?? []}
+                  value={(selectedEvent.metadata.document_ids ?? []).map((id) =>
+                    shortId(id),
+                  )}
                   maxHeight="10rem"
                 />
               </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground">Raw event</span>
-                <JsonBlock value={selectedEvent} maxHeight="16rem" />
-              </div>
+              <JsonBlock value={selectedEvent} maxHeight="16rem" />
             </div>
           ) : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => setSelectedEvent(null)}>
-              关闭
+              Close
             </Button>
           </DialogFooter>
         </DialogContent>

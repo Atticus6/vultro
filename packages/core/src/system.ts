@@ -9,6 +9,7 @@ import {
 } from "./values.ts";
 import { decodeDocumentId } from "./id-codec.ts";
 import { listComponentInfo } from "./components.ts";
+import { executeCustomQuery } from "./custom-query.ts";
 
 /**
  * ============================================================================
@@ -230,14 +231,46 @@ function schemaJson(runtime: Runtime) {
           indexDescriptor: index.name,
           fields: index.fields,
         })),
-      searchIndexes: [],
-      vectorIndexes: [],
+      // 官方 dashboard 的 Schema 图按 `searchIndexes` / `vectorIndexes`
+      // 画出搜索索引与向量索引节点；之前固定返回空数组会让官方兼容层
+      // 丢掉这两类索引，属于与 Convex 云端行为不一致的隐藏差异。
+      searchIndexes: [...(table.searchIndexes?.values() ?? [])].map((index) => ({
+        indexDescriptor: index.name,
+        searchField: index.searchField,
+        filterFields: index.filterFields,
+      })),
+      vectorIndexes: [...(table.vectorIndexes?.values() ?? [])].map((index) => ({
+        indexDescriptor: index.name,
+        vectorField: index.vectorField,
+        dimensions: index.dimensions,
+        filterFields: index.filterFields,
+      })),
     })),
   };
 }
 
 function tableNames(runtime: Runtime): string[] {
   return [...runtime.schema.tables.keys()];
+}
+
+/**
+ * 把文档字段的运行时值映射成 dashboard “is type” 过滤器里的类型名。
+ *
+ * 官方 dashboard 暴露的类型集合是 string / boolean / number / bigint /
+ * null / object / array / id / bytes / unset。Vultro 存储层把 Convex 的
+ * Id 与普通字符串都保存为 string，因此只能靠字段名区分：`_id` 视为 id。
+ * 其余类型按 JS 运行时值判断，保持和官方过滤结果一致。
+ */
+function dashboardValueType(value: unknown, field: string): string {
+  if (value === undefined) return "unset";
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return "bytes";
+  if (typeof value === "bigint") return "bigint";
+  if (typeof value === "string") return field === "_id" ? "id" : "string";
+  if (typeof value === "number") return "number";
+  if (typeof value === "boolean") return "boolean";
+  return "object";
 }
 
 function cloneDoc<T>(value: T): T {
@@ -475,12 +508,47 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
           let filters: any = null;
           if (typeof args?.filters === "string" && args.filters) {
             try {
-              filters = JSON.parse(atob(args.filters));
+              // 官方 dashboard 先把 JSON 编成 UTF-8 字节，再做 base64；直接
+              // atob 会把多字节字符解成乱码。这里按同样的字节语义解码，
+              // 保证中文 / emoji 过滤值也能正常工作。
+              const binary = atob(args.filters);
+              const bytes = new Uint8Array(binary.length);
+              for (let index = 0; index < binary.length; index++) {
+                bytes[index] = binary.charCodeAt(index);
+              }
+              filters = JSON.parse(new TextDecoder().decode(bytes));
             } catch {
               filters = null;
             }
           }
           const order = filters?.order === "asc" ? "asc" : "desc";
+          // 官方 dashboard 的索引下拉不只是排序按钮：切到某个索引后，
+          // 文档按该索引的字段顺序排序（字段值相同再按 `_creationTime`
+          // 兜底），分页游标也基于这个顺序。这里在服务端对全表排序后
+          // 再切片，避免只在当前页内重排造成跨页顺序不一致。
+          const requestedIndex =
+            typeof args?.index === "string" && args.index
+              ? args.index
+              : "by_creation_time";
+          const tableInfo = runtime().schema.tables.get(table);
+          const declaredFields =
+            requestedIndex === "by_creation_time"
+              ? ["_creationTime"]
+              : requestedIndex === "by_id"
+                ? ["_id"]
+                : tableInfo?.indexes.get(requestedIndex)?.fields;
+          const indexFields = declaredFields?.length ? declaredFields : ["_creationTime"];
+          // 列头菜单的显式排序优先于索引；其余情况按索引字段排序。
+          const requestedSortField =
+            typeof args?.sortField === "string" && args.sortField
+              ? args.sortField
+              : undefined;
+          const baseFields = requestedSortField ? [requestedSortField] : indexFields;
+          // Convex 普通索引隐式按 `_creationTime` 追加排序；声明索引时
+          // 即使字段里没有创建时间，也要用它保证同值文档的顺序稳定。
+          const sortFields = baseFields.includes("_creationTime")
+            ? baseFields
+            : [...baseFields, "_creationTime"];
           let docs = await runtime().scanTableAsync(table);
           const clauses = Array.isArray(filters?.clauses) ? filters.clauses : [];
           for (const clause of clauses) {
@@ -492,6 +560,20 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
               const actual = (doc as Record<string, unknown>)[clause.field];
               if (op === "anyOf" && Array.isArray(value)) return value.includes(actual);
               if (op === "noneOf" && Array.isArray(value)) return !value.includes(actual);
+              // 官方过滤器的数值 / 时间字段提供 “is between”，语义是闭区间：
+              // 两个边界都包含，因此用 >= / <= 而不是 > / <。
+              if (op === "between" && Array.isArray(value) && value.length >= 2) {
+                return (
+                  compareValues(actual, value[0]) >= 0 &&
+                  compareValues(actual, value[1]) <= 0
+                );
+              }
+              // “is type” / “is not type” 按运行时值的实际类型匹配；`_id`
+              // 在 Convex 里是 Id 类型而不是普通字符串，需要单独标记。
+              if (op === "type" || op === "notType") {
+                const matches = dashboardValueType(actual, clause.field) === value;
+                return op === "type" ? matches : !matches;
+              }
               const compared = compareValues(actual, value);
               if (op === "eq") return compared === 0;
               if (op === "neq") return compared !== 0;
@@ -504,11 +586,13 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
               return true;
             });
           }
-          docs.sort((a, b) =>
-            order === "asc"
-              ? compareDocs(a, b, "_creationTime")
-              : compareDocs(b, a, "_creationTime"),
-          );
+          docs.sort((a, b) => {
+            for (const field of sortFields) {
+              const compared = compareDocs(a, b, field);
+              if (compared !== 0) return order === "asc" ? compared : -compared;
+            }
+            return 0;
+          });
           const page = docs.slice(offset, offset + numItems).map(cloneDoc);
           const next = offset + page.length;
           return {
@@ -516,6 +600,46 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
             isDone: next >= docs.length,
             continueCursor: String(next),
           };
+        },
+      }),
+    },
+
+    "_system/frontend/runCustomQuery": {
+      default: systemMutation({
+        args: {},
+        handler: async (ctx: SystemContext, args: any) => {
+          const source = typeof args?.source === "string" ? args.source : "";
+          const schema = runtime().schema;
+          return executeCustomQuery(
+            source,
+            {
+              tableNames: [...schema.tables.keys()],
+              indexFields: (table, index) => {
+                const info = schema.tables.get(table);
+                return info?.indexes.get(index)?.fields ?? null;
+              },
+              // systemComponentTarget 会把带 componentId 的调用转发到组件
+              // Runtime，此时 ctx.db 已经指向组件自己的表。
+              scan: async (table) => await ctx.db.query(table).collect(),
+              get: async (id) => await ctx.db.get(id),
+              search: async (table, index, field, term, filters) =>
+                await ctx.db
+                  .query(table)
+                  .withSearchIndex(index, (builder: any) => {
+                    builder.search(field, term);
+                    for (const filter of filters) {
+                      builder.eq(filter.field, jsonToConvex(filter.value));
+                    }
+                  })
+                  .collect(),
+              vectorSearch: (table, index, vector, limit, filters) =>
+                runtime().vectorSearchForDashboard(table, index, vector, limit, filters),
+              storageGet: (id) => runtime().storage.get(id),
+              storageGetUrl: async (id) => runtime().storage.getUrl(id),
+              storageGetMetadata: async (id) => runtime().storage.getMetadata(id),
+            },
+            args?.args ?? {},
+          );
         },
       }),
     },
@@ -994,7 +1118,15 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
     },
 
     "_system/frontend/listEnvironmentVariables": {
-      default: systemQuery({ args: {}, handler: () => [] }),
+      default: systemQuery({
+        args: {},
+        handler: () => runtime().project.listEnvironmentVariables(),
+      }),
+      set: systemMutation({
+        args: {},
+        handler: (_ctx: SystemContext, args: any) =>
+          runtime().project.setEnvironmentVariables(args?.variables ?? []),
+      }),
     },
 
     "_system/frontend/listAuthProviders": {
@@ -1002,7 +1134,28 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
     },
 
     "_system/frontend/listConfiguredSinks": {
+      // 官方 dashboard 期望 `_log_sinks` 文档结构（config.type 等）。
+      // 自托管 Vultro 还没有对应的 sink 存储，必须返回空数组，
+      // 否则官方 Integrations 页面会因读取 `config.type` 崩溃。
       default: systemQuery({ args: {}, handler: () => [] }),
+    },
+    // Vultro 自托管 dashboard 自己的集成配置读写入口。
+    // 与官方的 listConfiguredSinks 分开，避免把自定义结构暴露给官方页面。
+    "_system/frontend/dashboardIntegrations": {
+      default: systemQuery({
+        args: {},
+        handler: () => runtime().project.listIntegrations(),
+      }),
+      set: systemMutation({
+        args: {},
+        handler: (_ctx: SystemContext, args: any) =>
+          runtime().project.setIntegration(args ?? {}),
+      }),
+      delete: systemMutation({
+        args: {},
+        handler: (_ctx: SystemContext, args: any) =>
+          runtime().project.removeIntegration(String(args?.kind ?? "")),
+      }),
     },
 
     "_system/frontend/latestExport": {

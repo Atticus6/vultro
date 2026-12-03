@@ -178,6 +178,8 @@ export interface CronJob {
   nextTs: bigint | number;
   lastRun?: { status?: { type?: string; error?: string } } | null;
   cronSpec?: { cronSchedule?: unknown };
+  /** 定时任务的序列化参数（Convex 用 `[args]` 字节数组传输）。 */
+  udfArgs?: ArrayBuffer | Uint8Array | null;
 }
 
 /** 部署事件（`paginatedDeploymentEvents`）。 */

@@ -141,7 +141,7 @@ export function DeploymentProvider({ children }: { children: ReactNode }) {
     async (credentials: BootstrapCredentials): Promise<boolean> => {
       const normalized = normalizeDeploymentUrl(credentials.url);
       if (!normalized) {
-        setError("Deployment URL 无效：需要 http:// 或 https:// 地址。");
+        setError("Invalid deployment URL: must start with http:// or https://.");
         setStatus("unauthenticated");
         return false;
       }
@@ -178,11 +178,11 @@ export function DeploymentProvider({ children }: { children: ReactNode }) {
       deploymentName?: string;
     }): Promise<boolean> => {
       if (!input.adminKey.trim()) {
-        setError("请填写 admin key。");
+        setError("Enter an admin key.");
         return false;
       }
       if (!normalizeDeploymentUrl(input.deploymentUrl)) {
-        setError("Deployment URL 无效：需要 http:// 或 https:// 地址。");
+        setError("Invalid deployment URL: must start with http:// or https://.");
         return false;
       }
       const ok = await applyCredentials({
@@ -192,7 +192,7 @@ export function DeploymentProvider({ children }: { children: ReactNode }) {
         source: "query",
       });
       if (!ok) {
-        setError("Deployment URL 或 admin key 无效，请检查后重试。");
+        setError("Invalid deployment URL or admin key. Check both and try again.");
       }
       return ok;
     },
@@ -341,7 +341,7 @@ function ConnectedDeployment({
 export function useDeployment(): DeploymentContextValue {
   const value = useContext(DeploymentContext);
   if (!value) {
-    throw new Error("useDeployment 必须在 DeploymentProvider 内使用");
+    throw new Error("useDeployment must be used inside DeploymentProvider.");
   }
   return value;
 }

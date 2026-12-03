@@ -242,7 +242,10 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
   app.all("/api/app_metrics/scheduled_job_lag", (c) =>
     c.json(emptyTimeseries(new URL(c.req.url))),
   );
-  app.all("/api/app_metrics/function_concurrency", (c) => c.json({}));
+  app.all("/api/app_metrics/function_concurrency", (c) => {
+    const { start, end, count } = parseMetricWindow(new URL(c.req.url));
+    return c.json(runtime.getConcurrencyTimeseries(start, end, count));
+  });
   // 兜底仍然返回 `[]`：dashboard 还有未枚举的指标，空数组是它唯一能安全
   // 处理的形状（这些图表都做了长度判断）。已枚举的接口在上面单独注册。
   app.all("/api/app_metrics/*", (c) => c.json([]));
@@ -289,6 +292,54 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
   const identityOf = (c: Context): unknown => c.get("identity");
   const allowSystemOf = (c: Context): boolean =>
     isSystemRequest(c.req.raw, options.adminToken, c.get("local") === true);
+
+  // 官方 dashboard / CLI 的 Custom Query 入口。请求体里的 adminKey
+  // 由本地或配置的管理 token 校验；源码交给 QuickJS 只读沙箱执行。
+  app.post("/api/run_test_function", async (c) => {
+    const body = (await parseBody(c.req.raw)) as {
+      adminKey?: unknown;
+      bundle?: { source?: unknown };
+      args?: unknown;
+      componentId?: unknown;
+    };
+    const providedKey = typeof body.adminKey === "string" ? body.adminKey : "";
+    const local = c.get("local") === true;
+    if (options.adminToken ? providedKey !== options.adminToken : !local) {
+      return c.json(
+        { status: "error", errorMessage: "Permission denied.", logLines: [] },
+        403,
+      );
+    }
+    const source = typeof body.bundle?.source === "string" ? body.bundle.source : "";
+    const componentId =
+      typeof body.componentId === "string" && body.componentId !== ""
+        ? body.componentId
+        : undefined;
+    try {
+      const { result } = await runtime.runMutation(
+        "_system/frontend/runCustomQuery:default",
+        {
+          source,
+          args: body.args ?? {},
+          ...(componentId ? { componentId } : {}),
+        },
+        { allowSystem: true },
+      );
+      const payload = result as { value?: unknown; logLines?: string[] };
+      return c.json({
+        status: "success",
+        value: convexToJson(payload.value ?? null),
+        logLines: payload.logLines ?? [],
+      });
+    } catch (error) {
+      return c.json({
+        status: "error",
+        errorMessage: error instanceof Error ? error.message : String(error),
+        errorData: null,
+        logLines: [],
+      });
+    }
+  });
 
   app.all("/api/query", (c) => handleQuery(c, runtime, identityOf(c), allowSystemOf(c)));
   app.all("/api/query_at_ts", (c) =>
@@ -715,6 +766,36 @@ function handleAppMetricsLogs(c: Context, runtime: Runtime): Response {
   const latest =
     entries.length > 0 ? Math.max(...entries.map((entry) => entry.timestamp * 1000)) : 0;
   return c.json({ entries, newCursor: Math.max(Date.now(), latest) });
+}
+
+/** 解析官方 app metrics 的 window 参数。 */
+function parseMetricWindow(url: URL): { start: number; end: number; count: number } {
+  let start = Date.now() - 60 * 60 * 1000;
+  let end = Date.now();
+  let count = 60;
+  try {
+    const window = JSON.parse(url.searchParams.get("window") ?? "{}") as {
+      start?: { secs_since_epoch?: number; nanos_since_epoch?: number };
+      end?: { secs_since_epoch?: number; nanos_since_epoch?: number };
+      num_buckets?: number;
+    };
+    if (typeof window.start?.secs_since_epoch === "number") {
+      start =
+        window.start.secs_since_epoch * 1000 +
+        (window.start.nanos_since_epoch ?? 0) / 1_000_000;
+    }
+    if (typeof window.end?.secs_since_epoch === "number") {
+      end =
+        window.end.secs_since_epoch * 1000 +
+        (window.end.nanos_since_epoch ?? 0) / 1_000_000;
+    }
+    if (typeof window.num_buckets === "number" && window.num_buckets > 0) {
+      count = Math.min(Math.max(Math.floor(window.num_buckets), 1), 240);
+    }
+  } catch {
+    // 使用默认窗口。
+  }
+  return { start, end, count };
 }
 
 /** 根据 window 参数生成一条全 0 的时间序列。 */

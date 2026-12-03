@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Eraser, FilePlus2, FileX2, Pause, PencilLine, Play, Search } from "lucide-react";
+import { Check, ChevronDown, Info, Pause, Play, Search, X } from "lucide-react";
 import { Badge } from "@vultro/ui/components/badge";
 import { Button } from "@vultro/ui/components/button";
 import {
@@ -12,266 +12,490 @@ import {
   DialogTitle,
 } from "@vultro/ui/components/dialog";
 import { Input } from "@vultro/ui/components/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@vultro/ui/components/table";
 import { PageBody, PageHeader } from "@/components/app-shell";
-import { JsonBlock, PageSkeleton, Pagination } from "@/components/ui-kit";
-import { useSystemQuery } from "@/lib/deployment";
-import { formatRelativeTime, formatTimestamp, shortId } from "@/lib/format";
+import { JsonBlock, PageSkeleton } from "@/components/ui-kit";
+import { fetchFunctionLogs, type FunctionLogEntry } from "@/lib/api";
+import { useDeployment, useSystemQuery } from "@/lib/deployment";
+import {
+  formatDuration,
+  formatLogTimestamp,
+  formatTimestamp,
+  shortId,
+} from "@/lib/format";
+import { parseComponentModules } from "@/lib/system-types";
 import type { DeploymentEvent, PaginatedDeploymentEvents } from "@/lib/system-types";
+import { useAsyncResource } from "@/lib/use-async";
 
 /**
  * Logs 页。
  *
- * 对齐官方 Convex dashboard 的 LogsView：展示 deployment 的文档事件
- * （add / update / delete），支持组件、类型、关键词过滤、暂停、清空和
- * 事件详情。函数执行日志在 Functions → Logs 标签页里查看。
+ * 对齐官方：Components / Functions / Log Types 过滤 + 搜索 + Pause /
+ * Clear Logs；表格列 Timestamp / ID / Status / Function。
+ *
+ * 数据是合并流：
+ * - 文档事件（An admin added/updated/deleted a document …）；
+ * - 函数执行日志（`/api/app_metrics/stream_function_logs`）。
  */
 export const Route = createFileRoute("/logs")({
   component: LogsPage,
 });
 
-type ActionFilter = "" | "add_documents" | "update_documents" | "delete_documents";
+const LOG_TYPES = [
+  { value: "success", label: "success" },
+  { value: "failure", label: "failure" },
+  { value: "debug", label: "debug" },
+  { value: "log/info", label: "log / info" },
+  { value: "warn", label: "warn" },
+  { value: "error", label: "error" },
+] as const;
 
-const PAGE_SIZE = 100;
+type LogType = (typeof LOG_TYPES)[number]["value"];
 
-interface ComponentInfo {
-  path: string;
+interface EventRow {
+  kind: "event";
+  id: string;
+  at: number;
+  type: LogType;
+  message: string;
+  event: DeploymentEvent;
 }
 
-function eventVerb(action: string): string {
-  if (action === "add_documents") return "added";
-  if (action === "delete_documents") return "deleted";
-  return "updated";
+interface FunctionRow {
+  kind: "function";
+  id: string;
+  at: number;
+  type: LogType;
+  message: string;
+  log: FunctionLogEntry;
 }
+
+type LogRow = EventRow | FunctionRow;
 
 function eventSentence(event: DeploymentEvent): string {
+  const verb =
+    event.action === "add_documents"
+      ? "added"
+      : event.action === "delete_documents"
+        ? "deleted"
+        : "updated";
   const table = event.metadata.table ?? "a table";
   const component = event.metadata.component
     ? ` in component ${event.metadata.component}`
     : "";
-  const object =
-    event.action === "delete_documents" ? "a document from" : "a document to";
-  return `An admin ${eventVerb(event.action)} ${object} ${table}${component}`;
-}
-
-function eventIcon(action: string) {
-  if (action === "add_documents") return FilePlus2;
-  if (action === "delete_documents") return FileX2;
-  return PencilLine;
-}
-
-function actionLabel(action: string): string {
-  if (action === "add_documents") return "Add document";
-  if (action === "delete_documents") return "Delete document";
-  return "Update document";
+  return `An admin ${verb} a document ${
+    event.action === "add_documents"
+      ? "to"
+      : event.action === "delete_documents"
+        ? "from"
+        : "in"
+  } ${table}${component}`;
 }
 
 function LogsPage() {
-  const [page, setPage] = useState(0);
+  const { target } = useDeployment();
   const [componentFilter, setComponentFilter] = useState("");
-  const [actionFilter, setActionFilter] = useState<ActionFilter>("");
+  const [functionFilter, setFunctionFilter] = useState("");
+  const [types, setTypes] = useState<Set<LogType>>(
+    () => new Set(LOG_TYPES.map((type) => type.value)),
+  );
+  const [typesOpen, setTypesOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [paused, setPaused] = useState(false);
-  const [frozen, setFrozen] = useState<PaginatedDeploymentEvents | undefined>();
+  const [asc, setAsc] = useState(false);
   const [clearedAt, setClearedAt] = useState(0);
-  const [selectedEvent, setSelectedEvent] = useState<DeploymentEvent | null>(null);
-
-  const components = useSystemQuery<ComponentInfo[]>("_system/frontend/components:list");
+  const [selected, setSelected] = useState<LogRow | null>(null);
+  const typesRef = useRef<HTMLDivElement>(null);
 
   const events = useSystemQuery<PaginatedDeploymentEvents>(
     "_system/frontend/paginatedDeploymentEvents:default",
-    {
-      paginationOpts: { numItems: PAGE_SIZE, cursor: String(page * PAGE_SIZE) },
-    },
+    { paginationOpts: { numItems: 200, cursor: "0" } },
+  );
+  const components = useSystemQuery<Array<{ path: string }>>(
+    "_system/frontend/components:list",
+  );
+  const moduleTree = useSystemQuery<unknown>(
+    "_system/frontend/modules:listForAllComponents",
   );
 
-  const source = paused ? (frozen ?? events) : events;
+  const functionLogs = useAsyncResource(
+    () => fetchFunctionLogs(target!, 0).then((response) => response.entries),
+    [target?.url, target?.adminKey],
+    { intervalMs: paused ? undefined : 2_500 },
+  );
 
-  const rows = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return (source?.page ?? []).filter((event) => {
-      if (event._creationTime <= clearedAt) return false;
-      if (componentFilter && (event.metadata.component ?? "") !== componentFilter) {
-        return false;
+  useEffect(() => {
+    if (!typesOpen) return;
+    const close = (event: PointerEvent) => {
+      if (typesRef.current && !typesRef.current.contains(event.target as Node)) {
+        setTypesOpen(false);
       }
-      if (actionFilter && event.action !== actionFilter) return false;
-      if (!query) return true;
-      return [
-        event.action,
-        event.metadata.table ?? "",
-        event.metadata.component ?? "",
-        ...(event.metadata.document_ids ?? []),
-      ]
+    };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [typesOpen]);
+
+  const functionOptions = useMemo(() => {
+    const result: Array<{ value: string; label: string; component: string }> = [];
+    for (const component of parseComponentModules(moduleTree)) {
+      for (const module of component.modules) {
+        const moduleName = module.fileName.replace(/\.js$/, "");
+        for (const fn of module.module.functions) {
+          const path = `${moduleName}:${fn.name}`;
+          result.push({
+            value: component.component ? `${component.component}/${path}` : path,
+            label: component.component ? `${component.component}/${path}` : path,
+            component: component.component ?? "",
+          });
+        }
+      }
+    }
+    return result.sort((a, b) => a.label.localeCompare(b.label));
+  }, [moduleTree]);
+
+  const rows = useMemo<LogRow[]>(() => {
+    const result: LogRow[] = [];
+    for (const event of events?.page ?? []) {
+      if (event._creationTime <= clearedAt) continue;
+      if (functionFilter) continue;
+      if (componentFilter && (event.metadata.component ?? "") !== componentFilter) {
+        continue;
+      }
+      if (!types.has("log/info")) continue;
+      result.push({
+        kind: "event",
+        id: event._id,
+        at: event._creationTime,
+        type: "log/info",
+        message: eventSentence(event),
+        event,
+      });
+    }
+    for (const log of functionLogs.data ?? []) {
+      const at = log.timestamp * 1000;
+      if (at <= clearedAt) continue;
+      const path = log.componentPath
+        ? `${log.componentPath}/${log.identifier}`
+        : log.identifier;
+      if (functionFilter && path !== functionFilter) continue;
+      if (componentFilter && (log.componentPath ?? "") !== componentFilter) {
+        continue;
+      }
+      const type: LogType = log.error ? "failure" : "success";
+      if (!types.has(type)) continue;
+      const message = `${log.identifier} · ${log.udfType}${
+        log.error ? ` · ${log.error}` : ""
+      }`;
+      result.push({
+        kind: "function",
+        id: log.requestId,
+        at,
+        type,
+        message,
+        log,
+      });
+    }
+    result.sort((a, b) => (asc ? a.at - b.at : b.at - a.at));
+    return result;
+  }, [
+    events?.page,
+    functionLogs.data,
+    componentFilter,
+    functionFilter,
+    types,
+    clearedAt,
+    asc,
+  ]);
+
+  const visible = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return rows;
+    return rows.filter((row) => {
+      if (row.kind === "event") {
+        return [
+          row.message,
+          row.event.metadata.table ?? "",
+          row.event.metadata.component ?? "",
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(query);
+      }
+      return [row.message, row.log.error ?? "", ...row.log.logLines]
         .join(" ")
         .toLowerCase()
         .includes(query);
     });
-  }, [source?.page, componentFilter, actionFilter, search, clearedAt]);
+  }, [rows, search]);
 
-  if (!source) return <PageSkeleton />;
+  const componentOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const component of components ?? []) set.add(component.path);
+    for (const event of events?.page ?? []) {
+      if (event.metadata.component) set.add(event.metadata.component);
+    }
+    return [...set].sort();
+  }, [components, events?.page]);
+
+  if (!events || functionLogs.data === undefined) return <PageSkeleton />;
 
   return (
     <>
       <PageHeader
-        icon={Eraser}
+        icon={Info}
         title="Logs"
-        description="Deployment 文档事件流（add / update / delete）"
         actions={
-          <>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                if (!paused) setFrozen(events);
-                setPaused((value) => !value);
-              }}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Components"
+              className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
+              value={componentFilter}
+              onChange={(event) => setComponentFilter(event.target.value)}
             >
-              {paused ? <Play /> : <Pause />}
-              {paused ? "Resume" : "Pause"}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setClearedAt(Date.now());
-                setSelectedEvent(null);
-              }}
+              <option value="">All components</option>
+              {componentOptions.map((component) => (
+                <option key={component} value={component}>
+                  {component}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Functions"
+              className="h-8 max-w-56 rounded-lg border border-input bg-transparent px-2 text-sm"
+              value={functionFilter}
+              onChange={(event) => setFunctionFilter(event.target.value)}
             >
-              <Eraser />
-              Clear Logs
-            </Button>
-          </>
+              <option value="">All functions</option>
+              {functionOptions
+                .filter((fn) => !componentFilter || fn.component === componentFilter)
+                .map((fn) => (
+                  <option key={fn.value} value={fn.value}>
+                    {fn.label}
+                  </option>
+                ))}
+            </select>
+            <div ref={typesRef} className="relative">
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1"
+                onClick={() => setTypesOpen((value) => !value)}
+              >
+                {types.size === LOG_TYPES.length
+                  ? "All log types"
+                  : `${types.size} log types`}
+                <ChevronDown className="size-3.5" />
+              </Button>
+              {typesOpen ? (
+                <div className="absolute top-full right-0 z-50 mt-1 flex w-44 flex-col rounded-lg border border-border bg-popover p-1 text-xs shadow-md">
+                  {LOG_TYPES.map((type) => (
+                    <button
+                      key={type.value}
+                      type="button"
+                      className="flex items-center justify-between rounded px-2 py-1.5 text-left hover:bg-muted"
+                      onClick={() =>
+                        setTypes((current) => {
+                          const next = new Set(current);
+                          if (next.has(type.value)) next.delete(type.value);
+                          else next.add(type.value);
+                          return next;
+                        })
+                      }
+                    >
+                      {type.label}
+                      {types.has(type.value) ? <Check className="size-3.5" /> : null}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </div>
         }
       />
       <PageBody>
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Components"
-            className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-            value={componentFilter}
-            onChange={(event) => setComponentFilter(event.target.value)}
-          >
-            <option value="">All components</option>
-            {(components ?? []).map((component) => (
-              <option key={component.path} value={component.path}>
-                {component.path}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Log types"
-            className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-            value={actionFilter}
-            onChange={(event) => setActionFilter(event.target.value as ActionFilter)}
-          >
-            <option value="">All log types</option>
-            <option value="add_documents">Add document</option>
-            <option value="update_documents">Update document</option>
-            <option value="delete_documents">Delete document</option>
-          </select>
-          <div className="relative w-full sm:w-72">
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
-              className="h-8 pl-7"
+              className="h-8 pr-8 pl-7"
               placeholder="Filter logs..."
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
+            {search ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                onClick={() => setSearch("")}
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : null}
           </div>
-          {paused ? <Badge variant="outline">已暂停</Badge> : null}
+          <Button variant="outline" size="sm" onClick={() => setClearedAt(Date.now())}>
+            Clear Logs
+          </Button>
         </div>
 
-        {rows.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
-            No logs match the current filters.
-          </div>
-        ) : (
-          <div className="flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border">
-            {rows.map((event) => {
-              const Icon = eventIcon(event.action);
-              return (
-                <button
-                  key={event._id}
-                  type="button"
-                  className="flex items-start gap-3 px-4 py-3 text-left hover:bg-muted/50"
-                  onClick={() => setSelectedEvent(event)}
-                >
-                  <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                  <span className="flex min-w-0 flex-col gap-0.5">
-                    <span className="truncate text-sm">{eventSentence(event)}</span>
-                    <span className="text-xs text-muted-foreground">
-                      An admin · a document · {formatRelativeTime(event._creationTime)}
-                    </span>
-                  </span>
-                  <Badge variant="outline" className="ml-auto shrink-0">
-                    {actionLabel(event.action)}
-                  </Badge>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        <Pagination
-          page={page}
-          hasPrevious={page > 0}
-          hasNext={!source.isDone && (source.page?.length ?? 0) > 0}
-          onPrevious={() => setPage((value) => Math.max(0, value - 1))}
-          onNext={() => setPage((value) => value + 1)}
-        />
+        <div className="overflow-hidden">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-[10.5rem]">
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 hover:text-foreground"
+                    onClick={() => setAsc((value) => !value)}
+                  >
+                    Timestamp
+                    <ChevronDown className="size-3" />
+                  </button>
+                </TableHead>
+                <TableHead className="w-[5.5rem]">ID</TableHead>
+                <TableHead className="w-[5rem]">Status</TableHead>
+                <TableHead>Function</TableHead>
+                <TableHead className="w-24 text-right">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPaused((value) => !value)}
+                  >
+                    {paused ? <Play /> : <Pause />}
+                    {paused ? "Resume" : "Pause"}
+                  </Button>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visible.length === 0 ? (
+                <TableRow>
+                  <TableCell
+                    colSpan={5}
+                    className="py-16 text-center text-sm text-muted-foreground"
+                  >
+                    No logs match the current filters.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                visible.map((row) => (
+                  <TableRow
+                    key={`${row.kind}-${row.id}-${row.at}`}
+                    className="cursor-pointer"
+                    onClick={() => setSelected(row)}
+                  >
+                    <TableCell className="font-mono text-xs text-muted-foreground">
+                      {formatLogTimestamp(row.at)}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs text-muted-foreground">
+                      {row.kind === "function" ? shortId(row.id) : null}
+                    </TableCell>
+                    <TableCell>
+                      {row.kind === "function" ? (
+                        <span className="inline-flex items-center gap-2">
+                          <Badge
+                            variant={row.type === "failure" ? "destructive" : "secondary"}
+                          >
+                            {row.type === "failure" ? "failure" : "success"}
+                          </Badge>
+                          <span className="text-xs text-muted-foreground">
+                            {formatDuration(row.log.executionTime)}
+                          </span>
+                        </span>
+                      ) : null}
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      {row.kind === "function" ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="font-mono text-[10px] uppercase text-muted-foreground">
+                            {row.log.udfType.slice(0, 1)}
+                          </span>
+                          {row.log.identifier}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5">
+                          <Info className="size-3.5 text-muted-foreground" />
+                          {row.message}
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell />
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
       </PageBody>
 
       <Dialog
-        open={selectedEvent !== null}
+        open={selected !== null}
         onOpenChange={(open) => {
-          if (!open) setSelectedEvent(null);
+          if (!open) setSelected(null);
         }}
       >
         <DialogContent className="w-[min(42rem,calc(100vw-2rem))]">
           <DialogHeader>
-            <DialogTitle>Log detail</DialogTitle>
+            <DialogTitle>
+              {selected?.kind === "event" ? "Deployment event" : "Function log"}
+            </DialogTitle>
             <DialogDescription>
-              {selectedEvent ? eventSentence(selectedEvent) : ""}
+              {selected?.kind === "event"
+                ? eventSentence(selected.event)
+                : selected?.kind === "function"
+                  ? selected.message
+                  : ""}
             </DialogDescription>
           </DialogHeader>
-          {selectedEvent ? (
+          {selected?.kind === "event" ? (
+            <div className="flex flex-col gap-2 text-sm">
+              <JsonBlock value={selected.event} maxHeight="20rem" />
+            </div>
+          ) : selected?.kind === "function" ? (
             <div className="flex flex-col gap-3 text-sm">
               <div className="grid gap-2 sm:grid-cols-2">
                 <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Time</span>
-                  <span>{formatTimestamp(selectedEvent._creationTime)}</span>
+                  <span className="text-muted-foreground">Function</span>
+                  <span className="font-mono text-xs">{selected.log.identifier}</span>
                 </span>
                 <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Table</span>
+                  <span className="text-muted-foreground">Type</span>
+                  <span className="font-mono text-xs">{selected.log.udfType}</span>
+                </span>
+                <span className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">Duration</span>
                   <span className="font-mono text-xs">
-                    {selectedEvent.metadata.table ?? "—"}
+                    {formatDuration(selected.log.executionTime)}
                   </span>
                 </span>
                 <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Component</span>
-                  <span className="font-mono text-xs">
-                    {selectedEvent.metadata.component ?? "app"}
-                  </span>
-                </span>
-                <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Action</span>
-                  <span className="font-mono text-xs">{selectedEvent.action}</span>
+                  <span className="text-muted-foreground">Caller</span>
+                  <span className="font-mono text-xs">{selected.log.caller}</span>
                 </span>
               </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground">Document IDs</span>
-                <JsonBlock
-                  value={(selectedEvent.metadata.document_ids ?? []).map((id) =>
-                    shortId(id),
-                  )}
-                  maxHeight="10rem"
-                />
-              </div>
-              <JsonBlock value={selectedEvent} maxHeight="16rem" />
+              {selected.log.error ? (
+                <pre className="rounded-md bg-destructive/10 p-2 font-mono text-xs text-destructive">
+                  {selected.log.error}
+                </pre>
+              ) : null}
+              {selected.log.logLines.length > 0 ? (
+                <pre className="thin-scrollbar max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs">
+                  {selected.log.logLines.join("\n")}
+                </pre>
+              ) : null}
+              <JsonBlock value={selected.log} maxHeight="16rem" />
             </div>
           ) : null}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setSelectedEvent(null)}>
-              关闭
+            <Button variant="outline" onClick={() => setSelected(null)}>
+              Close
             </Button>
           </DialogFooter>
         </DialogContent>

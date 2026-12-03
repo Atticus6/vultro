@@ -1,11 +1,9 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Gauge, Plus, Trash2 } from "lucide-react";
-import { Badge } from "@vultro/ui/components/badge";
+import { Info, Plus } from "lucide-react";
 import { Button } from "@vultro/ui/components/button";
 import { Checkbox } from "@vultro/ui/components/checkbox";
 import { Input } from "@vultro/ui/components/input";
-import { Label } from "@vultro/ui/components/label";
 import {
   Table,
   TableBody,
@@ -14,9 +12,6 @@ import {
   TableHeader,
   TableRow,
 } from "@vultro/ui/components/table";
-import { Skeleton } from "@vultro/ui/components/skeleton";
-import { EmptyState } from "@/components/app-shell";
-import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
   createUsageLimit,
   deleteUsageLimit,
@@ -31,48 +26,69 @@ import { useAsyncResource } from "@/lib/use-async";
 /**
  * Settings → Usage Limits。
  *
- * 读取 `/list_usage_limits` 与 `/get_current_usage`，并支持创建 / 删除
- * 限额。限额存储在后端（SQLite / D1）的 `_vultro_usage_limits` 表，
- * 因此重启后仍然生效。
- *
- * 这里的“用量”是从最近执行日志估算出来的（与核心的
- * `currentUsageFromLogs` 一致），不是计费账单。
+ * 官方布局：Window 的 Monthly / Daily 切换、重置时间、以及
+ * Metric / Current usage / Warning threshold / Disable threshold 表格。
+ * 阈值通过行内 + 按钮创建，已存在的阈值可点击编辑 / 删除。
  */
 export const Route = createFileRoute("/settings/usage-limits")({
   component: UsageLimitsSettings,
 });
 
-const METRICS: Array<{ value: string; label: string }> = [
-  { value: "functionCalls", label: "Function calls" },
-  { value: "queryMutationComputeGbHours", label: "Query/mutation compute (GB-hours)" },
-  { value: "actionComputeConvexGbHours", label: "Action compute - Convex (GB-hours)" },
+const METRICS = [
+  { value: "functionCalls", label: "Function calls", unit: "calls" },
+  {
+    value: "queryMutationComputeGbHours",
+    label: "Query/Mutation compute",
+    unit: "GBh",
+  },
+  { value: "actionComputeConvexGbHours", label: "Action compute", unit: "GBh" },
   {
     value: "actionComputeNodeJsGbHours",
-    label: "Action compute - Node.js (GB-hours)",
+    label: "Action compute (Node.js)",
+    unit: "GBh",
   },
-  { value: "actionComputeCpuGbHours", label: "Action compute - CPU (GB-hours)" },
-  { value: "databaseIoGb", label: "Database IO (GB)" },
-  { value: "searchQueryGb", label: "Search query (GB)" },
-  { value: "dataEgressGb", label: "Data egress (GB)" },
-  { value: "aiGatewayCostDollars", label: "AI gateway cost (USD)" },
-];
-
-const WINDOWS = [
-  { value: "day", label: "每天" },
-  { value: "month", label: "每月" },
+  { value: "actionComputeCpuGbHours", label: "Action compute (CPU)", unit: "GBh" },
+  { value: "databaseIoGb", label: "Database I/O", unit: "GB" },
+  { value: "searchQueryGb", label: "Search queries", unit: "qGB" },
+  { value: "dataEgressGb", label: "Data egress", unit: "GB" },
+  { value: "aiGatewayCostDollars", label: "AI Gateway", unit: "USD" },
 ] as const;
 
-const LIMIT_TYPES = [
-  { value: "warning", label: "仅警告" },
-  { value: "disable", label: "禁用超限函数" },
-] as const;
+type Window = "month" | "day";
+type LimitType = "warning" | "disable";
 
-function metricLabel(metric: string): string {
-  return METRICS.find((entry) => entry.value === metric)?.label ?? metric;
+function resetLabel(window: Window): string {
+  const now = new Date();
+  const next = new Date(now);
+  if (window === "month") {
+    next.setUTCMonth(next.getUTCMonth() + 1, 1);
+    next.setUTCHours(0, 0, 0, 0);
+  } else {
+    next.setUTCDate(next.getUTCDate() + 1);
+    next.setUTCHours(0, 0, 0, 0);
+  }
+  const diff = next.getTime() - now.getTime();
+  const days = Math.max(0, Math.floor(diff / 86_400_000));
+  const hours = Math.max(0, Math.floor((diff % 86_400_000) / 3_600_000));
+  const minutes = Math.max(0, Math.floor((diff % 3_600_000) / 60_000));
+  return `Resets on ${next.toLocaleDateString(undefined, {
+    dateStyle: "long",
+  })} (in ${days}d ${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")})`;
 }
 
 function UsageLimitsSettings() {
   const { target, permissions } = useDeployment();
+  const [window, setWindow] = useState<Window>("month");
+  const [editing, setEditing] = useState<{
+    metric: string;
+    type: LimitType;
+    existing?: UsageLimit;
+  } | null>(null);
+  const [draft, setDraft] = useState("");
+  const [draftEnabled, setDraftEnabled] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
   const limits = useAsyncResource(
     () => fetchUsageLimits(target!),
     [target?.url, target?.adminKey],
@@ -80,250 +96,259 @@ function UsageLimitsSettings() {
   const usage = useAsyncResource(
     () => fetchCurrentUsage(target!),
     [target?.url, target?.adminKey],
-    { intervalMs: 15_000 },
+    { intervalMs: 5_000 },
   );
 
-  const [metric, setMetric] = useState("functionCalls");
-  const [window, setWindow] = useState<"day" | "month">("month");
-  const [limitType, setLimitType] = useState<"warning" | "disable">("warning");
-  const [limit, setLimit] = useState("100000");
-  const [enabled, setEnabled] = useState(true);
-  const [creating, setCreating] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<UsageLimit | null>(null);
-  const [pendingDelete, setPendingDelete] = useState(false);
+  const configured = useMemo(() => {
+    const map = new Map<string, UsageLimit>();
+    for (const limit of limits.data ?? []) {
+      map.set(`${limit.metric}:${limit.window}:${limit.limitType}`, limit);
+    }
+    return map;
+  }, [limits.data]);
 
-  async function submit() {
-    const numeric = Number(limit);
-    if (!Number.isFinite(numeric) || numeric < 0) {
-      setFormError("limit 必须是非负数字。");
+  const metricLabels = useMemo(
+    () => Object.fromEntries(METRICS.map((metric) => [metric.value, metric])),
+    [],
+  );
+
+  function openCreate(metric: string, type: LimitType, existing?: UsageLimit) {
+    if (permissions.isReadOnly) return;
+    setEditing({ metric, type, existing });
+    setDraft(existing ? String(existing.limit) : "");
+    setDraftEnabled(existing?.enabled ?? true);
+    setError(null);
+  }
+
+  async function save() {
+    if (!editing) return;
+    const value = Number(draft);
+    if (!Number.isFinite(value) || value < 0) {
+      setError("Threshold must be a non-negative number.");
       return;
     }
-    setCreating(true);
-    setFormError(null);
+    setBusy(true);
+    setError(null);
     try {
+      if (editing.existing) {
+        await deleteUsageLimit(target!, editing.existing.id);
+      }
       await createUsageLimit(target!, {
-        metric,
+        metric: editing.metric,
         window,
-        limitType,
-        limit: numeric,
-        enabled,
+        limitType: editing.type,
+        limit: value,
+        enabled: draftEnabled,
       });
+      setEditing(null);
       limits.reload();
       usage.reload();
-    } catch (error) {
-      setFormError(errorMessage(error));
+    } catch (cause) {
+      setError(errorMessage(cause));
     } finally {
-      setCreating(false);
+      setBusy(false);
     }
   }
 
-  async function confirmRemove() {
-    if (!removing) return;
-    setPendingDelete(true);
+  async function remove() {
+    if (!editing?.existing) return;
+    setBusy(true);
+    setError(null);
     try {
-      await deleteUsageLimit(target!, removing.id);
-      setRemoving(null);
+      await deleteUsageLimit(target!, editing.existing.id);
+      setEditing(null);
       limits.reload();
-    } catch (error) {
-      setFormError(errorMessage(error));
+    } catch (cause) {
+      setError(errorMessage(cause));
     } finally {
-      setPendingDelete(false);
+      setBusy(false);
     }
-  }
-
-  function currentValue(entry: UsageLimit): number {
-    const record = usage.data?.[entry.metric];
-    if (!record) return 0;
-    return entry.window === "day" ? record.usage.current_day : record.usage.current_month;
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <section className="rounded-xl border border-border bg-card p-4">
-        <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
-          <Gauge className="size-4 text-muted-foreground" />
-          新建限额
-        </h3>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          <div className="flex flex-col gap-1 xl:col-span-2">
-            <Label htmlFor="limit-metric" className="text-xs text-muted-foreground">
-              指标
-            </Label>
-            <select
-              id="limit-metric"
-              className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-              value={metric}
-              onChange={(event) => setMetric(event.target.value)}
+    <>
+      <section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-6">
+        <div>
+          <h3 className="text-lg font-semibold">Usage Limits</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Limit how much usage this deployment can consume in a given timeframe.{" "}
+            <a
+              className="text-primary underline-offset-4 hover:underline"
+              href="https://docs.convex.dev/production/state/limits"
+              target="_blank"
+              rel="noreferrer"
             >
-              {METRICS.map((entry) => (
-                <option key={entry.value} value={entry.value}>
-                  {entry.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="limit-window" className="text-xs text-muted-foreground">
-              周期
-            </Label>
-            <select
-              id="limit-window"
-              className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-              value={window}
-              onChange={(event) => setWindow(event.target.value as "day" | "month")}
-            >
-              {WINDOWS.map((entry) => (
-                <option key={entry.value} value={entry.value}>
-                  {entry.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="limit-type" className="text-xs text-muted-foreground">
-              超限行为
-            </Label>
-            <select
-              id="limit-type"
-              className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-              value={limitType}
-              onChange={(event) =>
-                setLimitType(event.target.value as "warning" | "disable")
-              }
-            >
-              {LIMIT_TYPES.map((entry) => (
-                <option key={entry.value} value={entry.value}>
-                  {entry.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="limit-value" className="text-xs text-muted-foreground">
-              阈值
-            </Label>
-            <Input
-              id="limit-value"
-              inputMode="decimal"
-              className="h-8"
-              value={limit}
-              onChange={(event) => setLimit(event.target.value)}
-            />
-          </div>
+              Learn more about deployment usage limits
+            </a>
+          </p>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={enabled}
-              onCheckedChange={(checked: boolean) => setEnabled(checked)}
-            />
-            启用
-          </label>
-          <Button
-            size="sm"
-            onClick={() => void submit()}
-            disabled={creating || permissions.isReadOnly}
-          >
-            <Plus />
-            {creating ? "创建中…" : "创建限额"}
-          </Button>
-          {permissions.isReadOnly ? (
-            <span className="text-xs text-amber-600 dark:text-amber-300">
-              只读 admin key，无法修改限额。
-            </span>
-          ) : null}
-          {formError ? (
-            <span className="text-sm text-destructive">{formError}</span>
-          ) : null}
-        </div>
-      </section>
 
-      {limits.error ? (
-        <p className="text-sm text-destructive">读取限额失败：{limits.error.message}</p>
-      ) : null}
-
-      {limits.data === undefined && !limits.error ? (
         <div className="flex flex-col gap-2">
-          <Skeleton className="h-9 w-full" />
-          <Skeleton className="h-9 w-full" />
+          <span className="flex items-center gap-1 text-sm font-medium">
+            Window
+            <Info className="size-3 text-muted-foreground" />
+          </span>
+          <div className="flex w-fit rounded-lg border border-border p-0.5">
+            {(
+              [
+                ["month", "Monthly"],
+                ["day", "Daily"],
+              ] as Array<[Window, string]>
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setWindow(value)}
+                className={`rounded-md px-3 py-1 text-sm ${
+                  window === value
+                    ? "bg-foreground font-medium text-background shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {window === "month"
+              ? "Monthly usage resets on the first of the month, at midnight UTC."
+              : "Daily usage resets at midnight UTC."}
+          </p>
+          <p className="text-xs text-muted-foreground">{resetLabel(window)}</p>
         </div>
-      ) : !limits.data || limits.data.length === 0 ? (
-        <EmptyState
-          icon={Gauge}
-          title="还没有用量限额"
-          description="创建限额后，核心会在超过阈值时记录警告或禁用对应函数（取决于超限行为）。"
-        />
-      ) : (
-        <div className="overflow-hidden rounded-xl border border-border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Metric</TableHead>
-                <TableHead>Window</TableHead>
-                <TableHead>Behavior</TableHead>
-                <TableHead className="text-right">Limit</TableHead>
-                <TableHead className="text-right">Current</TableHead>
-                <TableHead>Enabled</TableHead>
-                <TableHead className="w-8" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {limits.data.map((entry) => (
-                <TableRow key={entry.id}>
-                  <TableCell className="text-xs">{metricLabel(entry.metric)}</TableCell>
-                  <TableCell className="text-xs">
-                    {entry.window === "day" ? "每天" : "每月"}
-                  </TableCell>
-                  <TableCell>
-                    <Badge
-                      variant={entry.limitType === "disable" ? "destructive" : "outline"}
-                    >
-                      {entry.limitType}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-right text-xs tabular-nums">
-                    {entry.limit.toLocaleString()}
-                  </TableCell>
-                  <TableCell className="text-right text-xs tabular-nums">
-                    {currentValue(entry).toLocaleString(undefined, {
-                      maximumFractionDigits: 4,
-                    })}
-                  </TableCell>
-                  <TableCell className="text-xs">
-                    {entry.enabled ? "yes" : "no"}
-                  </TableCell>
-                  <TableCell>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label="删除限额"
-                      title="删除限额"
-                      disabled={permissions.isReadOnly}
-                      onClick={() => setRemoving(entry)}
-                    >
-                      <Trash2 />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      )}
 
-      <ConfirmDialog
-        open={removing !== null}
-        onOpenChange={(open) => {
-          if (!open) setRemoving(null);
-        }}
-        title="删除这条用量限额？"
-        description={`${removing ? metricLabel(removing.metric) : ""} · 删除后立即生效。`}
-        confirmLabel="删除"
-        destructive
-        pending={pendingDelete}
-        onConfirm={confirmRemove}
-      />
-    </div>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Metric</TableHead>
+              <TableHead>Current usage</TableHead>
+              <TableHead>
+                <span className="inline-flex items-center gap-1">
+                  Warning threshold
+                  <Info className="size-3 text-muted-foreground" />
+                </span>
+              </TableHead>
+              <TableHead>
+                <span className="inline-flex items-center gap-1">
+                  Disable threshold
+                  <Info className="size-3 text-muted-foreground" />
+                </span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {METRICS.map((metric) => {
+              const usageValue =
+                usage.data?.[metric.value]?.usage[
+                  window === "month" ? "current_month" : "current_day"
+                ] ?? 0;
+              return (
+                <TableRow key={metric.value}>
+                  <TableCell className="text-sm">
+                    <span className="inline-flex items-center gap-1">
+                      {metric.label}
+                      <Info className="size-3 text-muted-foreground" />
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-sm tabular-nums">
+                    {usageValue.toLocaleString(undefined, {
+                      maximumFractionDigits: 4,
+                    })}{" "}
+                    {metric.unit}
+                  </TableCell>
+                  {(["warning", "disable"] as LimitType[]).map((type) => {
+                    const limit = configured.get(`${metric.value}:${window}:${type}`);
+                    const editingThis =
+                      editing?.metric === metric.value && editing.type === type;
+                    return (
+                      <TableCell key={type}>
+                        {editingThis ? (
+                          <div className="flex min-w-48 flex-col gap-2 py-1">
+                            <div className="relative">
+                              <Input
+                                autoFocus
+                                inputMode="decimal"
+                                className="h-8 pr-24 text-xs"
+                                value={draft}
+                                onChange={(event) => setDraft(event.target.value)}
+                              />
+                              <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-xs text-muted-foreground">
+                                {metric.unit} / {window === "month" ? "month" : "day"}
+                              </span>
+                            </div>
+                            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                              <Checkbox
+                                checked={draftEnabled}
+                                onCheckedChange={(checked: boolean) =>
+                                  setDraftEnabled(checked)
+                                }
+                              />
+                              Active
+                            </label>
+                            <div className="flex items-center gap-3 text-xs">
+                              <button
+                                type="button"
+                                className="font-medium text-primary hover:underline"
+                                disabled={busy}
+                                onClick={() => void save()}
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                className="text-muted-foreground hover:text-foreground"
+                                onClick={() => setEditing(null)}
+                              >
+                                Cancel
+                              </button>
+                              {editing?.existing ? (
+                                <button
+                                  type="button"
+                                  className="ml-auto text-destructive hover:underline"
+                                  disabled={busy}
+                                  onClick={() => void remove()}
+                                >
+                                  Delete
+                                </button>
+                              ) : null}
+                            </div>
+                            {error ? (
+                              <p className="text-xs text-destructive">{error}</p>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1">
+                            {limit ? (
+                              <button
+                                type="button"
+                                className="text-sm tabular-nums underline-offset-4 hover:underline"
+                                onClick={() => openCreate(metric.value, type, limit)}
+                              >
+                                {limit.limit.toLocaleString()}
+                              </button>
+                            ) : (
+                              <span className="text-sm text-muted-foreground">–</span>
+                            )}
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
+                              aria-label={`Configure ${type} threshold for ${metric.label}`}
+                              disabled={permissions.isReadOnly}
+                              onClick={() => openCreate(metric.value, type, limit)}
+                            >
+                              <Plus />
+                            </Button>
+                          </div>
+                        )}
+                      </TableCell>
+                    );
+                  })}
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </section>
+    </>
   );
 }

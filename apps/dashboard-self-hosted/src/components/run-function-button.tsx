@@ -128,7 +128,7 @@ export function RunFunctionButton() {
         size="lg"
         className="fixed right-4 bottom-4 z-40 gap-2 shadow-lg"
         onClick={() => setOpen(true)}
-        title={target ? `连接 ${target.url}` : "Run functions"}
+        title={target ? `Connected to ${target.url}` : "Run functions"}
       >
         <Terminal />
         Run functions
@@ -142,7 +142,7 @@ export function RunFunctionButton() {
           <DialogHeader>
             <DialogTitle>Run functions</DialogTitle>
             <DialogDescription>
-              选择一个 query / mutation / action，填写 JSON 参数并直接运行。
+              Select a query, mutation, or action, enter JSON arguments, and run it.
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3">
@@ -182,7 +182,9 @@ export function RunFunctionButton() {
                 onChange={(event) => setArgsText(event.target.value)}
               />
             </div>
-            {error ? <p className="text-sm text-destructive">运行失败：{error}</p> : null}
+            {error ? (
+              <p className="text-sm text-destructive">Run failed: {error}</p>
+            ) : null}
             {result !== undefined ? (
               <div className="flex flex-col gap-1">
                 <Label className="text-xs text-muted-foreground">Result</Label>
@@ -190,16 +192,16 @@ export function RunFunctionButton() {
               </div>
             ) : null}
             {!target ? (
-              <p className="text-sm text-destructive">当前没有连接 deployment。</p>
+              <p className="text-sm text-destructive">No deployment is connected.</p>
             ) : null}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>
-              关闭
+              Close
             </Button>
             <Button onClick={() => void run()} disabled={!current || running || !target}>
               <Play />
-              {running ? "运行中…" : "Run"}
+              {running ? "Running…" : "Run"}
             </Button>
           </DialogFooter>
         </DialogContent>

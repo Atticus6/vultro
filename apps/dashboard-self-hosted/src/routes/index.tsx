@@ -1,6 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Activity, ChevronDown, ChevronRight, Info } from "lucide-react";
+import {
+  Activity,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  SlidersHorizontal,
+} from "lucide-react";
 import { Button } from "@vultro/ui/components/button";
 import { PageBody, PageHeader } from "@/components/app-shell";
 import {
@@ -35,10 +41,14 @@ const EMPTY_TEXT = "Data will appear here as your functions are called.";
 
 function HealthPage() {
   const { target } = useDeployment();
-  const [rangeMinutes, setRangeMinutes] = useState(60);
+  // 官方 Health 固定展示最近 1 小时；不额外提供时间范围切换。
+  const rangeMinutes = 60;
   const [functionsOpen, setFunctionsOpen] = useState(true);
   const [concurrencyOpen, setConcurrencyOpen] = useState(true);
-  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const [hiddenCalls, setHiddenCalls] = useState<Set<string>>(new Set());
+  const [chartVariants, setChartVariants] = useState<Record<string, "line" | "heatmap">>(
+    {},
+  );
 
   const metrics = useAsyncResource(
     () => fetchMetrics(target!, rangeMinutes),
@@ -47,20 +57,9 @@ function HealthPage() {
   );
   const bundle = metrics.data;
 
-  useEffect(() => {
-    if (bundle) setUpdatedAt(Date.now());
-  }, [bundle]);
-
   const functionCalls = useMemo<ChartSeries[]>(
-    () => [
-      ...toChartSeries(bundle?.callsByFunction ?? []),
-      {
-        name: "All functions",
-        color: "var(--muted-foreground)",
-        points: bundle?.invocations ?? [],
-      },
-    ],
-    [bundle?.callsByFunction, bundle?.invocations],
+    () => toChartSeries(bundle?.callsByFunction ?? []),
+    [bundle?.callsByFunction],
   );
 
   const failureRate = useMemo<ChartSeries[]>(
@@ -96,40 +95,22 @@ function HealthPage() {
     [bundle?.scheduledJobLag],
   );
 
+  const runningFunctions = useMemo<ChartSeries[]>(
+    () => toChartSeries(bundle?.runningFunctions ?? []),
+    [bundle?.runningFunctions],
+  );
+  const queuedFunctions = useMemo<ChartSeries[]>(
+    () => toChartSeries(bundle?.queuedFunctions ?? []),
+    [bundle?.queuedFunctions],
+  );
+
   return (
     <>
-      <PageHeader
-        icon={Activity}
-        title="Health"
-        description={
-          updatedAt
-            ? `实时 · 每 2 秒刷新 · 最后更新 ${new Date(updatedAt).toLocaleTimeString()}`
-            : "实时指标来自 /api/app_metrics/*"
-        }
-        actions={
-          <div className="flex items-center gap-1">
-            {[
-              [15, "15 分钟"],
-              [60, "1 小时"],
-              [360, "6 小时"],
-              [1440, "24 小时"],
-            ].map(([minutes, label]) => (
-              <Button
-                key={minutes}
-                variant={rangeMinutes === minutes ? "secondary" : "ghost"}
-                size="sm"
-                onClick={() => setRangeMinutes(minutes as number)}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
-        }
-      />
+      <PageHeader icon={Activity} title="Health" />
       <PageBody>
         {metrics.error ? (
           <p className="text-sm text-destructive">
-            读取 metrics 失败：{metrics.error.message}
+            Failed to load metrics: {metrics.error.message}
           </p>
         ) : null}
 
@@ -139,24 +120,58 @@ function HealthPage() {
           onToggle={() => setFunctionsOpen((value) => !value)}
         >
           <div className="grid gap-4 xl:grid-cols-3">
-            <ChartCard title="Function Calls" help="每个函数的调用速率（次/秒）">
+            <ChartCard
+              title="Function Calls"
+              help="Function call rate (calls per second)."
+            >
               <TimeSeriesChart
                 series={functionCalls}
-                valueFormat={(value) => `${value.toFixed(0)}`}
+                valueFormat={formatMetricNumber}
                 emptyLabel={EMPTY_TEXT}
+                hiddenSeries={hiddenCalls}
+                onToggleSeries={(name) =>
+                  setHiddenCalls((current) => {
+                    const next = new Set(current);
+                    if (next.has(name)) next.delete(name);
+                    else next.add(name);
+                    return next;
+                  })
+                }
               />
             </ChartCard>
-            <ChartCard title="Failure Rate" help="错误数 / 调用数，按时间桶聚合">
+            <ChartCard
+              title="Failure Rate"
+              help="Errors divided by calls, aggregated per time bucket."
+              variant={chartVariants["Failure Rate"] ?? "line"}
+              onVariantChange={(variant) =>
+                setChartVariants((current) => ({
+                  ...current,
+                  "Failure Rate": variant,
+                }))
+              }
+            >
               <TimeSeriesChart
+                variant={chartVariants["Failure Rate"] ?? "line"}
                 series={failureRate}
-                valueFormat={(value) => `${value.toFixed(2)}%`}
+                valueFormat={(value) => `${formatMetricNumber(value)}%`}
                 emptyLabel={EMPTY_TEXT}
               />
             </ChartCard>
-            <ChartCard title="Cache Hit Rate" help="查询缓存命中率">
+            <ChartCard
+              title="Cache Hit Rate"
+              help="Query cache hit rate."
+              variant={chartVariants["Cache Hit Rate"] ?? "line"}
+              onVariantChange={(variant) =>
+                setChartVariants((current) => ({
+                  ...current,
+                  "Cache Hit Rate": variant,
+                }))
+              }
+            >
               <TimeSeriesChart
+                variant={chartVariants["Cache Hit Rate"] ?? "line"}
                 series={cacheHitRate}
-                valueFormat={(value) => `${value.toFixed(0)}%`}
+                valueFormat={(value) => `${formatMetricNumber(value)}%`}
                 emptyLabel="Data will appear here as your queries are called."
               />
             </ChartCard>
@@ -169,24 +184,34 @@ function HealthPage() {
           onToggle={() => setConcurrencyOpen((value) => !value)}
         >
           <div className="grid gap-4 xl:grid-cols-3">
-            <ChartCard title="Scheduler Status" help="调度任务的执行延迟">
+            <ChartCard title="Scheduler Status" help="Scheduler execution lag.">
               <TimeSeriesChart
                 series={schedulerStatus}
-                valueFormat={(value) => value.toFixed(2)}
+                valueFormat={formatMetricNumber}
                 emptyLabel="Data will appear here as scheduled functions run."
+                // 官方 Scheduler 即使全 0 也显示坐标轴与图例。
+                showEmptyLabel={false}
               />
             </ChartCard>
-            <ChartCard title="Running Functions" help="当前正在执行的函数数量">
-              <EmptyChart />
+            <ChartCard title="Running Functions" help="Functions currently executing.">
+              <TimeSeriesChart
+                series={runningFunctions}
+                valueFormat={formatMetricNumber}
+                emptyLabel={EMPTY_TEXT}
+              />
             </ChartCard>
-            <ChartCard title="Queued Functions" help="等待执行的函数数量">
-              <EmptyChart />
+            <ChartCard title="Queued Functions" help="Functions waiting to execute.">
+              <TimeSeriesChart
+                series={queuedFunctions}
+                valueFormat={formatMetricNumber}
+                emptyLabel={EMPTY_TEXT}
+              />
             </ChartCard>
           </div>
           <div className="mt-4">
             <ChartCard
               title="Subscription Cache Invalidations"
-              help="被 mutation 触发失效的订阅数"
+              help="Subscriptions invalidated by mutations."
             >
               <EmptyChart text={EMPTY_TEXT} />
             </ChartCard>
@@ -241,25 +266,79 @@ function EmptyChart({ text = EMPTY_TEXT }: { text?: string }) {
   );
 }
 
+/** 图表刻度：整数原样输出，小数最多保留两位并去掉尾随零。 */
+function formatMetricNumber(value: number): string {
+  if (!Number.isFinite(value)) return "0";
+  return Number.isInteger(value)
+    ? String(value)
+    : value.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+}
+
 function ChartCard({
   title,
   help,
+  variant,
+  onVariantChange,
   children,
 }: {
   title: string;
   help?: string;
+  variant?: "line" | "heatmap";
+  onVariantChange?: (variant: "line" | "heatmap") => void;
   children: React.ReactNode;
 }) {
+  const [optionsOpen, setOptionsOpen] = useState(false);
   return (
-    <div className="flex min-h-64 flex-col gap-2 rounded-xl border border-border bg-card p-3">
+    <div className="relative flex min-h-64 flex-col gap-2 rounded-xl border border-border bg-card p-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-medium">{title}</h3>
-        {help ? (
-          <span title={help} className="text-muted-foreground">
-            <Info className="size-3.5" />
-          </span>
-        ) : null}
+        <div className="flex items-center gap-1">
+          {onVariantChange ? (
+            <button
+              type="button"
+              aria-label={`${title} display options`}
+              title="Chart display options"
+              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              onClick={() => setOptionsOpen((value) => !value)}
+            >
+              <SlidersHorizontal className="size-3.5" />
+            </button>
+          ) : null}
+          {help ? (
+            <button
+              type="button"
+              aria-label="Show help"
+              title={help}
+              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <CircleHelp className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
       </div>
+      {optionsOpen && onVariantChange ? (
+        <div className="absolute top-9 right-3 z-20 flex w-36 flex-col rounded-lg border border-border bg-popover p-1 text-xs shadow-md">
+          {(
+            [
+              ["heatmap", "Heatmap"],
+              ["line", "Line chart"],
+            ] as Array<["line" | "heatmap", string]>
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className="flex items-center justify-between rounded px-2 py-1.5 text-left hover:bg-muted"
+              onClick={() => {
+                onVariantChange(value);
+                setOptionsOpen(false);
+              }}
+            >
+              {label}
+              {(variant ?? "line") === value ? <span>✓</span> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <div className="flex min-h-0 flex-1 flex-col justify-center">{children}</div>
     </div>
   );

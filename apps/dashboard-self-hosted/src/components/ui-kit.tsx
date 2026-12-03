@@ -48,7 +48,7 @@ export function StatCard({
   );
 }
 
-/** 分页控件：cursor 是偏移量字符串，这里只关心上一页 / 下一页。 */
+/** 分页控件：cursor 是偏移量字符串，这里只关心Previous / Next。 */
 export function Pagination({
   page,
   hasPrevious,
@@ -67,15 +67,16 @@ export function Pagination({
   return (
     <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
       <span>
-        第 {page + 1} 页{typeof total === "number" ? ` · 共 ${total} 条` : ""}
+        Page {page + 1}
+        {typeof total === "number" ? ` · ${total} total` : ""}
       </span>
       <div className="flex items-center gap-1">
         <Button variant="outline" size="sm" disabled={!hasPrevious} onClick={onPrevious}>
           <ChevronLeft />
-          上一页
+          Previous
         </Button>
         <Button variant="outline" size="sm" disabled={!hasNext} onClick={onNext}>
-          下一页
+          Next
           <ChevronRight />
         </Button>
       </div>

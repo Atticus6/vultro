@@ -35,6 +35,10 @@ export interface MetricsBundle {
   latency: Array<[number, MetricSeries]>;
   /** 调度任务延迟（当前后端返回全 0）。 */
   scheduledJobLag: MetricSeries;
+  /** 按函数类型拆分的运行中数量。 */
+  runningFunctions: Array<[string, MetricSeries]>;
+  /** 按函数类型拆分的排队数量。 */
+  queuedFunctions: Array<[string, MetricSeries]>;
   /** 窗口起点 / 终点（毫秒），用于坐标轴标签。 */
   windowStart: number;
   windowEnd: number;
@@ -120,6 +124,36 @@ function failureRateSeries(
   return result;
 }
 
+/** 官方 function_concurrency 是 key -> timeseries 的映射。 */
+function asFunctionConcurrency(value: unknown): {
+  running: Array<[string, MetricSeries]>;
+  queued: Array<[string, MetricSeries]>;
+} {
+  const running: Array<[string, MetricSeries]> = [];
+  const queued: Array<[string, MetricSeries]> = [];
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { running, queued };
+  }
+  const display: Record<string, string> = {
+    "isolate:Query": "Queries",
+    "isolate:Mutation": "Mutations",
+    "isolate:Action": "Actions",
+    "node:Action": "Actions (Node)",
+    "isolate:HttpAction": "HTTP Actions",
+  };
+  for (const [key, series] of Object.entries(value as Record<string, unknown>)) {
+    const parts = key.split(":");
+    if (parts.length !== 4 || parts[0] !== "outstanding_functions") continue;
+    const name = display[`${parts[1]}:${parts[2]}`];
+    if (!name) continue;
+    const parsed = asSeries(series);
+    if (parsed.length === 0) continue;
+    if (parts[3] === "running") running.push([name, parsed]);
+    else if (parts[3] === "queued") queued.push([name, parsed]);
+  }
+  return { running, queued };
+}
+
 export async function fetchMetrics(
   target: DeploymentTarget,
   minutes: number,
@@ -129,20 +163,28 @@ export async function fetchMetrics(
   const window = JSON.stringify({ start, end, num_buckets: 60 });
   const signal = AbortSignal.timeout(15_000);
 
-  const [callsByFunction, invocations, errors, cacheHitRate, latency, scheduledJobLag] =
-    await Promise.all([
-      fetchSeries(target, "function_call_count_top_k", { window, k: "6" }, signal),
-      fetchSeries(target, "udf_rate", { window, metric: "invocations" }, signal),
-      fetchSeries(target, "udf_rate", { window, metric: "errors" }, signal),
-      fetchSeries(target, "cache_hit_percentage", { window }, signal),
-      fetchSeries(
-        target,
-        "latency_percentiles",
-        { window, percentiles: JSON.stringify([50, 90, 99]) },
-        signal,
-      ),
-      fetchSeries(target, "scheduled_job_lag", { window }, signal),
-    ]);
+  const [
+    callsByFunction,
+    invocations,
+    errors,
+    cacheHitRate,
+    latency,
+    scheduledJobLag,
+    functionConcurrency,
+  ] = await Promise.all([
+    fetchSeries(target, "function_call_count_top_k", { window, k: "6" }, signal),
+    fetchSeries(target, "udf_rate", { window, metric: "invocations" }, signal),
+    fetchSeries(target, "udf_rate", { window, metric: "errors" }, signal),
+    fetchSeries(target, "cache_hit_percentage", { window }, signal),
+    fetchSeries(
+      target,
+      "latency_percentiles",
+      { window, percentiles: JSON.stringify([50, 90, 99]) },
+      signal,
+    ),
+    fetchSeries(target, "scheduled_job_lag", { window }, signal),
+    fetchSeries(target, "function_concurrency", { window }, signal),
+  ]);
 
   const invocationSeries = asSeries(invocations);
   const errorSeries = asSeries(errors);
@@ -161,6 +203,13 @@ export async function fetchMetrics(
         )
       : [],
     scheduledJobLag: asSeries(scheduledJobLag),
+    ...(() => {
+      const concurrency = asFunctionConcurrency(functionConcurrency);
+      return {
+        runningFunctions: concurrency.running,
+        queuedFunctions: concurrency.queued,
+      };
+    })(),
     windowStart: start,
     windowEnd: end,
   };
@@ -222,4 +271,12 @@ export async function fetchFunctionMetrics(
     windowStart: start,
     windowEnd: end,
   };
+}
+
+/** 把每秒速率序列换算成每个时间桶的调用次数（默认 1 小时 / 60 桶）。 */
+export function rateToCounts(series: MetricSeries, bucketSeconds = 60): MetricSeries {
+  return series.map(([timestamp, value]) => [
+    timestamp,
+    value === null ? null : value * bucketSeconds,
+  ]);
 }

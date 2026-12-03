@@ -1,17 +1,27 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
+  Code2,
+  ChevronDown,
+  ChevronRight,
   Columns3,
+  Copy,
   Database,
+  ExternalLink,
+  Eye,
   Filter,
-  ListFilter,
+  Fingerprint,
+  Info,
   Maximize2,
+  MoreVertical,
   Pencil,
   Plus,
   Search,
   Settings2,
+  Table2,
   Trash2,
   X,
 } from "lucide-react";
@@ -38,17 +48,17 @@ import {
   TableRow,
 } from "@vultro/ui/components/table";
 import { Textarea } from "@vultro/ui/components/textarea";
-import { EmptyState, PageBody, PageHeader } from "@/components/app-shell";
+import { EmptyState, PageHeader } from "@/components/app-shell";
+import { CodeEditor } from "@/components/code-editor";
 import { ComponentSelector } from "@/components/component-selector";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { JsonBlock, PageSkeleton, Pagination, TableSkeleton } from "@/components/ui-kit";
+import { PageSkeleton, TableSkeleton } from "@/components/ui-kit";
 import { useDeployment, useSystemQuery } from "@/lib/deployment";
 import {
   errorMessage,
   formatTimestamp,
   parseJsonDocuments,
   parseJsonObject,
-  shortId,
   stringifyJson,
 } from "@/lib/format";
 import {
@@ -56,6 +66,7 @@ import {
   parseActiveSchema,
   type DocumentValue,
   type PaginatedDocs,
+  type SchemaTable,
 } from "@/lib/system-types";
 
 /**
@@ -71,8 +82,11 @@ import {
  * 与 schema 校验，不绕过 Vultro 的写入路径。
  */
 export const Route = createFileRoute("/data")({
-  validateSearch: (search: Record<string, unknown>): { table?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { table?: string; component?: string } => ({
     table: typeof search.table === "string" ? search.table : undefined,
+    component: typeof search.component === "string" ? search.component : undefined,
   }),
   component: DataPage,
 });
@@ -80,25 +94,95 @@ export const Route = createFileRoute("/data")({
 type SystemMutation = (args: Record<string, unknown>) => Promise<unknown>;
 
 type FilterOp =
-  "eq" | "neq" | "lt" | "lte" | "gt" | "gte" | "contains" | "anyOf" | "noneOf";
+  "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "between" | "type" | "notType";
+
+/** 字段类型决定可用操作符与值编辑器（官方按运行时类型区分）。 */
+type FieldKind = "string" | "number" | "boolean" | "id" | "datetime";
 
 interface AppliedFilter {
   field: string;
+  /** 创建过滤器时固定下来，避免 schema 变化导致编辑器中途换类型。 */
+  kind: FieldKind;
   op: FilterOp;
+  /** 编辑器里的原始文本；字符串字段保存带引号的 JSON 文本。 */
   value: string;
+  /** “is between” 的上界。 */
+  value2?: string;
+  /** “is type” / “is not type” 选中的类型名。 */
+  typeName?: string;
 }
 
-const FILTER_OPS: Array<{ value: FilterOp; label: string }> = [
-  { value: "eq", label: "=" },
-  { value: "neq", label: "≠" },
-  { value: "lt", label: "<" },
-  { value: "lte", label: "≤" },
-  { value: "gt", label: ">" },
-  { value: "gte", label: "≥" },
-  { value: "contains", label: "包含" },
-  { value: "anyOf", label: "in (逗号分隔)" },
-  { value: "noneOf", label: "not in (逗号分隔)" },
+/** 官方操作符文案与 chip 中的符号；不同字段类型取其中一部分。 */
+const FILTER_OPS: Record<FilterOp, { label: string; chip: string }> = {
+  eq: { label: "equals", chip: "=" },
+  neq: { label: "does not equal", chip: "≠" },
+  gt: { label: "is greater than", chip: ">" },
+  gte: { label: "is greater than or equal to", chip: "≥" },
+  lt: { label: "is less than", chip: "<" },
+  lte: { label: "is less than or equal to", chip: "≤" },
+  between: { label: "is between", chip: "between" },
+  type: { label: "is type", chip: "is" },
+  notType: { label: "is not type", chip: "is not" },
+};
+
+/** 字符串 / 布尔 / Id 字段支持相等、大小比较与类型判断。 */
+const STRING_FILTER_OPS: FilterOp[] = [
+  "eq",
+  "neq",
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+  "type",
+  "notType",
 ];
+
+/** 数值与时间字段支持相等、范围比较和 “is between”。 */
+const NUMBER_FILTER_OPS: FilterOp[] = ["eq", "gt", "gte", "lt", "lte", "between"];
+
+/** 官方 “is type” 下拉框中的完整类型集合。 */
+const FILTER_TYPES = [
+  "string",
+  "boolean",
+  "number",
+  "bigint",
+  "null",
+  "object",
+  "array",
+  "id",
+  "bytes",
+  "unset",
+] as const;
+
+function filterOpsForKind(kind: FieldKind): FilterOp[] {
+  return kind === "number" || kind === "datetime" ? NUMBER_FILTER_OPS : STRING_FILTER_OPS;
+}
+
+/** “is type” 打开时默认选中的类型，贴近官方对当前字段的推断。 */
+function defaultTypeName(kind: FieldKind): string {
+  if (kind === "number" || kind === "datetime") return "number";
+  if (kind === "boolean") return "boolean";
+  if (kind === "id") return "id";
+  return "string";
+}
+
+/** 把 `Date` 转成 `<input type="datetime-local">` 需要的本地时间字符串。 */
+function toDatetimeLocal(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+/** 官方 chip 使用 `2026/12/03 06:21:50` 这种本地时间格式。 */
+function formatDatetimeLabel(raw: string): string {
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return raw;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(
+    date.getDate(),
+  )} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
 
 /** 服务端用 `JSON.parse(atob(filters))` 解码，因此这里按同样格式编码。 */
 function encodeFilters(
@@ -106,46 +190,80 @@ function encodeFilters(
   order: "asc" | "desc",
 ): string | undefined {
   if (filters.length === 0) return undefined;
-  try {
-    return btoa(
-      JSON.stringify({
-        order,
-        clauses: filters.map((filter) => ({
-          field: filter.field,
-          op: filter.op,
-          value: filterValue(filter),
-        })),
-      }),
-    );
-  } catch {
-    // 非 ASCII 值无法安全地经 atob 往返，退化为不过滤并在 UI 提示。
-    return undefined;
-  }
+  // 官方先把 JSON 转成 UTF-8 字节再 base64；这样中文 / emoji 过滤值
+  // 不会像直接 btoa 那样抛 `InvalidCharacterError`。
+  const bytes = new TextEncoder().encode(
+    JSON.stringify({
+      order,
+      clauses: filters.map((filter) => ({
+        field: filter.field,
+        op: filter.op,
+        value: filterValue(filter),
+      })),
+    }),
+  );
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
 }
 
-function parseScalar(raw: string): unknown {
+/** 按字段类型把编辑器文本转成服务端可比较的值。 */
+function parseFilterValue(raw: string, kind: FieldKind): unknown {
+  if (kind === "number") return Number(raw || 0);
+  if (kind === "boolean") return raw === "true";
+  if (kind === "datetime") return new Date(raw).getTime();
+  // 字符串 / Id 使用 JSON 字面量；用户直接输入裸文本时也接受，避免
+  // 因为少写引号导致过滤器完全失效。
   try {
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (typeof parsed === "string") return parsed;
   } catch {
-    return raw;
+    // 不是 JSON，按原始字符串处理。
   }
+  return raw;
 }
 
 function filterValue(filter: AppliedFilter): unknown {
-  if (filter.op === "contains") return filter.value;
-  if (filter.op === "anyOf" || filter.op === "noneOf") {
-    return filter.value
-      .split(",")
-      .map((value) => parseScalar(value.trim()))
-      .filter((value) => value !== "");
+  if (filter.op === "type" || filter.op === "notType") {
+    return filter.typeName ?? "string";
   }
-  return parseScalar(filter.value);
+  if (filter.op === "between") {
+    return [
+      parseFilterValue(filter.value, filter.kind),
+      parseFilterValue(filter.value2 ?? "", filter.kind),
+    ];
+  }
+  return parseFilterValue(filter.value, filter.kind);
 }
 
+/** chip 中的值展示：字符串保留引号，时间使用官方本地格式。 */
+function filterChipValue(filter: AppliedFilter): string {
+  if (filter.op === "type" || filter.op === "notType") {
+    return filter.typeName ?? "string";
+  }
+  const format = (raw: string) => {
+    if (filter.kind === "datetime") return formatDatetimeLabel(raw);
+    if (filter.kind === "string" || filter.kind === "id") {
+      try {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed === "string") return JSON.stringify(parsed);
+      } catch {
+        // 保持用户输入的原始文本。
+      }
+    }
+    return raw;
+  };
+  if (filter.op === "between") {
+    return `${format(filter.value)} and ${format(filter.value2 ?? "")}`;
+  }
+  return format(filter.value);
+}
+
+/** 与官方表格一致：字符串带引号、缺失字段显示 unset、其余按 JSON 展示。 */
 function cellText(value: unknown): string {
-  if (value === undefined) return "—";
+  if (value === undefined) return "unset";
   if (value === null) return "null";
-  if (typeof value === "string") return value;
+  if (typeof value === "string") return JSON.stringify(value);
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   try {
     return JSON.stringify(value);
@@ -164,12 +282,121 @@ function parseCellDraft(draft: string): unknown {
   }
 }
 
+function templateForTable(table: SchemaTable | undefined): string {
+  const documentType = table?.documentType as
+    | {
+        type?: string;
+        value?: Record<string, { fieldType?: { type?: string } }>;
+      }
+    | undefined;
+  const fields = documentType?.value ?? {};
+  const template: Record<string, unknown> = {};
+  for (const [name, field] of Object.entries(fields)) {
+    switch (field.fieldType?.type) {
+      case "string":
+        template[name] = "";
+        break;
+      case "number":
+      case "bigint":
+        template[name] = 0;
+        break;
+      case "boolean":
+        template[name] = false;
+        break;
+      case "array":
+        template[name] = [];
+        break;
+      case "object":
+        template[name] = {};
+        break;
+      case "id":
+        template[name] = "";
+        break;
+      default:
+        template[name] = null;
+    }
+  }
+  return JSON.stringify(template, null, 2);
+}
+
+function validatorToTs(validator: unknown): string {
+  if (!validator || typeof validator !== "object") return "v.any()";
+  const value = validator as {
+    type?: string;
+    value?: unknown;
+    tableName?: string;
+  };
+  switch (value.type) {
+    case "string":
+      return "v.string()";
+    case "number":
+      return "v.float64()";
+    case "bigint":
+      return "v.int64()";
+    case "boolean":
+      return "v.boolean()";
+    case "bytes":
+      return "v.bytes()";
+    case "null":
+      return "v.null()";
+    case "any":
+      return "v.any()";
+    case "id":
+      return `v.id("${value.tableName ?? ""}")`;
+    case "literal":
+      return `v.literal(${JSON.stringify(value.value)})`;
+    case "array":
+      return `v.array(${validatorToTs(value.value)})`;
+    case "record":
+      return "v.any()";
+    case "union": {
+      const members = Array.isArray(value.value) ? value.value : [];
+      return `v.union(${members.map(validatorToTs).join(", ")})`;
+    }
+    case "object": {
+      const fields = value.value;
+      if (!fields || typeof fields !== "object" || Array.isArray(fields)) {
+        return "v.object({})";
+      }
+      const lines = Object.entries(fields as Record<string, unknown>).map(
+        ([name, field]) => {
+          const entry = field as { fieldType?: unknown; optional?: boolean };
+          const type = validatorToTs(entry.fieldType);
+          return `    ${name}: ${entry.optional ? `v.optional(${type})` : type},`;
+        },
+      );
+      return `v.object({\n${lines.join("\n")}\n  })`;
+    }
+    default:
+      return "v.any()";
+  }
+}
+
+function tableSchemaCode(tableName: string, documentType: unknown): string {
+  const type = documentType as { type?: string; value?: Record<string, unknown> };
+  const fields = type?.type === "object" && type.value ? Object.entries(type.value) : [];
+  const lines = fields.map(([name, field]) => {
+    const entry = field as { fieldType?: unknown; optional?: boolean };
+    const ts = validatorToTs(entry.fieldType);
+    return `    ${name}: ${entry.optional ? `v.optional(${ts})` : ts},`;
+  });
+  return `import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export default defineSchema({
+  ${tableName}: defineTable({
+${lines.join("\n")}
+  }),
+});
+`;
+}
+
 function DataPage() {
   const { permissions } = useDeployment();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
 
-  const [componentId, setComponentId] = useState("");
+  const [componentId, setComponentId] = useState(search.component ?? "");
 
   const schemaResponse = useSystemQuery<{ active?: string }>(
     "_system/frontend/getSchemas:default",
@@ -203,10 +430,16 @@ function DataPage() {
   const [order, setOrder] = useState<"asc" | "desc">("desc");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [filters, setFilters] = useState<AppliedFilter[]>([]);
-  const [filterDraft, setFilterDraft] = useState<AppliedFilter | null>(null);
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [filterSearch, setFilterSearch] = useState("");
+  const [editingFilter, setEditingFilter] = useState<number | null>(null);
   const [hiddenFields, setHiddenFields] = useState<Set<string>>(new Set());
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setComponentId(search.component ?? "");
+  }, [search.component]);
 
   // 切换表时回到第一页，并清空筛选 / 选中 / 字段隐藏，避免把上一张表的
   // 文档 ID 或字段名带过去。
@@ -214,9 +447,17 @@ function DataPage() {
     setPage(0);
     setSelected(new Set());
     setFilters([]);
-    setFilterDraft(null);
+    setFilterMenuOpen(false);
+    setFilterSearch("");
+    setEditingFilter(null);
     setHiddenFields(new Set());
     setActionError(null);
+    setAddPanelOpen(false);
+    setSortField("_creationTime");
+    setSortOverride(false);
+    setIndexName("by_creation_time");
+    setIndexMenuOpen(false);
+    setIndexSearch("");
   }, [activeTable, componentId]);
 
   // 筛选条件变化时页面索引必须归零，否则会落在不存在的偏移量上。
@@ -230,16 +471,35 @@ function DataPage() {
     setSelected(new Set());
   }, [page, pageSize]);
 
+  const [sortField, setSortField] = useState("_creationTime");
+  const [sortOverride, setSortOverride] = useState(false);
+  const [indexName, setIndexName] = useState("by_creation_time");
+  const [indexMenuOpen, setIndexMenuOpen] = useState(false);
+  const [indexSearch, setIndexSearch] = useState("");
+  const indexMenuRef = useRef<HTMLDivElement>(null);
+
   const encodedFilters = encodeFilters(filters, order);
   const queryArgs = useMemo(() => {
     const args: Record<string, unknown> = {
       table: activeTable ?? "",
       paginationOpts: { numItems: pageSize, cursor: String(page * pageSize) },
+      // 索引决定服务端全表排序顺序；客户端只负责展示当前页。
+      index: indexName,
+      ...(sortOverride ? { sortField } : {}),
       ...(componentId ? { componentId } : {}),
     };
     if (encodedFilters) args.filters = encodedFilters;
     return args;
-  }, [activeTable, page, pageSize, encodedFilters, componentId]);
+  }, [
+    activeTable,
+    page,
+    pageSize,
+    encodedFilters,
+    componentId,
+    indexName,
+    sortField,
+    sortOverride,
+  ]);
 
   const result = useSystemQuery<PaginatedDocs>(
     "_system/frontend/paginatedTableDocuments:default",
@@ -268,7 +528,20 @@ function DataPage() {
   const createTable = useMutation(
     "_system/frontend/createTable:default" as never,
   ) as unknown as SystemMutation;
+  const runCustomQueryMutation = useMutation(
+    "_system/frontend/runCustomQuery:default" as never,
+  ) as unknown as (args: {
+    source: string;
+    componentId?: string;
+  }) => Promise<{ value: unknown; logLines: string[] }>;
 
+  const [columnMenu, setColumnMenu] = useState<{
+    field: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  // 服务端已经按索引 / 列排序返回当前页，客户端不再二次排序，
+  // 否则同值文档的 `_creationTime` 兜底顺序会被打乱。
   const docs = result?.page ?? [];
 
   const allFields = useMemo(() => {
@@ -287,7 +560,92 @@ function DataPage() {
   }, [schemaFields, docs]);
 
   const columns = allFields.filter((field) => !hiddenFields.has(field));
-  const filterFields = ["_creationTime", ...allFields];
+  // 官方字段菜单顺序固定为：_id、schema 字段、_creationTime。
+  const filterFields = ["_id", ...allFields, "_creationTime"];
+  const indexOptions = useMemo(
+    () => [
+      { name: "by_creation_time", fields: ["_creationTime"] },
+      { name: "by_id", fields: ["_id"] },
+      ...(schemaTable?.indexes ?? []).map((index) => ({
+        name: index.indexDescriptor,
+        fields: index.fields,
+      })),
+    ],
+    [schemaTable],
+  );
+  const visibleIndexOptions = indexOptions.filter((option) =>
+    option.name.toLowerCase().includes(indexSearch.trim().toLowerCase()),
+  );
+
+  /**
+   * 字段类型表。官方按类型决定操作符和值编辑器：
+   * - `_id` → Id（字符串编辑器）；
+   * - `_creationTime` → 时间（datetime 编辑器 + is between）；
+   * - schema 里的 number / boolean / id 按声明类型；
+   * - schema 未覆盖的动态字段用当前页第一个非空值推断。
+   */
+  const filterKinds = useMemo(() => {
+    const map = new Map<string, FieldKind>();
+    const documentType = schemaTable?.documentType as
+      { type?: string; value?: Record<string, unknown> } | undefined;
+    for (const field of filterFields) {
+      if (field === "_id") {
+        map.set(field, "id");
+        continue;
+      }
+      if (field === "_creationTime") {
+        map.set(field, "datetime");
+        continue;
+      }
+      const declared = (
+        documentType?.value?.[field] as { fieldType?: { type?: string } } | undefined
+      )?.fieldType?.type;
+      if (declared === "number" || declared === "boolean" || declared === "id") {
+        map.set(field, declared);
+        continue;
+      }
+      const sample = docs.find((doc) => doc[field] !== undefined)?.[field];
+      map.set(
+        field,
+        typeof sample === "number"
+          ? "number"
+          : typeof sample === "boolean"
+            ? "boolean"
+            : "string",
+      );
+    }
+    return map;
+  }, [filterFields, docs, schemaTable?.documentType]);
+
+  /**
+   * 官方 Add filter 的箭头表示「该字段有多个过滤入口」，会展开子菜单
+   * （Table scan / 普通索引 / 搜索索引）。当前 dashboard 的过滤器始终走
+   * scan，因此只对齐官方在 scan 模式下的箭头规则：
+   * - `_id` / `_creationTime` 有系统索引；
+   * - 普通索引的第一个字段可以直接建索引过滤；
+   * - 搜索索引的 searchField 可以切换成搜索过滤；
+   * - 搜索索引的 filterFields 只有在当前索引就是该搜索索引时才有入口，
+   *   默认 scan 模式下不显示箭头（例如 messages.author）；
+   * - 向量索引不参与官方字段过滤菜单，不显示箭头。
+   */
+  const indexedFilterFields = useMemo(() => {
+    const fields = new Set<string>(["_id", "_creationTime"]);
+    for (const index of schemaTable?.indexes ?? []) {
+      const first = index.fields[0];
+      if (first) fields.add(first);
+    }
+    for (const entry of schemaTable?.searchIndexes ?? []) {
+      const index = entry as { searchField?: string };
+      if (index.searchField) fields.add(index.searchField);
+    }
+    return fields;
+  }, [schemaTable]);
+
+  function openSettings(view: "schema" | "indexes" | "metrics") {
+    setAddPanelOpen(false);
+    setSettingsView(view);
+    setSchemaTab("saved");
+  }
 
   const filteredTables = useMemo(() => {
     const query = tableSearch.trim().toLowerCase();
@@ -295,9 +653,10 @@ function DataPage() {
     return tables.filter((table) => table.tableName.toLowerCase().includes(query));
   }, [tables, tableSearch]);
 
-  const [editor, setEditor] = useState<
-    { mode: "add" } | { mode: "edit"; doc: DocumentValue } | null
-  >(null);
+  const [editor, setEditor] = useState<{ doc: DocumentValue } | null>(null);
+  const [addPanelOpen, setAddPanelOpen] = useState(false);
+  const [addDraft, setAddDraft] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [editorError, setEditorError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -306,7 +665,23 @@ function DataPage() {
   const [newTableName, setNewTableName] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
   const [fieldsOpen, setFieldsOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
+  const [settingsView, setSettingsView] = useState<
+    "schema" | "indexes" | "metrics" | null
+  >(null);
+  const [schemaTab, setSchemaTab] = useState<"saved" | "generated">("saved");
+  const [customQueryOpen, setCustomQueryOpen] = useState(false);
+  const [customQueryCode, setCustomQueryCode] = useState(
+    'export default query({\n  handler: async (ctx) => {\n    console.log("Write and test your query function here!");\n    return await ctx.db.query("messages").take(10);\n  },\n});',
+  );
+  const [customQueryOutput, setCustomQueryOutput] = useState<string | null>(null);
+  const panelOpen = addPanelOpen || settingsView !== null;
+  useEffect(() => {
+    if (!settingsMenuOpen) return;
+    const close = () => setSettingsMenuOpen(false);
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [settingsMenuOpen]);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
   const [editingCell, setEditingCell] = useState<{
@@ -315,6 +690,50 @@ function DataPage() {
   } | null>(null);
   const [cellDraft, setCellDraft] = useState("");
   const [cellError, setCellError] = useState<string | null>(null);
+  const [cellMenu, setCellMenu] = useState<{
+    doc: DocumentValue;
+    field: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!indexMenuOpen) return;
+    const close = (event: PointerEvent) => {
+      if (indexMenuRef.current && !indexMenuRef.current.contains(event.target as Node)) {
+        setIndexMenuOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [indexMenuOpen]);
+
+  useEffect(() => {
+    if (!cellMenu) return;
+    const close = () => setCellMenu(null);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setCellMenu(null);
+    };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [cellMenu]);
+
+  useEffect(() => {
+    if (!columnMenu) return;
+    const close = () => setColumnMenu(null);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setColumnMenu(null);
+    };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [columnMenu]);
 
   function beginCellEdit(doc: DocumentValue, field: string) {
     if (permissions.isReadOnly) return;
@@ -337,7 +756,7 @@ function DataPage() {
     try {
       if (typeof original === "number") {
         value = Number(cellDraft);
-        if (!Number.isFinite(value)) throw new Error("需要数字");
+        if (!Number.isFinite(value)) throw new Error("Expected a number.");
       } else if (typeof original === "boolean") {
         value = cellDraft === "true";
       } else if (original === null) {
@@ -367,14 +786,47 @@ function DataPage() {
     }
   }
 
-  function openAdd() {
-    setEditor({ mode: "add" });
-    setDraft("{\n  \n}");
-    setEditorError(null);
+  async function runCustomQuery() {
+    setCustomQueryOutput(null);
+    try {
+      const result = await runCustomQueryMutation({
+        source: customQueryCode,
+        ...(componentId ? { componentId } : {}),
+      });
+      setCustomQueryOutput(JSON.stringify(result.value ?? null, null, 2));
+    } catch (cause) {
+      setCustomQueryOutput(errorMessage(cause));
+    }
+  }
+
+  function openAddPanel() {
+    setAddDraft(templateForTable(schemaTable));
+    setAddError(null);
+    setSettingsView(null);
+    setAddPanelOpen(true);
+  }
+
+  async function submitAdd() {
+    if (!activeTable) return;
+    setSaving(true);
+    setAddError(null);
+    try {
+      const documents = parseJsonDocuments(addDraft);
+      await addDocument({
+        table: activeTable,
+        documents,
+        ...(componentId ? { componentId } : {}),
+      });
+      setAddPanelOpen(false);
+    } catch (error) {
+      setAddError(errorMessage(error));
+    } finally {
+      setSaving(false);
+    }
   }
 
   function openEdit(doc: DocumentValue) {
-    setEditor({ mode: "edit", doc });
+    setEditor({ doc });
     setDraft(stringifyJson(doc));
     setEditorError(null);
   }
@@ -384,25 +836,16 @@ function DataPage() {
     setSaving(true);
     setEditorError(null);
     try {
-      if (editor.mode === "add") {
-        const documents = parseJsonDocuments(draft);
-        await addDocument({
-          table: activeTable,
-          documents,
-          ...(componentId ? { componentId } : {}),
-        });
-      } else {
-        const parsed = parseJsonObject(draft);
-        await replaceDocument({
-          id: editor.doc._id,
-          ...(componentId ? { componentId } : {}),
-          document: {
-            ...parsed,
-            _id: editor.doc._id,
-            _creationTime: editor.doc._creationTime,
-          },
-        });
-      }
+      const parsed = parseJsonObject(draft);
+      await replaceDocument({
+        id: editor.doc._id,
+        ...(componentId ? { componentId } : {}),
+        document: {
+          ...parsed,
+          _id: editor.doc._id,
+          _creationTime: editor.doc._creationTime,
+        },
+      });
       setEditor(null);
     } catch (error) {
       setEditorError(errorMessage(error));
@@ -467,447 +910,1319 @@ function DataPage() {
 
   return (
     <>
-      <PageHeader
-        icon={Database}
-        title="Data"
-        description={
-          activeTable
-            ? `${activeTable} · ${(totalForTable ?? 0).toLocaleString()} 条文档`
-            : "浏览和编辑部署里的文档"
+      <div
+        className={
+          panelOpen
+            ? "grid min-h-dvh gap-0 bg-background lg:grid-cols-[23.625rem_minmax(0,1fr)_32rem] 2xl:grid-cols-[23.625rem_minmax(0,1fr)_42rem]"
+            : "grid min-h-dvh gap-0 bg-background lg:grid-cols-[23.625rem_minmax(0,1fr)]"
         }
-        actions={
-          activeTable ? (
-            <>
-              <Button size="sm" onClick={openAdd} disabled={permissions.isReadOnly}>
-                <Plus />
-                Add
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
-                <Settings2 />
-                Table settings
-              </Button>
-            </>
-          ) : null
-        }
-      />
-      <PageBody>
-        <div className="grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
-          <aside className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
-            <ComponentSelector
-              value={componentId}
-              onChange={(next) => {
-                setComponentId(next);
-                void navigate({ search: {} });
-              }}
-            />
-            <div className="flex flex-col gap-1">
-              <h3 className="text-xs font-semibold text-muted-foreground">Tables</h3>
-              <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  className="h-8 pl-7"
-                  placeholder="Search tables..."
-                  value={tableSearch}
-                  onChange={(event) => setTableSearch(event.target.value)}
-                />
-              </div>
-            </div>
-            <div className="flex max-h-64 flex-col gap-0.5 overflow-y-auto lg:max-h-none">
-              {filteredTables.map((table) => (
-                <button
-                  key={table.tableName}
-                  type="button"
-                  onClick={() => void navigate({ search: { table: table.tableName } })}
-                  className={`flex items-center justify-between gap-2 rounded px-2 py-1.5 text-left font-mono text-xs hover:bg-muted ${
-                    table.tableName === activeTable
-                      ? "bg-muted font-medium text-foreground"
-                      : "text-muted-foreground"
-                  }`}
-                >
-                  <span className="truncate">{table.tableName}</span>
-                  <span className="text-[10px]">{table.indexes.length} idx</span>
-                </button>
-              ))}
-              {filteredTables.length === 0 ? (
-                <p className="px-2 py-2 text-xs text-muted-foreground">没有匹配的表</p>
-              ) : null}
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setCreateOpen(true)}
-              disabled={permissions.isReadOnly || Boolean(componentId)}
-              title={
-                componentId
-                  ? "组件的表由 convex.config.ts 定义，不能在 dashboard 里创建"
-                  : undefined
-              }
-            >
-              <Plus />
-              Create Table
-            </Button>
-          </aside>
-
-          <div className="flex min-w-0 flex-col gap-3">
-            {/* 移动端用下拉框代替左侧表列表。 */}
-            <select
-              aria-label="表"
-              className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm lg:hidden"
-              value={activeTable ?? ""}
-              onChange={(event) => {
-                void navigate({ search: { table: event.target.value } });
-              }}
-            >
-              {tables.map((table) => (
-                <option key={table.tableName} value={table.tableName}>
-                  {table.tableName}
-                </option>
-              ))}
-            </select>
-
-            {!activeTable ? (
-              <EmptyState
-                icon={Database}
-                title="这个部署还没有表"
-                description="先在 convex/schema.ts 里定义表，或点击左侧 Create Table 创建一个空表。"
+      >
+        <aside className="flex flex-col gap-2 border-r border-border bg-muted/30 px-3 py-4">
+          <ComponentSelector
+            value={componentId}
+            onChange={(next) => {
+              setComponentId(next);
+              void navigate({
+                search: next ? { component: next } : {},
+              });
+            }}
+          />
+          <div className="flex flex-col gap-1">
+            <h3 className="text-xs font-semibold text-muted-foreground">Tables</h3>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                className="h-8 pl-7"
+                placeholder="Search tables..."
+                value={tableSearch}
+                onChange={(event) => setTableSearch(event.target.value)}
               />
-            ) : (
-              <>
-                <div className="flex flex-wrap items-center gap-2">
+            </div>
+          </div>
+          <div className="flex max-h-64 flex-col gap-0.5 overflow-y-auto lg:max-h-none">
+            {filteredTables.map((table) => (
+              <button
+                key={table.tableName}
+                type="button"
+                onClick={() =>
+                  void navigate({
+                    search: {
+                      table: table.tableName,
+                      ...(componentId ? { component: componentId } : {}),
+                    },
+                  })
+                }
+                className={`flex items-center justify-between gap-2 rounded px-2 py-1.5 text-left font-mono text-xs hover:bg-muted ${
+                  table.tableName === activeTable
+                    ? "bg-muted font-medium text-foreground"
+                    : "text-muted-foreground"
+                }`}
+              >
+                <span className="truncate">{table.tableName}</span>
+                <span className="text-[10px]">{table.indexes.length} idx</span>
+              </button>
+            ))}
+            {filteredTables.length === 0 ? (
+              <p className="px-2 py-2 text-xs text-muted-foreground">
+                No matching tables.
+              </p>
+            ) : null}
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setCreateOpen(true)}
+            disabled={permissions.isReadOnly || Boolean(componentId)}
+            title={
+              componentId
+                ? "Tables in components are defined in convex.config.ts and cannot be created from the dashboard."
+                : undefined
+            }
+          >
+            <Plus />
+            Create Table
+          </Button>
+        </aside>
+
+        <div className="flex min-w-0 flex-col gap-3 pt-2 pb-6 pr-6 pl-8">
+          <PageHeader
+            bordered={false}
+            padded={false}
+            dense
+            title={activeTable ?? "Data"}
+            actions={
+              activeTable ? (
+                <>
                   <Button
-                    variant="outline"
                     size="sm"
-                    onClick={() =>
-                      setFilterDraft({ field: allFields[0] ?? "", op: "eq", value: "" })
-                    }
-                    disabled={allFields.length === 0}
+                    onClick={openAddPanel}
+                    disabled={permissions.isReadOnly}
                   >
-                    <Filter />
-                    Add a filter
+                    <Plus />
+                    Add
                   </Button>
+                  <div className="relative">
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label="Open table settings"
+                      title="Open table settings"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setSettingsMenuOpen((value) => !value);
+                      }}
+                    >
+                      <MoreVertical />
+                    </Button>
+                    {settingsMenuOpen ? (
+                      <div
+                        className="absolute top-full right-0 z-50 mt-1 flex w-44 flex-col rounded-lg border border-border bg-popover p-1 text-xs shadow-md"
+                        onPointerDown={(event) => event.stopPropagation()}
+                      >
+                        <MenuButton
+                          icon={<Code2 className="size-3.5" />}
+                          label="Custom query"
+                          onClick={() => {
+                            setCustomQueryOpen(true);
+                            setCustomQueryOutput(null);
+                            setSettingsMenuOpen(false);
+                          }}
+                        />
+                        <MenuButton
+                          icon={<Settings2 className="size-3.5" />}
+                          label="Schema"
+                          onClick={() => {
+                            openSettings("schema");
+                            setSettingsMenuOpen(false);
+                          }}
+                        />
+                        <MenuButton
+                          icon={<Settings2 className="size-3.5" />}
+                          label="Indexes"
+                          onClick={() => {
+                            openSettings("indexes");
+                            setSettingsMenuOpen(false);
+                          }}
+                        />
+                        <MenuButton
+                          icon={<Settings2 className="size-3.5" />}
+                          label="Metrics"
+                          onClick={() => {
+                            openSettings("metrics");
+                            setSettingsMenuOpen(false);
+                          }}
+                        />
+                        <div className="my-1 h-px bg-border" />
+                        <MenuButton
+                          icon={<Trash2 className="size-3.5" />}
+                          label="Clear Table"
+                          destructive
+                          onClick={() => {
+                            setSettingsMenuOpen(false);
+                            setClearOpen(true);
+                          }}
+                        />
+                        <MenuButton
+                          icon={<Trash2 className="size-3.5" />}
+                          label="Delete Table"
+                          destructive
+                          onClick={() => setSettingsMenuOpen(false)}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                </>
+              ) : null
+            }
+          />
+
+          {/* 移动端用下拉框代替左侧表列表。 */}
+          <select
+            aria-label="Table"
+            className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm lg:hidden"
+            value={activeTable ?? ""}
+            onChange={(event) => {
+              void navigate({
+                search: {
+                  table: event.target.value,
+                  ...(componentId ? { component: componentId } : {}),
+                },
+              });
+            }}
+          >
+            {tables.map((table) => (
+              <option key={table.tableName} value={table.tableName}>
+                {table.tableName}
+              </option>
+            ))}
+          </select>
+
+          {!activeTable ? (
+            <EmptyState
+              icon={Database}
+              title="This deployment has no tables yet."
+              description="Define tables in convex/schema.ts, or click Create Table to create an empty table."
+            />
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <div ref={indexMenuRef} className="relative">
                   <Button
                     variant="outline"
                     size="sm"
+                    aria-label={`Index ${indexName}`}
+                    className="gap-1.5 font-mono text-xs"
+                    onClick={() => setIndexMenuOpen((value) => !value)}
+                  >
+                    <Fingerprint />
+                    {indexName}
+                    <ChevronRight className="size-3 text-muted-foreground" />
+                  </Button>
+                  {indexMenuOpen ? (
+                    <div className="absolute top-full left-0 z-50 mt-1 flex w-64 flex-col gap-1 rounded-lg border border-border bg-popover p-2 shadow-md">
+                      <Input
+                        autoFocus
+                        className="h-8"
+                        placeholder="Search indexes..."
+                        value={indexSearch}
+                        onChange={(event) => setIndexSearch(event.target.value)}
+                      />
+                      <div className="flex max-h-56 flex-col overflow-y-auto">
+                        {visibleIndexOptions.map((option) => (
+                          <button
+                            key={option.name}
+                            type="button"
+                            onClick={() => {
+                              setIndexName(option.name);
+                              setSortField(option.fields[0] ?? "_creationTime");
+                              setSortOverride(false);
+                              setOrder("desc");
+                              setPage(0);
+                              setIndexMenuOpen(false);
+                              setIndexSearch("");
+                            }}
+                            className={`flex items-start justify-between gap-2 rounded px-2 py-1.5 text-left hover:bg-muted ${
+                              option.name === indexName ? "bg-muted" : ""
+                            }`}
+                          >
+                            <span className="flex flex-col">
+                              <span className="font-mono text-xs">{option.name}</span>
+                              <span className="font-mono text-[10px] text-muted-foreground">
+                                {option.fields.join(", ")}
+                              </span>
+                            </span>
+                            {option.name === indexName ? (
+                              <span className="text-[10px] text-muted-foreground">✓</span>
+                            ) : null}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label="Filter by _creationTime"
+                  className="gap-1.5 border-dashed font-mono text-xs text-muted-foreground"
+                  onClick={() => addFilter("_creationTime")}
+                >
+                  <Filter />
+                  _creationTime
+                </Button>
+                {filters.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1">
+                    {filters.map((filter, index) => (
+                      <div
+                        key={`${filter.field}-${index}`}
+                        className="relative inline-flex"
+                      >
+                        <Badge
+                          variant="outline"
+                          className="gap-1 rounded-sm border-dashed py-1"
+                        >
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1"
+                            onClick={() => {
+                              setEditingFilter((current) =>
+                                current === index ? null : index,
+                              );
+                              setFilterMenuOpen(false);
+                            }}
+                          >
+                            <span className="font-mono">{filter.field}</span>
+                            <span>{FILTER_OPS[filter.op].chip}</span>
+                            <span className="font-mono">{filterChipValue(filter)}</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Remove filter: ${filter.field}`}
+                            onClick={() => {
+                              setFilters((current) =>
+                                current.filter((_, itemIndex) => itemIndex !== index),
+                              );
+                              setEditingFilter(null);
+                            }}
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </Badge>
+                        {editingFilter === index ? (
+                          <div className="absolute top-full left-0 z-50 mt-1 flex w-[27.75rem] flex-col gap-2 rounded-lg border border-border bg-popover p-3 text-xs shadow-lg">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono">{filter.field}</span>
+                              <select
+                                aria-label={`Operator ${FILTER_OPS[filter.op].label}`}
+                                className="h-7 rounded border border-input bg-background px-1 text-xs"
+                                value={filter.op}
+                                onChange={(event) => {
+                                  const op = event.target.value as FilterOp;
+                                  setFilters((current) =>
+                                    current.map((item, itemIndex) => {
+                                      if (itemIndex !== index) return item;
+                                      return {
+                                        ...item,
+                                        op,
+                                        // 切到类型过滤时补一个默认类型；切到
+                                        // between 时上界先与下界保持一致。
+                                        ...(op === "type" || op === "notType"
+                                          ? {
+                                              typeName:
+                                                item.typeName ??
+                                                defaultTypeName(item.kind),
+                                            }
+                                          : {}),
+                                        ...(op === "between"
+                                          ? { value2: item.value2 ?? item.value }
+                                          : {}),
+                                      };
+                                    }),
+                                  );
+                                }}
+                              >
+                                {filterOpsForKind(filter.kind).map((op) => (
+                                  <option key={op} value={op}>
+                                    {FILTER_OPS[op].label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            {filter.op === "type" || filter.op === "notType" ? (
+                              <select
+                                aria-label="Type"
+                                className="h-8 rounded-md border border-input bg-background px-2 font-mono text-xs"
+                                value={filter.typeName ?? defaultTypeName(filter.kind)}
+                                onChange={(event) =>
+                                  setFilters((current) =>
+                                    current.map((item, itemIndex) =>
+                                      itemIndex === index
+                                        ? { ...item, typeName: event.target.value }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              >
+                                {FILTER_TYPES.map((type) => (
+                                  <option key={type} value={type}>
+                                    {type}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : filter.op === "between" ? (
+                              <div className="flex flex-col gap-1">
+                                {filter.kind === "datetime" ? (
+                                  <>
+                                    <Input
+                                      autoFocus
+                                      type="datetime-local"
+                                      step="1"
+                                      className="h-8 w-full px-2 font-mono text-xs"
+                                      value={filter.value}
+                                      onChange={(event) =>
+                                        setFilters((current) =>
+                                          current.map((item, itemIndex) =>
+                                            itemIndex === index
+                                              ? {
+                                                  ...item,
+                                                  value: event.target.value,
+                                                }
+                                              : item,
+                                          ),
+                                        )
+                                      }
+                                    />
+                                    <span className="text-muted-foreground">and</span>
+                                    <Input
+                                      type="datetime-local"
+                                      step="1"
+                                      className="h-8 w-full px-2 font-mono text-xs"
+                                      value={filter.value2 ?? ""}
+                                      onChange={(event) =>
+                                        setFilters((current) =>
+                                          current.map((item, itemIndex) =>
+                                            itemIndex === index
+                                              ? {
+                                                  ...item,
+                                                  value2: event.target.value,
+                                                }
+                                              : item,
+                                          ),
+                                        )
+                                      }
+                                    />
+                                  </>
+                                ) : (
+                                  <>
+                                    <Input
+                                      autoFocus
+                                      type="number"
+                                      className="h-8 w-full font-mono text-xs [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                      value={filter.value}
+                                      onChange={(event) =>
+                                        setFilters((current) =>
+                                          current.map((item, itemIndex) =>
+                                            itemIndex === index
+                                              ? {
+                                                  ...item,
+                                                  value: event.target.value,
+                                                }
+                                              : item,
+                                          ),
+                                        )
+                                      }
+                                    />
+                                    <span className="py-0.5 text-muted-foreground">
+                                      and
+                                    </span>
+                                    <Input
+                                      type="number"
+                                      className="h-8 w-full font-mono text-xs [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                      value={filter.value2 ?? ""}
+                                      onChange={(event) =>
+                                        setFilters((current) =>
+                                          current.map((item, itemIndex) =>
+                                            itemIndex === index
+                                              ? {
+                                                  ...item,
+                                                  value2: event.target.value,
+                                                }
+                                              : item,
+                                          ),
+                                        )
+                                      }
+                                    />
+                                  </>
+                                )}
+                              </div>
+                            ) : filter.kind === "datetime" ? (
+                              <Input
+                                autoFocus
+                                type="datetime-local"
+                                step="1"
+                                className="h-8 px-2 font-mono text-xs"
+                                value={filter.value}
+                                onChange={(event) =>
+                                  setFilters((current) =>
+                                    current.map((item, itemIndex) =>
+                                      itemIndex === index
+                                        ? { ...item, value: event.target.value }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              />
+                            ) : filter.kind === "number" ? (
+                              <Input
+                                autoFocus
+                                type="number"
+                                className="h-8 font-mono text-xs [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                value={filter.value}
+                                onChange={(event) =>
+                                  setFilters((current) =>
+                                    current.map((item, itemIndex) =>
+                                      itemIndex === index
+                                        ? { ...item, value: event.target.value }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              />
+                            ) : (
+                              <Input
+                                autoFocus
+                                className="h-8 bg-background font-mono text-xs"
+                                placeholder='"value"'
+                                value={filter.value}
+                                onChange={(event) =>
+                                  setFilters((current) =>
+                                    current.map((item, itemIndex) =>
+                                      itemIndex === index
+                                        ? { ...item, value: event.target.value }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              />
+                            )}
+                          </div>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                <div className="relative">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label="Add a filter"
+                    className="border-dashed text-muted-foreground"
+                    disabled={filterFields.length === 0}
+                    onClick={() => {
+                      setFilterMenuOpen((value) => !value);
+                      setEditingFilter(null);
+                    }}
+                  >
+                    <Plus />
+                    Add filter
+                  </Button>
+                  {filterMenuOpen ? (
+                    <div className="absolute top-full left-0 z-50 mt-1 flex w-52 flex-col rounded-lg border border-border bg-popover p-1 text-xs shadow-md">
+                      <div className="relative p-1">
+                        <Search className="pointer-events-none absolute top-1/2 left-3 size-3 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                          autoFocus
+                          className="h-7 pl-7 text-xs"
+                          placeholder="Filter by..."
+                          value={filterSearch}
+                          onChange={(event) => setFilterSearch(event.target.value)}
+                        />
+                      </div>
+                      <div className="flex max-h-64 flex-col overflow-y-auto">
+                        {filterFields
+                          .filter((field) =>
+                            field
+                              .toLowerCase()
+                              .includes(filterSearch.trim().toLowerCase()),
+                          )
+                          .map((field) => (
+                            <button
+                              key={field}
+                              type="button"
+                              className="flex items-center justify-between rounded px-2 py-1.5 text-left hover:bg-muted"
+                              onClick={() => addFilter(field)}
+                            >
+                              <span className="font-mono">{field}</span>
+                              {indexedFilterFields.has(field) ? (
+                                <ChevronRight className="size-3 text-muted-foreground" />
+                              ) : null}
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+                <div className="ml-auto flex items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Sort order: ${order === "desc" ? "descending" : "ascending"}`}
+                    title={`Sort order: ${order === "desc" ? "descending" : "ascending"}`}
                     onClick={() => {
                       setOrder((value) => (value === "desc" ? "asc" : "desc"));
                     }}
                   >
-                    {order === "desc" ? <ArrowDown /> : <ArrowUp />}
-                    {order === "desc" ? "Newest first" : "Oldest first"}
+                    <ArrowUpDown />
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => setFieldsOpen(true)}>
-                    <Columns3 />
-                    Fields ({columns.length}/{allFields.length})
-                  </Button>
-                  <select
-                    aria-label="每页"
-                    className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
-                    value={pageSize}
-                    onChange={(event) => {
-                      setPageSize(Number(event.target.value));
-                      setPage(0);
-                    }}
-                  >
-                    {[25, 50, 100, 200].map((size) => (
-                      <option key={size} value={size}>
-                        每页 {size}
-                      </option>
-                    ))}
-                  </select>
-
                   <Button
-                    variant="outline"
-                    size="sm"
-                    className="gap-1.5 font-mono text-xs"
-                    onClick={() => setSettingsOpen(true)}
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Show or hide fields"
+                    title="Show or hide fields"
+                    onClick={() => setFieldsOpen(true)}
                   >
-                    <ListFilter />
-                    Index by_creation_time
+                    <Eye />
                   </Button>
-                  <span className="text-xs text-muted-foreground">
-                    {(totalForTable ?? 0).toLocaleString()} documents
-                  </span>
-                  <div className="ml-auto flex items-center gap-2">
-                    {selected.size > 0 ? (
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        disabled={permissions.isReadOnly}
-                        onClick={() => setDeleteOpen(true)}
+                  <span className="flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground">
+                    <span className="font-semibold" title={docs.length.toLocaleString()}>
+                      {docs.length.toLocaleString()}
+                    </span>
+                    {docs.length === 1 ? "document" : "documents"}
+                    {/* 官方只在过滤后结果数不等于全表总数时追加 loaded；
+                          并显示一个说明分页加载行为的提示图标。 */}
+                    {filters.length > 0 && docs.length !== (totalForTable ?? 0)
+                      ? " loaded"
+                      : null}
+                    {filters.length > 0 ? (
+                      <Info
+                        className="size-3"
+                        aria-label="Filtered results are paginated and more documents will be loaded as you scroll."
                       >
-                        <Trash2 />
-                        删除 {selected.size} 条
-                      </Button>
+                        <title>
+                          Filtered results are paginated and more documents will be loaded
+                          as you scroll.
+                        </title>
+                      </Info>
                     ) : null}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {selected.size > 0 ? (
                     <Button
-                      variant="outline"
+                      variant="destructive"
                       size="sm"
                       disabled={permissions.isReadOnly}
-                      onClick={() => setClearOpen(true)}
+                      onClick={() => setDeleteOpen(true)}
                     >
                       <Trash2 />
-                      Clear table
+                      Delete {selected.size}
                     </Button>
-                  </div>
+                  ) : null}
                 </div>
+              </div>
 
-                {filterDraft ? (
-                  <div className="flex flex-wrap items-end gap-2 rounded-lg border border-dashed border-border p-3">
-                    <div className="flex flex-col gap-1">
-                      <Label className="text-xs text-muted-foreground">Field</Label>
-                      <select
-                        className="h-8 min-w-32 rounded-lg border border-input bg-transparent px-2 text-sm"
-                        value={filterDraft.field}
-                        onChange={(event) =>
-                          setFilterDraft({ ...filterDraft, field: event.target.value })
-                        }
-                      >
-                        {filterFields.map((field) => (
-                          <option key={field} value={field}>
-                            {field}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <Label className="text-xs text-muted-foreground">Operator</Label>
-                      <select
-                        className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
-                        value={filterDraft.op}
-                        onChange={(event) =>
-                          setFilterDraft({
-                            ...filterDraft,
-                            op: event.target.value as FilterOp,
-                          })
-                        }
-                      >
-                        {FILTER_OPS.map((op) => (
-                          <option key={op.value} value={op.value}>
-                            {op.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <Label className="text-xs text-muted-foreground">Value</Label>
-                      <Input
-                        className="h-8 w-48"
-                        placeholder="value"
-                        value={filterDraft.value}
-                        onChange={(event) =>
-                          setFilterDraft({ ...filterDraft, value: event.target.value })
-                        }
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter") {
-                            addFilter();
-                          }
-                        }}
-                      />
-                    </div>
-                    <Button size="sm" onClick={addFilter}>
-                      <Plus />
-                      Add
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setFilterDraft(null)}
-                    >
-                      <X />
-                      取消
-                    </Button>
-                  </div>
-                ) : null}
+              {permissions.isReadOnly ? (
+                <p className="text-xs text-amber-600 dark:text-amber-300">
+                  This admin key is read-only. Editing is disabled.
+                </p>
+              ) : null}
+              {actionError ? (
+                <p className="text-sm text-destructive">Action failed: {actionError}</p>
+              ) : null}
 
-                {filters.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-1">
-                    {filters.map((filter, index) => (
-                      <Badge
-                        key={`${filter.field}-${index}`}
-                        variant="outline"
-                        className="gap-1"
-                      >
-                        <span className="font-mono">{filter.field}</span>
-                        <span>
-                          {FILTER_OPS.find((op) => op.value === filter.op)?.label ??
-                            filter.op}
-                        </span>
-                        <span className="font-mono">{filter.value}</span>
-                        <button
-                          type="button"
-                          aria-label="移除筛选"
-                          onClick={() =>
-                            setFilters((current) =>
-                              current.filter((_, itemIndex) => itemIndex !== index),
-                            )
-                          }
-                        >
-                          <X className="size-3" />
-                        </button>
-                      </Badge>
-                    ))}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setFilters([]);
-                        setFilterDraft(null);
-                      }}
-                    >
-                      清除筛选
-                    </Button>
-                  </div>
-                ) : null}
-
-                {permissions.isReadOnly ? (
-                  <p className="text-xs text-amber-600 dark:text-amber-300">
-                    当前 admin key 是只读的，写入操作已禁用。
+              {result === undefined ? (
+                <TableSkeleton rows={6} />
+              ) : filters.length > 0 && docs.length === 0 ? (
+                // 官方在过滤结果为空时隐藏表头，只保留居中的提示与
+                // “Clear filters”按钮；分页 / 列头都不再显示。
+                <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+                  <p className="text-sm text-muted-foreground">
+                    No documents match the selected filters.
                   </p>
-                ) : null}
-                {actionError ? (
-                  <p className="text-sm text-destructive">操作失败：{actionError}</p>
-                ) : null}
-                {filters.length > 0 && !encodedFilters ? (
-                  <p className="text-xs text-amber-600 dark:text-amber-300">
-                    筛选值包含非 ASCII 字符，当前无法编码到服务端；请改用 ASCII 值。
-                  </p>
-                ) : null}
-
-                {result === undefined ? (
-                  <TableSkeleton rows={6} />
-                ) : (
-                  <div className="overflow-hidden rounded-xl border border-border">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead className="w-8">
-                            <Checkbox
-                              aria-label="全选当前页"
-                              checked={docs.length > 0 && selected.size === docs.length}
-                              onCheckedChange={(checked: boolean) => {
-                                setSelected(
-                                  checked
-                                    ? new Set(docs.map((doc) => doc._id))
-                                    : new Set(),
-                                );
-                              }}
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setFilters([]);
+                      setEditingFilter(null);
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                </div>
+              ) : (
+                <div className="overflow-hidden rounded-xl border border-border">
+                  <Table className="table-fixed">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-8">
+                          <Checkbox
+                            aria-label="Select all rows on this page"
+                            checked={docs.length > 0 && selected.size === docs.length}
+                            onCheckedChange={(checked: boolean) => {
+                              setSelected(
+                                checked ? new Set(docs.map((doc) => doc._id)) : new Set(),
+                              );
+                            }}
+                          />
+                        </TableHead>
+                        <TableHead>
+                          <HeaderMenuButton
+                            field="_id"
+                            sortField={sortField}
+                            order={order}
+                            onOpen={setColumnMenu}
+                          />
+                        </TableHead>
+                        {columns.map((column) => (
+                          <TableHead key={column}>
+                            <HeaderMenuButton
+                              field={column}
+                              sortField={sortField}
+                              order={order}
+                              onOpen={setColumnMenu}
                             />
                           </TableHead>
-                          <TableHead>_id</TableHead>
-                          <TableHead>
-                            <button
-                              type="button"
-                              className="inline-flex items-center gap-1 hover:text-foreground"
-                              onClick={() =>
-                                setOrder((value) => (value === "desc" ? "asc" : "desc"))
-                              }
-                            >
-                              _creationTime
-                              {order === "desc" ? (
-                                <ArrowDown className="size-3" />
-                              ) : (
-                                <ArrowUp className="size-3" />
-                              )}
-                            </button>
-                          </TableHead>
-                          {columns.map((column) => (
-                            <TableHead key={column}>{column}</TableHead>
-                          ))}
-                          <TableHead className="w-8" />
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {docs.length === 0 ? (
-                          <TableRow>
-                            <TableCell
-                              colSpan={4 + columns.length}
-                              className="py-10 text-center text-sm text-muted-foreground"
-                            >
-                              没有符合条件的文档
-                            </TableCell>
-                          </TableRow>
-                        ) : (
-                          docs.map((doc) => (
-                            <TableRow
-                              key={doc._id}
-                              className="cursor-pointer"
-                              onClick={() => openEdit(doc)}
-                            >
-                              <TableCell
-                                onClick={(event) => event.stopPropagation()}
-                                className="w-8"
-                              >
-                                <Checkbox
-                                  aria-label={`选择 ${doc._id}`}
-                                  checked={selected.has(doc._id)}
-                                  onCheckedChange={(checked: boolean) => {
-                                    setSelected((current) => {
-                                      const next = new Set(current);
-                                      if (checked) next.add(doc._id);
-                                      else next.delete(doc._id);
-                                      return next;
-                                    });
-                                  }}
-                                />
-                              </TableCell>
-                              <TableCell className="font-mono text-xs" title={doc._id}>
-                                <button
-                                  type="button"
-                                  className="underline-offset-4 hover:underline"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    openEdit(doc);
-                                  }}
+                        ))}
+                        <TableHead className="w-[12.5rem]">
+                          <HeaderMenuButton
+                            field="_creationTime"
+                            sortField={sortField}
+                            order={order}
+                            onOpen={setColumnMenu}
+                          />
+                        </TableHead>
+                        <TableHead className={panelOpen ? "w-0" : "w-[16.75rem]"} />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {docs.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={4 + columns.length} className="p-0">
+                            <div className="flex flex-col items-center gap-3 py-16 text-center">
+                              <div className="flex size-12 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500/20 to-sky-500/20 text-fuchsia-600 dark:text-fuchsia-300">
+                                <Table2 className="size-6" />
+                              </div>
+                              <div className="flex flex-col gap-1">
+                                <p className="text-base font-medium">
+                                  This table is empty.
+                                </p>
+                                <p className="text-sm text-muted-foreground">
+                                  Create a document or run a mutation to start storing
+                                  data.
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap items-center justify-center gap-3">
+                                <Button
+                                  size="sm"
+                                  onClick={openAddPanel}
+                                  disabled={permissions.isReadOnly}
                                 >
-                                  {shortId(doc._id)}
-                                </button>
-                              </TableCell>
-                              <TableCell className="text-xs text-muted-foreground">
-                                {formatTimestamp(doc._creationTime)}
-                              </TableCell>
-                              {columns.map((column) => (
+                                  <Plus />
+                                  Add Documents
+                                </Button>
+                                <a
+                                  className="inline-flex items-center gap-1 text-sm text-primary underline-offset-4 hover:underline"
+                                  href="https://docs.convex.dev/quickstart"
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  <ExternalLink className="size-3.5" />
+                                  Follow a quickstart guide
+                                </a>
+                              </div>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        docs.map((doc) => (
+                          <TableRow
+                            key={doc._id}
+                            className="cursor-pointer"
+                            onClick={() => openEdit(doc)}
+                          >
+                            <TableCell
+                              onClick={(event) => event.stopPropagation()}
+                              className="w-8"
+                            >
+                              <Checkbox
+                                aria-label={`Select ${doc._id}`}
+                                checked={selected.has(doc._id)}
+                                onCheckedChange={(checked: boolean) => {
+                                  setSelected((current) => {
+                                    const next = new Set(current);
+                                    if (checked) next.add(doc._id);
+                                    else next.delete(doc._id);
+                                    return next;
+                                  });
+                                }}
+                              />
+                            </TableCell>
+                            <TableCell
+                              className="group relative max-w-64 overflow-hidden font-mono text-xs"
+                              title={doc._id}
+                            >
+                              <button
+                                type="button"
+                                className="block max-w-full truncate text-left underline-offset-4 hover:underline"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  openEdit(doc);
+                                }}
+                              >
+                                {doc._id}
+                              </button>
+                              <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-label="cell-context-menu-button"
+                                className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  const rect =
+                                    event.currentTarget.getBoundingClientRect();
+                                  setCellMenu({
+                                    doc,
+                                    field: "_id",
+                                    x: rect.left,
+                                    y: rect.bottom + 4,
+                                  });
+                                }}
+                              >
+                                <MoreVertical />
+                              </Button>
+                            </TableCell>
+                            {columns.map((column) => {
+                              const editing =
+                                editingCell?.id === doc._id &&
+                                editingCell.field === column;
+                              const value = doc[column];
+                              return (
                                 <TableCell
                                   key={column}
-                                  className="max-w-64 truncate text-xs"
-                                >
-                                  {cellText(doc[column])}
-                                </TableCell>
-                              ))}
-                              <TableCell>
-                                <Button
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  aria-label="编辑文档"
-                                  title="编辑文档"
+                                  className="group relative max-w-64 truncate text-xs"
                                   onClick={(event) => {
                                     event.stopPropagation();
-                                    openEdit(doc);
+                                    if (!editing) beginCellEdit(doc, column);
+                                  }}
+                                  onContextMenu={(event) => {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    setCellMenu({
+                                      doc,
+                                      field: column,
+                                      x: event.clientX,
+                                      y: event.clientY,
+                                    });
                                   }}
                                 >
-                                  <Pencil />
-                                </Button>
-                              </TableCell>
-                            </TableRow>
-                          ))
-                        )}
-                      </TableBody>
-                    </Table>
-                  </div>
-                )}
+                                  {editing ? (
+                                    <div
+                                      className="flex items-center gap-1"
+                                      onClick={(event) => event.stopPropagation()}
+                                    >
+                                      {typeof value === "boolean" ? (
+                                        <select
+                                          autoFocus
+                                          className="h-7 min-w-24 rounded border border-ring bg-background px-1 text-xs outline-none"
+                                          value={cellDraft}
+                                          onChange={(event) =>
+                                            setCellDraft(event.target.value)
+                                          }
+                                          onKeyDown={(event) => {
+                                            if (event.key === "Enter")
+                                              void commitCellEdit(doc);
+                                            if (event.key === "Escape") {
+                                              setEditingCell(null);
+                                              setCellError(null);
+                                            }
+                                          }}
+                                        >
+                                          <option value="true">true</option>
+                                          <option value="false">false</option>
+                                        </select>
+                                      ) : (
+                                        <div className="flex w-full flex-col gap-0.5">
+                                          <Textarea
+                                            autoFocus
+                                            rows={1}
+                                            className="thin-scrollbar min-h-7 w-full resize-none px-1 py-0 font-mono text-xs"
+                                            value={cellDraft}
+                                            onChange={(event) =>
+                                              setCellDraft(event.target.value)
+                                            }
+                                            onKeyDown={(event) => {
+                                              if (event.key === "Escape") {
+                                                event.preventDefault();
+                                                setEditingCell(null);
+                                                setCellError(null);
+                                              } else if (
+                                                event.key === "Enter" &&
+                                                (event.metaKey || event.ctrlKey)
+                                              ) {
+                                                event.preventDefault();
+                                                void commitCellEdit(doc);
+                                              }
+                                            }}
+                                          />
+                                          <span className="text-[9px] text-muted-foreground">
+                                            esc to cancel · ⌘↵ to save
+                                          </span>
+                                        </div>
+                                      )}
+                                      <Button
+                                        variant="ghost"
+                                        size="icon-xs"
+                                        aria-label="Open in document editor"
+                                        title="Open in document editor"
+                                        onMouseDown={(event) => event.preventDefault()}
+                                        onClick={() => {
+                                          setEditingCell(null);
+                                          openEdit(doc);
+                                        }}
+                                      >
+                                        <Maximize2 />
+                                      </Button>
+                                    </div>
+                                  ) : (
+                                    <span
+                                      className={
+                                        value === undefined
+                                          ? "text-muted-foreground"
+                                          : undefined
+                                      }
+                                    >
+                                      {cellText(value)}
+                                    </span>
+                                  )}
+                                  {editing && cellError ? (
+                                    <span className="text-[10px] text-destructive">
+                                      {cellError}
+                                    </span>
+                                  ) : null}
+                                  {!editing ? (
+                                    <Button
+                                      variant="ghost"
+                                      size="icon-xs"
+                                      aria-label="cell-context-menu-button"
+                                      className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        const rect =
+                                          event.currentTarget.getBoundingClientRect();
+                                        setCellMenu({
+                                          doc,
+                                          field: column,
+                                          x: rect.left,
+                                          y: rect.bottom + 4,
+                                        });
+                                      }}
+                                    >
+                                      <MoreVertical />
+                                    </Button>
+                                  ) : null}
+                                </TableCell>
+                              );
+                            })}
+                            <TableCell className="group relative text-xs text-muted-foreground">
+                              {formatTimestamp(doc._creationTime)}
+                              <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-label="cell-context-menu-button"
+                                className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  const rect =
+                                    event.currentTarget.getBoundingClientRect();
+                                  setCellMenu({
+                                    doc,
+                                    field: "_creationTime",
+                                    x: rect.left,
+                                    y: rect.bottom + 4,
+                                  });
+                                }}
+                              >
+                                <MoreVertical />
+                              </Button>
+                            </TableCell>
+                            <TableCell />
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </>
+          )}
+        </div>
 
-                <Pagination
-                  page={page}
-                  hasPrevious={page > 0}
-                  hasNext={!result?.isDone && docs.length > 0}
-                  onPrevious={() => setPage((value) => Math.max(0, value - 1))}
-                  onNext={() => setPage((value) => value + 1)}
-                  total={totalForTable}
+        {panelOpen ? (
+          <aside className="flex min-h-[32rem] flex-col gap-3 self-start border-l border-border bg-background p-4 pb-16 lg:sticky lg:top-0 lg:h-dvh">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-col gap-1">
+                <h3 className="text-sm font-medium">
+                  {addPanelOpen
+                    ? `Add new documents to ${activeTable}`
+                    : settingsView === "schema"
+                      ? `Schema for table ${activeTable}`
+                      : settingsView === "indexes"
+                        ? `Indexes for table ${activeTable}`
+                        : `Metrics for table ${activeTable}`}
+                </h3>
+                {addPanelOpen ? (
+                  <a
+                    className="text-xs text-primary underline-offset-4 hover:underline"
+                    href="https://docs.convex.dev/database/writing-data"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Learn more about editing documents.
+                  </a>
+                ) : null}
+                {settingsView === "schema" ? (
+                  <a
+                    className="text-xs text-primary underline-offset-4 hover:underline"
+                    href="https://docs.convex.dev/database/schemas"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Learn more about schemas
+                  </a>
+                ) : null}
+              </div>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Close panel"
+                title="Close panel"
+                onClick={() => {
+                  setAddPanelOpen(false);
+                  setSettingsView(null);
+                }}
+              >
+                <X />
+              </Button>
+            </div>
+
+            {addPanelOpen ? (
+              <>
+                <CodeEditor
+                  language="json"
+                  height="calc(100dvh - 12rem)"
+                  value={addDraft}
+                  onChange={setAddDraft}
                 />
+                {addError ? <p className="text-sm text-destructive">{addError}</p> : null}
+                <div className="flex justify-end">
+                  <Button
+                    onClick={() => void submitAdd()}
+                    disabled={saving || permissions.isReadOnly}
+                  >
+                    {saving ? "Saving…" : "Save"}
+                  </Button>
+                </div>
               </>
-            )}
+            ) : null}
+
+            {settingsView === "schema" ? (
+              <div className="flex min-h-0 flex-1 flex-col gap-3">
+                <div className="flex gap-4 border-b border-border">
+                  {(
+                    [
+                      ["saved", "Saved"],
+                      ["generated", "Generated"],
+                    ] as Array<["saved" | "generated", string]>
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setSchemaTab(value)}
+                      className={`-mb-px border-b-2 px-1 pb-2 text-sm ${
+                        schemaTab === value
+                          ? "border-primary font-medium text-foreground"
+                          : "border-transparent text-muted-foreground"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-sm">
+                  This is a representation of the schema that is currently being enforced.
+                  It is equivalent to your{" "}
+                  <code className="font-mono">convex/schema.ts</code>.
+                </p>
+                <CodeEditor
+                  language="javascript"
+                  height="22rem"
+                  readOnly
+                  value={tableSchemaCode(activeTable ?? "", schemaTable?.documentType)}
+                />
+              </div>
+            ) : null}
+
+            {settingsView === "indexes" ? (
+              <div className="flex flex-col gap-2">
+                {(schemaTable?.indexes ?? []).map((index) => (
+                  <div
+                    key={index.indexDescriptor}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border p-2 text-xs"
+                  >
+                    <span className="font-mono">{index.indexDescriptor}</span>
+                    <span className="text-muted-foreground">
+                      {index.fields.join(", ")}
+                    </span>
+                  </div>
+                ))}
+                {(schemaTable?.indexes.length ?? 0) === 0 ? (
+                  <p className="text-sm text-muted-foreground">No indexes</p>
+                ) : null}
+              </div>
+            ) : null}
+
+            {settingsView === "metrics" ? (
+              <div className="grid gap-2 sm:grid-cols-3">
+                <div className="rounded-lg border border-border p-2 text-xs">
+                  <div className="text-muted-foreground">Documents</div>
+                  <div className="font-mono">{(totalForTable ?? 0).toLocaleString()}</div>
+                </div>
+                <div className="rounded-lg border border-border p-2 text-xs">
+                  <div className="text-muted-foreground">Fields</div>
+                  <div className="font-mono">{allFields.length}</div>
+                </div>
+                <div className="rounded-lg border border-border p-2 text-xs">
+                  <div className="text-muted-foreground">Indexes</div>
+                  <div className="font-mono">{schemaTable?.indexes.length ?? 0}</div>
+                </div>
+              </div>
+            ) : null}
+          </aside>
+        ) : null}
+      </div>
+
+      {customQueryOpen ? (
+        <div className="fixed inset-x-0 bottom-0 z-40 flex h-[46vh] flex-col border-t border-border bg-background shadow-2xl md:left-[8.125rem]">
+          <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-4">
+            <span className="text-sm font-medium">Function Input</span>
+            <div className="flex items-center gap-1">
+              <span className="text-xs text-muted-foreground">Output</span>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Close panel"
+                onClick={() => setCustomQueryOpen(false)}
+              >
+                <X />
+              </Button>
+            </div>
+          </div>
+          <div className="grid min-h-0 flex-1 grid-cols-2 divide-x divide-border">
+            <div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4">
+              <ComponentSelector
+                value={componentId}
+                onChange={setComponentId}
+                className="w-full"
+              />
+              <select
+                aria-label="Function"
+                className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
+                value="custom"
+                onChange={() => undefined}
+              >
+                <option value="custom">Custom test query</option>
+              </select>
+              <span className="text-xs text-muted-foreground">Custom Query</span>
+              <CodeEditor
+                language="javascript"
+                height="16rem"
+                value={customQueryCode}
+                onChange={setCustomQueryCode}
+              />
+              <Button className="w-full" onClick={() => void runCustomQuery()}>
+                <Code2 />
+                Run Custom Query
+              </Button>
+            </div>
+            <div className="min-h-0 overflow-auto p-4">
+              {customQueryOutput ? (
+                <pre className="thin-scrollbar overflow-auto rounded-lg border border-border bg-muted/30 p-3 font-mono text-xs">
+                  {customQueryOutput}
+                </pre>
+              ) : (
+                <p className="text-sm italic text-muted-foreground">
+                  Run this function to produce a result.
+                </p>
+              )}
+            </div>
           </div>
         </div>
-      </PageBody>
+      ) : null}
+
+      {columnMenu ? (
+        <div
+          className="fixed z-50 flex w-52 flex-col rounded-lg border border-border bg-popover p-1 text-xs shadow-md"
+          style={{
+            left: Math.min(columnMenu.x, window.innerWidth - 220),
+            top: Math.min(columnMenu.y, window.innerHeight - 240),
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <MenuButton
+            icon={<ArrowUp className="size-3.5" />}
+            label="Sort ascending"
+            onClick={() => {
+              setSortField(columnMenu.field);
+              setSortOverride(true);
+              setOrder("asc");
+              setColumnMenu(null);
+            }}
+          />
+          <MenuButton
+            icon={<ArrowDown className="size-3.5" />}
+            label="Sort descending"
+            onClick={() => {
+              setSortField(columnMenu.field);
+              setSortOverride(true);
+              setOrder("desc");
+              setColumnMenu(null);
+            }}
+          />
+          <MenuButton
+            icon={<Copy className="size-3.5" />}
+            label="Copy field name"
+            onClick={() => {
+              void navigator.clipboard.writeText(columnMenu.field).catch(() => undefined);
+              setColumnMenu(null);
+            }}
+          />
+          <MenuButton
+            icon={<Filter className="size-3.5" />}
+            label="Filter by field"
+            onClick={() => {
+              addFilter(columnMenu.field);
+              setColumnMenu(null);
+            }}
+          />
+          {columnMenu.field !== "_id" && columnMenu.field !== "_creationTime" ? (
+            <MenuButton
+              icon={<Columns3 className="size-3.5" />}
+              label="Hide field"
+              onClick={() => {
+                setHiddenFields((current) => {
+                  const next = new Set(current);
+                  next.add(columnMenu.field);
+                  return next;
+                });
+                setColumnMenu(null);
+              }}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {cellMenu ? (
+        <div
+          className="fixed z-50 flex w-56 flex-col rounded-lg border border-border bg-popover p-1 text-xs shadow-md"
+          style={{
+            left: Math.min(cellMenu.x, window.innerWidth - 240),
+            top: Math.min(cellMenu.y, window.innerHeight - 320),
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <MenuButton
+            icon={<Eye className="size-3.5" />}
+            label={`View ${cellMenu.field}`}
+            shortcut="Space"
+            onClick={() => {
+              openEdit(cellMenu.doc);
+              setCellMenu(null);
+            }}
+          />
+          <MenuButton
+            icon={<Copy className="size-3.5" />}
+            label={`Copy ${cellMenu.field}`}
+            shortcut="⌘C"
+            onClick={() => {
+              void navigator.clipboard
+                .writeText(cellText(cellMenu.doc[cellMenu.field]))
+                .catch(() => undefined);
+              setCellMenu(null);
+            }}
+          />
+          <MenuButton
+            icon={<Pencil className="size-3.5" />}
+            label={`Edit ${cellMenu.field}`}
+            shortcut="↵"
+            onClick={() => {
+              beginCellEdit(cellMenu.doc, cellMenu.field);
+              setCellMenu(null);
+            }}
+          />
+          <MenuButton
+            icon={<Filter className="size-3.5" />}
+            label={`Filter by ${cellMenu.field}`}
+            onClick={() => {
+              const kind = filterKinds.get(cellMenu.field) ?? "string";
+              const raw = cellMenu.doc[cellMenu.field];
+              const value =
+                kind === "string" || kind === "id"
+                  ? JSON.stringify(String(raw ?? ""))
+                  : kind === "datetime"
+                    ? toDatetimeLocal(new Date(Number(raw)))
+                    : String(raw ?? "");
+              setEditingFilter(filters.length);
+              setFilters((current) => [
+                ...current,
+                { field: cellMenu.field, kind, op: "eq", value },
+              ]);
+              setFilterMenuOpen(false);
+              setCellMenu(null);
+            }}
+          />
+          <div className="my-1 h-px bg-border" />
+          <MenuButton
+            icon={<Eye className="size-3.5" />}
+            label="View Document"
+            shortcut="⇧Space"
+            onClick={() => {
+              openEdit(cellMenu.doc);
+              setCellMenu(null);
+            }}
+          />
+          <MenuButton
+            icon={<Copy className="size-3.5" />}
+            label="Copy Document"
+            shortcut="⇧⌘C"
+            onClick={() => {
+              void navigator.clipboard
+                .writeText(stringifyJson(cellMenu.doc))
+                .catch(() => undefined);
+              setCellMenu(null);
+            }}
+          />
+          <MenuButton
+            icon={<Pencil className="size-3.5" />}
+            label="Edit Document"
+            shortcut="⇧↵"
+            onClick={() => {
+              openEdit(cellMenu.doc);
+              setCellMenu(null);
+            }}
+          />
+          <MenuButton
+            icon={<Trash2 className="size-3.5" />}
+            label="Delete Document"
+            destructive
+            onClick={() => {
+              setSelected(new Set([cellMenu.doc._id]));
+              setDeleteOpen(true);
+              setCellMenu(null);
+            }}
+          />
+        </div>
+      ) : null}
 
       <Dialog
         open={editor !== null}
@@ -917,12 +2232,10 @@ function DataPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>
-              {editor?.mode === "add" ? `Add documents · ${activeTable}` : "编辑文档"}
-            </DialogTitle>
+            <DialogTitle>Edit document</DialogTitle>
             <DialogDescription>
-              新增时可以传单个 JSON 对象或对象数组；`_id` 和 `_creationTime`
-              由数据库管理。
+              When adding, you can pass a single JSON object or an array of objects. `_id`
+              and `_creationTime` are managed by the database.
             </DialogDescription>
           </DialogHeader>
           <Textarea
@@ -933,19 +2246,19 @@ function DataPage() {
           />
           {permissions.isReadOnly ? (
             <p className="text-xs text-amber-600 dark:text-amber-300">
-              当前 admin key 是只读的，不能保存修改。
+              This admin key is read-only, so changes cannot be saved.
             </p>
           ) : null}
           {editorError ? <p className="text-sm text-destructive">{editorError}</p> : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditor(null)}>
-              取消
+              Cancel
             </Button>
             <Button
               onClick={() => void saveDocument()}
               disabled={saving || permissions.isReadOnly}
             >
-              {saving ? "保存中…" : editor?.mode === "add" ? "创建" : "保存"}
+              {saving ? "Saving…" : "Save"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -955,7 +2268,9 @@ function DataPage() {
         <DialogContent className="w-[min(28rem,calc(100vw-2rem))]">
           <DialogHeader>
             <DialogTitle>Show or hide fields</DialogTitle>
-            <DialogDescription>只影响当前表格的显示，不修改文档数据。</DialogDescription>
+            <DialogDescription>
+              Changes only affect this table's display, not the document data.
+            </DialogDescription>
           </DialogHeader>
           <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
             {allFields.map((field) => (
@@ -975,75 +2290,16 @@ function DataPage() {
               </label>
             ))}
             {allFields.length === 0 ? (
-              <p className="text-sm text-muted-foreground">这张表没有可显示的字段。</p>
+              <p className="text-sm text-muted-foreground">
+                This table has no visible fields.
+              </p>
             ) : null}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setHiddenFields(new Set())}>
-              全部显示
+              Show all
             </Button>
-            <Button onClick={() => setFieldsOpen(false)}>完成</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
-        <DialogContent className="w-[min(36rem,calc(100vw-2rem))]">
-          <DialogHeader>
-            <DialogTitle>{activeTable} settings</DialogTitle>
-            <DialogDescription>
-              {(totalForTable ?? 0).toLocaleString()} 条文档 ·{" "}
-              {schemaTable?.indexes.length ?? 0} 个索引
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col gap-3">
-            <div className="grid gap-2 sm:grid-cols-3">
-              <div className="rounded-lg border border-border p-2 text-xs">
-                <div className="text-muted-foreground">Documents</div>
-                <div className="font-mono">{(totalForTable ?? 0).toLocaleString()}</div>
-              </div>
-              <div className="rounded-lg border border-border p-2 text-xs">
-                <div className="text-muted-foreground">Fields</div>
-                <div className="font-mono">{allFields.length}</div>
-              </div>
-              <div className="rounded-lg border border-border p-2 text-xs">
-                <div className="text-muted-foreground">Indexes</div>
-                <div className="font-mono">{schemaTable?.indexes.length ?? 0}</div>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {(schemaTable?.indexes ?? []).map((index) => (
-                <Badge key={index.indexDescriptor} variant="outline">
-                  {index.indexDescriptor}: {index.fields.join(", ")}
-                </Badge>
-              ))}
-              {(schemaTable?.indexes.length ?? 0) === 0 ? (
-                <span className="text-xs text-muted-foreground">没有索引</span>
-              ) : null}
-            </div>
-            <div className="flex flex-col gap-1">
-              <Label className="text-xs text-muted-foreground">Validator</Label>
-              <JsonBlock value={schemaTable?.documentType ?? {}} maxHeight="16rem" />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="destructive"
-              disabled={permissions.isReadOnly}
-              onClick={() => {
-                setSettingsOpen(false);
-                setClearOpen(true);
-              }}
-            >
-              <Trash2 />
-              Clear table
-            </Button>
-            <Button variant="outline" disabled title="Vultro 暂未暴露动态删表接口">
-              Delete Table
-            </Button>
-            <Button variant="outline" onClick={() => setSettingsOpen(false)}>
-              关闭
-            </Button>
+            <Button onClick={() => setFieldsOpen(false)}>Done</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1061,9 +2317,9 @@ function DataPage() {
       <ConfirmDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        title={`删除 ${selected.size} 条文档？`}
-        description="删除后无法恢复；如果部署开启了历史记录，可以从 deployment 快照恢复。"
-        confirmLabel="删除"
+        title={`Delete ${selected.size} ${selected.size === 1 ? "document" : "documents"}?`}
+        description="This cannot be undone. If the deployment has history enabled, you can restore it from a deployment snapshot."
+        confirmLabel="Delete"
         destructive
         pending={busy}
         onConfirm={removeSelected}
@@ -1071,9 +2327,9 @@ function DataPage() {
       <ConfirmDialog
         open={clearOpen}
         onOpenChange={setClearOpen}
-        title={`清空 ${activeTable}？`}
-        description={`将删除 ${activeTable} 的文档；单次调用最多清理 4000 条，数据量很大时可以重复执行。`}
-        confirmLabel="清空"
+        title={`Clear ${activeTable}?`}
+        description={`This deletes documents from ${activeTable}. Each call clears up to 4,000 documents; run it again for larger tables.`}
+        confirmLabel="Clear"
         destructive
         pending={busy}
         onConfirm={clearTable}
@@ -1081,16 +2337,108 @@ function DataPage() {
     </>
   );
 
-  function addFilter() {
-    if (!filterDraft) return;
-    if (!filterDraft.field || !filterDraft.value.trim()) {
-      setActionError("筛选条件需要字段和值。");
-      return;
-    }
+  /**
+   * 官方 Add filter 的行为：点击字段立即创建过滤器并打开编辑器，
+   * 默认值按字段类型决定（字符串 `""`、布尔 `false`、数值 `0`、
+   * `_creationTime` 使用当前时间且默认 `≤`）。字段右侧箭头只表示
+   * 该字段已有索引，并不是二级菜单。
+   */
+  function addFilter(field: string) {
+    const kind = filterKinds.get(field) ?? "string";
+    const op: FilterOp = kind === "datetime" ? "lte" : "eq";
+    const now = toDatetimeLocal(new Date());
+    const value =
+      kind === "datetime"
+        ? now
+        : kind === "number"
+          ? "0"
+          : kind === "boolean"
+            ? "false"
+            : '""';
     setActionError(null);
-    setFilters((current) => [...current, filterDraft]);
-    setFilterDraft(null);
+    setEditingFilter(filters.length);
+    setFilters((current) => [
+      ...current,
+      {
+        field,
+        kind,
+        op,
+        value,
+        ...(kind === "datetime" ? { value2: now } : {}),
+      },
+    ]);
+    setFilterMenuOpen(false);
+    setFilterSearch("");
   }
+}
+
+function HeaderMenuButton({
+  field,
+  sortField,
+  order,
+  onOpen,
+}: {
+  field: string;
+  sortField: string;
+  order: "asc" | "desc";
+  onOpen: (menu: { field: string; x: number; y: number }) => void;
+}) {
+  const active = sortField === field;
+  return (
+    <button
+      type="button"
+      className="inline-flex items-center gap-1 hover:text-foreground"
+      onClick={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        onOpen({ field, x: rect.left, y: rect.bottom + 4 });
+      }}
+    >
+      {field}
+      {active ? (
+        order === "desc" ? (
+          <ArrowDown className="size-3" />
+        ) : (
+          <ArrowUp className="size-3" />
+        )
+      ) : null}
+    </button>
+  );
+}
+
+function MenuButton({
+  icon,
+  label,
+  shortcut,
+  destructive = false,
+  disabled = false,
+  title,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  shortcut?: string;
+  destructive?: boolean;
+  disabled?: boolean;
+  title?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+      className={`flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 ${
+        destructive ? "text-destructive" : ""
+      }`}
+    >
+      {icon}
+      <span className="flex-1">{label}</span>
+      {shortcut ? (
+        <span className="text-[10px] text-muted-foreground">{shortcut}</span>
+      ) : null}
+    </button>
+  );
 }
 
 function CreateTableDialog({
@@ -1114,13 +2462,14 @@ function CreateTableDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-[min(28rem,calc(100vw-2rem))]">
         <DialogHeader>
-          <DialogTitle>创建表</DialogTitle>
+          <DialogTitle>Create table</DialogTitle>
           <DialogDescription>
-            表名不需要在 schema.ts 里预先声明；创建后即可写入文档。
+            The table does not need to be declared in schema.ts. You can write documents
+            after creating it.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="new-table-name">表名</Label>
+          <Label htmlFor="new-table-name">Table name</Label>
           <Input
             id="new-table-name"
             value={value}
@@ -1134,10 +2483,10 @@ function CreateTableDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            取消
+            Cancel
           </Button>
           <Button onClick={() => void onSubmit()} disabled={!value.trim() || pending}>
-            {pending ? "创建中…" : "创建"}
+            {pending ? "Creating…" : "Create"}
           </Button>
         </DialogFooter>
       </DialogContent>

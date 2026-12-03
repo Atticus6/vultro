@@ -25,6 +25,23 @@ export interface ProjectSettings {
   updatedAt: number;
 }
 
+/** Dashboard 管理的 deployment 环境变量（name/value）。 */
+export interface EnvironmentVariable {
+  name: string;
+  value: string;
+}
+
+/** Dashboard 配置的外部集成（kind + 名称 / endpoint / api key）。 */
+export interface IntegrationConfig {
+  kind: string;
+  name: string;
+  endpoint: string;
+  apiKey: string;
+  /** provider 专属字段（DSN / dataset / region / topics 等）。 */
+  config?: Record<string, string>;
+  configuredAt: number;
+}
+
 export interface CustomDomain {
   domain: string;
   status: "pending" | "active" | "error";
@@ -80,6 +97,8 @@ const DOMAINS_TABLE = "_vultro_custom_domains";
 export class ProjectService {
   private settings: ProjectSettings;
   private readonly domains = new Map<string, CustomDomain>();
+  private environmentVariables: EnvironmentVariable[] = [];
+  private integrations: IntegrationConfig[] = [];
   private pending: Promise<void> = Promise.resolve();
 
   constructor(
@@ -194,6 +213,33 @@ export class ProjectService {
       createdAt: Number(values.get("createdAt") ?? this.settings.createdAt),
       updatedAt: Number(values.get("updatedAt") ?? this.settings.updatedAt),
     };
+    try {
+      const raw = values.get("environmentVariables");
+      if (raw) {
+        const parsed = JSON.parse(raw) as EnvironmentVariable[];
+        if (Array.isArray(parsed)) {
+          this.environmentVariables = parsed.filter(
+            (entry) =>
+              entry && typeof entry.name === "string" && typeof entry.value === "string",
+          );
+        }
+      }
+    } catch {
+      this.environmentVariables = [];
+    }
+    try {
+      const rawIntegrations = values.get("integrations");
+      if (rawIntegrations) {
+        const parsed = JSON.parse(rawIntegrations) as IntegrationConfig[];
+        if (Array.isArray(parsed)) {
+          this.integrations = parsed.filter(
+            (entry) => entry && typeof entry.kind === "string",
+          );
+        }
+      }
+    } catch {
+      this.integrations = [];
+    }
 
     const domainRows = this.d1
       ? ((
@@ -282,6 +328,102 @@ export class ProjectService {
 
   getSettings(): ProjectSettings {
     return { ...this.settings };
+  }
+
+  /** Dashboard 环境变量列表（按名称排序）。 */
+  listEnvironmentVariables(): EnvironmentVariable[] {
+    return [...this.environmentVariables].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /**
+   * 保存 Dashboard 环境变量。
+   *
+   * 变量存放在 `_vultro_project_settings` 的 `environmentVariables` key 中；
+   * 真正的运行时注入仍由部署平台负责（wrangler vars / .dev.vars / 宿主 env）。
+   */
+  /** Dashboard 外部集成配置列表。 */
+  listIntegrations(): IntegrationConfig[] {
+    return [...this.integrations];
+  }
+
+  /** 保存 / 覆盖一个 provider 的配置。 */
+  async setIntegration(input: {
+    kind: string;
+    name?: string;
+    endpoint?: string;
+    apiKey?: string;
+    config?: Record<string, unknown>;
+  }): Promise<IntegrationConfig[]> {
+    const kind = String(input.kind ?? "").trim();
+    if (!kind) return this.listIntegrations();
+    // 只持久化字符串字段，避免把任意结构化数据写进设置表后难以迁移。
+    const config: Record<string, string> = {};
+    for (const [key, value] of Object.entries(input.config ?? {})) {
+      if (value === undefined || value === null) continue;
+      config[key] = typeof value === "string" ? value : JSON.stringify(value);
+    }
+    const next: IntegrationConfig = {
+      kind,
+      name: String(input.name ?? kind),
+      endpoint: String(input.endpoint ?? config.dsn ?? config.url ?? ""),
+      apiKey: String(input.apiKey ?? config.apiKey ?? ""),
+      config,
+      configuredAt: Date.now(),
+    };
+    this.integrations = [
+      ...this.integrations.filter((entry) => entry.kind !== kind),
+      next,
+    ];
+    this.enqueue([
+      {
+        sql: `INSERT INTO ${SETTINGS_TABLE} (key, value) VALUES (?, ?)
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        params: ["integrations", JSON.stringify(this.integrations)],
+      },
+    ]);
+    await this.flush();
+    return this.listIntegrations();
+  }
+
+  /** 删除一个已配置的 provider。 */
+  async removeIntegration(kind: string): Promise<IntegrationConfig[]> {
+    const normalized = String(kind ?? "").trim();
+    if (!normalized) return this.listIntegrations();
+    this.integrations = this.integrations.filter((entry) => entry.kind !== normalized);
+    this.enqueue([
+      {
+        sql: `INSERT INTO ${SETTINGS_TABLE} (key, value) VALUES (?, ?)
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        params: ["integrations", JSON.stringify(this.integrations)],
+      },
+    ]);
+    await this.flush();
+    return this.listIntegrations();
+  }
+
+  async setEnvironmentVariables(
+    input: EnvironmentVariable[],
+  ): Promise<EnvironmentVariable[]> {
+    const seen = new Set<string>();
+    const next: EnvironmentVariable[] = [];
+    for (const entry of input ?? []) {
+      const name = String(entry?.name ?? "").trim();
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      next.push({ name, value: String(entry?.value ?? "") });
+    }
+    this.environmentVariables = next;
+    const now = Date.now();
+    this.settings = { ...this.settings, updatedAt: now };
+    this.enqueue([
+      {
+        sql: `INSERT INTO ${SETTINGS_TABLE} (key, value) VALUES (?, ?)
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        params: ["environmentVariables", JSON.stringify(next)],
+      },
+    ]);
+    await this.flush();
+    return this.listEnvironmentVariables();
   }
 
   async updateSettings(input: {
