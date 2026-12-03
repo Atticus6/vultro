@@ -2,6 +2,7 @@ import { CalendarClock } from "lucide-react";
 import { PageBody, PageHeader } from "@/components/app-shell";
 import { ComponentSelector } from "@/components/component-selector";
 import { SchedulesView, type SchedulesTab } from "@/components/schedules-view";
+import { useI18n } from "@/lib/i18n";
 
 /**
  * Schedules 两个官方子路由的共享页面。
@@ -18,11 +19,12 @@ export function SchedulesPage({
   onComponentChange: (next: string) => void;
   initialTab: SchedulesTab;
 }) {
+  const { t } = useI18n();
   return (
     <>
       <PageHeader
         icon={CalendarClock}
-        title="Schedules"
+        title={t("schedules.title")}
         accessory={
           <ComponentSelector
             value={componentId}

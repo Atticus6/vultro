@@ -16,6 +16,7 @@ import {
   type ChartSeries,
 } from "@/components/time-series-chart";
 import { useDeployment } from "@/lib/deployment";
+import { useI18n } from "@/lib/i18n";
 import { fetchMetrics } from "@/lib/metrics";
 import { useAsyncResource } from "@/lib/use-async";
 
@@ -37,10 +38,9 @@ export const Route = createFileRoute("/")({
   component: HealthPage,
 });
 
-const EMPTY_TEXT = "Data will appear here as your functions are called.";
-
 function HealthPage() {
   const { target } = useDeployment();
+  const { t } = useI18n();
   // 官方 Health 固定展示最近 1 小时；不额外提供时间范围切换。
   const rangeMinutes = 60;
   const [functionsOpen, setFunctionsOpen] = useState(true);
@@ -65,34 +65,34 @@ function HealthPage() {
   const failureRate = useMemo<ChartSeries[]>(
     () => [
       {
-        name: "Failure rate",
+        name: t("health.series.failureRate"),
         color: CHART_COLORS[4]!,
         points: bundle?.failureRate ?? [],
       },
     ],
-    [bundle?.failureRate],
+    [bundle?.failureRate, t],
   );
 
   const cacheHitRate = useMemo<ChartSeries[]>(
     () => [
       {
-        name: "Cache hit rate",
+        name: t("health.series.cacheHitRate"),
         color: CHART_COLORS[1]!,
         points: bundle?.cacheHitRate ?? [],
       },
     ],
-    [bundle?.cacheHitRate],
+    [bundle?.cacheHitRate, t],
   );
 
   const schedulerStatus = useMemo<ChartSeries[]>(
     () => [
       {
-        name: "Lag Time (minutes)",
+        name: t("health.series.schedulerLag"),
         color: "oklch(72% 0.16 70)",
         points: bundle?.scheduledJobLag ?? [],
       },
     ],
-    [bundle?.scheduledJobLag],
+    [bundle?.scheduledJobLag, t],
   );
 
   const runningFunctions = useMemo<ChartSeries[]>(
@@ -106,28 +106,28 @@ function HealthPage() {
 
   return (
     <>
-      <PageHeader icon={Activity} title="Health" />
+      <PageHeader icon={Activity} title={t("health.title")} />
       <PageBody>
         {metrics.error ? (
           <p className="text-sm text-destructive">
-            Failed to load metrics: {metrics.error.message}
+            {t("health.failedMetrics", { message: metrics.error.message })}
           </p>
         ) : null}
 
         <CollapsibleSection
-          title="Functions"
+          title={t("health.functions")}
           open={functionsOpen}
           onToggle={() => setFunctionsOpen((value) => !value)}
         >
           <div className="grid gap-4 xl:grid-cols-3">
             <ChartCard
-              title="Function Calls"
-              help="Function call rate (calls per second)."
+              title={t("health.functionCalls")}
+              help={t("health.functionCallsHelp")}
             >
               <TimeSeriesChart
                 series={functionCalls}
                 valueFormat={formatMetricNumber}
-                emptyLabel={EMPTY_TEXT}
+                emptyLabel={t("health.emptyFunctions")}
                 hiddenSeries={hiddenCalls}
                 onToggleSeries={(name) =>
                   setHiddenCalls((current) => {
@@ -140,8 +140,8 @@ function HealthPage() {
               />
             </ChartCard>
             <ChartCard
-              title="Failure Rate"
-              help="Errors divided by calls, aggregated per time bucket."
+              title={t("health.failureRate")}
+              help={t("health.failureRateHelp")}
               variant={chartVariants["Failure Rate"] ?? "line"}
               onVariantChange={(variant) =>
                 setChartVariants((current) => ({
@@ -154,12 +154,12 @@ function HealthPage() {
                 variant={chartVariants["Failure Rate"] ?? "line"}
                 series={failureRate}
                 valueFormat={(value) => `${formatMetricNumber(value)}%`}
-                emptyLabel={EMPTY_TEXT}
+                emptyLabel={t("health.emptyFunctions")}
               />
             </ChartCard>
             <ChartCard
-              title="Cache Hit Rate"
-              help="Query cache hit rate."
+              title={t("health.cacheHitRate")}
+              help={t("health.cacheHitRateHelp")}
               variant={chartVariants["Cache Hit Rate"] ?? "line"}
               onVariantChange={(variant) =>
                 setChartVariants((current) => ({
@@ -172,48 +172,57 @@ function HealthPage() {
                 variant={chartVariants["Cache Hit Rate"] ?? "line"}
                 series={cacheHitRate}
                 valueFormat={(value) => `${formatMetricNumber(value)}%`}
-                emptyLabel="Data will appear here as your queries are called."
+                emptyLabel={t("health.emptyQueries")}
               />
             </ChartCard>
           </div>
         </CollapsibleSection>
 
         <CollapsibleSection
-          title="Concurrency"
+          title={t("health.concurrency")}
           open={concurrencyOpen}
           onToggle={() => setConcurrencyOpen((value) => !value)}
         >
           <div className="grid gap-4 xl:grid-cols-3">
-            <ChartCard title="Scheduler Status" help="Scheduler execution lag.">
+            <ChartCard
+              title={t("health.schedulerStatus")}
+              help={t("health.schedulerStatusHelp")}
+            >
               <TimeSeriesChart
                 series={schedulerStatus}
                 valueFormat={formatMetricNumber}
-                emptyLabel="Data will appear here as scheduled functions run."
+                emptyLabel={t("health.schedulerEmpty")}
                 // 官方 Scheduler 即使全 0 也显示坐标轴与图例。
                 showEmptyLabel={false}
               />
             </ChartCard>
-            <ChartCard title="Running Functions" help="Functions currently executing.">
+            <ChartCard
+              title={t("health.runningFunctions")}
+              help={t("health.runningFunctionsHelp")}
+            >
               <TimeSeriesChart
                 series={runningFunctions}
                 valueFormat={formatMetricNumber}
-                emptyLabel={EMPTY_TEXT}
+                emptyLabel={t("health.emptyFunctions")}
               />
             </ChartCard>
-            <ChartCard title="Queued Functions" help="Functions waiting to execute.">
+            <ChartCard
+              title={t("health.queuedFunctions")}
+              help={t("health.queuedFunctionsHelp")}
+            >
               <TimeSeriesChart
                 series={queuedFunctions}
                 valueFormat={formatMetricNumber}
-                emptyLabel={EMPTY_TEXT}
+                emptyLabel={t("health.emptyFunctions")}
               />
             </ChartCard>
           </div>
           <div className="mt-4">
             <ChartCard
-              title="Subscription Cache Invalidations"
-              help="Subscriptions invalidated by mutations."
+              title={t("health.subscriptionCache")}
+              help={t("health.subscriptionCacheHelp")}
             >
-              <EmptyChart text={EMPTY_TEXT} />
+              <EmptyChart text={t("health.emptyFunctions")} />
             </ChartCard>
           </div>
         </CollapsibleSection>
@@ -258,10 +267,11 @@ function CollapsibleSection({
   );
 }
 
-function EmptyChart({ text = EMPTY_TEXT }: { text?: string }) {
+function EmptyChart({ text }: { text?: string }) {
+  const { t } = useI18n();
   return (
     <div className="flex min-h-48 items-center justify-center px-4 text-center text-sm text-muted-foreground">
-      {text}
+      {text ?? t("health.emptyFunctions")}
     </div>
   );
 }
@@ -287,6 +297,7 @@ function ChartCard({
   onVariantChange?: (variant: "line" | "heatmap") => void;
   children: React.ReactNode;
 }) {
+  const { t } = useI18n();
   const [optionsOpen, setOptionsOpen] = useState(false);
   return (
     <div className="relative flex min-h-64 flex-col gap-2 rounded-xl border border-border bg-card p-3">
@@ -296,8 +307,8 @@ function ChartCard({
           {onVariantChange ? (
             <button
               type="button"
-              aria-label={`${title} display options`}
-              title="Chart display options"
+              aria-label={t("health.chartDisplayOptions", { title })}
+              title={t("health.chartDisplayOptionsTitle")}
               className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
               onClick={() => setOptionsOpen((value) => !value)}
             >
@@ -307,7 +318,7 @@ function ChartCard({
           {help ? (
             <button
               type="button"
-              aria-label="Show help"
+              aria-label={t("health.showHelp")}
               title={help}
               className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
@@ -320,8 +331,8 @@ function ChartCard({
         <div className="absolute top-9 right-3 z-20 flex w-36 flex-col rounded-lg border border-border bg-popover p-1 text-xs shadow-md">
           {(
             [
-              ["heatmap", "Heatmap"],
-              ["line", "Line chart"],
+              ["heatmap", t("health.heatmap")],
+              ["line", t("health.lineChart")],
             ] as Array<["line" | "heatmap", string]>
           ).map(([value, label]) => (
             <button

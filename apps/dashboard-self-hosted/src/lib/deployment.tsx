@@ -17,6 +17,8 @@ import {
   type DeploymentPermissions,
   type DeploymentTarget,
 } from "./api";
+import { useI18n } from "./i18n";
+import { translate, type Locale } from "./i18n/messages";
 
 /**
  * Dashboard 的部署连接状态。
@@ -128,6 +130,7 @@ function readStoredCredentials(): BootstrapCredentials | null {
 }
 
 export function DeploymentProvider({ children }: { children: ReactNode }) {
+  const { locale } = useI18n();
   const [status, setStatus] = useState<ConnectionStatus>("checking");
   const [target, setTarget] = useState<DeploymentTarget | null>(null);
   const [permissions, setPermissions] = useState<DeploymentPermissions>({
@@ -142,7 +145,7 @@ export function DeploymentProvider({ children }: { children: ReactNode }) {
     async (credentials: BootstrapCredentials): Promise<DeploymentCheckFailure | null> => {
       const normalized = normalizeDeploymentUrl(credentials.url);
       if (!normalized) {
-        setError(failureMessage("invalid-url"));
+        setError(failureMessage("invalid-url", locale));
         setStatus("unauthenticated");
         return "invalid-url";
       }
@@ -171,7 +174,7 @@ export function DeploymentProvider({ children }: { children: ReactNode }) {
       setStatus("ready");
       return null;
     },
-    [],
+    [locale],
   );
 
   const connect = useCallback(
@@ -181,11 +184,11 @@ export function DeploymentProvider({ children }: { children: ReactNode }) {
       deploymentName?: string;
     }): Promise<boolean> => {
       if (!input.adminKey.trim()) {
-        setError("Enter an admin key.");
+        setError(translate(locale, "deployment.adminKeyRequired"));
         return false;
       }
       if (!normalizeDeploymentUrl(input.deploymentUrl)) {
-        setError(failureMessage("invalid-url"));
+        setError(failureMessage("invalid-url", locale));
         return false;
       }
       const failure = await applyCredentials({
@@ -195,11 +198,11 @@ export function DeploymentProvider({ children }: { children: ReactNode }) {
         source: "query",
       });
       if (failure) {
-        setError(failureMessage(failure));
+        setError(failureMessage(failure, locale));
       }
       return failure === null;
     },
-    [applyCredentials],
+    [applyCredentials, locale],
   );
 
   const disconnect = useCallback(() => {
@@ -347,14 +350,14 @@ function ConnectedDeployment({
  * 本地部署没有配置 `VULTRO_TRUST_LOCALHOST=true`，用户改 key 也改不好。
  * 这里按原因给出不同的排查方向。
  */
-function failureMessage(reason: DeploymentCheckFailure): string {
+function failureMessage(reason: DeploymentCheckFailure, locale: Locale): string {
   switch (reason) {
     case "invalid-url":
-      return "Invalid deployment URL: must start with http:// or https://.";
+      return translate(locale, "deployment.invalidUrl");
     case "unauthorized":
-      return "Admin key rejected. Set VULTRO_ADMIN_TOKEN on the deployment (or VULTRO_TRUST_LOCALHOST=true for local dev) and enter the matching key.";
+      return translate(locale, "deployment.unauthorized");
     case "unreachable":
-      return "Cannot reach the deployment. Check the URL, network and CORS settings.";
+      return translate(locale, "deployment.unreachable");
   }
 }
 

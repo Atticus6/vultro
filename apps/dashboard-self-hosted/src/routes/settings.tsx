@@ -13,6 +13,7 @@ import {
   Settings,
 } from "lucide-react";
 import { PageBody, PageHeader } from "@/components/app-shell";
+import { useI18n } from "@/lib/i18n";
 
 /**
  * Settings 布局。
@@ -26,31 +27,43 @@ export const Route = createFileRoute("/settings")({
 });
 
 const SETTINGS_NAV = [
-  { to: "/settings", label: "General", icon: Settings, exact: true },
+  { to: "/settings", labelKey: "settings.nav.general", icon: Settings, exact: true },
   {
     to: "/settings/environment-variables",
-    label: "Environment Variables",
+    labelKey: "settings.nav.environmentVariables",
     icon: Braces,
   },
-  { to: "/settings/usage-limits", label: "Usage Limits", icon: Gauge },
-  { to: "/settings/authentication", label: "Authentication", icon: KeyRound },
+  {
+    to: "/settings/usage-limits",
+    labelKey: "settings.nav.usageLimits",
+    icon: Gauge,
+  },
+  {
+    to: "/settings/authentication",
+    labelKey: "settings.nav.authentication",
+    icon: KeyRound,
+  },
   {
     to: "/settings/custom-domains",
-    label: "Custom Domains",
+    labelKey: "settings.nav.customDomains",
     icon: Globe,
     disabled: true,
   },
-  { to: "/settings/components", label: "Components", icon: Boxes },
+  { to: "/settings/components", labelKey: "settings.nav.components", icon: Boxes },
   {
     to: "/settings/backup-restore",
-    label: "Backup & Restore",
+    labelKey: "settings.nav.backupRestore",
     icon: Archive,
     disabled: true,
   },
-  { to: "/settings/integrations", label: "Integrations", icon: LinkIcon },
+  {
+    to: "/settings/integrations",
+    labelKey: "settings.nav.integrations",
+    icon: LinkIcon,
+  },
   {
     to: "/settings/project-settings",
-    label: "Project Settings",
+    labelKey: "settings.nav.projectSettings",
     icon: FolderCog,
     divider: true,
     disabled: true,
@@ -58,7 +71,7 @@ const SETTINGS_NAV = [
   },
   {
     to: "/settings/project-usage",
-    label: "Project Usage",
+    labelKey: "settings.nav.projectUsage",
     icon: PieChart,
     disabled: true,
     external: true,
@@ -66,9 +79,10 @@ const SETTINGS_NAV = [
 ] as const;
 
 function SettingsLayout() {
+  const { t } = useI18n();
   return (
     <>
-      <PageHeader icon={Settings} title="Deployment Settings" />
+      <PageHeader icon={Settings} title={t("settings.title")} />
       <PageBody>
         <div className="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
           <nav className="flex gap-1 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible lg:border-r lg:border-border lg:pr-4">
@@ -80,10 +94,10 @@ function SettingsLayout() {
                 {"disabled" in item && item.disabled ? (
                   <span
                     className="flex shrink-0 cursor-not-allowed items-center gap-2 rounded-md px-2.5 py-1.5 text-sm whitespace-nowrap text-muted-foreground/50"
-                    title="This feature is not available in local deployments."
+                    title={t("settings.unavailableLocal")}
                   >
                     <item.icon className="size-4" />
-                    {item.label}
+                    {t(item.labelKey)}
                     {"external" in item && item.external ? (
                       <ExternalLink className="size-3.5" />
                     ) : null}
@@ -96,7 +110,7 @@ function SettingsLayout() {
                     activeProps={{ className: "bg-muted font-medium text-foreground" }}
                   >
                     <item.icon className="size-4" />
-                    {item.label}
+                    {t(item.labelKey)}
                   </Link>
                 )}
               </div>

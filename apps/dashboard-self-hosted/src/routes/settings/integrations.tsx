@@ -17,7 +17,14 @@ import { Label } from "@vultro/ui/components/label";
 import { useMutation } from "convex/react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useSystemQuery } from "@/lib/deployment";
-import { errorMessage } from "@/lib/format";
+import { errorMessage, formatRelativeTime } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
+import type { TranslationKey } from "@/lib/i18n/messages";
+
+type TFunction = (
+  key: TranslationKey,
+  params?: Record<string, string | number>,
+) => string;
 
 /**
  * Settings → Integrations。
@@ -52,19 +59,19 @@ const LOG_TOPICS = [
 ] as const;
 
 /** 官方 LogTopicsSelector 的 topic 说明（用于 ? 提示）。 */
-const LOG_TOPIC_DESCRIPTIONS: Record<(typeof LOG_TOPICS)[number], string> = {
-  function_execution: "Emitted whenever a function runs.",
-  console: "Reports console.* logs produced by your functions.",
-  audit_log: "Reports deployment changes such as deploys and env var edits.",
-  scheduler_stats: "Periodic statistics from the scheduled function executor.",
-  scheduled_job_lag: "Lag of the oldest overdue scheduled job.",
-  concurrency_stats: "Per-minute function concurrency statistics.",
-  current_storage_usage: "Periodic snapshots of storage usage.",
-  storage_api_bandwidth: "Bytes served directly from the storage HTTP API.",
-  ai_gateway_usage: "AI Gateway inference cost, token usage, and attribution.",
-  log_stream_egress: "Bytes sent by any log stream to its destination.",
-  s3_export_stats: "S3 export status and lag.",
-  custom_audit: "Custom audit events emitted via log.audit().",
+const LOG_TOPIC_DESCRIPTIONS: Record<(typeof LOG_TOPICS)[number], TranslationKey> = {
+  function_execution: "settings.integrations.topic.function_execution",
+  console: "settings.integrations.topic.console",
+  audit_log: "settings.integrations.topic.audit_log",
+  scheduler_stats: "settings.integrations.topic.scheduler_stats",
+  scheduled_job_lag: "settings.integrations.topic.scheduled_job_lag",
+  concurrency_stats: "settings.integrations.topic.concurrency_stats",
+  current_storage_usage: "settings.integrations.topic.current_storage_usage",
+  storage_api_bandwidth: "settings.integrations.topic.storage_api_bandwidth",
+  ai_gateway_usage: "settings.integrations.topic.ai_gateway_usage",
+  log_stream_egress: "settings.integrations.topic.log_stream_egress",
+  s3_export_stats: "settings.integrations.topic.s3_export_stats",
+  custom_audit: "settings.integrations.topic.custom_audit",
 };
 
 type Field = {
@@ -88,285 +95,281 @@ type IntegrationSpec = {
   hasCancel?: boolean;
 };
 
-const INTEGRATIONS: IntegrationSpec[] = [
-  {
-    kind: "sentry",
-    name: "Sentry",
-    category: "Exception Reporting",
-    description:
-      "Configure your Convex deployment to route function execution exceptions to Sentry for visibility.",
-    logo: "/integrations/sentry-dark.png",
-    fields: [
-      {
-        key: "dsn",
-        label: "Sentry Data Source Name (DSN)",
-        placeholder: "https://xxxx@xxxx.ingest.sentry.io/xxxx",
-        required: true,
-        description: (
-          <>
-            Sentry Data Source Name (DSN) to route exceptions to.{" "}
-            <a
-              className="underline underline-offset-2"
-              href="https://docs.sentry.io/product/sentry-basics/concepts/dsn-explainer/"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Learn more
-            </a>
-          </>
-        ),
-      },
-      {
-        key: "tags",
-        label: "Tags",
-        placeholder: '{"key": "value"}',
-        description: "Tags to add to all events routed to Sentry. Use JSON format.",
-      },
-    ],
-  },
-  {
-    kind: "postHogErrorTracking",
-    name: "PostHog Error Tracking",
-    category: "Exception Reporting",
-    description:
-      "Configure your Convex deployment to route function execution exceptions to PostHog Error Tracking for visibility and analysis.",
-    logo: "/integrations/posthog-icon.svg",
-    fields: [
-      {
-        key: "apiKey",
-        label: "Project Token",
-        placeholder: "phc_...",
-        required: true,
-        description: (
-          <>
-            Your PostHog project token. Found in PostHog under{" "}
-            <a
-              className="underline underline-offset-2"
-              href="https://app.posthog.com/settings/project-details#variables"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Settings &gt; Project &gt; General
-            </a>
-            .
-          </>
-        ),
-      },
-      {
-        key: "host",
-        label: "Host (optional)",
-        placeholder: "https://us.i.posthog.com",
-        description:
-          "PostHog host URL (the endpoint path is added automatically). Defaults to US Cloud. Use https://eu.i.posthog.com for EU Cloud, or your self-hosted URL.",
-      },
-    ],
-  },
-  {
-    kind: "axiom",
-    name: "Axiom",
-    category: "Log Stream",
-    description:
-      "Configure your Convex deployment to route logs to Axiom to persist your logs and enable custom log queries and dashboards.",
-    logo: "/integrations/axiom.png",
-    hasCancel: true,
-    fields: [
-      {
-        key: "ingestUrl",
-        label: "Region",
-        type: "select",
-        options: [
-          { value: "https://api.axiom.co", label: "Default" },
-          {
-            value: "https://us-east-1.aws.edge.axiom.co",
-            label: "US East 1 (AWS)",
-          },
-          {
-            value: "https://eu-central-1.aws.edge.axiom.co",
-            label: "EU Central 1 (AWS)",
-          },
-        ],
-        description:
-          "Select the region where your Axiom organization is located. This will determine the URL used to send events to Axiom.",
-      },
-      {
-        key: "datasetName",
-        label: "Dataset Name",
-        required: true,
-        description:
-          "Name of the dataset in your Axiom organization. This needs to be an existing dataset, or the configuration will fail.",
-      },
-      {
-        key: "apiKey",
-        label: "API Key",
-        type: "password",
-        required: true,
-        placeholder: "xxxx-xxxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
-        description: "API key is used to authenticate with Axiom.",
-      },
-      {
-        key: "attributes",
-        label: "Attributes",
-        type: "attributes",
-        description:
-          "Optional list of attributes. These are extra fields and values sent to Axiom in each log event.",
-      },
-      {
-        key: "topics",
-        label: "Topics",
-        type: "topics",
-        description: "Choose which event topics are sent to this log stream.",
-      },
-    ],
-  },
-  {
-    kind: "datadog",
-    name: "Datadog",
-    category: "Log Stream",
-    description:
-      "Configure your Convex deployment to route logs to Datadog to persist your logs and enable custom log queries and dashboards.",
-    logo: "/integrations/dd_icon_rgb.png",
-    hasCancel: true,
-    fields: [
-      {
-        key: "siteLocation",
-        label: "Site Location",
-        type: "select",
-        options: [
-          { value: "US1", label: "US1" },
-          { value: "US3", label: "US3" },
-          { value: "US5", label: "US5" },
-          { value: "EU", label: "EU1" },
-          { value: "US1_FED", label: "US1-FED" },
-          { value: "AP1", label: "AP1" },
-        ],
-        description:
-          "Location of your Datadog deployment. This determines the intake URL used to send events.",
-      },
-      {
-        key: "ddApiKey",
-        label: "API Key",
-        type: "password",
-        required: true,
-        placeholder: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-        description: "API key is used to authenticate with Datadog.",
-      },
-      {
-        key: "service",
-        label: "Service",
-        description: "Service name used as a special tag in Datadog.",
-      },
-      {
-        key: "ddTags",
-        label: "Tags",
-        description:
-          "Optional comma-separated list of tags. These are sent to Datadog in each log event via the ddtags field.",
-      },
-      {
-        key: "topics",
-        label: "Topics",
-        type: "topics",
-        description: "Choose which event topics are sent to this log stream.",
-      },
-    ],
-  },
-  {
-    kind: "webhook",
-    name: "Webhook",
-    category: "Log Stream",
-    description: "Configure your Convex deployment to send JSON logs via POST requests.",
-    hasCancel: true,
-    fields: [
-      {
-        key: "url",
-        label: "URL",
-        required: true,
-        placeholder: "Enter a URL to send logs to",
-      },
-      {
-        key: "format",
-        label: "Format",
-        type: "select",
-        options: [
-          { value: "jsonl", label: "JSONL (one object per line of request)" },
-          { value: "json", label: "JSON (one array per request)" },
-        ],
-      },
-      {
-        key: "topics",
-        label: "Topics",
-        type: "topics",
-        description: "Choose which event topics are sent to this log stream.",
-      },
-    ],
-  },
-  {
-    kind: "postHogLogs",
-    name: "PostHog Logs",
-    category: "Log Stream",
-    description:
-      "Configure your Convex deployment to stream function logs to PostHog for querying and analysis.",
-    logo: "/integrations/posthog-icon.svg",
-    hasCancel: true,
-    fields: [
-      {
-        key: "apiKey",
-        label: "Project Token",
-        placeholder: "phc_...",
-        required: true,
-        description: (
-          <>
-            Your PostHog project token. Found in PostHog under{" "}
-            <a
-              className="underline underline-offset-2"
-              href="https://app.posthog.com/settings/project-details#variables"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Settings &gt; Project &gt; General
-            </a>
-            .
-          </>
-        ),
-      },
-      {
-        key: "host",
-        label: "Host (optional)",
-        placeholder: "https://us.i.posthog.com",
-        description:
-          "PostHog host URL (the endpoint path is added automatically). Defaults to US Cloud. Use https://eu.i.posthog.com for EU Cloud, or your self-hosted URL.",
-      },
-      {
-        key: "serviceName",
-        label: "Service Name (optional)",
-        placeholder: "my-app",
-        description:
-          "OTLP service name for log attribution. Defaults to your deployment name.",
-      },
-      {
-        key: "topics",
-        label: "Topics",
-        type: "topics",
-        description: "Choose which event topics are sent to this log stream.",
-      },
-    ],
-  },
-  {
-    kind: "fivetran",
-    name: "Fivetran",
-    category: "Streaming Export",
-    logo: "/integrations/fivetran-blue.svg",
-    description: "",
-    fields: [],
-  },
-  {
-    kind: "airbyte",
-    name: "Airbyte",
-    category: "Streaming Import",
-    logo: "/integrations/airbyte.svg",
-    description: "",
-    fields: [],
-  },
-];
+/** 根据当前语言构建集成配置表单（品牌名保持原样）。 */
+function integrationSpecs(t: TFunction): IntegrationSpec[] {
+  return [
+    {
+      kind: "sentry",
+      name: "Sentry",
+      category: t("settings.integrations.category.exception"),
+      description: t("settings.integrations.sentry.description"),
+      logo: "/integrations/sentry-dark.png",
+      fields: [
+        {
+          key: "dsn",
+          label: t("settings.integrations.sentry.dsn.label"),
+          placeholder: t("settings.integrations.sentry.dsn.placeholder"),
+          required: true,
+          description: (
+            <>
+              {t("settings.integrations.sentry.dsn.description")}{" "}
+              <a
+                className="underline underline-offset-2"
+                href="https://docs.sentry.io/product/sentry-basics/concepts/dsn-explainer/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                {t("settings.integrations.learnMore")}
+              </a>
+            </>
+          ),
+        },
+        {
+          key: "tags",
+          label: t("settings.integrations.tags.label"),
+          placeholder: t("settings.integrations.tags.placeholder"),
+          description: t("settings.integrations.tags.description"),
+        },
+      ],
+    },
+    {
+      kind: "postHogErrorTracking",
+      name: "PostHog Error Tracking",
+      category: t("settings.integrations.category.exception"),
+      description: t("settings.integrations.posthogErrors.description"),
+      logo: "/integrations/posthog-icon.svg",
+      fields: [
+        {
+          key: "apiKey",
+          label: t("settings.integrations.projectToken.label"),
+          placeholder: t("settings.integrations.projectToken.placeholder"),
+          required: true,
+          description: (
+            <>
+              {t("settings.integrations.projectToken.descriptionBefore")}{" "}
+              <a
+                className="underline underline-offset-2"
+                href="https://app.posthog.com/settings/project-details#variables"
+                target="_blank"
+                rel="noreferrer"
+              >
+                {t("settings.integrations.projectSettingsLink")}
+              </a>
+              {t("settings.integrations.projectToken.descriptionAfter")}
+            </>
+          ),
+        },
+        {
+          key: "host",
+          label: t("settings.integrations.host.label"),
+          placeholder: t("settings.integrations.host.placeholder"),
+          description: t("settings.integrations.host.description"),
+        },
+      ],
+    },
+    {
+      kind: "axiom",
+      name: "Axiom",
+      category: t("settings.integrations.category.logStream"),
+      description: t("settings.integrations.axiom.description"),
+      logo: "/integrations/axiom.png",
+      hasCancel: true,
+      fields: [
+        {
+          key: "ingestUrl",
+          label: t("settings.integrations.region.label"),
+          type: "select",
+          options: [
+            {
+              value: "https://api.axiom.co",
+              label: t("settings.integrations.region.default"),
+            },
+            {
+              value: "https://us-east-1.aws.edge.axiom.co",
+              label: t("settings.integrations.region.usEast"),
+            },
+            {
+              value: "https://eu-central-1.aws.edge.axiom.co",
+              label: t("settings.integrations.region.euCentral"),
+            },
+          ],
+          description: t("settings.integrations.region.description"),
+        },
+        {
+          key: "datasetName",
+          label: t("settings.integrations.dataset.label"),
+          required: true,
+          description: t("settings.integrations.dataset.description"),
+        },
+        {
+          key: "apiKey",
+          label: t("settings.integrations.apiKey.label"),
+          type: "password",
+          required: true,
+          placeholder: t("settings.integrations.apiKey.placeholder"),
+          description: t("settings.integrations.apiKey.axiomDescription"),
+        },
+        {
+          key: "attributes",
+          label: t("settings.integrations.attributes.label"),
+          type: "attributes",
+          description: t("settings.integrations.attributes.description"),
+        },
+        {
+          key: "topics",
+          label: t("settings.integrations.topics.label"),
+          type: "topics",
+          description: t("settings.integrations.topics.description"),
+        },
+      ],
+    },
+    {
+      kind: "datadog",
+      name: "Datadog",
+      category: t("settings.integrations.category.logStream"),
+      description: t("settings.integrations.datadog.description"),
+      logo: "/integrations/dd_icon_rgb.png",
+      hasCancel: true,
+      fields: [
+        {
+          key: "siteLocation",
+          label: t("settings.integrations.site.label"),
+          type: "select",
+          options: [
+            { value: "US1", label: "US1" },
+            { value: "US3", label: "US3" },
+            { value: "US5", label: "US5" },
+            { value: "EU", label: "EU1" },
+            { value: "US1_FED", label: "US1-FED" },
+            { value: "AP1", label: "AP1" },
+          ],
+          description: t("settings.integrations.site.description"),
+        },
+        {
+          key: "ddApiKey",
+          label: t("settings.integrations.apiKey.label"),
+          type: "password",
+          required: true,
+          placeholder: t("settings.integrations.datadogApiKey.placeholder"),
+          description: t("settings.integrations.apiKey.datadogDescription"),
+        },
+        {
+          key: "service",
+          label: t("settings.integrations.service.label"),
+          description: t("settings.integrations.service.description"),
+        },
+        {
+          key: "ddTags",
+          label: t("settings.integrations.ddTags.label"),
+          description: t("settings.integrations.ddTags.description"),
+        },
+        {
+          key: "topics",
+          label: t("settings.integrations.topics.label"),
+          type: "topics",
+          description: t("settings.integrations.topics.description"),
+        },
+      ],
+    },
+    {
+      kind: "webhook",
+      name: "Webhook",
+      category: t("settings.integrations.category.logStream"),
+      description: t("settings.integrations.webhook.description"),
+      hasCancel: true,
+      fields: [
+        {
+          key: "url",
+          label: t("settings.integrations.webhook.url.label"),
+          required: true,
+          placeholder: t("settings.integrations.webhook.url.placeholder"),
+        },
+        {
+          key: "format",
+          label: t("settings.integrations.webhook.format.label"),
+          type: "select",
+          options: [
+            {
+              value: "jsonl",
+              label: t("settings.integrations.webhook.format.jsonl"),
+            },
+            { value: "json", label: t("settings.integrations.webhook.format.json") },
+          ],
+        },
+        {
+          key: "topics",
+          label: t("settings.integrations.topics.label"),
+          type: "topics",
+          description: t("settings.integrations.topics.description"),
+        },
+      ],
+    },
+    {
+      kind: "postHogLogs",
+      name: "PostHog Logs",
+      category: t("settings.integrations.category.logStream"),
+      description: t("settings.integrations.posthogLogs.description"),
+      logo: "/integrations/posthog-icon.svg",
+      hasCancel: true,
+      fields: [
+        {
+          key: "apiKey",
+          label: t("settings.integrations.projectToken.label"),
+          placeholder: t("settings.integrations.projectToken.placeholder"),
+          required: true,
+          description: (
+            <>
+              {t("settings.integrations.projectToken.descriptionBefore")}{" "}
+              <a
+                className="underline underline-offset-2"
+                href="https://app.posthog.com/settings/project-details#variables"
+                target="_blank"
+                rel="noreferrer"
+              >
+                {t("settings.integrations.projectSettingsLink")}
+              </a>
+              {t("settings.integrations.projectToken.descriptionAfter")}
+            </>
+          ),
+        },
+        {
+          key: "host",
+          label: t("settings.integrations.host.label"),
+          placeholder: t("settings.integrations.host.placeholder"),
+          description: t("settings.integrations.host.description"),
+        },
+        {
+          key: "serviceName",
+          label: t("settings.integrations.serviceName.label"),
+          placeholder: t("settings.integrations.serviceName.placeholder"),
+          description: t("settings.integrations.serviceName.description"),
+        },
+        {
+          key: "topics",
+          label: t("settings.integrations.topics.label"),
+          type: "topics",
+          description: t("settings.integrations.topics.description"),
+        },
+      ],
+    },
+    {
+      kind: "fivetran",
+      name: "Fivetran",
+      category: t("settings.integrations.category.export"),
+      logo: "/integrations/fivetran-blue.svg",
+      description: "",
+      fields: [],
+    },
+    {
+      kind: "airbyte",
+      name: "Airbyte",
+      category: t("settings.integrations.category.import"),
+      logo: "/integrations/airbyte.svg",
+      description: "",
+      fields: [],
+    },
+  ];
+}
 
 interface IntegrationConfig {
   kind: string;
@@ -384,16 +387,6 @@ type SaveIntegration = (args: {
 }) => Promise<unknown>;
 
 type DeleteIntegration = (args: { kind: string }) => Promise<unknown>;
-
-/** 官方 “Created 3 days ago” 的英文相对时间。 */
-function relativeCreated(at: number): string {
-  const minutes = Math.max(1, Math.round((Date.now() - at) / 60_000));
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-  const days = Math.round(hours / 24);
-  return `${days} day${days === 1 ? "" : "s"} ago`;
-}
 
 /** 已配置集成菜单里的 provider 控制台地址。 */
 function providerUrl(integration: IntegrationConfig): string | null {
@@ -436,6 +429,8 @@ function initialValues(
 }
 
 function IntegrationsSettings() {
+  const { t, locale } = useI18n();
+  const integrations = integrationSpecs(t);
   const [selected, setSelected] = useState<IntegrationSpec | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [initial, setInitial] = useState<Record<string, string>>({});
@@ -474,7 +469,7 @@ function IntegrationsSettings() {
       (field) => field.required && !values[field.key]?.trim(),
     );
     if (missing) {
-      setError(`${missing.label} is required`);
+      setError(t("settings.integrations.required", { label: missing.label }));
       return;
     }
     if (values.tags?.trim()) {
@@ -484,7 +479,7 @@ function IntegrationsSettings() {
           throw new Error("not an object");
         }
       } catch {
-        setError("Tags must be a valid JSON object");
+        setError(t("settings.integrations.tagsInvalid"));
         return;
       }
     }
@@ -520,23 +515,22 @@ function IntegrationsSettings() {
   return (
     <>
       <section className="w-full max-w-[38rem] rounded-xl border border-border bg-card p-6">
-        <h3 className="text-lg font-semibold">Integrations</h3>
+        <h3 className="text-lg font-semibold">{t("settings.integrations.title")}</h3>
         <p className="mt-2 max-w-prose text-sm text-muted-foreground">
-          Integrations allow you to send logs, report exceptions, and export Convex data
-          to external services.{" "}
+          {t("settings.integrations.descriptionBefore")}{" "}
           <a
             className="text-primary underline-offset-4 hover:underline"
             href="https://docs.convex.dev/production/integrations/"
             target="_blank"
             rel="noreferrer"
           >
-            Learn more
+            {t("settings.integrations.learnMore")}
           </a>{" "}
-          about integrations.
+          {t("settings.integrations.descriptionAfter")}
         </p>
 
         <div className="mt-4 flex flex-col gap-2">
-          {INTEGRATIONS.map((integration) => {
+          {integrations.map((integration) => {
             const existing = (configured ?? []).find(
               (entry) => entry.kind === integration.kind,
             );
@@ -576,11 +570,15 @@ function IntegrationsSettings() {
                   {isConfigured ? (
                     <span className="flex flex-col items-end gap-0.5 text-[10px] text-muted-foreground">
                       <span
-                        aria-label="Active"
-                        title="Active"
+                        aria-label={t("settings.integrations.active")}
+                        title={t("settings.integrations.active")}
                         className="size-1.5 rounded-full bg-emerald-500"
                       />
-                      <span>Created {relativeCreated(existing.configuredAt)}</span>
+                      <span>
+                        {t("settings.integrations.created", {
+                          relative: formatRelativeTime(existing.configuredAt, locale),
+                        })}
+                      </span>
                     </span>
                   ) : null}
                 </div>
@@ -591,7 +589,7 @@ function IntegrationsSettings() {
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Get Started
+                    {t("settings.integrations.getStarted")}
                     <ExternalLink className="size-3.5" />
                   </a>
                 ) : integration.kind === "airbyte" ? (
@@ -601,7 +599,7 @@ function IntegrationsSettings() {
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Get Started
+                    {t("settings.integrations.getStarted")}
                     <ExternalLink className="size-3.5" />
                   </a>
                 ) : existing ? (
@@ -609,8 +607,12 @@ function IntegrationsSettings() {
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      aria-label="Open table settings"
-                      title="Open table settings"
+                      aria-label={t("settings.integrations.configureAria", {
+                        name: integration.name,
+                      })}
+                      title={t("settings.integrations.configureAria", {
+                        name: integration.name,
+                      })}
                       onClick={() =>
                         setMenuKind((current) =>
                           current === integration.kind ? null : integration.kind,
@@ -629,7 +631,7 @@ function IntegrationsSettings() {
                             setMenuKind(null);
                           }}
                         >
-                          Configure
+                          {t("settings.integrations.configure")}
                         </button>
                         {providerUrl(existing) ? (
                           <a
@@ -638,7 +640,9 @@ function IntegrationsSettings() {
                             target="_blank"
                             rel="noreferrer"
                           >
-                            Go to {integration.name}
+                            {t("settings.integrations.goTo", {
+                              name: integration.name,
+                            })}
                           </a>
                         ) : null}
                         <div className="my-1 h-px bg-border" />
@@ -650,7 +654,7 @@ function IntegrationsSettings() {
                             setMenuKind(null);
                           }}
                         >
-                          Delete
+                          {t("settings.integrations.delete")}
                         </button>
                       </div>
                     ) : null}
@@ -659,8 +663,12 @@ function IntegrationsSettings() {
                   <Button
                     variant="outline"
                     size="icon-sm"
-                    aria-label={`Configure ${integration.name}`}
-                    title={`Configure ${integration.name}`}
+                    aria-label={t("settings.integrations.configureAria", {
+                      name: integration.name,
+                    })}
+                    title={t("settings.integrations.configureAria", {
+                      name: integration.name,
+                    })}
                     onClick={() => openConfigure(integration)}
                   >
                     <Plus />
@@ -686,7 +694,11 @@ function IntegrationsSettings() {
           }
         >
           <DialogHeader className="border-b border-border px-6 py-4">
-            <DialogTitle>Configure {selected?.name}</DialogTitle>
+            <DialogTitle>
+              {t("settings.integrations.configureTitle", {
+                name: selected?.name ?? "",
+              })}
+            </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               {selected?.description}
             </DialogDescription>
@@ -712,8 +724,10 @@ function IntegrationsSettings() {
                         return attributes.map((attribute, index) => (
                           <div key={index} className="flex items-center gap-2">
                             <Input
-                              aria-label={`Attribute ${index + 1} name`}
-                              placeholder="Name"
+                              aria-label={t("settings.integrations.attributeNameAria", {
+                                index: index + 1,
+                              })}
+                              placeholder={t("settings.integrations.attributeName")}
                               className="h-8"
                               value={attribute.key}
                               onChange={(event) => {
@@ -726,8 +740,10 @@ function IntegrationsSettings() {
                               }}
                             />
                             <Input
-                              aria-label={`Attribute ${index + 1} value`}
-                              placeholder="Value"
+                              aria-label={t("settings.integrations.attributeValueAria", {
+                                index: index + 1,
+                              })}
+                              placeholder={t("settings.integrations.attributeValue")}
                               className="h-8"
                               value={attribute.value}
                               onChange={(event) => {
@@ -742,7 +758,7 @@ function IntegrationsSettings() {
                             <Button
                               variant="ghost"
                               size="icon-sm"
-                              aria-label="Remove attribute"
+                              aria-label={t("settings.integrations.removeAttribute")}
                               onClick={() => {
                                 const next = attributes.filter(
                                   (_, itemIndex) => itemIndex !== index,
@@ -774,7 +790,7 @@ function IntegrationsSettings() {
                         }}
                       >
                         <Plus />
-                        Add attribute
+                        {t("settings.integrations.addAttribute")}
                       </Button>
                     </div>
                   </>
@@ -812,11 +828,11 @@ function IntegrationsSettings() {
                             <span className="font-mono">{topic}</span>
                             <span
                               className="text-muted-foreground"
-                              title={
+                              title={t(
                                 LOG_TOPIC_DESCRIPTIONS[
                                   topic as keyof typeof LOG_TOPIC_DESCRIPTIONS
-                                ]
-                              }
+                                ],
+                              )}
                             >
                               <CircleHelp className="size-3" />
                             </span>
@@ -862,15 +878,15 @@ function IntegrationsSettings() {
           <DialogFooter className="border-t border-border px-6 py-4">
             {selected?.hasCancel ? (
               <Button variant="outline" onClick={() => setSelected(null)}>
-                Cancel
+                {t("common.cancel")}
               </Button>
             ) : null}
             <Button
-              aria-label="save"
+              aria-label={t("common.save")}
               disabled={!dirty || saving}
               onClick={() => void save()}
             >
-              {saving ? "Saving…" : "Save"}
+              {saving ? t("settings.integrations.saving") : t("common.save")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -881,12 +897,12 @@ function IntegrationsSettings() {
         onOpenChange={(open) => {
           if (!open) setDeleteKind(null);
         }}
-        title={`Delete ${
-          INTEGRATIONS.find((entry) => entry.kind === deleteKind)?.name ?? ""
-        } Integration`}
-        description="Are you sure you want to delete this integration?"
-        confirmLabel="Delete"
-        cancelLabel="Cancel"
+        title={t("settings.integrations.deleteTitle", {
+          name: integrations.find((entry) => entry.kind === deleteKind)?.name ?? "",
+        })}
+        description={t("settings.integrations.deleteDescription")}
+        confirmLabel={t("common.delete")}
+        cancelLabel={t("common.cancel")}
         destructive
         pending={deleting}
         onConfirm={() => {

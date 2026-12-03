@@ -3,6 +3,7 @@ import { Boxes, Check, ChevronDown, Search } from "lucide-react";
 import { Button } from "@vultro/ui/components/button";
 import { Input } from "@vultro/ui/components/input";
 import { useSystemQuery } from "@/lib/deployment";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@vultro/ui/lib/utils";
 
 /**
@@ -30,6 +31,7 @@ export function ComponentSelector({
   className?: string;
 }) {
   const components = useSystemQuery<ComponentInfo[]>("_system/frontend/components:list");
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const root = useRef<HTMLDivElement>(null);
@@ -55,14 +57,14 @@ export function ComponentSelector({
   const options = useMemo(() => {
     const query = search.trim().toLowerCase();
     const list = [
-      { id: "", label: "app" },
+      { id: "", label: t("component.app") },
       ...(components ?? []).map((component) => ({
         id: component.path,
         label: component.path,
       })),
     ];
     return query ? list.filter((item) => item.label.toLowerCase().includes(query)) : list;
-  }, [components, search]);
+  }, [components, search, t]);
 
   function choose(componentId: string) {
     onChange(componentId);
@@ -81,7 +83,8 @@ export function ComponentSelector({
         <span className="flex min-w-0 items-center gap-1.5">
           <Boxes className="size-3.5 shrink-0" />
           <span className="truncate">
-            Component: <span className="font-mono">{value || "app"}</span>
+            {t("component.label")}{" "}
+            <span className="font-mono">{value || t("component.app")}</span>
           </span>
         </span>
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
@@ -94,7 +97,7 @@ export function ComponentSelector({
             <Input
               autoFocus
               className="h-8 pl-7"
-              placeholder="Search components..."
+              placeholder={t("component.searchPlaceholder")}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
@@ -119,7 +122,7 @@ export function ComponentSelector({
             ))}
             {options.length === 0 ? (
               <p className="px-2 py-2 text-xs text-muted-foreground">
-                No matching components
+                {t("component.noMatch")}
               </p>
             ) : null}
           </div>

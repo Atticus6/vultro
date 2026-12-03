@@ -5,6 +5,7 @@ import { Button } from "@vultro/ui/components/button";
 import { setDeploymentPaused } from "@/lib/api";
 import { useDeployment, useSystemQuery } from "@/lib/deployment";
 import { errorMessage } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 
 /**
  * Settings → General。
@@ -19,6 +20,7 @@ export const Route = createFileRoute("/settings/")({
 
 function GeneralSettings() {
   const { target, permissions } = useDeployment();
+  const { t } = useI18n();
   const deploymentState = useSystemQuery<{ state?: string }>(
     "_system/frontend/deploymentState:deploymentState",
   );
@@ -32,7 +34,7 @@ function GeneralSettings() {
     setMessage(null);
     try {
       await setDeploymentPaused(target!, true);
-      setMessage("Pause requested. The deployment platform will stop the backend.");
+      setMessage(t("settings.general.pauseRequested"));
     } catch (cause) {
       setMessage(errorMessage(cause));
     } finally {
@@ -43,7 +45,7 @@ function GeneralSettings() {
   return (
     <section className="rounded-xl border border-border bg-card p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h3 className="text-lg font-semibold">Pause Deployment</h3>
+        <h3 className="text-lg font-semibold">{t("settings.general.pauseTitle")}</h3>
         <Button
           variant="outline"
           size="sm"
@@ -51,18 +53,23 @@ function GeneralSettings() {
           disabled={busy || permissions.isReadOnly || !running}
           onClick={() => void pause()}
         >
-          {busy ? "Requesting…" : "Pause Deployment"}
+          {busy ? t("settings.general.requesting") : t("settings.general.pauseButton")}
         </Button>
       </div>
       <p className="mt-4 text-sm">
-        This deployment is currently{" "}
-        <span className="font-semibold">{running ? "running" : "paused"}</span>.
+        {t("settings.general.currentlyBefore")}{" "}
+        <span className="font-semibold">
+          {running ? t("settings.general.running") : t("settings.general.paused")}
+        </span>
+        {t("settings.general.currentlyAfter")}
       </p>
-      <p className="mt-4 text-sm text-muted-foreground">When a deployment is paused:</p>
+      <p className="mt-4 text-sm text-muted-foreground">
+        {t("settings.general.whenPaused")}
+      </p>
       <ul className="mt-1 list-disc pl-6 text-sm text-muted-foreground">
-        <li>New function calls will return an error.</li>
-        <li>Scheduled jobs will queue and run when the deployment is resumed.</li>
-        <li>Cron jobs will be skipped.</li>
+        <li>{t("settings.general.effectCalls")}</li>
+        <li>{t("settings.general.effectScheduled")}</li>
+        <li>{t("settings.general.effectCrons")}</li>
       </ul>
       {message ? <p className="mt-4 text-xs">{message}</p> : null}
     </section>

@@ -61,6 +61,8 @@ import {
   parseJsonObject,
   stringifyJson,
 } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
+import { translate, type Locale, type TranslationKey } from "@/lib/i18n/messages";
 import {
   fieldsOfValidator,
   parseActiveSchema,
@@ -113,16 +115,16 @@ interface AppliedFilter {
 }
 
 /** 官方操作符文案与 chip 中的符号；不同字段类型取其中一部分。 */
-const FILTER_OPS: Record<FilterOp, { label: string; chip: string }> = {
-  eq: { label: "equals", chip: "=" },
-  neq: { label: "does not equal", chip: "≠" },
-  gt: { label: "is greater than", chip: ">" },
-  gte: { label: "is greater than or equal to", chip: "≥" },
-  lt: { label: "is less than", chip: "<" },
-  lte: { label: "is less than or equal to", chip: "≤" },
-  between: { label: "is between", chip: "between" },
-  type: { label: "is type", chip: "is" },
-  notType: { label: "is not type", chip: "is not" },
+const FILTER_OPS: Record<FilterOp, { labelKey: TranslationKey; chip: string }> = {
+  eq: { labelKey: "data.op.eq", chip: "=" },
+  neq: { labelKey: "data.op.neq", chip: "≠" },
+  gt: { labelKey: "data.op.gt", chip: ">" },
+  gte: { labelKey: "data.op.gte", chip: "≥" },
+  lt: { labelKey: "data.op.lt", chip: "<" },
+  lte: { labelKey: "data.op.lte", chip: "≤" },
+  between: { labelKey: "data.op.between", chip: "between" },
+  type: { labelKey: "data.op.type", chip: "is" },
+  notType: { labelKey: "data.op.notType", chip: "is not" },
 };
 
 /** 字符串 / 布尔 / Id 字段支持相等、大小比较与类型判断。 */
@@ -237,7 +239,7 @@ function filterValue(filter: AppliedFilter): unknown {
 }
 
 /** chip 中的值展示：字符串保留引号，时间使用官方本地格式。 */
-function filterChipValue(filter: AppliedFilter): string {
+function filterChipValue(filter: AppliedFilter, locale: Locale): string {
   if (filter.op === "type" || filter.op === "notType") {
     return filter.typeName ?? "string";
   }
@@ -254,7 +256,9 @@ function filterChipValue(filter: AppliedFilter): string {
     return raw;
   };
   if (filter.op === "between") {
-    return `${format(filter.value)} and ${format(filter.value2 ?? "")}`;
+    return `${format(filter.value)} ${translate(locale, "data.and")} ${format(
+      filter.value2 ?? "",
+    )}`;
   }
   return format(filter.value);
 }
@@ -393,6 +397,7 @@ ${lines.join("\n")}
 
 function DataPage() {
   const { permissions } = useDeployment();
+  const { t, locale } = useI18n();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
 
@@ -777,7 +782,9 @@ function DataPage() {
     try {
       if (typeof original === "number") {
         value = Number(cellDraft);
-        if (!Number.isFinite(value)) throw new Error("Expected a number.");
+        if (!Number.isFinite(value)) {
+          throw new Error(translate(locale, "parseJson.expectedNumber"));
+        }
       } else if (typeof original === "boolean") {
         value = cellDraft === "true";
       } else if (original === null) {
@@ -832,7 +839,7 @@ function DataPage() {
     setSaving(true);
     setAddError(null);
     try {
-      const documents = parseJsonDocuments(addDraft);
+      const documents = parseJsonDocuments(addDraft, locale);
       await addDocument({
         table: activeTable,
         documents,
@@ -857,7 +864,7 @@ function DataPage() {
     setSaving(true);
     setEditorError(null);
     try {
-      const parsed = parseJsonObject(draft);
+      const parsed = parseJsonObject(draft, locale);
       await replaceDocument({
         id: editor.doc._id,
         ...(componentId ? { componentId } : {}),
@@ -949,12 +956,14 @@ function DataPage() {
             }}
           />
           <div className="flex flex-col gap-1">
-            <h3 className="text-xs font-semibold text-muted-foreground">Tables</h3>
+            <h3 className="text-xs font-semibold text-muted-foreground">
+              {t("data.tables")}
+            </h3>
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 className="h-8 pl-7"
-                placeholder="Search tables..."
+                placeholder={t("data.searchTables")}
                 value={tableSearch}
                 onChange={(event) => setTableSearch(event.target.value)}
               />
@@ -985,7 +994,7 @@ function DataPage() {
             ))}
             {filteredTables.length === 0 ? (
               <p className="px-2 py-2 text-xs text-muted-foreground">
-                No matching tables.
+                {t("data.noMatchingTables")}
               </p>
             ) : null}
           </div>
@@ -994,14 +1003,10 @@ function DataPage() {
             size="sm"
             onClick={() => setCreateOpen(true)}
             disabled={permissions.isReadOnly || Boolean(componentId)}
-            title={
-              componentId
-                ? "Tables in components are defined in convex.config.ts and cannot be created from the dashboard."
-                : undefined
-            }
+            title={componentId ? t("data.createTableComponentHint") : undefined}
           >
             <Plus />
-            Create Table
+            {t("data.createTable")}
           </Button>
         </aside>
 
@@ -1010,7 +1015,7 @@ function DataPage() {
             bordered={false}
             padded={false}
             dense
-            title={activeTable ?? "Data"}
+            title={activeTable ?? t("data.tables")}
             actions={
               activeTable ? (
                 <>
@@ -1020,14 +1025,14 @@ function DataPage() {
                     disabled={permissions.isReadOnly}
                   >
                     <Plus />
-                    Add
+                    {t("data.add")}
                   </Button>
                   <div className="relative">
                     <Button
                       variant="outline"
                       size="icon-sm"
-                      aria-label="Open table settings"
-                      title="Open table settings"
+                      aria-label={t("data.tableSettings")}
+                      title={t("data.tableSettings")}
                       onClick={(event) => {
                         event.stopPropagation();
                         setSettingsMenuOpen((value) => !value);
@@ -1042,7 +1047,7 @@ function DataPage() {
                       >
                         <MenuButton
                           icon={<Code2 className="size-3.5" />}
-                          label="Custom query"
+                          label={t("data.customQuery")}
                           onClick={() => {
                             setCustomQueryOpen(true);
                             setCustomQueryOutput(null);
@@ -1051,7 +1056,7 @@ function DataPage() {
                         />
                         <MenuButton
                           icon={<Settings2 className="size-3.5" />}
-                          label="Schema"
+                          label={t("data.schema")}
                           onClick={() => {
                             openSettings("schema");
                             setSettingsMenuOpen(false);
@@ -1059,7 +1064,7 @@ function DataPage() {
                         />
                         <MenuButton
                           icon={<Settings2 className="size-3.5" />}
-                          label="Indexes"
+                          label={t("data.indexes")}
                           onClick={() => {
                             openSettings("indexes");
                             setSettingsMenuOpen(false);
@@ -1067,7 +1072,7 @@ function DataPage() {
                         />
                         <MenuButton
                           icon={<Settings2 className="size-3.5" />}
-                          label="Metrics"
+                          label={t("data.metrics")}
                           onClick={() => {
                             openSettings("metrics");
                             setSettingsMenuOpen(false);
@@ -1076,7 +1081,7 @@ function DataPage() {
                         <div className="my-1 h-px bg-border" />
                         <MenuButton
                           icon={<Trash2 className="size-3.5" />}
-                          label="Clear Table"
+                          label={t("data.clearTable")}
                           destructive
                           onClick={() => {
                             setSettingsMenuOpen(false);
@@ -1085,7 +1090,7 @@ function DataPage() {
                         />
                         <MenuButton
                           icon={<Trash2 className="size-3.5" />}
-                          label="Delete Table"
+                          label={t("data.deleteTable")}
                           destructive
                           onClick={() => setSettingsMenuOpen(false)}
                         />
@@ -1099,7 +1104,7 @@ function DataPage() {
 
           {/* 移动端用下拉框代替左侧表列表。 */}
           <select
-            aria-label="Table"
+            aria-label={t("data.tables")}
             className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm lg:hidden"
             value={activeTable ?? ""}
             onChange={(event) => {
@@ -1121,8 +1126,8 @@ function DataPage() {
           {!activeTable ? (
             <EmptyState
               icon={Database}
-              title="This deployment has no tables yet."
-              description="Define tables in convex/schema.ts, or click Create Table to create an empty table."
+              title={t("data.noTablesTitle")}
+              description={t("data.noTablesDescription")}
             />
           ) : (
             <>
@@ -1131,7 +1136,7 @@ function DataPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    aria-label={`Index ${indexName}`}
+                    aria-label={t("data.indexAria", { name: indexName })}
                     className="gap-1.5 font-mono text-xs"
                     onClick={() => setIndexMenuOpen((value) => !value)}
                   >
@@ -1144,7 +1149,7 @@ function DataPage() {
                       <Input
                         autoFocus
                         className="h-8"
-                        placeholder="Search indexes..."
+                        placeholder={t("data.searchIndexes")}
                         value={indexSearch}
                         onChange={(event) => setIndexSearch(event.target.value)}
                       />
@@ -1184,7 +1189,7 @@ function DataPage() {
                 <Button
                   variant="outline"
                   size="sm"
-                  aria-label="Filter by _creationTime"
+                  aria-label={t("data.filterByCreationTime")}
                   className="gap-1.5 border-dashed font-mono text-xs text-muted-foreground"
                   onClick={() => addFilter("_creationTime")}
                 >
@@ -1214,11 +1219,15 @@ function DataPage() {
                           >
                             <span className="font-mono">{filter.field}</span>
                             <span>{FILTER_OPS[filter.op].chip}</span>
-                            <span className="font-mono">{filterChipValue(filter)}</span>
+                            <span className="font-mono">
+                              {filterChipValue(filter, locale)}
+                            </span>
                           </button>
                           <button
                             type="button"
-                            aria-label={`Remove filter: ${filter.field}`}
+                            aria-label={t("data.removeFilter", {
+                              field: filter.field,
+                            })}
                             onClick={() => {
                               setFilters((current) =>
                                 current.filter((_, itemIndex) => itemIndex !== index),
@@ -1234,7 +1243,9 @@ function DataPage() {
                             <div className="flex items-center gap-2">
                               <span className="font-mono">{filter.field}</span>
                               <select
-                                aria-label={`Operator ${FILTER_OPS[filter.op].label}`}
+                                aria-label={t("data.operatorAria", {
+                                  label: t(FILTER_OPS[filter.op].labelKey),
+                                })}
                                 className="h-7 rounded border border-input bg-background px-1 text-xs"
                                 value={filter.op}
                                 onChange={(event) => {
@@ -1264,14 +1275,14 @@ function DataPage() {
                               >
                                 {filterOpsForKind(filter.kind).map((op) => (
                                   <option key={op} value={op}>
-                                    {FILTER_OPS[op].label}
+                                    {t(FILTER_OPS[op].labelKey)}
                                   </option>
                                 ))}
                               </select>
                             </div>
                             {filter.op === "type" || filter.op === "notType" ? (
                               <select
-                                aria-label="Type"
+                                aria-label={t("data.type")}
                                 className="h-8 rounded-md border border-input bg-background px-2 font-mono text-xs"
                                 value={filter.typeName ?? defaultTypeName(filter.kind)}
                                 onChange={(event) =>
@@ -1313,7 +1324,9 @@ function DataPage() {
                                         )
                                       }
                                     />
-                                    <span className="text-muted-foreground">and</span>
+                                    <span className="text-muted-foreground">
+                                      {t("data.and")}
+                                    </span>
                                     <Input
                                       type="datetime-local"
                                       step="1"
@@ -1354,7 +1367,7 @@ function DataPage() {
                                       }
                                     />
                                     <span className="py-0.5 text-muted-foreground">
-                                      and
+                                      {t("data.and")}
                                     </span>
                                     <Input
                                       type="number"
@@ -1437,7 +1450,7 @@ function DataPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    aria-label="Add a filter"
+                    aria-label={t("data.addFilter")}
                     className="border-dashed text-muted-foreground"
                     disabled={filterFields.length === 0}
                     onClick={() => {
@@ -1446,7 +1459,7 @@ function DataPage() {
                     }}
                   >
                     <Plus />
-                    Add filter
+                    {t("data.addFilter")}
                   </Button>
                   {filterMenuOpen ? (
                     <div className="absolute top-full left-0 z-50 mt-1 flex w-52 flex-col rounded-lg border border-border bg-popover p-1 text-xs shadow-md">
@@ -1455,7 +1468,7 @@ function DataPage() {
                         <Input
                           autoFocus
                           className="h-7 pl-7 text-xs"
-                          placeholder="Filter by..."
+                          placeholder={t("data.filterBy")}
                           value={filterSearch}
                           onChange={(event) => setFilterSearch(event.target.value)}
                         />
@@ -1488,8 +1501,14 @@ function DataPage() {
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={`Sort order: ${order === "desc" ? "descending" : "ascending"}`}
-                    title={`Sort order: ${order === "desc" ? "descending" : "ascending"}`}
+                    aria-label={t("data.sortOrder", {
+                      order:
+                        order === "desc" ? t("data.descending") : t("data.ascending"),
+                    })}
+                    title={t("data.sortOrder", {
+                      order:
+                        order === "desc" ? t("data.descending") : t("data.ascending"),
+                    })}
                     onClick={() => {
                       setOrder((value) => (value === "desc" ? "asc" : "desc"));
                     }}
@@ -1499,8 +1518,8 @@ function DataPage() {
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Show or hide fields"
-                    title="Show or hide fields"
+                    aria-label={t("data.showHideFields")}
+                    title={t("data.showHideFields")}
                     onClick={() => setFieldsOpen(true)}
                   >
                     <Eye />
@@ -1509,21 +1528,15 @@ function DataPage() {
                     <span className="font-semibold" title={docs.length.toLocaleString()}>
                       {docs.length.toLocaleString()}
                     </span>
-                    {docs.length === 1 ? "document" : "documents"}
+                    {docs.length === 1 ? t("data.document") : t("data.documents")}
                     {/* 官方只在过滤后结果数不等于全表总数时追加 loaded；
                           并显示一个说明分页加载行为的提示图标。 */}
                     {filters.length > 0 && docs.length !== (totalForTable ?? 0)
-                      ? " loaded"
+                      ? t("data.loaded")
                       : null}
                     {filters.length > 0 ? (
-                      <Info
-                        className="size-3"
-                        aria-label="Filtered results are paginated and more documents will be loaded as you scroll."
-                      >
-                        <title>
-                          Filtered results are paginated and more documents will be loaded
-                          as you scroll.
-                        </title>
+                      <Info className="size-3" aria-label={t("data.filteredInfo")}>
+                        <title>{t("data.filteredInfo")}</title>
                       </Info>
                     ) : null}
                   </span>
@@ -1537,7 +1550,7 @@ function DataPage() {
                       onClick={() => setDeleteOpen(true)}
                     >
                       <Trash2 />
-                      Delete {selected.size}
+                      {t("data.deleteCount", { count: selected.size })}
                     </Button>
                   ) : null}
                 </div>
@@ -1545,11 +1558,13 @@ function DataPage() {
 
               {permissions.isReadOnly ? (
                 <p className="text-xs text-amber-600 dark:text-amber-300">
-                  This admin key is read-only. Editing is disabled.
+                  {t("data.readOnly")}
                 </p>
               ) : null}
               {actionError ? (
-                <p className="text-sm text-destructive">Action failed: {actionError}</p>
+                <p className="text-sm text-destructive">
+                  {t("data.actionFailed", { message: actionError })}
+                </p>
               ) : null}
 
               {result === undefined ? (
@@ -1558,9 +1573,7 @@ function DataPage() {
                 // 官方在过滤结果为空时隐藏表头，只保留居中的提示与
                 // “Clear filters”按钮；分页 / 列头都不再显示。
                 <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-                  <p className="text-sm text-muted-foreground">
-                    No documents match the selected filters.
-                  </p>
+                  <p className="text-sm text-muted-foreground">{t("data.noDocsMatch")}</p>
                   <Button
                     size="sm"
                     onClick={() => {
@@ -1568,7 +1581,7 @@ function DataPage() {
                       setEditingFilter(null);
                     }}
                   >
-                    Clear filters
+                    {t("data.clearFilters")}
                   </Button>
                 </div>
               ) : (
@@ -1578,7 +1591,7 @@ function DataPage() {
                       <TableRow>
                         <TableHead className="w-8">
                           <Checkbox
-                            aria-label="Select all rows on this page"
+                            aria-label={t("data.selectAllRows")}
                             checked={docs.length > 0 && selected.size === docs.length}
                             onCheckedChange={(checked: boolean) => {
                               setSelected(
@@ -1627,11 +1640,10 @@ function DataPage() {
                               </div>
                               <div className="flex flex-col gap-1">
                                 <p className="text-base font-medium">
-                                  This table is empty.
+                                  {t("data.emptyTitle")}
                                 </p>
                                 <p className="text-sm text-muted-foreground">
-                                  Create a document or run a mutation to start storing
-                                  data.
+                                  {t("data.emptyDescription")}
                                 </p>
                               </div>
                               <div className="flex flex-wrap items-center justify-center gap-3">
@@ -1641,7 +1653,7 @@ function DataPage() {
                                   disabled={permissions.isReadOnly}
                                 >
                                   <Plus />
-                                  Add Documents
+                                  {t("data.addDocuments")}
                                 </Button>
                                 <a
                                   className="inline-flex items-center gap-1 text-sm text-primary underline-offset-4 hover:underline"
@@ -1650,7 +1662,7 @@ function DataPage() {
                                   rel="noreferrer"
                                 >
                                   <ExternalLink className="size-3.5" />
-                                  Follow a quickstart guide
+                                  {t("data.followQuickstart")}
                                 </a>
                               </div>
                             </div>
@@ -1668,7 +1680,7 @@ function DataPage() {
                               className="w-8"
                             >
                               <Checkbox
-                                aria-label={`Select ${doc._id}`}
+                                aria-label={t("data.selectRow", { id: doc._id })}
                                 checked={selected.has(doc._id)}
                                 onCheckedChange={(checked: boolean) => {
                                   setSelected((current) => {
@@ -1697,7 +1709,7 @@ function DataPage() {
                               <Button
                                 variant="ghost"
                                 size="icon-xs"
-                                aria-label="cell-context-menu-button"
+                                aria-label={t("data.cellActions")}
                                 className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus:opacity-100"
                                 onClick={(event) => {
                                   event.stopPropagation();
@@ -1788,15 +1800,15 @@ function DataPage() {
                                             }}
                                           />
                                           <span className="text-[9px] text-muted-foreground">
-                                            esc to cancel · ⌘↵ to save
+                                            {t("data.escToCancel")}
                                           </span>
                                         </div>
                                       )}
                                       <Button
                                         variant="ghost"
                                         size="icon-xs"
-                                        aria-label="Open in document editor"
-                                        title="Open in document editor"
+                                        aria-label={t("data.openInEditor")}
+                                        title={t("data.openInEditor")}
                                         onMouseDown={(event) => event.preventDefault()}
                                         onClick={() => {
                                           setEditingCell(null);
@@ -1826,7 +1838,7 @@ function DataPage() {
                                     <Button
                                       variant="ghost"
                                       size="icon-xs"
-                                      aria-label="cell-context-menu-button"
+                                      aria-label={t("data.cellActions")}
                                       className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus:opacity-100"
                                       onClick={(event) => {
                                         event.stopPropagation();
@@ -1851,7 +1863,7 @@ function DataPage() {
                               <Button
                                 variant="ghost"
                                 size="icon-xs"
-                                aria-label="cell-context-menu-button"
+                                aria-label={t("data.cellActions")}
                                 className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus:opacity-100"
                                 onClick={(event) => {
                                   event.stopPropagation();
@@ -1886,12 +1898,12 @@ function DataPage() {
               <div className="flex flex-col gap-1">
                 <h3 className="text-sm font-medium">
                   {addPanelOpen
-                    ? `Add new documents to ${activeTable}`
+                    ? t("data.addNewDocumentsTo", { table: activeTable ?? "" })
                     : settingsView === "schema"
-                      ? `Schema for table ${activeTable}`
+                      ? t("data.schemaForTable", { table: activeTable ?? "" })
                       : settingsView === "indexes"
-                        ? `Indexes for table ${activeTable}`
-                        : `Metrics for table ${activeTable}`}
+                        ? t("data.indexesForTable", { table: activeTable ?? "" })
+                        : t("data.metricsForTable", { table: activeTable ?? "" })}
                 </h3>
                 {addPanelOpen ? (
                   <a
@@ -1900,7 +1912,7 @@ function DataPage() {
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Learn more about editing documents.
+                    {t("data.learnEditing")}
                   </a>
                 ) : null}
                 {settingsView === "schema" ? (
@@ -1910,15 +1922,15 @@ function DataPage() {
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Learn more about schemas
+                    {t("data.learnSchemas")}
                   </a>
                 ) : null}
               </div>
               <Button
                 variant="ghost"
                 size="icon-xs"
-                aria-label="Close panel"
-                title="Close panel"
+                aria-label={t("functions.closePanel")}
+                title={t("functions.closePanel")}
                 onClick={() => {
                   setAddPanelOpen(false);
                   setSettingsView(null);
@@ -1942,7 +1954,7 @@ function DataPage() {
                     onClick={() => void submitAdd()}
                     disabled={saving || permissions.isReadOnly}
                   >
-                    {saving ? "Saving…" : "Save"}
+                    {saving ? t("common.saving") : t("common.save")}
                   </Button>
                 </div>
               </>
@@ -1953,8 +1965,8 @@ function DataPage() {
                 <div className="flex gap-4 border-b border-border">
                   {(
                     [
-                      ["saved", "Saved"],
-                      ["generated", "Generated"],
+                      ["saved", t("data.saved")],
+                      ["generated", t("data.generated")],
                     ] as Array<["saved" | "generated", string]>
                   ).map(([value, label]) => (
                     <button
@@ -1972,9 +1984,9 @@ function DataPage() {
                   ))}
                 </div>
                 <p className="text-sm">
-                  This is a representation of the schema that is currently being enforced.
-                  It is equivalent to your{" "}
-                  <code className="font-mono">convex/schema.ts</code>.
+                  {t("data.schemaRepresentationBefore")}{" "}
+                  <code className="font-mono">convex/schema.ts</code>
+                  {t("data.schemaRepresentationAfter")}
                 </p>
                 <CodeEditor
                   language="javascript"
@@ -1999,7 +2011,7 @@ function DataPage() {
                   </div>
                 ))}
                 {(schemaTable?.indexes.length ?? 0) === 0 ? (
-                  <p className="text-sm text-muted-foreground">No indexes</p>
+                  <p className="text-sm text-muted-foreground">{t("data.noIndexes")}</p>
                 ) : null}
               </div>
             ) : null}
@@ -2007,15 +2019,15 @@ function DataPage() {
             {settingsView === "metrics" ? (
               <div className="grid gap-2 sm:grid-cols-3">
                 <div className="rounded-lg border border-border p-2 text-xs">
-                  <div className="text-muted-foreground">Documents</div>
+                  <div className="text-muted-foreground">{t("data.metricDocuments")}</div>
                   <div className="font-mono">{(totalForTable ?? 0).toLocaleString()}</div>
                 </div>
                 <div className="rounded-lg border border-border p-2 text-xs">
-                  <div className="text-muted-foreground">Fields</div>
+                  <div className="text-muted-foreground">{t("data.metricFields")}</div>
                   <div className="font-mono">{allFields.length}</div>
                 </div>
                 <div className="rounded-lg border border-border p-2 text-xs">
-                  <div className="text-muted-foreground">Indexes</div>
+                  <div className="text-muted-foreground">{t("data.metricIndexes")}</div>
                   <div className="font-mono">{schemaTable?.indexes.length ?? 0}</div>
                 </div>
               </div>
@@ -2027,13 +2039,13 @@ function DataPage() {
       {customQueryOpen ? (
         <div className="fixed inset-x-0 bottom-0 z-40 flex h-[46vh] flex-col border-t border-border bg-background shadow-2xl md:left-[8.125rem]">
           <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-4">
-            <span className="text-sm font-medium">Function Input</span>
+            <span className="text-sm font-medium">{t("data.functionInput")}</span>
             <div className="flex items-center gap-1">
-              <span className="text-xs text-muted-foreground">Output</span>
+              <span className="text-xs text-muted-foreground">{t("data.output")}</span>
               <Button
                 variant="ghost"
                 size="icon-xs"
-                aria-label="Close panel"
+                aria-label={t("functions.closePanel")}
                 onClick={() => setCustomQueryOpen(false)}
               >
                 <X />
@@ -2048,14 +2060,16 @@ function DataPage() {
                 className="w-full"
               />
               <select
-                aria-label="Function"
+                aria-label={t("runFunction.function")}
                 className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
                 value="custom"
                 onChange={() => undefined}
               >
-                <option value="custom">Custom test query</option>
+                <option value="custom">{t("data.customTestQuery")}</option>
               </select>
-              <span className="text-xs text-muted-foreground">Custom Query</span>
+              <span className="text-xs text-muted-foreground">
+                {t("data.customQueryLabel")}
+              </span>
               <CodeEditor
                 language="javascript"
                 height="16rem"
@@ -2064,7 +2078,7 @@ function DataPage() {
               />
               <Button className="w-full" onClick={() => void runCustomQuery()}>
                 <Code2 />
-                Run Custom Query
+                {t("data.runCustomQuery")}
               </Button>
             </div>
             <div className="min-h-0 overflow-auto p-4">
@@ -2074,7 +2088,7 @@ function DataPage() {
                 </pre>
               ) : (
                 <p className="text-sm italic text-muted-foreground">
-                  Run this function to produce a result.
+                  {t("data.emptyResult")}
                 </p>
               )}
             </div>
@@ -2108,7 +2122,7 @@ function DataPage() {
           ) : null}
           <MenuButton
             icon={<ArrowUp className="size-3.5" />}
-            label="Sort ascending"
+            label={t("data.sortAscending")}
             onClick={() => {
               setSortField(columnMenu.field);
               setSortOverride(true);
@@ -2118,7 +2132,7 @@ function DataPage() {
           />
           <MenuButton
             icon={<ArrowDown className="size-3.5" />}
-            label="Sort descending"
+            label={t("data.sortDescending")}
             onClick={() => {
               setSortField(columnMenu.field);
               setSortOverride(true);
@@ -2128,7 +2142,7 @@ function DataPage() {
           />
           <MenuButton
             icon={<Copy className="size-3.5" />}
-            label="Copy field name"
+            label={t("data.copyFieldName")}
             onClick={() => {
               void navigator.clipboard.writeText(columnMenu.field).catch(() => undefined);
               setColumnMenu(null);
@@ -2136,7 +2150,7 @@ function DataPage() {
           />
           <MenuButton
             icon={<Filter className="size-3.5" />}
-            label="Filter by field"
+            label={t("data.filterByField")}
             onClick={() => {
               addFilter(columnMenu.field);
               setColumnMenu(null);
@@ -2145,7 +2159,7 @@ function DataPage() {
           {columnMenu.field !== "_id" && columnMenu.field !== "_creationTime" ? (
             <MenuButton
               icon={<Columns3 className="size-3.5" />}
-              label="Hide field"
+              label={t("data.hideField")}
               onClick={() => {
                 setHiddenFields((current) => {
                   const next = new Set(current);
@@ -2170,7 +2184,7 @@ function DataPage() {
         >
           <MenuButton
             icon={<Eye className="size-3.5" />}
-            label={`View ${cellMenu.field}`}
+            label={t("data.viewField", { field: cellMenu.field })}
             shortcut="Space"
             onClick={() => {
               openEdit(cellMenu.doc);
@@ -2179,7 +2193,7 @@ function DataPage() {
           />
           <MenuButton
             icon={<Copy className="size-3.5" />}
-            label={`Copy ${cellMenu.field}`}
+            label={t("data.copyField", { field: cellMenu.field })}
             shortcut="⌘C"
             onClick={() => {
               void navigator.clipboard
@@ -2190,7 +2204,7 @@ function DataPage() {
           />
           <MenuButton
             icon={<Pencil className="size-3.5" />}
-            label={`Edit ${cellMenu.field}`}
+            label={t("data.editField", { field: cellMenu.field })}
             shortcut="↵"
             onClick={() => {
               beginCellEdit(cellMenu.doc, cellMenu.field);
@@ -2199,7 +2213,7 @@ function DataPage() {
           />
           <MenuButton
             icon={<Filter className="size-3.5" />}
-            label={`Filter by ${cellMenu.field}`}
+            label={t("data.filterByFieldValue", { field: cellMenu.field })}
             onClick={() => {
               const kind = filterKinds.get(cellMenu.field) ?? "string";
               const raw = cellMenu.doc[cellMenu.field];
@@ -2221,7 +2235,7 @@ function DataPage() {
           <div className="my-1 h-px bg-border" />
           <MenuButton
             icon={<Eye className="size-3.5" />}
-            label="View Document"
+            label={t("data.viewDocument")}
             shortcut="⇧Space"
             onClick={() => {
               openEdit(cellMenu.doc);
@@ -2230,7 +2244,7 @@ function DataPage() {
           />
           <MenuButton
             icon={<Copy className="size-3.5" />}
-            label="Copy Document"
+            label={t("data.copyDocument")}
             shortcut="⇧⌘C"
             onClick={() => {
               void navigator.clipboard
@@ -2241,7 +2255,7 @@ function DataPage() {
           />
           <MenuButton
             icon={<Pencil className="size-3.5" />}
-            label="Edit Document"
+            label={t("data.editDocument")}
             shortcut="⇧↵"
             onClick={() => {
               openEdit(cellMenu.doc);
@@ -2250,7 +2264,7 @@ function DataPage() {
           />
           <MenuButton
             icon={<Trash2 className="size-3.5" />}
-            label="Delete Document"
+            label={t("data.deleteDocument")}
             destructive
             onClick={() => {
               setSelected(new Set([cellMenu.doc._id]));
@@ -2269,11 +2283,8 @@ function DataPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Edit document</DialogTitle>
-            <DialogDescription>
-              When adding, you can pass a single JSON object or an array of objects. `_id`
-              and `_creationTime` are managed by the database.
-            </DialogDescription>
+            <DialogTitle>{t("data.editDocumentTitle")}</DialogTitle>
+            <DialogDescription>{t("data.editDocumentDescription")}</DialogDescription>
           </DialogHeader>
           <Textarea
             className="thin-scrollbar min-h-64 max-h-[50vh] overflow-auto font-mono text-xs"
@@ -2283,19 +2294,19 @@ function DataPage() {
           />
           {permissions.isReadOnly ? (
             <p className="text-xs text-amber-600 dark:text-amber-300">
-              This admin key is read-only, so changes cannot be saved.
+              {t("data.readOnlyNoSave")}
             </p>
           ) : null}
           {editorError ? <p className="text-sm text-destructive">{editorError}</p> : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditor(null)}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button
               onClick={() => void saveDocument()}
               disabled={saving || permissions.isReadOnly}
             >
-              {saving ? "Saving…" : "Save"}
+              {saving ? t("common.saving") : t("common.save")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2304,10 +2315,8 @@ function DataPage() {
       <Dialog open={fieldsOpen} onOpenChange={setFieldsOpen}>
         <DialogContent className="w-[min(28rem,calc(100vw-2rem))]">
           <DialogHeader>
-            <DialogTitle>Show or hide fields</DialogTitle>
-            <DialogDescription>
-              Changes only affect this table's display, not the document data.
-            </DialogDescription>
+            <DialogTitle>{t("data.showHideFieldsTitle")}</DialogTitle>
+            <DialogDescription>{t("data.showHideFieldsDescription")}</DialogDescription>
           </DialogHeader>
           <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
             {allFields.map((field) => (
@@ -2327,16 +2336,14 @@ function DataPage() {
               </label>
             ))}
             {allFields.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                This table has no visible fields.
-              </p>
+              <p className="text-sm text-muted-foreground">{t("data.noVisibleFields")}</p>
             ) : null}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setHiddenFields(new Set())}>
-              Show all
+              {t("data.showAll")}
             </Button>
-            <Button onClick={() => setFieldsOpen(false)}>Done</Button>
+            <Button onClick={() => setFieldsOpen(false)}>{t("data.done")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -2354,9 +2361,14 @@ function DataPage() {
       <ConfirmDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        title={`Delete ${selected.size} ${selected.size === 1 ? "document" : "documents"}?`}
-        description="This cannot be undone. If the deployment has history enabled, you can restore it from a deployment snapshot."
-        confirmLabel="Delete"
+        title={t(
+          selected.size === 1
+            ? "data.deleteConfirmTitle.one"
+            : "data.deleteConfirmTitle.other",
+          { count: selected.size },
+        )}
+        description={t("data.deleteConfirmDescription")}
+        confirmLabel={t("common.delete")}
         destructive
         pending={busy}
         onConfirm={removeSelected}
@@ -2364,9 +2376,9 @@ function DataPage() {
       <ConfirmDialog
         open={clearOpen}
         onOpenChange={setClearOpen}
-        title={`Clear ${activeTable}?`}
-        description={`This deletes documents from ${activeTable}. Each call clears up to 4,000 documents; run it again for larger tables.`}
-        confirmLabel="Clear"
+        title={t("data.clearConfirmTitle", { table: activeTable ?? "" })}
+        description={t("data.clearConfirmDescription", { table: activeTable ?? "" })}
+        confirmLabel={t("data.clearTable")}
         destructive
         pending={busy}
         onConfirm={clearTable}
@@ -2499,18 +2511,16 @@ function CreateTableDialog({
   pending: boolean;
   onSubmit: () => Promise<void>;
 }) {
+  const { t } = useI18n();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-[min(28rem,calc(100vw-2rem))]">
         <DialogHeader>
-          <DialogTitle>Create table</DialogTitle>
-          <DialogDescription>
-            The table does not need to be declared in schema.ts. You can write documents
-            after creating it.
-          </DialogDescription>
+          <DialogTitle>{t("data.createTableTitle")}</DialogTitle>
+          <DialogDescription>{t("data.createTableDescription")}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="new-table-name">Table name</Label>
+          <Label htmlFor="new-table-name">{t("data.tableName")}</Label>
           <Input
             id="new-table-name"
             value={value}
@@ -2524,10 +2534,10 @@ function CreateTableDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button onClick={() => void onSubmit()} disabled={!value.trim() || pending}>
-            {pending ? "Creating…" : "Create"}
+            {pending ? t("data.creating") : t("data.create")}
           </Button>
         </DialogFooter>
       </DialogContent>

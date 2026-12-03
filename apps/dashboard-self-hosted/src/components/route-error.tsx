@@ -1,6 +1,7 @@
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import { Button } from "@vultro/ui/components/button";
 import { errorMessage } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 
 /**
  * 路由错误边界。
@@ -20,16 +21,15 @@ export function RouteError({
 }) {
   const message = errorMessage(error);
   const authError = /not permitted|permission|401|403/i.test(message);
+  const { t } = useI18n();
 
   return (
     <div className="flex min-h-64 flex-col items-center justify-center gap-4 p-8 text-center">
       <AlertTriangle className="size-8 text-destructive" />
       <div className="flex flex-col gap-1">
-        <h2 className="text-base font-semibold">Something went wrong</h2>
+        <h2 className="text-base font-semibold">{t("error.title")}</h2>
         <p className="max-w-lg text-sm text-muted-foreground">
-          {authError
-            ? "Your admin key may have expired, or you do not have access to this deployment."
-            : "The deployment request failed. Retry, and if it keeps failing check the deployment status."}
+          {authError ? t("error.authDescription") : t("error.genericDescription")}
         </p>
         <code className="mt-2 max-h-48 overflow-auto rounded-md bg-muted p-2 text-left font-mono text-xs">
           {message}
@@ -39,7 +39,7 @@ export function RouteError({
         {reset ? (
           <Button variant="outline" onClick={reset}>
             <RotateCcw />
-            Retry
+            {t("common.retry")}
           </Button>
         ) : null}
         {authError ? (
@@ -49,7 +49,7 @@ export function RouteError({
               window.location.reload();
             }}
           >
-            Log in again
+            {t("error.logInAgain")}
           </Button>
         ) : null}
       </div>

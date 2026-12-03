@@ -7,6 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@vultro/ui/components/dialog";
+import { useI18n } from "@/lib/i18n";
 
 /**
  * 危险操作确认框。
@@ -20,8 +21,8 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
-  confirmLabel = "Confirm",
-  cancelLabel = "Cancel",
+  confirmLabel,
+  cancelLabel,
   destructive = false,
   pending = false,
   onConfirm,
@@ -36,6 +37,7 @@ export function ConfirmDialog({
   pending?: boolean;
   onConfirm: () => void | Promise<void>;
 }) {
+  const { t } = useI18n();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-[min(28rem,calc(100vw-2rem))]">
@@ -49,14 +51,14 @@ export function ConfirmDialog({
             disabled={pending}
             onClick={() => onOpenChange(false)}
           >
-            {cancelLabel}
+            {cancelLabel ?? t("common.cancel")}
           </Button>
           <Button
             variant={destructive ? "destructive" : "default"}
             disabled={pending}
             onClick={() => void onConfirm()}
           >
-            {pending ? "Working…" : confirmLabel}
+            {pending ? t("confirm.working") : (confirmLabel ?? t("common.confirm"))}
           </Button>
         </DialogFooter>
       </DialogContent>

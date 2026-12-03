@@ -9,6 +9,7 @@ import {
   FileText,
   FolderOpen,
   History,
+  Languages,
   LogOut,
   Moon,
   PanelLeftClose,
@@ -38,9 +39,11 @@ import {
   useSidebar,
 } from "@vultro/ui/components/sidebar";
 import { TooltipProvider } from "@vultro/ui/components/tooltip";
+import { LanguageToggle } from "./language-toggle";
 import { RunFunctionButton } from "./run-function-button";
 import { ThemeToggle } from "./theme-toggle";
 import { useDeployment } from "@/lib/deployment";
+import { useI18n } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
 
 /**
@@ -57,20 +60,20 @@ import { useTheme } from "@/lib/theme";
  * Files → Schedules → Logs → History → Settings。
  */
 const NAV_ITEMS = [
-  { to: "/", label: "Health", icon: Activity, exact: true },
-  { to: "/data", label: "Data", icon: Database },
-  { to: "/schema", label: "Schema", icon: Braces },
-  { to: "/functions", label: "Functions", icon: Code2 },
-  { to: "/files", label: "Files", icon: FolderOpen },
+  { to: "/", labelKey: "nav.health", icon: Activity, exact: true },
+  { to: "/data", labelKey: "nav.data", icon: Database },
+  { to: "/schema", labelKey: "nav.schema", icon: Braces },
+  { to: "/functions", labelKey: "nav.functions", icon: Code2 },
+  { to: "/files", labelKey: "nav.files", icon: FolderOpen },
   {
     to: "/schedules/functions",
     match: "/schedules",
-    label: "Schedules",
+    labelKey: "nav.schedules",
     icon: CalendarClock,
   },
-  { to: "/logs", label: "Logs", icon: ScrollText },
-  { to: "/history", label: "History", icon: History },
-  { to: "/settings", label: "Settings", icon: Settings },
+  { to: "/logs", labelKey: "nav.logs", icon: ScrollText },
+  { to: "/history", labelKey: "nav.history", icon: History },
+  { to: "/settings", labelKey: "nav.settings", icon: Settings },
 ] as const;
 
 /** 判断导航项是否命中当前路径；Schedules 的两个子路由共享一个入口。 */
@@ -92,6 +95,7 @@ function hostOf(url: string): string {
 
 export function AppShell() {
   const { target, permissions, disconnect } = useDeployment();
+  const { t, locale, toggleLocale } = useI18n();
   const connection = useConvexConnectionState();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
 
@@ -127,12 +131,12 @@ export function AppShell() {
                       <SidebarMenuItem key={item.to}>
                         <SidebarMenuButton
                           isActive={active}
-                          tooltip={item.label}
+                          tooltip={t(item.labelKey)}
                           className="text-[13px]"
                           render={<Link to={item.to} />}
                         >
                           <item.icon />
-                          <span>{item.label}</span>
+                          <span>{t(item.labelKey)}</span>
                         </SidebarMenuButton>
                       </SidebarMenuItem>
                     );
@@ -148,9 +152,17 @@ export function AppShell() {
                 <ThemeMenuItem />
               </SidebarMenuItem>
               <SidebarMenuItem>
-                <SidebarMenuButton tooltip="Log out" onClick={disconnect}>
+                <SidebarMenuButton tooltip={t("language.toggle")} onClick={toggleLocale}>
+                  <Languages />
+                  <span>
+                    {locale === "en" ? t("language.chinese") : t("language.english")}
+                  </span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton tooltip={t("nav.logOut")} onClick={disconnect}>
                   <LogOut />
-                  <span>Log out</span>
+                  <span>{t("nav.logOut")}</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
               <div className="my-1 h-px bg-sidebar-border" />
@@ -166,7 +178,7 @@ export function AppShell() {
           <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4 md:hidden">
             <SidebarTrigger className="-ml-1" />
             <Separator orientation="vertical" className="mr-1 h-4" />
-            <h1 className="text-sm font-semibold">{activeItem.label}</h1>
+            <h1 className="text-sm font-semibold">{t(activeItem.labelKey)}</h1>
             <div className="ml-auto flex min-w-0 items-center gap-2">
               <span className="hidden truncate font-mono text-xs text-muted-foreground sm:inline">
                 {target ? hostOf(target.url) : ""}
@@ -175,6 +187,7 @@ export function AppShell() {
                 aria-hidden
                 className={`hidden size-2 shrink-0 rounded-full sm:inline-block ${connection.isWebSocketConnected ? "bg-emerald-500" : "bg-amber-500"}`}
               />
+              <LanguageToggle />
               <ThemeToggle />
             </div>
           </header>
@@ -197,24 +210,26 @@ export function AppShell() {
  */
 function ThemeMenuItem() {
   const { resolvedTheme, toggleTheme } = useTheme();
+  const { t } = useI18n();
   const dark = resolvedTheme === "dark";
   return (
     <SidebarMenuButton
-      tooltip={dark ? "Switch to light theme" : "Switch to dark theme"}
+      tooltip={dark ? t("theme.switchToLight") : t("theme.switchToDark")}
       onClick={toggleTheme}
     >
       {dark ? <Sun /> : <Moon />}
-      <span>{dark ? "Light" : "Dark"}</span>
+      <span>{dark ? t("theme.light") : t("theme.dark")}</span>
     </SidebarMenuButton>
   );
 }
 
 function CollapseSidebarButton() {
   const { toggleSidebar } = useSidebar();
+  const { t } = useI18n();
   return (
-    <SidebarMenuButton tooltip="Collapse" onClick={toggleSidebar}>
+    <SidebarMenuButton tooltip={t("nav.collapse")} onClick={toggleSidebar}>
       <PanelLeftClose />
-      <span>Collapse</span>
+      <span>{t("nav.collapse")}</span>
     </SidebarMenuButton>
   );
 }

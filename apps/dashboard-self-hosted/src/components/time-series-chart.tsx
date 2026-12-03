@@ -8,6 +8,7 @@ import {
   type ChartConfig,
 } from "@vultro/ui/components/chart";
 import { timestampToMillis, type MetricSeries } from "@/lib/metrics";
+import { useI18n } from "@/lib/i18n";
 
 /**
  * 基于 shadcn 官方 Chart 组件的时间序列图。
@@ -44,7 +45,7 @@ export function TimeSeriesChart({
   series,
   height = 220,
   valueFormat = (value: number) => value.toFixed(2),
-  emptyLabel = "No data",
+  emptyLabel,
   yMax: yMaxOverride,
   hiddenSeries,
   onToggleSeries,
@@ -62,6 +63,8 @@ export function TimeSeriesChart({
   /** 是否在无数据时显示居中的空状态文案。 */
   showEmptyLabel?: boolean;
 }) {
+  const { locale, t } = useI18n();
+  const label = emptyLabel ?? t("common.noData");
   const visibleSeries = useMemo(
     () => series.filter((entry) => !hiddenSeries?.has(entry.name)),
     [series, hiddenSeries],
@@ -117,7 +120,7 @@ export function TimeSeriesChart({
       <div className="relative" style={{ height }}>
         {showEmptyLabel ? (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-muted-foreground">
-            {emptyLabel}
+            {label}
           </div>
         ) : null}
       </div>
@@ -136,7 +139,7 @@ export function TimeSeriesChart({
               axisLine={false}
               minTickGap={36}
               tickFormatter={(value: number) =>
-                new Date(value).toLocaleTimeString("en-US", {
+                new Date(value).toLocaleTimeString(locale === "zh" ? "zh-CN" : "en-US", {
                   hour: "numeric",
                   minute: "2-digit",
                 })
@@ -230,6 +233,7 @@ function HoverLayer({
   height: number;
 }) {
   const [hover, setHover] = useState<HoverState | null>(null);
+  const { locale } = useI18n();
   const container = useRef<HTMLDivElement>(null);
 
   // Chart 的绘图区：左侧 Y 轴约 52px，右侧 margin 12px，底部 X 轴 / legend
@@ -278,7 +282,9 @@ function HoverLayer({
               top: Math.max(8, Math.min(hover.y - 40, height - 150)),
             }}
           >
-            <div className="font-medium">{new Date(row.time).toLocaleTimeString()}</div>
+            <div className="font-medium">
+              {new Date(row.time).toLocaleTimeString(locale === "zh" ? "zh-CN" : "en-US")}
+            </div>
             {series.map((entry, index) => {
               const value = row[`s${index}`];
               if (value === null || value === undefined) return null;

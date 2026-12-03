@@ -30,6 +30,7 @@ import { Button } from "@vultro/ui/components/button";
 import { Checkbox } from "@vultro/ui/components/checkbox";
 import { Input } from "@vultro/ui/components/input";
 import { cn } from "@vultro/ui/lib/utils";
+import { useI18n } from "@/lib/i18n";
 
 /**
  * Schema 图。
@@ -92,6 +93,7 @@ function overflow<T>(items: T[], max: number): { visible: T[]; hidden: number } 
 }
 
 function TableNodeView({ data, selected }: NodeProps<TableNode>) {
+  const { t } = useI18n();
   const fields = overflow(data.fields, 10);
   const indexes = overflow(data.indexes, 4);
   return (
@@ -109,7 +111,7 @@ function TableNodeView({ data, selected }: NodeProps<TableNode>) {
       <div className="flex flex-col py-1">
         {data.fields.length === 0 ? (
           <div className="flex h-7 items-center px-2.5 text-xs text-muted-foreground italic">
-            no fields
+            {t("schemaGraph.noFields")}
           </div>
         ) : null}
         {fields.visible.map((field) => (
@@ -140,14 +142,19 @@ function TableNodeView({ data, selected }: NodeProps<TableNode>) {
         ))}
         {fields.hidden > 0 ? (
           <div className="flex h-7 items-center px-2.5 text-xs text-muted-foreground">
-            +{fields.hidden} more field{fields.hidden === 1 ? "" : "s"}
+            {t(
+              fields.hidden === 1
+                ? "schemaGraph.moreFields.one"
+                : "schemaGraph.moreFields.other",
+              { count: fields.hidden },
+            )}
           </div>
         ) : null}
       </div>
       {data.indexes.length > 0 ? (
         <div className="flex flex-col border-t border-border py-1">
           <div className="flex h-7 items-center px-2.5 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
-            Indexes
+            {t("schemaGraph.indexes")}
           </div>
           {indexes.visible.map((index) => (
             <div
@@ -174,7 +181,12 @@ function TableNodeView({ data, selected }: NodeProps<TableNode>) {
           ))}
           {indexes.hidden > 0 ? (
             <div className="flex h-7 items-center px-2.5 text-xs text-muted-foreground">
-              +{indexes.hidden} more index{indexes.hidden === 1 ? "" : "es"}
+              {t(
+                indexes.hidden === 1
+                  ? "schemaGraph.moreIndexes.one"
+                  : "schemaGraph.moreIndexes.other",
+                { count: indexes.hidden },
+              )}
             </div>
           ) : null}
         </div>
@@ -285,6 +297,7 @@ function SchemaCanvas({
   const positionsKey = positionKey(componentId, grouped);
   const positionsRef = useRef<SavedPositions>({});
   const [nodes, setNodes, onNodesChange] = useNodesState<TableNode>([]);
+  const { t } = useI18n();
   const edges = useMemo(() => buildEdges(graph), [graph]);
   const { fitView, zoomIn, zoomOut } = useReactFlow();
   const zoom = useStore((state) => state.transform[2]);
@@ -417,7 +430,7 @@ function SchemaCanvas({
           <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             className="h-8 bg-background/95 pl-7"
-            placeholder="? to search"
+            placeholder={t("schemaGraph.searchPlaceholder")}
             value={search}
             onFocus={() => setSearchFocused(true)}
             onBlur={() => window.setTimeout(() => setSearchFocused(false), 150)}
@@ -445,7 +458,9 @@ function SchemaCanvas({
               </button>
             ))}
             {searchResults.length === 0 ? (
-              <p className="px-2 py-2 text-muted-foreground">No results</p>
+              <p className="px-2 py-2 text-muted-foreground">
+                {t("schemaGraph.noResults")}
+              </p>
             ) : null}
           </div>
         ) : null}
@@ -455,7 +470,7 @@ function SchemaCanvas({
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label="Zoom out"
+          aria-label={t("schemaGraph.zoomOut")}
           onClick={() => zoomOut()}
         >
           <Minus />
@@ -466,7 +481,7 @@ function SchemaCanvas({
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label="Zoom in"
+          aria-label={t("schemaGraph.zoomIn")}
           onClick={() => zoomIn()}
         >
           <Plus />
@@ -474,7 +489,7 @@ function SchemaCanvas({
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label="Fit to view"
+          aria-label={t("schemaGraph.fitView")}
           onClick={() => void fitView({ padding: 0.2 })}
         >
           <Maximize2 />
@@ -482,7 +497,7 @@ function SchemaCanvas({
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label="Reset layout"
+          aria-label={t("schemaGraph.resetLayout")}
           onClick={() => {
             localStorage.removeItem(positionsKey);
             rebuild(true);
@@ -495,7 +510,7 @@ function SchemaCanvas({
             checked={grouped}
             onCheckedChange={(checked: boolean) => setGrouped(checked)}
           />
-          Automatic grouping
+          {t("schemaGraph.automaticGrouping")}
         </label>
       </div>
 
@@ -506,7 +521,7 @@ function SchemaCanvas({
             <Button
               variant="ghost"
               size="icon-xs"
-              aria-label="Close"
+              aria-label={t("schemaGraph.close")}
               onClick={() => {
                 setSelectedId(null);
                 onSelectTable("");
@@ -516,7 +531,9 @@ function SchemaCanvas({
             </Button>
           </div>
           <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-muted-foreground">Fields</span>
+            <span className="text-xs font-medium text-muted-foreground">
+              {t("schemaGraph.fields")}
+            </span>
             {selected.fields.map((field) => (
               <div key={field.name} className="flex flex-col gap-0.5 text-xs">
                 <div className="flex items-center justify-between gap-2">
@@ -539,12 +556,16 @@ function SchemaCanvas({
               </div>
             ))}
             {selected.fields.length === 0 ? (
-              <span className="text-xs text-muted-foreground">no fields</span>
+              <span className="text-xs text-muted-foreground">
+                {t("schemaGraph.noFields")}
+              </span>
             ) : null}
           </div>
           {selected.indexes.length > 0 ? (
             <div className="flex flex-col gap-1">
-              <span className="text-xs font-medium text-muted-foreground">Indexes</span>
+              <span className="text-xs font-medium text-muted-foreground">
+                {t("schemaGraph.indexes")}
+              </span>
               {selected.indexes.map((index) => (
                 <div key={index.name} className="flex flex-col text-xs">
                   <span className="font-mono">{index.name}</span>
@@ -565,7 +586,7 @@ function SchemaCanvas({
               />
             }
           >
-            Open table
+            {t("schemaGraph.openTable")}
           </Button>
         </aside>
       ) : null}

@@ -15,6 +15,7 @@ import { Textarea } from "@vultro/ui/components/textarea";
 import { JsonBlock } from "@/components/ui-kit";
 import { useDeployment, useSystemQuery } from "@/lib/deployment";
 import { errorMessage, parseJsonObject } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 import { parseComponentModules } from "@/lib/system-types";
 
 /**
@@ -27,6 +28,7 @@ import { parseComponentModules } from "@/lib/system-types";
 export function RunFunctionButton() {
   const client = useConvex();
   const { target } = useDeployment();
+  const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState("");
   const [argsText, setArgsText] = useState("{}");
@@ -86,7 +88,7 @@ export function RunFunctionButton() {
     setError(null);
     setResult(undefined);
     try {
-      const args = parseJsonObject(argsText);
+      const args = parseJsonObject(argsText, locale);
       const componentPath = current.component ?? undefined;
       let output: unknown;
       if (current.udfType === "Query") {
@@ -128,10 +130,14 @@ export function RunFunctionButton() {
         size="lg"
         className="fixed right-4 bottom-4 z-40 gap-2 shadow-lg"
         onClick={() => setOpen(true)}
-        title={target ? `Connected to ${target.url}` : "Run functions"}
+        title={
+          target
+            ? t("runFunction.connectedTo", { url: target.url })
+            : t("runFunction.title")
+        }
       >
         <Terminal />
-        Run functions
+        {t("runFunction.title")}
         <kbd className="rounded border border-primary-foreground/30 px-1 text-[10px] opacity-80">
           ⌘ + `
         </kbd>
@@ -140,10 +146,8 @@ export function RunFunctionButton() {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="w-[min(44rem,calc(100vw-2rem))]">
           <DialogHeader>
-            <DialogTitle>Run functions</DialogTitle>
-            <DialogDescription>
-              Select a query, mutation, or action, enter JSON arguments, and run it.
-            </DialogDescription>
+            <DialogTitle>{t("runFunction.title")}</DialogTitle>
+            <DialogDescription>{t("runFunction.description")}</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-1">
@@ -151,7 +155,7 @@ export function RunFunctionButton() {
                 htmlFor="run-function-select"
                 className="text-xs text-muted-foreground"
               >
-                Function
+                {t("runFunction.function")}
               </Label>
               <select
                 id="run-function-select"
@@ -159,7 +163,7 @@ export function RunFunctionButton() {
                 value={selected}
                 onChange={(event) => setSelected(event.target.value)}
               >
-                <option value="">Select a function</option>
+                <option value="">{t("runFunction.selectFunction")}</option>
                 {functions.map((fn) => (
                   <option key={fn.value} value={fn.value}>
                     {fn.label}
@@ -172,7 +176,7 @@ export function RunFunctionButton() {
                 htmlFor="run-function-args"
                 className="text-xs text-muted-foreground"
               >
-                Arguments (JSON)
+                {t("runFunction.argumentsJson")}
               </Label>
               <Textarea
                 id="run-function-args"
@@ -183,25 +187,29 @@ export function RunFunctionButton() {
               />
             </div>
             {error ? (
-              <p className="text-sm text-destructive">Run failed: {error}</p>
+              <p className="text-sm text-destructive">
+                {t("runFunction.runFailed", { message: error })}
+              </p>
             ) : null}
             {result !== undefined ? (
               <div className="flex flex-col gap-1">
-                <Label className="text-xs text-muted-foreground">Result</Label>
+                <Label className="text-xs text-muted-foreground">
+                  {t("runFunction.result")}
+                </Label>
                 <JsonBlock value={result} maxHeight="16rem" />
               </div>
             ) : null}
             {!target ? (
-              <p className="text-sm text-destructive">No deployment is connected.</p>
+              <p className="text-sm text-destructive">{t("runFunction.noDeployment")}</p>
             ) : null}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>
-              Close
+              {t("common.close")}
             </Button>
             <Button onClick={() => void run()} disabled={!current || running || !target}>
               <Play />
-              {running ? "Running…" : "Run"}
+              {running ? t("runFunction.running") : t("runFunction.run")}
             </Button>
           </DialogFooter>
         </DialogContent>

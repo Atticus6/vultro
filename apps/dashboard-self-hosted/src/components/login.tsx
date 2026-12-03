@@ -12,7 +12,9 @@ import {
 } from "@vultro/ui/components/card";
 import { Input } from "@vultro/ui/components/input";
 import { Label } from "@vultro/ui/components/label";
+import { LanguageToggle } from "@/components/language-toggle";
 import { useDeployment } from "@/lib/deployment";
+import { useI18n } from "@/lib/i18n";
 
 /**
  * 登录页。
@@ -25,6 +27,7 @@ import { useDeployment } from "@/lib/deployment";
  */
 export function LoginPage() {
   const { connect, error, status } = useDeployment();
+  const { t } = useI18n();
   const [deploymentUrl, setDeploymentUrl] = useState("");
   const [adminKey, setAdminKey] = useState("");
   const [showKey, setShowKey] = useState(false);
@@ -48,26 +51,27 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center gap-6 bg-background p-6">
+    <div className="relative flex min-h-dvh flex-col items-center justify-center gap-6 bg-background p-6">
+      <div className="absolute top-4 right-4">
+        <LanguageToggle />
+      </div>
       <div className="flex flex-col items-center gap-2">
         <div className="flex size-12 items-center justify-center rounded-xl bg-primary text-lg font-bold text-primary-foreground">
           V
         </div>
-        <h1 className="text-xl font-semibold">Vultro Dashboard</h1>
-        <p className="text-sm text-muted-foreground">Connect to a Vultro deployment</p>
+        <h1 className="text-xl font-semibold">{t("login.title")}</h1>
+        <p className="text-sm text-muted-foreground">{t("login.subtitle")}</p>
       </div>
 
       <Card className="w-full max-w-md">
         <form onSubmit={handleSubmit}>
           <CardHeader>
-            <CardTitle>Log in to deployment</CardTitle>
-            <CardDescription>
-              The admin key is required every time you open the dashboard.
-            </CardDescription>
+            <CardTitle>{t("login.cardTitle")}</CardTitle>
+            <CardDescription>{t("login.cardDescription")}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <div className="flex flex-col gap-2">
-              <Label htmlFor="deployment-url">Deployment URL</Label>
+              <Label htmlFor="deployment-url">{t("login.deploymentUrl")}</Label>
               <Input
                 id="deployment-url"
                 name="deploymentUrl"
@@ -78,13 +82,12 @@ export function LoginPage() {
                 onChange={(event) => setDeploymentUrl(event.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                You can omit the protocol when it matches the dashboard origin. Include
-                any path prefix.
+                {t("login.deploymentUrlHint")}
               </p>
             </div>
 
             <div className="flex flex-col gap-2">
-              <Label htmlFor="admin-key">Admin Key</Label>
+              <Label htmlFor="admin-key">{t("login.adminKey")}</Label>
               <div className="relative">
                 <Input
                   id="admin-key"
@@ -101,7 +104,7 @@ export function LoginPage() {
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={showKey ? "Hide admin key" : "Show admin key"}
+                  aria-label={showKey ? t("login.hideKey") : t("login.showKey")}
                   className="absolute top-1/2 right-1 -translate-y-1/2"
                   onClick={() => setShowKey((value) => !value)}
                 >
@@ -109,8 +112,9 @@ export function LoginPage() {
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">
-                Use the deployment's <code className="font-mono">VULTRO_ADMIN_TOKEN</code>
-                . Local requests are trusted when no token is configured.
+                {t("login.adminKeyHintBefore")}{" "}
+                <code className="font-mono">VULTRO_ADMIN_TOKEN</code>
+                {t("login.adminKeyHintAfter")}
               </p>
             </div>
 
@@ -123,17 +127,16 @@ export function LoginPage() {
           <CardFooter className="justify-end">
             <Button type="submit" disabled={!canSubmit || checking}>
               <LogIn />
-              {checking ? "Connecting…" : "Log In"}
+              {checking ? t("login.connecting") : t("login.logIn")}
             </Button>
           </CardFooter>
         </form>
       </Card>
 
       <p className="max-w-md text-center text-xs text-muted-foreground">
-        You can also pass{" "}
-        <code className="font-mono">?deploymentUrl=…&amp;adminKey=…</code> to log in
-        automatically. The parameters are removed from the address bar after they are
-        read.
+        {t("login.paramHintBefore")}{" "}
+        <code className="font-mono">?deploymentUrl=…&amp;adminKey=…</code>{" "}
+        {t("login.paramHintAfter")}
       </p>
     </div>
   );

@@ -1,5 +1,6 @@
 import { Moon, Sun } from "lucide-react";
 import { Button } from "@vultro/ui/components/button";
+import { useI18n } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
 
 /**
@@ -10,14 +11,16 @@ import { useTheme } from "@/lib/theme";
  */
 export function ThemeToggle() {
   const { resolvedTheme, toggleTheme } = useTheme();
+  const { t } = useI18n();
   const dark = resolvedTheme === "dark";
+  const label = dark ? "theme.switchToLight" : "theme.switchToDark";
 
   return (
     <Button
       variant="ghost"
       size="icon-sm"
-      aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
-      title={dark ? "Switch to light theme" : "Switch to dark theme"}
+      aria-label={t(label)}
+      title={t(label)}
       onClick={toggleTheme}
     >
       {dark ? <Sun /> : <Moon />}

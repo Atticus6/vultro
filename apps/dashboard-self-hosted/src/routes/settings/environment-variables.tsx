@@ -6,6 +6,7 @@ import { Input } from "@vultro/ui/components/input";
 import { useMutation } from "convex/react";
 import { useSystemQuery } from "@/lib/deployment";
 import { errorMessage } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 
 /**
  * Settings → Environment Variables。
@@ -27,6 +28,7 @@ interface EnvRow {
 type SaveMutation = (args: { variables: EnvRow[] }) => Promise<unknown>;
 
 function EnvironmentVariables() {
+  const { t } = useI18n();
   const variables = useSystemQuery<EnvRow[]>(
     "_system/frontend/listEnvironmentVariables:default",
   );
@@ -79,7 +81,7 @@ function EnvironmentVariables() {
   async function commitEdit() {
     const entry = { name: draftName.trim(), value: draftValue };
     if (!entry.name) {
-      setError("Name is required.");
+      setError(t("settings.env.nameRequired"));
       return;
     }
     const next =
@@ -121,16 +123,16 @@ function EnvironmentVariables() {
 
   return (
     <section className="rounded-xl border border-border bg-card p-6">
-      <h3 className="text-lg font-semibold">Environment Variables</h3>
+      <h3 className="text-lg font-semibold">{t("settings.env.title")}</h3>
       <p className="mt-2 text-sm text-muted-foreground">
-        View and configure environment variables for your deployment.
+        {t("settings.env.description")}
       </p>
 
       <div className="mt-6 flex flex-col">
         {rows.length > 0 || editing !== null ? (
           <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-3 border-b border-border pb-2 text-xs text-muted-foreground">
-            <span>Name</span>
-            <span>Value</span>
+            <span>{t("settings.env.name")}</span>
+            <span>{t("settings.env.value")}</span>
             <span className="w-24" />
           </div>
         ) : null}
@@ -143,20 +145,20 @@ function EnvironmentVariables() {
             >
               <Input
                 autoFocus
-                aria-label={`Name ${index + 1}`}
+                aria-label={t("settings.env.nameAria", { index: index + 1 })}
                 value={draftName}
-                placeholder="MY_VARIABLE"
+                placeholder={t("settings.env.placeholderName")}
                 onChange={(event) => setDraftName(event.target.value)}
               />
               <Input
-                aria-label={`Value ${index + 1}`}
+                aria-label={t("settings.env.valueAria", { index: index + 1 })}
                 value={draftValue}
-                placeholder="value"
+                placeholder={t("settings.env.placeholderValue")}
                 onChange={(event) => setDraftValue(event.target.value)}
               />
               <div className="flex w-24 items-center justify-end gap-1">
                 <Button size="sm" disabled={saving} onClick={() => void commitEdit()}>
-                  Save
+                  {t("settings.env.save")}
                 </Button>
                 <Button
                   variant="ghost"
@@ -164,7 +166,7 @@ function EnvironmentVariables() {
                   disabled={saving}
                   onClick={() => setEditing(null)}
                 >
-                  Cancel
+                  {t("settings.env.cancel")}
                 </Button>
               </div>
             </div>
@@ -185,8 +187,16 @@ function EnvironmentVariables() {
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={revealed.has(index) ? "Hide value" : "Show value"}
-                  title={revealed.has(index) ? "Hide value" : "Show value"}
+                  aria-label={
+                    revealed.has(index)
+                      ? t("settings.env.hideValue")
+                      : t("settings.env.showValue")
+                  }
+                  title={
+                    revealed.has(index)
+                      ? t("settings.env.hideValue")
+                      : t("settings.env.showValue")
+                  }
                   onClick={() => toggleReveal(index)}
                 >
                   {revealed.has(index) ? <EyeOff /> : <Eye />}
@@ -194,8 +204,8 @@ function EnvironmentVariables() {
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="Edit variable"
-                  title="Edit variable"
+                  aria-label={t("settings.env.editVariable")}
+                  title={t("settings.env.editVariable")}
                   onClick={() => startEdit(index, row)}
                 >
                   <Pencil />
@@ -203,8 +213,8 @@ function EnvironmentVariables() {
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="Copy value"
-                  title="Copy value"
+                  aria-label={t("settings.env.copyValue")}
+                  title={t("settings.env.copyValue")}
                   onClick={() =>
                     void navigator.clipboard.writeText(row.value).catch(() => undefined)
                   }
@@ -214,8 +224,8 @@ function EnvironmentVariables() {
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="Delete variable"
-                  title="Delete variable"
+                  aria-label={t("settings.env.deleteVariable")}
+                  title={t("settings.env.deleteVariable")}
                   className="text-destructive"
                   disabled={saving}
                   onClick={() => void remove(index)}
@@ -231,20 +241,20 @@ function EnvironmentVariables() {
           <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-3 border-b border-border py-2">
             <Input
               autoFocus
-              aria-label="New name"
+              aria-label={t("settings.env.newName")}
               value={draftName}
-              placeholder="MY_VARIABLE"
+              placeholder={t("settings.env.placeholderName")}
               onChange={(event) => setDraftName(event.target.value)}
             />
             <Input
-              aria-label="New value"
+              aria-label={t("settings.env.newValue")}
               value={draftValue}
-              placeholder="value"
+              placeholder={t("settings.env.placeholderValue")}
               onChange={(event) => setDraftValue(event.target.value)}
             />
             <div className="flex w-24 items-center justify-end gap-1">
               <Button size="sm" disabled={saving} onClick={() => void commitEdit()}>
-                Save
+                {t("settings.env.save")}
               </Button>
               <Button
                 variant="ghost"
@@ -252,7 +262,7 @@ function EnvironmentVariables() {
                 disabled={saving}
                 onClick={() => setEditing(null)}
               >
-                Cancel
+                {t("settings.env.cancel")}
               </Button>
             </div>
           </div>
@@ -260,20 +270,18 @@ function EnvironmentVariables() {
       </div>
 
       {rows.length > 0 ? (
-        <p className="mt-3 text-xs text-muted-foreground">
-          Tip: Paste your .env file directly into here!
-        </p>
+        <p className="mt-3 text-xs text-muted-foreground">{t("settings.env.tip")}</p>
       ) : null}
 
       <div className="mt-4 flex items-center justify-start gap-2">
         <Button variant="outline" size="sm" onClick={startNew} disabled={saving}>
           <Plus />
-          Add
+          {t("settings.env.add")}
         </Button>
         {rows.length > 0 ? (
           <Button variant="outline" size="sm" onClick={copyAll}>
             <Copy />
-            Copy All
+            {t("settings.env.copyAll")}
           </Button>
         ) : null}
       </div>

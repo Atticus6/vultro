@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@vultro/ui/components/button";
 import { Skeleton } from "@vultro/ui/components/skeleton";
 import { stringifyJson } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 
 /**
  * 一组跨页面复用的小组件。
@@ -64,19 +65,22 @@ export function Pagination({
   onNext: () => void;
   total?: number;
 }) {
+  const { t } = useI18n();
   return (
     <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
       <span>
-        Page {page + 1}
-        {typeof total === "number" ? ` · ${total} total` : ""}
+        {t("pagination.page", { page: page + 1 })}
+        {typeof total === "number"
+          ? t("pagination.total", { total: total.toLocaleString() })
+          : ""}
       </span>
       <div className="flex items-center gap-1">
         <Button variant="outline" size="sm" disabled={!hasPrevious} onClick={onPrevious}>
           <ChevronLeft />
-          Previous
+          {t("pagination.previous")}
         </Button>
         <Button variant="outline" size="sm" disabled={!hasNext} onClick={onNext}>
-          Next
+          {t("pagination.next")}
           <ChevronRight />
         </Button>
       </div>
