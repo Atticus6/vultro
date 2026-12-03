@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { parseArgs, UsageError, type Command } from "./args.ts";
 import { runCheck } from "./check.ts";
 import { runVite } from "./run.ts";
+import { mcpOptionsFromCli, runMcp } from "./mcp.ts";
 import { runCodegen } from "./codegen.ts";
 
 /**
@@ -41,6 +42,8 @@ async function main(argv: string[]): Promise<number> {
 
   if (options.command === "codegen") return runCodegen(options);
   if (options.command === "check") return runCheck(options);
+  if (options.command === "mcp")
+    return runMcp(mcpOptionsFromCli(options), readVersion());
   if (options.command === "dev") return runVite("dev", options);
   return runVite("build", options);
 }
@@ -120,6 +123,33 @@ dist/client 与 dist/server；cloudflare 时产出 Worker 与静态资源。
   --static-api          按静态 API 模式比较生成文件
   --static-data-model   按静态 DataModel 模式比较生成文件
   -h, --help            显示帮助`);
+    return;
+  }
+
+  if (command === "mcp") {
+    console.log(`用法：vultro mcp [选项]
+
+把后端作为 MCP server 暴露在 stdio 上（供 Claude Code / Cursor 等 agent 接入）。
+目标是一个运行中的 dev server；后端地址按 --url → --port →
+.vultro/agent/status.json（自动向上查找，需 ready:true）→ VULTRO_URL 顺序解析。
+
+工具（默认只读）：
+  status / run_query / list_tables / table_data / function_spec /
+  schema / logs / scheduled_functions
+
+选项：
+  --writes              额外暴露 run_mutation / run_action 写工具
+                        （也可用环境变量 VULTRO_MCP_ALLOW_WRITES=1）
+  --allow-internal      允许调用 internal 函数
+  --allow <patterns>    函数路径白名单（逗号分隔，支持 glob / 前缀，
+                        例如 "messages:*"）
+  --port <n>            dev server 端口
+  --url <url>           后端地址（含路由前缀，如 http://localhost:8788/v1）
+  --dir <path>          状态文件发现的起始目录
+  -h, --help            显示帮助
+
+.mcp.json 示例：
+  { "mcpServers": { "vultro": { "command": "vultro", "args": ["mcp"] } } }`);
     return;
   }
 

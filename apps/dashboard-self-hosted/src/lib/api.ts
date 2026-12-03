@@ -88,9 +88,9 @@ const REQUEST_TIMEOUT_MS = 10_000;
  * 登录失败的原因。区分「凭据不对」「地址连不上」「地址格式不对」，
  * 这样登录页能给出可操作的提示，而不是统一报「URL 或 key 无效」。
  *
- * 实际排查中最常见的是 `unauthorized`：Vultro 的 Cloudflare 运行时
- * 默认不信任 localhost，必须显式配置 `VULTRO_ADMIN_TOKEN` 或
- * `VULTRO_TRUST_LOCALHOST=true`，否则 `/api/usage` 会返回 403。
+ * 实际排查中最常见的是 `unauthorized`：远端部署要求请求携带与
+ * `VULTRO_ADMIN_TOKEN` 匹配的 `Authorization: Convex <key>`；本地开发对
+ * 来自本机的连接直接放行，无需任何配置。
  */
 export type DeploymentCheckFailure = "invalid-url" | "unauthorized" | "unreachable";
 

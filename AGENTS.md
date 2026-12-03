@@ -318,9 +318,7 @@ E2E 覆盖 query / mutation / action、实时订阅、错误格式、internal �
 涉及前端改动时，还应在浏览器中实际操作页面（添加、切换、删除、过滤等）。
 
 GitHub Actions 的 `e2e` job 会按 cloudflare / bun / node 矩阵自动跑完上面的客户端
-脚本（不依赖任何外部数据库），与 `playwright` job 的页面测试互为补充。CI 里
-Cloudflare 的 `.dev.vars` 由 workflow 临时写入 `VULTRO_TRUST_LOCALHOST=true`，
-不需要也不应该把该文件提交。
+脚本（不依赖任何外部数据库），与 `playwright` job 的页面测试互为补充。
 
 ## 代码格式化
 
@@ -376,7 +374,7 @@ bun run format:check  # CI 用，只检查不写文件
    ```
 7. **E2E**：如果修改了 HTTP / WebSocket / 函数执行 / 官方 dashboard 兼容层：
    ```bash
-   # Cloudflare（先在 apps/play-cloudflare/.dev.vars 写 VULTRO_TRUST_LOCALHOST=true）
+   # Cloudflare（本地 dev 自动放行系统接口，无需 .dev.vars）
    cd apps/play-cloudflare && bun run dev
    VULTRO_URL=http://localhost:8787 bun ../../packages/play-shared/scripts/e2e.ts
 

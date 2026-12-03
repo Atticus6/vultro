@@ -96,8 +96,9 @@ export interface HttpRequestContext {
    * **必须**基于真实连接来源判定，例如 Bun 的 `server.requestIP()`；
    * 不能从 hostname / Host 头推导。拿不准时省略（按不受信处理）。
    *
-   * Cloudflare 侧 DO 收到的请求都经过 Worker 转发，无法区分公网来源，
-   * 因此只在显式配置 `VULTRO_TRUST_LOCALHOST=true` 时传 `true`。
+   * `local: true` 的请求直接放行系统接口——本地开发不再需要
+   * `VULTRO_ADMIN_TOKEN`。Cloudflare dev 由 vite 插件向 dev 配置注入
+   * `VULTRO_TRUST_LOCALHOST=true`（生产构建不含它，远端请求仍需凭据）。
    */
   local?: boolean;
 }
@@ -919,7 +920,9 @@ function isSettingsRequest(
   adminToken: string | undefined,
   local: boolean,
 ): boolean {
-  if (!adminToken) return local;
+  // 与 isSystemRequest 一致：本机（真实连接来源）直接放行。
+  if (local) return true;
+  if (!adminToken) return false;
   const auth = request.headers.get("authorization") ?? "";
   const key = auth.startsWith("Convex ")
     ? auth.slice("Convex ".length).trim()
@@ -940,11 +943,17 @@ function isSystemRequest(
   adminToken: string | undefined,
   local: boolean,
 ): boolean {
+  // 平台层基于**真实连接来源**声明的本机请求直接放行：
+  // - Bun / Node dev 的后端监听 Unix socket，只有本机的 Vite 代理能连；
+  // - Cloudflare dev 的本地 workerd 由 Vite 插件注入 trust 变量。
+  // 伪造 Host 头无法伪造这里的 `local`（见 HttpRequestContext.local 的注释），
+  // 因此本地开发不再需要 VULTRO_ADMIN_TOKEN。
+  if (local) return true;
+  // 远端请求必须携带与 adminToken 匹配的凭据。
   const header = request.headers.get("authorization") ?? "";
   if (!header.startsWith("Convex ")) return false;
   const key = header.slice("Convex ".length).trim();
-  if (adminToken) return key === adminToken;
-  return local;
+  return adminToken !== undefined && key === adminToken;
 }
 
 async function authenticateRequest(

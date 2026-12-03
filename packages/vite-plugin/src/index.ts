@@ -28,6 +28,12 @@ import {
 } from "./entry.ts";
 import { removeStaleSocket, startBunBackend, writeBunEntry } from "./bun-dev.ts";
 import { startNodeBackend, writeNodeEntry, writeNodeRunner } from "./node-dev.ts";
+import {
+  readyAgentStatus,
+  startAgentStatus,
+  stopAgentStatus,
+  waitUntilBackendReady,
+} from "./agent-status.ts";
 import { runCodegen, type CodegenFileStatus, type CodegenRunResult } from "./codegen.ts";
 import { CodegenQueue, shouldTriggerCodegen } from "./watch.ts";
 
@@ -256,7 +262,9 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
       if (!metadata) return;
 
       applyMetadata(metadata);
-      injectWranglerConfig(resolved, metadata, projectRoot);
+      // `mode` 区分 dev / build：dev 时注入本地免 token 的变量（见
+      // injectWranglerConfig），生产构建的 wrangler 配置不受影响。
+      injectWranglerConfig(resolved, metadata, projectRoot, mode);
     } catch (error) {
       // 配置本身写错时不能静默：把原始错误抛给 Vite，用户能看到堆栈。
       config?.logger.error(
@@ -653,9 +661,66 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
         startNodeRuntime(devServer);
       }
 
+      // agent/status.json：让外部脚本 / agent 感知 dev server 的存活与就绪。
+      // CF 没有 dataDir 配置，统一用项目根目录的 `.vultro/`（与 Miniflare
+      // 持久化根一致）；Bun / Node 用各自配置里的 dataDir。
+      const agentDataDir =
+        vultroMetadata?.runtime === "bun"
+          ? vultroMetadata.bun?.dataDir
+          : vultroMetadata?.runtime === "node"
+            ? vultroMetadata.node?.dataDir
+            : vultroMetadata?.runtime === "cloudflare"
+              ? join(projectRoot, ".vultro")
+              : undefined;
+      const agentRuntime = vultroMetadata?.runtime ?? "cloudflare";
+      let agentStopped = false;
+      if (agentDataDir) {
+        // 信号兜底：SIGTERM / SIGINT 时同步写 `stopped: true`。
+        // 异常路径（CF 插件在信号处理里直接退出）不会触发 httpServer 的
+        // close 事件，只靠 `once("close")` 会留下 `stopped: false`。
+        // writeFileSync 是同步的，本处理器一定能在进程退出前完成写入。
+        for (const signal of ["SIGTERM", "SIGINT"] as const) {
+          process.once(signal, () => {
+            agentStopped = true;
+            if (agentDataDir) stopAgentStatus(agentDataDir);
+          });
+        }
+        // resolvedUrls 在 listen 之后才可用；让出一拍再取地址。
+        void Promise.resolve().then(async () => {
+          await new Promise<void>((resolveTick) => {
+            const timer = setTimeout(resolveTick, 0);
+            (timer as unknown as { unref?: () => void }).unref?.();
+          });
+          const backendUrl = withRoutePrefix(
+            resolveDevServerUrl(devServer),
+            vultroMetadata?.entryOptions?.prefix,
+          );
+          if (!agentStopped) {
+            startAgentStatus(agentDataDir, {
+              pid: process.pid,
+              runtime: agentRuntime,
+              // backendUrl 含路由前缀：API 在 `<backendUrl>/api/*`，
+              // health 在 `<backendUrl>/health`。
+              backendUrl,
+            });
+            // 就绪后置 ready=true；超时保持 false，由消费方结合 pid 判断。
+            if (
+              await waitUntilBackendReady(backendUrl, {
+                // dev server 已关时立即放弃轮询，避免退出后再写状态。
+                isCancelled: () => agentStopped,
+              })
+            ) {
+              if (!agentStopped) readyAgentStatus(agentDataDir);
+            }
+          }
+        });
+      }
+
       // 关闭 dev server 时释放计时器、watcher 回调与 Bun 子进程，
       // 避免热重启后端口占用 / 重复生成。
       devServer.httpServer?.once("close", () => {
+        agentStopped = true;
+        if (agentDataDir) stopAgentStatus(agentDataDir);
         if (watcherHandler) devServer.watcher.off("all", watcherHandler);
         queue?.dispose();
         runtimeChild?.kill("SIGTERM");
@@ -674,6 +739,35 @@ function readRuntimeOverride(): "cloudflare" | "bun" | "node" | undefined {
   return value === "cloudflare" || value === "bun" || value === "node"
     ? value
     : undefined;
+}
+
+/**
+ * 解析 dev server 的对外地址（agent/status.json 的 `backendUrl`）。
+ *
+ * Bun / Node 的后端子进程只监听 Unix socket，对外统一经 Vite 代理；
+ * Cloudflare 的 workerd 也由 Vite 托管。因此三个运行时的后端地址都是
+ * dev server 本身，API 路径是 `<backendUrl><prefix>/...`。
+ */
+function resolveDevServerUrl(devServer: ViteDevServer): string {
+  const local = devServer.resolvedUrls?.local?.[0];
+  if (local) return local.replace(/\/+$/, "");
+  // resolvedUrls 尚未就绪时（理论上不会走到），按配置端口推导。
+  const port = devServer.config.server?.port ?? 5173;
+  return `http://localhost:${port}`;
+}
+
+/**
+ * 给 dev server 地址拼上路由前缀（幂等）。
+ *
+ * agent/status.json 的 `backendUrl` 是「后端 API 的根」，即 `<prefix>` 挂载点：
+ * API 在 `<backendUrl>/api/*`，health 在 `<backendUrl>/health`。
+ */
+function withRoutePrefix(baseUrl: string, prefix?: string): string {
+  const trimmed = (prefix ?? "").trim().replace(/^\/+|\/+$/g, "");
+  if (!trimmed) return baseUrl;
+  const withSlash = `/${trimmed}`;
+  if (baseUrl === withSlash || baseUrl.endsWith(withSlash)) return baseUrl;
+  return `${baseUrl}${withSlash}`;
 }
 
 /**
@@ -771,11 +865,20 @@ function injectWranglerConfig(
   configObject: unknown,
   metadata: VultroConfigMetadata,
   rootDir: string,
+  mode: string,
 ): void {
   if (!configObject || typeof configObject !== "object") return;
   if (metadata.runtime === "bun") return;
   const wrangler = (configObject as { wrangler?: Record<string, unknown> }).wrangler;
   if (!wrangler) return;
+
+  // 本地开发直接放行系统接口：dev 的 workerd 里只有本机的 Vite 代理能连到
+  // DO，伪造 Host 头的公网请求到不了这里。只注入到 dev 模式的配置里，
+  // 生产构建的 wrangler.json 不带这个变量，部署后仍需 admin token。
+  if (metadata.runtime === "cloudflare" && mode === "development") {
+    const vars = (wrangler.vars ??= {}) as Record<string, string>;
+    vars.VULTRO_TRUST_LOCALHOST = "true";
+  }
 
   const assets =
     wrangler.assets && typeof wrangler.assets === "object"

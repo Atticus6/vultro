@@ -41,12 +41,8 @@ bunx playwright install chromium
 
 ## Dashboard
 
-本地 dashboard 通过 `_system/frontend/*` 连接任一 app。默认只对 localhost
-开放系统 UDF；要在非 localhost 或脚本里免 token 访问，请在对应 app 的
-`.dev.vars` 中显式设置：
+本地 dashboard 通过 `_system/frontend/*` 连接任一 app。本地开发对来自本机的
+请求**直接放行**（bun/node 走 Unix socket，Cloudflare dev 由 vite 插件注入
+trust 变量），无需任何环境变量。
 
-```bash
-VULTRO_TRUST_LOCALHOST=true
-```
-
-生产环境必须设置 `VULTRO_ADMIN_TOKEN`。
+生产环境必须设置 `VULTRO_ADMIN_TOKEN`（`Authorization: Convex <key>`）。

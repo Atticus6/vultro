@@ -24,17 +24,10 @@ const url = baseUrl.endsWith(ROUTE_PREFIX) ? baseUrl : `${baseUrl}${ROUTE_PREFIX
 /**
  * 系统 UDF 的 admin key。
  *
- * 生产 / 非本机部署必须与 Worker secret 的 `VULTRO_ADMIN_TOKEN` 一致。
+ * 本地开发：系统接口对本机连接**直接放行**（bun/node 走 Unix socket，
+ * Cloudflare dev 由 vite 插件注入 trust 变量），不需要任何环境变量。
  *
- * 本地开发：SyncDO **默认不再按 localhost 受信**——DO 收到的 hostname 来自
- * 可伪造的 Host 头，用它判断来源是安全漏洞。要免 token 跑 E2E，先在
- * 对应 app 的 `.dev.vars`（已 gitignore）里写入：
- *
- * ```bash
- * VULTRO_TRUST_LOCALHOST=true
- * ```
- *
- * 然后 `bun run dev`；`@cloudflare/vite-plugin` 会自动注入这个文件。
+ * 非本机 / 生产部署必须与 Worker secret 的 `VULTRO_ADMIN_TOKEN` 一致。
  */
 const adminKey = process.env.VULTRO_ADMIN_TOKEN ?? "e2e-admin-key";
 

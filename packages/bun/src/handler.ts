@@ -225,11 +225,14 @@ export function isLocalPeer(
   request: Request,
   transport: "tcp" | "unix" = "tcp",
 ): boolean {
+  const peer = server.requestIP?.(request);
+  // Unix socket 拿不到 peer；它只被本机进程（dev 的 Vite 代理）连接，
+  // 不对外网暴露，按本机处理。转发头否决只对 TCP 生效——「前面有反向
+  // 代理」的威胁模型只存在于 TCP（nginx 转发的 socket 地址是 127.0.0.1），
+  // unix socket 的连接来源本身就是受信的本机代理。
+  if (!peer) return transport === "unix";
   // 有转发头说明前面有代理，socket 地址不再代表真实来源。
   if (hasForwardingHeaders(request)) return false;
-  const peer = server.requestIP?.(request);
-  // Unix socket 拿不到 peer；它本身不对外网暴露，按本机处理。
-  if (!peer) return transport === "unix";
   if (!peer.address) return false;
   // IPv4-mapped IPv6（`::ffff:127.0.0.1`）也要认。
   const address = peer.address.replace(/^::ffff:/, "");

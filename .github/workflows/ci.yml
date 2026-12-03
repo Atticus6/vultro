@@ -129,12 +129,6 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      # Cloudflare dev 不再按 Host 头默认信任 localhost，必须写 .dev.vars
-      # 开启本地免 token 访问；该文件已被 gitignore，只在 CI 里临时生成。
-      - name: 允许本地免 token 访问（Cloudflare）
-        if: matrix.runtime == 'cloudflare'
-        run: echo 'VULTRO_TRUST_LOCALHOST=true' > apps/play-cloudflare/.dev.vars
-
       # 后台启动对应运行时的 dev server，日志留到失败时排查。
       - name: 启动 ${{ matrix.runtime }} dev server
         working-directory: apps/${{ matrix.app }}

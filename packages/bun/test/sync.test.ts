@@ -200,6 +200,31 @@ describe("Bun 运行时 WebSocket 同步", () => {
   });
 
   /**
+   * dev 模式的 Bun / Node 后端监听 **Unix socket**（由 Vite 代理），只有
+   * 本机进程能连接。拿不到 peer 时 unix transport 按本机处理——否则
+   * Vite 代理带转发头的请求会被误判为外部，系统 UDF（agent / dashboard）
+   * 全部 403。TCP 不受此影响。
+   */
+  test("unix socket（dev 代理）按本机处理，转发头不影响", () => {
+    const loopbackRequest = new Request("http://localhost/api/1/sync");
+    expect(isLocalPeer({ requestIP: () => null }, loopbackRequest, "unix")).toBe(true);
+    expect(
+      isLocalPeer(
+        { requestIP: () => ({ address: "127.0.0.1" }) },
+        loopbackRequest,
+        "unix",
+      ),
+    ).toBe(true);
+    // 带 Vite 代理转发头的请求同样受信（来源仍是本机 unix socket）。
+    const forwarded = new Request("http://localhost/api/1/sync", {
+      headers: { "x-forwarded-for": "203.0.113.9" },
+    });
+    expect(isLocalPeer({ requestIP: () => null }, forwarded, "unix")).toBe(true);
+    // TCP 语义不变：转发头 + 拿不到 peer 仍不受信。
+    expect(isLocalPeer({ requestIP: () => null }, forwarded, "tcp")).toBe(false);
+  });
+
+  /**
    * 回归：反向代理后的公网请求不能被判成本机。
    *
    * 同机 nginx / Caddy 转发后 socket 地址一律是 127.0.0.1。若只看 socket，

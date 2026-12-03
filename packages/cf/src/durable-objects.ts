@@ -221,7 +221,7 @@ export function createRuntime(options: VultroDOOptions) {
      * 客户端可伪造的 Host 头，**不能**用它判断来源（实测伪造
      * `Host: localhost` 即可绕过 admin token 读取 `/api/json_schemas`）。
      *
-     * 因此默认不受信，只有显式设置 `VULTRO_TRUST_LOCALHOST=true`
+     * 默认不受信；本地 dev 由 vite 插件注入该变量（生产构建不含）
      * （本地开发）才放开。
      */
     private readonly trustLocalhost: boolean;
@@ -249,6 +249,7 @@ export function createRuntime(options: VultroDOOptions) {
         env.VULTRO_SYNC_REGIONS,
         options.sync?.regions ?? [],
       );
+      // dev 模式由 vite 插件注入 "true"；生产构建不含该变量。
       this.trustLocalhost = env.VULTRO_TRUST_LOCALHOST === "true";
 
       if (!state.storage.sql) {
@@ -555,7 +556,7 @@ export function createRuntime(options: VultroDOOptions) {
       // `Authorization: Convex <token>` 的请求才能调用。
       //
       // 未设置时**不再**按 localhost 放行：请求的 hostname 来自可伪造的
-      // Host 头。要免 token 访问，显式设置 `VULTRO_TRUST_LOCALHOST=true`
+      // Host 头。本地 dev 由 vite 插件注入该变量
       // （见 `fetch()` 里的 `local`）。
       const adminToken =
         typeof env.VULTRO_ADMIN_TOKEN === "string" && env.VULTRO_ADMIN_TOKEN
@@ -905,7 +906,7 @@ export function createRuntime(options: VultroDOOptions) {
      *
      * 仅供本地开发：DO 内部无法区分公网来源（请求的 hostname 可被伪造），
      * 所以生产环境必须靠 `VULTRO_ADMIN_TOKEN`。这里要求显式设置
-     * `VULTRO_TRUST_LOCALHOST=true` 才放开，避免误判成「反正 localhost 安全」。
+     * `VULTRO_TRUST_LOCALHOST=true` 才放开（dev 由 vite 插件自动注入），避免误判成「反正 localhost 安全」。
      */
     private readonly trustLocalhost: boolean;
 
@@ -916,6 +917,7 @@ export function createRuntime(options: VultroDOOptions) {
         typeof env.VULTRO_ADMIN_TOKEN === "string" && env.VULTRO_ADMIN_TOKEN
           ? env.VULTRO_ADMIN_TOKEN
           : undefined;
+      // dev 模式由 vite 插件注入 "true"；生产构建不含该变量。
       this.trustLocalhost = env.VULTRO_TRUST_LOCALHOST === "true";
 
       const namespace = env.VULTRO_DO as DurableObjectNamespaceLike | undefined;

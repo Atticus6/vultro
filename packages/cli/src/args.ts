@@ -15,7 +15,8 @@
  */
 
 /** 当前 CLI 支持的命令。 */
-export type Command = "codegen" | "check" | "dev" | "build" | "help" | "version";
+export type Command =
+  "codegen" | "check" | "dev" | "build" | "mcp" | "help" | "version";
 
 /** codegen 的 TypeScript 检查策略，与 Concave 的 `--typecheck` 保持一致。 */
 export type TypecheckMode = "enable" | "try" | "disable";
@@ -47,6 +48,19 @@ export interface CliOptions {
    * 交给 `vite`，CLI 本身不解释端口 / host 等选项。
    */
   passthrough: string[];
+  /**
+   * `vultro mcp`：dev server 端口。缺省时优先从 `.vultro/agent/status.json`
+   * 自动发现运行中的后端。
+   */
+  mcpPort?: number;
+  /** `vultro mcp`：后端地址（含路由前缀），覆盖 `--port`。 */
+  mcpUrl?: string;
+  /** `vultro mcp`：是否暴露 `run_mutation` / `run_action` 写工具。 */
+  mcpWrites?: boolean;
+  /** `vultro mcp`：是否允许调用 internal 函数。 */
+  mcpAllowInternal?: boolean;
+  /** `vultro mcp`：函数路径白名单（glob / 前缀）。 */
+  mcpAllow?: string[];
 }
 
 /** 参数错误；入口层会把它转成中文提示和退出码 2。 */
@@ -148,6 +162,59 @@ export function parseArgs(argv: string[]): CliOptions {
       case "--node":
         options.runtime = "node";
         break;
+      case "--writes":
+        options.mcpWrites = parseBoolean(name, inlineValue, true);
+        break;
+      case "--allow-internal":
+        options.mcpAllowInternal = parseBoolean(name, inlineValue, true);
+        break;
+      case "--allow": {
+        const value = inlineValue ?? argv[++index];
+        if (!value) {
+          throw new UsageError("--allow 需要一个模式参数（逗号分隔的函数路径）");
+        }
+        options.mcpAllow = value
+          .split(",")
+          .map((pattern) => pattern.trim())
+          .filter((pattern) => pattern.length > 0);
+        break;
+      }
+      case "--port":
+      case "--url": {
+        // 这两个名字与 dev / build 的 Vite 透传参数重名：只有 mcp 把它们
+        // 当自己的选项，dev / build 原样透传（含值），其余命令报未知选项。
+        if (options.command === "dev" || options.command === "build") {
+          if (inlineValue !== undefined) {
+            options.passthrough.push(`${name}=${inlineValue}`);
+          } else {
+            options.passthrough.push(name);
+            const value = argv[index + 1];
+            if (value !== undefined && !value.startsWith("-")) {
+              options.passthrough.push(value);
+              index += 1;
+            }
+          }
+          break;
+        }
+        if (options.command !== "mcp") {
+          throw new UsageError(`未知选项：${name}`);
+        }
+        if (name === "--port") {
+          const value = inlineValue ?? argv[++index];
+          const parsed = Number(value);
+          if (!value || !Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+            throw new UsageError("--port 需要 1-65535 之间的整数");
+          }
+          options.mcpPort = parsed;
+        } else {
+          const value = inlineValue ?? argv[++index];
+          if (!value || value.startsWith("-")) {
+            throw new UsageError("--url 需要一个地址参数");
+          }
+          options.mcpUrl = value;
+        }
+        break;
+      }
       case "--no-typecheck":
         // 显式传 `--no-typecheck=false` 时仍保持默认的 try；只有 true 才关闭。
         if (inlineValue === undefined || parseBoolean(name, inlineValue, true)) {
@@ -189,11 +256,14 @@ function parseCommand(value: string): Command {
     value === "codegen" ||
     value === "check" ||
     value === "dev" ||
-    value === "build"
+    value === "build" ||
+    value === "mcp"
   ) {
     return value;
   }
-  throw new UsageError(`未知命令：${value}（可用命令：codegen、check、dev、build）`);
+  throw new UsageError(
+    `未知命令：${value}（可用命令：codegen、check、dev、build、mcp）`,
+  );
 }
 
 /** 拆分 `--flag=value`。 */
