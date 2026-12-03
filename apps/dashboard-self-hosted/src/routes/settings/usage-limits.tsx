@@ -21,6 +21,8 @@ import {
 } from "@/lib/api";
 import { useDeployment } from "@/lib/deployment";
 import { errorMessage } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
+import { translate, type Locale } from "@/lib/i18n/messages";
 import { useAsyncResource } from "@/lib/use-async";
 
 /**
@@ -35,29 +37,57 @@ export const Route = createFileRoute("/settings/usage-limits")({
 });
 
 const METRICS = [
-  { value: "functionCalls", label: "Function calls", unit: "calls" },
+  {
+    value: "functionCalls",
+    labelKey: "settings.usage.metric.functionCalls",
+    unit: "calls",
+  },
   {
     value: "queryMutationComputeGbHours",
-    label: "Query/Mutation compute",
+    labelKey: "settings.usage.metric.queryMutationCompute",
     unit: "GBh",
   },
-  { value: "actionComputeConvexGbHours", label: "Action compute", unit: "GBh" },
+  {
+    value: "actionComputeConvexGbHours",
+    labelKey: "settings.usage.metric.actionCompute",
+    unit: "GBh",
+  },
   {
     value: "actionComputeNodeJsGbHours",
-    label: "Action compute (Node.js)",
+    labelKey: "settings.usage.metric.actionComputeNode",
     unit: "GBh",
   },
-  { value: "actionComputeCpuGbHours", label: "Action compute (CPU)", unit: "GBh" },
-  { value: "databaseIoGb", label: "Database I/O", unit: "GB" },
-  { value: "searchQueryGb", label: "Search queries", unit: "qGB" },
-  { value: "dataEgressGb", label: "Data egress", unit: "GB" },
-  { value: "aiGatewayCostDollars", label: "AI Gateway", unit: "USD" },
+  {
+    value: "actionComputeCpuGbHours",
+    labelKey: "settings.usage.metric.actionComputeCpu",
+    unit: "GBh",
+  },
+  {
+    value: "databaseIoGb",
+    labelKey: "settings.usage.metric.databaseIo",
+    unit: "GB",
+  },
+  {
+    value: "searchQueryGb",
+    labelKey: "settings.usage.metric.searchQuery",
+    unit: "qGB",
+  },
+  {
+    value: "dataEgressGb",
+    labelKey: "settings.usage.metric.dataEgress",
+    unit: "GB",
+  },
+  {
+    value: "aiGatewayCostDollars",
+    labelKey: "settings.usage.metric.aiGateway",
+    unit: "USD",
+  },
 ] as const;
 
 type Window = "month" | "day";
 type LimitType = "warning" | "disable";
 
-function resetLabel(window: Window): string {
+function resetLabel(window: Window, locale: Locale): string {
   const now = new Date();
   const next = new Date(now);
   if (window === "month") {
@@ -71,13 +101,19 @@ function resetLabel(window: Window): string {
   const days = Math.max(0, Math.floor(diff / 86_400_000));
   const hours = Math.max(0, Math.floor((diff % 86_400_000) / 3_600_000));
   const minutes = Math.max(0, Math.floor((diff % 3_600_000) / 60_000));
-  return `Resets on ${next.toLocaleDateString(undefined, {
+  const date = next.toLocaleDateString(locale === "zh" ? "zh-CN" : "en-US", {
     dateStyle: "long",
-  })} (in ${days}d ${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")})`;
+  });
+  return translate(locale, "settings.usage.resetsOn", {
+    date,
+    days,
+    time: `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`,
+  });
 }
 
 function UsageLimitsSettings() {
   const { target, permissions } = useDeployment();
+  const { t, locale } = useI18n();
   const [window, setWindow] = useState<Window>("month");
   const [editing, setEditing] = useState<{
     metric: string;
@@ -124,7 +160,7 @@ function UsageLimitsSettings() {
     if (!editing) return;
     const value = Number(draft);
     if (!Number.isFinite(value) || value < 0) {
-      setError("Threshold must be a non-negative number.");
+      setError(t("settings.usage.thresholdError"));
       return;
     }
     setBusy(true);
@@ -169,30 +205,30 @@ function UsageLimitsSettings() {
     <>
       <section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-6">
         <div>
-          <h3 className="text-lg font-semibold">Usage Limits</h3>
+          <h3 className="text-lg font-semibold">{t("settings.usage.title")}</h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            Limit how much usage this deployment can consume in a given timeframe.{" "}
+            {t("settings.usage.description")}{" "}
             <a
               className="text-primary underline-offset-4 hover:underline"
               href="https://docs.convex.dev/production/state/limits"
               target="_blank"
               rel="noreferrer"
             >
-              Learn more about deployment usage limits
+              {t("settings.usage.learnMore")}
             </a>
           </p>
         </div>
 
         <div className="flex flex-col gap-2">
           <span className="flex items-center gap-1 text-sm font-medium">
-            Window
+            {t("settings.usage.window")}
             <Info className="size-3 text-muted-foreground" />
           </span>
           <div className="flex w-fit rounded-lg border border-border p-0.5">
             {(
               [
-                ["month", "Monthly"],
-                ["day", "Daily"],
+                ["month", t("settings.usage.monthly")],
+                ["day", t("settings.usage.daily")],
               ] as Array<[Window, string]>
             ).map(([value, label]) => (
               <button
@@ -211,26 +247,26 @@ function UsageLimitsSettings() {
           </div>
           <p className="text-xs text-muted-foreground">
             {window === "month"
-              ? "Monthly usage resets on the first of the month, at midnight UTC."
-              : "Daily usage resets at midnight UTC."}
+              ? t("settings.usage.monthlyReset")
+              : t("settings.usage.dailyReset")}
           </p>
-          <p className="text-xs text-muted-foreground">{resetLabel(window)}</p>
+          <p className="text-xs text-muted-foreground">{resetLabel(window, locale)}</p>
         </div>
 
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Metric</TableHead>
-              <TableHead>Current usage</TableHead>
+              <TableHead>{t("settings.usage.metric")}</TableHead>
+              <TableHead>{t("settings.usage.currentUsage")}</TableHead>
               <TableHead>
                 <span className="inline-flex items-center gap-1">
-                  Warning threshold
+                  {t("settings.usage.warningThreshold")}
                   <Info className="size-3 text-muted-foreground" />
                 </span>
               </TableHead>
               <TableHead>
                 <span className="inline-flex items-center gap-1">
-                  Disable threshold
+                  {t("settings.usage.disableThreshold")}
                   <Info className="size-3 text-muted-foreground" />
                 </span>
               </TableHead>
@@ -246,7 +282,7 @@ function UsageLimitsSettings() {
                 <TableRow key={metric.value}>
                   <TableCell className="text-sm">
                     <span className="inline-flex items-center gap-1">
-                      {metric.label}
+                      {t(metric.labelKey)}
                       <Info className="size-3 text-muted-foreground" />
                     </span>
                   </TableCell>
@@ -273,7 +309,10 @@ function UsageLimitsSettings() {
                                 onChange={(event) => setDraft(event.target.value)}
                               />
                               <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-xs text-muted-foreground">
-                                {metric.unit} / {window === "month" ? "month" : "day"}
+                                {metric.unit} /{" "}
+                                {window === "month"
+                                  ? t("settings.usage.month")
+                                  : t("settings.usage.day")}
                               </span>
                             </div>
                             <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -283,7 +322,7 @@ function UsageLimitsSettings() {
                                   setDraftEnabled(checked)
                                 }
                               />
-                              Active
+                              {t("settings.usage.active")}
                             </label>
                             <div className="flex items-center gap-3 text-xs">
                               <button
@@ -292,14 +331,14 @@ function UsageLimitsSettings() {
                                 disabled={busy}
                                 onClick={() => void save()}
                               >
-                                Save
+                                {t("common.save")}
                               </button>
                               <button
                                 type="button"
                                 className="text-muted-foreground hover:text-foreground"
                                 onClick={() => setEditing(null)}
                               >
-                                Cancel
+                                {t("common.cancel")}
                               </button>
                               {editing?.existing ? (
                                 <button
@@ -308,7 +347,7 @@ function UsageLimitsSettings() {
                                   disabled={busy}
                                   onClick={() => void remove()}
                                 >
-                                  Delete
+                                  {t("common.delete")}
                                 </button>
                               ) : null}
                             </div>
@@ -332,7 +371,14 @@ function UsageLimitsSettings() {
                             <Button
                               variant="ghost"
                               size="icon-xs"
-                              aria-label={`Configure ${type} threshold for ${metric.label}`}
+                              aria-label={t("settings.usage.configureThreshold", {
+                                type: t(
+                                  type === "warning"
+                                    ? "settings.usage.warning"
+                                    : "settings.usage.disable",
+                                ),
+                                metric: t(metric.labelKey),
+                              })}
                               disabled={permissions.isReadOnly}
                               onClick={() => openCreate(metric.value, type, limit)}
                             >

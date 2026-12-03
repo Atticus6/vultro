@@ -39,6 +39,7 @@ import {
 } from "@/lib/format";
 import { fetchFunctionMetrics, rateToCounts } from "@/lib/metrics";
 import { parseComponentModules } from "@/lib/system-types";
+import { useI18n } from "@/lib/i18n";
 import { useAsyncResource } from "@/lib/use-async";
 
 /**
@@ -75,6 +76,7 @@ type DetailTab = "statistics" | "logs";
 function FunctionsPage() {
   const routeSearch = Route.useSearch();
   const navigate = Route.useNavigate();
+  const { t } = useI18n();
   const [search, setSearch] = useState("");
   const [componentFilter, setComponentFilter] = useState(routeSearch.component ?? "");
   const [selected, setSelected] = useState<FunctionEntry | null>(null);
@@ -160,12 +162,12 @@ function FunctionsPage() {
               });
             }}
           />
-          <h2 className="px-1 text-lg font-semibold">Functions</h2>
+          <h2 className="px-1 text-lg font-semibold">{t("functions.title")}</h2>
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               className="h-8 pl-7"
-              placeholder="Search functions..."
+              placeholder={t("functions.searchPlaceholder")}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
@@ -216,7 +218,7 @@ function FunctionsPage() {
           ))}
           {grouped.length === 0 ? (
             <p className="px-2 py-4 text-xs text-muted-foreground">
-              No matching functions.
+              {t("functions.noMatching")}
             </p>
           ) : null}
         </div>
@@ -233,10 +235,7 @@ function FunctionsPage() {
         <div className="flex flex-1 items-center justify-center p-8">
           <div className="flex w-[26rem] max-w-full items-center gap-4 rounded-lg border border-border bg-card p-6">
             <ArrowLeft className="size-6 shrink-0 text-muted-foreground" />
-            <p className="text-sm">
-              Select a function in the expandable panel to the left to view metrics and
-              logs.
-            </p>
+            <p className="text-sm">{t("functions.selectHint")}</p>
           </div>
         </div>
       )}
@@ -262,6 +261,7 @@ function StatsChartCard({
 function FunctionDetail({ entry }: { entry: FunctionEntry }) {
   const client = useConvex();
   const { target } = useDeployment();
+  const { t, locale } = useI18n();
   const [tab, setTab] = useState<DetailTab>("statistics");
   const [runOpen, setRunOpen] = useState(false);
   const [logSearch, setLogSearch] = useState("");
@@ -322,7 +322,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
     setError(null);
     setResult(undefined);
     try {
-      const args = parseJsonObject(argsText);
+      const args = parseJsonObject(argsText, locale);
       const componentPath = entry.component ?? undefined;
       const path = entry.path;
       let output: unknown;
@@ -372,15 +372,15 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
         </div>
         <Button size="sm" onClick={() => setRunOpen(true)}>
           <Play />
-          Run Function
+          {t("functions.runFunction")}
         </Button>
       </div>
 
       <div className="flex gap-4 border-b border-border">
         {(
           [
-            ["statistics", "Statistics"],
-            ["logs", "Logs"],
+            ["statistics", t("functions.statistics")],
+            ["logs", t("functions.logs")],
           ] as Array<[DetailTab, string]>
         ).map(([value, label]) => (
           <button
@@ -401,18 +401,22 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
       {runOpen ? (
         <div className="fixed inset-x-0 bottom-0 z-40 flex h-[46vh] flex-col border-t border-border bg-background shadow-2xl md:left-[8.125rem]">
           <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-4">
-            <span className="text-sm font-medium">Function Input</span>
+            <span className="text-sm font-medium">{t("functions.functionInput")}</span>
             <div className="flex items-center gap-2">
               {running ? (
-                <span className="text-xs text-muted-foreground">Running…</span>
+                <span className="text-xs text-muted-foreground">
+                  {t("functions.running")}
+                </span>
               ) : result !== undefined ? (
-                <span className="text-xs text-emerald-600">✓ success</span>
+                <span className="text-xs text-emerald-600">{t("functions.success")}</span>
               ) : null}
-              <span className="text-xs text-muted-foreground">Output</span>
+              <span className="text-xs text-muted-foreground">
+                {t("functions.output")}
+              </span>
               <Button
                 variant="ghost"
                 size="icon-xs"
-                aria-label="Close panel"
+                aria-label={t("functions.closePanel")}
                 onClick={() => setRunOpen(false)}
               >
                 <X />
@@ -429,17 +433,21 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
                 <Badge variant="secondary">{entry.udfType}</Badge>
               </div>
               <div className="flex flex-col gap-1">
-                <Label className="text-xs text-muted-foreground">Args validator</Label>
+                <Label className="text-xs text-muted-foreground">
+                  {t("functions.argsValidator")}
+                </Label>
                 {validatorJson === null ? (
                   <p className="text-xs text-muted-foreground">
-                    No readable argument validator for this function.
+                    {t("functions.noValidator")}
                   </p>
                 ) : (
                   <JsonBlock value={validatorJson} maxHeight="6rem" />
                 )}
               </div>
               <div className="flex flex-col gap-1">
-                <Label className="text-xs text-muted-foreground">Arguments (JSON)</Label>
+                <Label className="text-xs text-muted-foreground">
+                  {t("functions.argumentsJson")}
+                </Label>
                 <CodeEditor
                   language="json"
                   height="12rem"
@@ -449,10 +457,14 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
               </div>
               <Button className="w-full" onClick={() => void run()} disabled={running}>
                 <Play />
-                {running ? "Running…" : `Run ${entry.udfType}`}
+                {running
+                  ? t("functions.running")
+                  : t("functions.runType", { type: entry.udfType })}
               </Button>
               {error ? (
-                <p className="text-sm text-destructive">Run failed: {error}</p>
+                <p className="text-sm text-destructive">
+                  {t("functions.runFailed", { message: error })}
+                </p>
               ) : null}
             </div>
             <div className="thin-scrollbar min-h-0 overflow-auto p-4">
@@ -460,7 +472,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
                 <JsonBlock value={result} maxHeight="calc(46vh - 5rem)" />
               ) : (
                 <p className="text-sm italic text-muted-foreground">
-                  Run this function to produce a result.
+                  {t("functions.emptyResult")}
                 </p>
               )}
             </div>
@@ -472,11 +484,11 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
         <div className="flex flex-col gap-3">
           {functionMetrics.error ? (
             <p className="text-sm text-destructive">
-              Failed to load metrics: {functionMetrics.error.message}
+              {t("functions.failedMetrics", { message: functionMetrics.error.message })}
             </p>
           ) : null}
           <div className="grid gap-3 xl:grid-cols-3">
-            <StatsChartCard title="Function Calls">
+            <StatsChartCard title={t("functions.functionCalls")}>
               <TimeSeriesChart
                 series={[
                   {
@@ -489,7 +501,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
                 showEmptyLabel={false}
               />
             </StatsChartCard>
-            <StatsChartCard title="Errors">
+            <StatsChartCard title={t("functions.errors")}>
               <TimeSeriesChart
                 series={[
                   {
@@ -502,7 +514,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
                 showEmptyLabel={false}
               />
             </StatsChartCard>
-            <StatsChartCard title="Execution Time">
+            <StatsChartCard title={t("functions.executionTime")}>
               <TimeSeriesChart
                 series={(functionMetrics.data?.latency ?? []).map(
                   ([percentile, points], index) => ({
@@ -515,9 +527,9 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
                 showEmptyLabel={false}
               />
             </StatsChartCard>
-            <StatsChartCard title="Subscription Invalidations">
+            <StatsChartCard title={t("functions.subscriptionInvalidations")}>
               <div className="flex min-h-48 items-center justify-center px-4 text-center text-sm text-muted-foreground">
-                Data will appear here as your functions are called.
+                {t("functions.emptyStats")}
               </div>
             </StatsChartCard>
           </div>
@@ -533,28 +545,28 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
               nativeButton={false}
               render={<Link to="/logs" />}
             >
-              View all Logs
+              {t("functions.viewAllLogs")}
             </Button>
             <div className="relative min-w-48 flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 className="h-8 pl-7"
-                placeholder="Filter logs..."
+                placeholder={t("logs.filterPlaceholder")}
                 value={logSearch}
                 onChange={(event) => setLogSearch(event.target.value)}
               />
             </div>
             <select
-              aria-label="Log types"
+              aria-label={t("functions.logTypes")}
               className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
               value={logType}
               onChange={(event) =>
                 setLogType(event.target.value as "all" | "success" | "failure")
               }
             >
-              <option value="all">All log types</option>
-              <option value="success">success</option>
-              <option value="failure">failure</option>
+              <option value="all">{t("functions.allLogTypes")}</option>
+              <option value="success">{t("logs.success")}</option>
+              <option value="failure">{t("logs.failure")}</option>
             </select>
             <Button
               variant="outline"
@@ -562,7 +574,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
               onClick={() => setLogsPaused((value) => !value)}
             >
               <Pause className="size-3.5" />
-              {logsPaused ? "Resume" : "Pause"}
+              {logsPaused ? t("common.resume") : t("common.pause")}
             </Button>
           </div>
 
@@ -570,17 +582,17 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
             <TableSkeleton rows={4} />
           ) : functionLogs.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
-              No logs match the current filters.
+              {t("functions.noLogs")}
             </div>
           ) : (
             <div className="overflow-hidden rounded-lg border border-border">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Timestamp</TableHead>
-                    <TableHead>ID</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Function</TableHead>
+                    <TableHead>{t("functions.timestamp")}</TableHead>
+                    <TableHead>{t("functions.id")}</TableHead>
+                    <TableHead>{t("functions.status")}</TableHead>
+                    <TableHead>{t("functions.function")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -591,7 +603,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
                       onClick={() => setSelectedLog(log)}
                     >
                       <TableCell className="font-mono text-xs text-muted-foreground">
-                        {formatLogTimestamp(log.timestamp * 1000)}
+                        {formatLogTimestamp(log.timestamp * 1000, locale)}
                       </TableCell>
                       <TableCell className="font-mono text-xs text-muted-foreground">
                         {shortId(log.requestId)}
@@ -600,7 +612,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
                         <span
                           className={log.error ? "text-destructive" : "text-emerald-600"}
                         >
-                          {log.error ? "failure" : "success"}
+                          {log.error ? t("logs.failure") : t("logs.success")}
                         </span>
                       </TableCell>
                       <TableCell className="text-xs">
@@ -626,7 +638,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
           )}
           {logs.error ? (
             <p className="text-sm text-destructive">
-              Failed to load logs: {logs.error.message}
+              {t("functions.failedLogs", { message: logs.error.message })}
             </p>
           ) : null}
         </div>
@@ -640,7 +652,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
       >
         <DialogContent className="w-[min(42rem,calc(100vw-2rem))]">
           <DialogHeader>
-            <DialogTitle>Function log</DialogTitle>
+            <DialogTitle>{t("functions.functionLog")}</DialogTitle>
             <DialogDescription>
               {selectedLog ? `${selectedLog.identifier} · ${selectedLog.udfType}` : ""}
             </DialogDescription>
@@ -649,19 +661,23 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
             <div className="flex flex-col gap-3 text-sm">
               <div className="grid gap-2 sm:grid-cols-2">
                 <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Timestamp</span>
+                  <span className="text-muted-foreground">
+                    {t("functions.timestamp")}
+                  </span>
                   <span>{formatTimestamp(selectedLog.timestamp * 1000)}</span>
                 </span>
                 <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Status</span>
-                  <span>{selectedLog.error ? "failure" : "success"}</span>
+                  <span className="text-muted-foreground">{t("functions.status")}</span>
+                  <span>{selectedLog.error ? t("logs.failure") : t("logs.success")}</span>
                 </span>
                 <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Duration</span>
+                  <span className="text-muted-foreground">{t("functions.duration")}</span>
                   <span>{formatDuration(selectedLog.executionTime)}</span>
                 </span>
                 <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Request ID</span>
+                  <span className="text-muted-foreground">
+                    {t("functions.requestId")}
+                  </span>
                   <span className="font-mono text-xs">{selectedLog.requestId}</span>
                 </span>
               </div>
@@ -680,7 +696,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
           ) : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => setSelectedLog(null)}>
-              Close
+              {t("common.close")}
             </Button>
           </DialogFooter>
         </DialogContent>

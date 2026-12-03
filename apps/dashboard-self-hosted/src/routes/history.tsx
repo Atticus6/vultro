@@ -14,7 +14,9 @@ import { Input } from "@vultro/ui/components/input";
 import { PageBody, PageHeader } from "@/components/app-shell";
 import { JsonBlock, PageSkeleton } from "@/components/ui-kit";
 import { useSystemQuery } from "@/lib/deployment";
-import { formatTimestamp, shortId } from "@/lib/format";
+import { formatRelativeTime, formatTimestamp, shortId } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
+import { translate, type Locale } from "@/lib/i18n/messages";
 import type { DeploymentEvent, PaginatedDeploymentEvents } from "@/lib/system-types";
 
 /**
@@ -41,49 +43,32 @@ function endOfDayMs(value: string): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-/** 事件句子的动词与介词，与官方文案一致。 */
-function eventParts(event: DeploymentEvent): {
-  verb: string;
-  preposition: string;
+/** 事件句子的动作，与官方文案一致。 */
+function eventPartKeys(event: DeploymentEvent): {
+  sentence: "events.added" | "events.deleted" | "events.updated";
   table: string;
   component: string;
 } {
-  const verb =
+  const sentence =
     event.action === "add_documents"
-      ? "added"
+      ? "events.added"
       : event.action === "delete_documents"
-        ? "deleted"
-        : "updated";
-  const preposition =
-    event.action === "add_documents"
-      ? "to"
-      : event.action === "delete_documents"
-        ? "from"
-        : "in";
+        ? "events.deleted"
+        : "events.updated";
   return {
-    verb,
-    preposition,
-    table: event.metadata.table ?? "a table",
-    component: event.metadata.component
-      ? ` in component ${event.metadata.component}`
-      : "",
+    sentence,
+    table: event.metadata.table ?? "",
+    component: event.metadata.component ?? "",
   };
 }
 
-function eventSentence(event: DeploymentEvent): string {
-  const parts = eventParts(event);
-  return `An admin ${parts.verb} a document ${parts.preposition} ${parts.table}${parts.component}`;
-}
-
-/** 官方 History 使用英文相对时间，例如 “1 hour ago”。 */
-function relativeTimeEn(ms: number): string {
-  const diff = Date.now() - ms;
-  const minutes = Math.max(1, Math.round(diff / 60_000));
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-  const days = Math.round(hours / 24);
-  return `${days} day${days === 1 ? "" : "s"} ago`;
+function eventSentence(event: DeploymentEvent, locale: Locale): string {
+  const parts = eventPartKeys(event);
+  const table = parts.table || translate(locale, "events.tableFallback");
+  const sentence = translate(locale, parts.sentence, { table });
+  return parts.component
+    ? sentence + translate(locale, "events.component", { component: parts.component })
+    : sentence;
 }
 
 /** 官方默认展示最近 7 天；日期按本地时区取 yyyy-mm-dd。 */
@@ -100,15 +85,19 @@ function defaultRange(): { from: string; to: string } {
   return { from: isoDate(start), to: isoDate(now) };
 }
 
-function formatRangeDate(value: string): string {
-  return new Date(`${value}T00:00:00`).toLocaleDateString("en-US", {
-    month: "short",
-    day: "2-digit",
-    year: "numeric",
-  });
+function formatRangeDate(value: string, locale: Locale): string {
+  return new Date(`${value}T00:00:00`).toLocaleDateString(
+    locale === "zh" ? "zh-CN" : "en-US",
+    {
+      month: "short",
+      day: "2-digit",
+      year: "numeric",
+    },
+  );
 }
 
 function HistoryPage() {
+  const { t, locale } = useI18n();
   const [page, setPage] = useState(0);
   const initialRange = useMemo(defaultRange, []);
   const [from, setFrom] = useState(initialRange.from);
@@ -136,15 +125,15 @@ function HistoryPage() {
   );
 
   const rows = history?.page ?? [];
-  const rangeLabel = `${from ? formatRangeDate(from) : "…"} – ${
-    to ? formatRangeDate(to) : "…"
+  const rangeLabel = `${from ? formatRangeDate(from, locale) : "…"} – ${
+    to ? formatRangeDate(to, locale) : "…"
   }`;
 
   if (!history) return <PageSkeleton />;
 
   return (
     <>
-      <PageHeader title="Deployment History" />
+      <PageHeader title={t("history.title")} />
       <PageBody>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => setRangeOpen(true)}>
@@ -156,12 +145,13 @@ function HistoryPage() {
         <div className="max-h-[calc(100dvh-11rem)] max-w-6xl overflow-y-auto rounded-xl border border-border">
           {rows.length === 0 ? (
             <div className="p-10 text-center text-sm text-muted-foreground">
-              No deployment history matches the current range.
+              {t("history.empty")}
             </div>
           ) : (
             <div className="flex flex-col divide-y divide-border">
               {rows.map((event) => {
-                const parts = eventParts(event);
+                const parts = eventPartKeys(event);
+                const table = parts.table || t("events.tableFallback");
                 return (
                   <button
                     key={event._id}
@@ -170,21 +160,28 @@ function HistoryPage() {
                     onClick={() => setSelectedEvent(event)}
                   >
                     <span className="min-w-0 truncate text-sm">
-                      An admin {parts.verb}{" "}
-                      <span className="underline underline-offset-4 decoration-muted-foreground/50">
-                        a document
-                      </span>{" "}
-                      {parts.preposition}{" "}
-                      <span className="font-semibold">{parts.table}</span>
-                      {parts.component ? (
-                        <span className="text-muted-foreground">{parts.component}</span>
-                      ) : null}
+                      {(() => {
+                        const sentence = t(parts.sentence, { table });
+                        const [before, after = ""] = sentence.split(table);
+                        return (
+                          <>
+                            {before}
+                            <span className="underline underline-offset-4 decoration-muted-foreground/50">
+                              {table}
+                            </span>
+                            {after}
+                          </>
+                        );
+                      })()}
+                      {parts.component
+                        ? t("events.component", { component: parts.component })
+                        : null}
                     </span>
                     <span
                       className="shrink-0 text-xs text-muted-foreground"
                       title={formatTimestamp(event._creationTime)}
                     >
-                      {relativeTimeEn(event._creationTime)}
+                      {formatRelativeTime(event._creationTime, locale)}
                     </span>
                   </button>
                 );
@@ -197,16 +194,14 @@ function HistoryPage() {
       <Dialog open={rangeOpen} onOpenChange={setRangeOpen}>
         <DialogContent className="w-[min(30rem,calc(100vw-2rem))]">
           <DialogHeader>
-            <DialogTitle>Date range</DialogTitle>
-            <DialogDescription>
-              Filter deployment history by creation time.
-            </DialogDescription>
+            <DialogTitle>{t("history.rangeTitle")}</DialogTitle>
+            <DialogDescription>{t("history.rangeDescription")}</DialogDescription>
           </DialogHeader>
           <div className="flex flex-wrap gap-2">
             {[
-              [1, "24 hours"],
-              [7, "7 days"],
-              [30, "30 days"],
+              [1, t("history.range24Hours")],
+              [7, t("history.range7Days")],
+              [30, t("history.range30Days")],
             ].map(([days, label]) => (
               <Button
                 key={days}
@@ -228,7 +223,7 @@ function HistoryPage() {
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-              From
+              {t("history.from")}
               <Input
                 type="date"
                 value={draftFrom}
@@ -236,7 +231,7 @@ function HistoryPage() {
               />
             </label>
             <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-              To
+              {t("history.to")}
               <Input
                 type="date"
                 value={draftTo}
@@ -252,7 +247,7 @@ function HistoryPage() {
                 setDraftTo("");
               }}
             >
-              Clear
+              {t("history.clear")}
             </Button>
             <Button
               onClick={() => {
@@ -262,7 +257,7 @@ function HistoryPage() {
                 setRangeOpen(false);
               }}
             >
-              Apply
+              {t("history.apply")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -276,37 +271,39 @@ function HistoryPage() {
       >
         <DialogContent className="w-[min(42rem,calc(100vw-2rem))]">
           <DialogHeader>
-            <DialogTitle>Deployment event</DialogTitle>
+            <DialogTitle>{t("history.eventTitle")}</DialogTitle>
             <DialogDescription>
-              {selectedEvent ? eventSentence(selectedEvent) : ""}
+              {selectedEvent ? eventSentence(selectedEvent, locale) : ""}
             </DialogDescription>
           </DialogHeader>
           {selectedEvent ? (
             <div className="flex flex-col gap-3 text-sm">
               <div className="grid gap-2 sm:grid-cols-2">
                 <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Time</span>
+                  <span className="text-muted-foreground">{t("history.time")}</span>
                   <span>{formatTimestamp(selectedEvent._creationTime)}</span>
                 </span>
                 <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Table</span>
+                  <span className="text-muted-foreground">{t("history.table")}</span>
                   <span className="font-mono text-xs">
                     {selectedEvent.metadata.table ?? "—"}
                   </span>
                 </span>
                 <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Component</span>
+                  <span className="text-muted-foreground">{t("history.component")}</span>
                   <span className="font-mono text-xs">
-                    {selectedEvent.metadata.component ?? "app"}
+                    {selectedEvent.metadata.component ?? t("history.app")}
                   </span>
                 </span>
                 <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Action</span>
+                  <span className="text-muted-foreground">{t("history.action")}</span>
                   <span className="font-mono text-xs">{selectedEvent.action}</span>
                 </span>
               </div>
               <div className="flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground">Document IDs</span>
+                <span className="text-xs text-muted-foreground">
+                  {t("history.documentIds")}
+                </span>
                 <JsonBlock
                   value={(selectedEvent.metadata.document_ids ?? []).map((id) =>
                     shortId(id),
@@ -319,7 +316,7 @@ function HistoryPage() {
           ) : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => setSelectedEvent(null)}>
-              Close
+              {t("common.close")}
             </Button>
           </DialogFooter>
         </DialogContent>

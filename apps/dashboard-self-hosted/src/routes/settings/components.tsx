@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Trash2 } from "lucide-react";
 import { Button } from "@vultro/ui/components/button";
 import { useSystemQuery } from "@/lib/deployment";
+import { useI18n } from "@/lib/i18n";
 
 /**
  * Settings → Components。
@@ -20,22 +21,23 @@ interface ComponentInfo {
 }
 
 function ComponentsSettings() {
+  const { t } = useI18n();
   const components = useSystemQuery<ComponentInfo[]>("_system/frontend/components:list");
 
   return (
     <section className="rounded-xl border border-border bg-card p-6">
-      <h3 className="text-lg font-semibold">Components</h3>
+      <h3 className="text-lg font-semibold">{t("settings.components.title")}</h3>
       <p className="mt-2 max-w-prose text-sm text-muted-foreground">
-        This page lists all of the components that are configured in your project&apos;s{" "}
-        <code className="font-mono">convex.config.ts</code> file. You may delete
-        components that have been unmounted.{" "}
+        {t("settings.components.descriptionBefore")}{" "}
+        <code className="font-mono">convex.config.ts</code>{" "}
+        {t("settings.components.descriptionAfter")}{" "}
         <a
           className="text-primary underline-offset-4 hover:underline"
           href="https://docs.convex.dev/components"
           target="_blank"
           rel="noreferrer"
         >
-          Learn more
+          {t("settings.components.learnMore")}
         </a>
       </p>
       <div className="mt-4 flex flex-col">
@@ -50,16 +52,16 @@ function ComponentsSettings() {
               size="sm"
               className="text-destructive opacity-60"
               disabled
-              title="Components are mounted at build time; delete them from convex.config.ts."
+              title={t("settings.components.deleteTitle")}
             >
               <Trash2 />
-              Delete
+              {t("common.delete")}
             </Button>
           </div>
         ))}
         {components && components.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
-            No components configured.
+            {t("settings.components.none")}
           </p>
         ) : null}
       </div>

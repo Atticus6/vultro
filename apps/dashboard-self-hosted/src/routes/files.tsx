@@ -31,6 +31,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageSkeleton } from "@/components/ui-kit";
 import { useDeployment } from "@/lib/deployment";
 import { errorMessage, formatBytes, formatTimestamp } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 import type { PaginatedFiles, StorageFile } from "@/lib/system-types";
 import { useAsyncResource } from "@/lib/use-async";
 
@@ -46,11 +47,11 @@ export const Route = createFileRoute("/files")({
 });
 
 const TIME_FILTERS = [
-  { value: "all", label: "Any time", ms: 0 },
-  { value: "1h", label: "Last hour", ms: 60 * 60 * 1000 },
-  { value: "24h", label: "Last 24 hours", ms: 24 * 60 * 60 * 1000 },
-  { value: "7d", label: "Last 7 days", ms: 7 * 24 * 60 * 60 * 1000 },
-  { value: "30d", label: "Last 30 days", ms: 30 * 24 * 60 * 60 * 1000 },
+  { value: "all", labelKey: "files.time.any", ms: 0 },
+  { value: "1h", labelKey: "files.time.lastHour", ms: 60 * 60 * 1000 },
+  { value: "24h", labelKey: "files.time.last24Hours", ms: 24 * 60 * 60 * 1000 },
+  { value: "7d", labelKey: "files.time.last7Days", ms: 7 * 24 * 60 * 60 * 1000 },
+  { value: "30d", labelKey: "files.time.last30Days", ms: 30 * 24 * 60 * 60 * 1000 },
 ] as const;
 
 function resolveUrl(base: string, url: string): string {
@@ -63,6 +64,7 @@ function resolveUrl(base: string, url: string): string {
 
 function FilesPage() {
   const { target, permissions } = useDeployment();
+  const { t } = useI18n();
   const client = useConvex();
   const [componentId, setComponentId] = useState("");
   const [page, setPage] = useState(0);
@@ -146,7 +148,9 @@ function FilesPage() {
         if (!response.ok) {
           const text = await response.text();
           throw new Error(
-            `Failed to upload ${file.name}: HTTP ${response.status} ${text}`,
+            t("files.actionFailed", {
+              message: `Failed to upload ${file.name}: HTTP ${response.status} ${text}`,
+            }),
           );
         }
       }
@@ -182,7 +186,7 @@ function FilesPage() {
       return (
         <PageBody>
           <p className="text-sm text-destructive">
-            Failed to load files: {files.error.message}
+            {t("files.loadFailed", { message: files.error.message })}
           </p>
         </PageBody>
       );
@@ -196,8 +200,10 @@ function FilesPage() {
     <>
       <PageHeader
         icon={FolderOpen}
-        title="File Storage"
-        description={`Total Files ${(numFiles.data ?? 0).toLocaleString()}`}
+        title={t("files.title")}
+        description={t("files.total", {
+          count: (numFiles.data ?? 0).toLocaleString(),
+        })}
         accessory={
           <ComponentSelector
             value={componentId}
@@ -216,13 +222,13 @@ function FilesPage() {
             <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               className="h-8 pl-7"
-              placeholder="Lookup by ID"
+              placeholder={t("files.lookupPlaceholder")}
               value={lookupId}
               onChange={(event) => setLookupId(event.target.value)}
             />
           </div>
           <select
-            aria-label="Uploaded at"
+            aria-label={t("files.uploadedAt")}
             disabled={lookupId.trim().length > 0}
             className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm disabled:opacity-50"
             value={timeFilter}
@@ -230,7 +236,7 @@ function FilesPage() {
           >
             {TIME_FILTERS.map((entry) => (
               <option key={entry.value} value={entry.value}>
-                Uploaded at: {entry.label}
+                {t("files.uploadedAtOption", { label: t(entry.labelKey) })}
               </option>
             ))}
           </select>
@@ -249,9 +255,9 @@ function FilesPage() {
               onClick={() => fileInput.current?.click()}
             >
               <Upload />
-              {uploading ? "Uploading…" : "Upload Files"}
+              {uploading ? t("files.uploading") : t("files.upload")}
             </Button>
-            <span className="text-xs text-muted-foreground">or drag files here</span>
+            <span className="text-xs text-muted-foreground">{t("files.dragHint")}</span>
             {selected.size > 0 ? (
               <Button
                 variant="destructive"
@@ -260,14 +266,16 @@ function FilesPage() {
                 onClick={() => setDeleteOpen(true)}
               >
                 <Trash2 />
-                Delete {selected.size}
+                {t("files.deleteCount", { count: selected.size })}
               </Button>
             ) : null}
           </div>
         </div>
 
         {error ? (
-          <p className="text-sm text-destructive">Action failed: {error}</p>
+          <p className="text-sm text-destructive">
+            {t("files.actionFailed", { message: error })}
+          </p>
         ) : null}
         <div
           className={`min-h-[43rem] overflow-hidden rounded-xl border ${
@@ -289,7 +297,7 @@ function FilesPage() {
               <TableRow>
                 <TableHead className="w-8">
                   <Checkbox
-                    aria-label="Select all"
+                    aria-label={t("files.selectAll")}
                     checked={allSelected}
                     onCheckedChange={(checked: boolean) => {
                       setSelected(
@@ -300,24 +308,21 @@ function FilesPage() {
                 </TableHead>
                 <TableHead>
                   <span className="inline-flex items-center gap-1">
-                    ID
-                    <span
-                      title="Storage ID returned by ctx.storage.store / generateUploadUrl."
-                      className="text-muted-foreground"
-                    >
+                    {t("files.id")}
+                    <span title={t("files.idHelp")} className="text-muted-foreground">
                       <CircleHelp className="size-3" />
                     </span>
                   </span>
                 </TableHead>
-                <TableHead>Size</TableHead>
-                <TableHead>Content type</TableHead>
+                <TableHead>{t("files.size")}</TableHead>
+                <TableHead>{t("files.contentType")}</TableHead>
                 <TableHead>
                   <button
                     type="button"
                     className="inline-flex items-center gap-1 hover:text-foreground"
                     onClick={() => setSortAsc((value) => !value)}
                   >
-                    Uploaded at
+                    {t("files.uploadedAtColumn")}
                     <span className="text-[10px]">{sortAsc ? "↑" : "↓"}</span>
                   </button>
                 </TableHead>
@@ -328,7 +333,7 @@ function FilesPage() {
                     onClick={() => setPaused((value) => !value)}
                   >
                     {paused ? <Play /> : <Pause />}
-                    {paused ? "Resume" : "Pause"}
+                    {paused ? t("common.resume") : t("common.pause")}
                   </Button>
                 </TableHead>
               </TableRow>
@@ -345,9 +350,11 @@ function FilesPage() {
                           <File className="size-6" />
                         </div>
                         <div className="flex flex-col gap-1">
-                          <p className="text-base font-medium">No files yet.</p>
+                          <p className="text-base font-medium">
+                            {t("files.noFilesTitle")}
+                          </p>
                           <p className="text-sm text-muted-foreground">
-                            With Convex File Storage, you can store and serve files.
+                            {t("files.noFilesDescription")}
                           </p>
                         </div>
                         <a
@@ -356,12 +363,12 @@ function FilesPage() {
                           rel="noreferrer"
                           className="text-sm text-primary underline-offset-4 hover:underline"
                         >
-                          Learn more about file storage.
+                          {t("files.learnMore")}
                         </a>
                       </div>
                     ) : (
                       <p className="py-8 text-center text-sm text-muted-foreground">
-                        No files match your filters.
+                        {t("files.noMatch")}
                       </p>
                     )}
                   </TableCell>
@@ -371,7 +378,7 @@ function FilesPage() {
                   <TableRow key={file._id}>
                     <TableCell>
                       <Checkbox
-                        aria-label={`Select ${file._id}`}
+                        aria-label={t("files.selectFile", { id: file._id })}
                         checked={selected.has(file._id)}
                         onCheckedChange={(checked: boolean) => {
                           setSelected((current) => {
@@ -391,8 +398,8 @@ function FilesPage() {
                         <Button
                           variant="ghost"
                           size="icon-xs"
-                          aria-label="Copy Storage ID"
-                          title="Copy Storage ID"
+                          aria-label={t("files.copyId")}
+                          title={t("files.copyId")}
                           onClick={() => {
                             void navigator.clipboard.writeText(file._id);
                           }}
@@ -415,8 +422,8 @@ function FilesPage() {
                         <Button
                           variant="ghost"
                           size="icon-xs"
-                          aria-label="Download File"
-                          title="Download File"
+                          aria-label={t("files.download")}
+                          title={t("files.download")}
                           nativeButton={false}
                           render={
                             <a
@@ -432,8 +439,8 @@ function FilesPage() {
                         <Button
                           variant="ghost"
                           size="icon-xs"
-                          aria-label="Delete File"
-                          title="Delete File"
+                          aria-label={t("files.deleteFile")}
+                          title={t("files.deleteFile")}
                           disabled={permissions.isReadOnly}
                           onClick={() => {
                             setSelected(new Set([file._id]));
@@ -451,15 +458,18 @@ function FilesPage() {
           </Table>
         </div>
 
-        {paused ? <Badge variant="outline">Live updates paused</Badge> : null}
+        {paused ? <Badge variant="outline">{t("files.livePaused")}</Badge> : null}
       </PageBody>
 
       <ConfirmDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        title={`Delete ${selected.size} file${selected.size === 1 ? "" : "s"}?`}
-        description="This deletes both the file bytes and metadata. Business tables referencing these storageIds are not updated automatically."
-        confirmLabel="Delete"
+        title={t(
+          selected.size === 1 ? "files.deleteTitle.one" : "files.deleteTitle.other",
+          { count: selected.size },
+        )}
+        description={t("files.deleteDescription")}
+        confirmLabel={t("common.delete")}
         destructive
         pending={busy}
         onConfirm={removeSelected}

@@ -21,6 +21,7 @@ import {
 import { JsonBlock, PageSkeleton } from "@/components/ui-kit";
 import { fetchJsonSchemas } from "@/lib/api";
 import { useDeployment, useSystemQuery } from "@/lib/deployment";
+import { useI18n } from "@/lib/i18n";
 import { parseActiveSchema, type SchemaTable } from "@/lib/system-types";
 import { useAsyncResource } from "@/lib/use-async";
 
@@ -146,6 +147,7 @@ function indexesOf(table: SchemaTable): SchemaIndexData[] {
 
 function SchemaPage() {
   const { target } = useDeployment();
+  const { t } = useI18n();
   const [componentId, setComponentId] = useState("");
   const [search, setSearch] = useState("");
   const [selectedTable, setSelectedTable] = useState("");
@@ -204,7 +206,7 @@ function SchemaPage() {
   return (
     <>
       <PageHeader
-        title="Schema"
+        title={t("schema.title")}
         actions={
           <>
             <ComponentSelector
@@ -217,7 +219,7 @@ function SchemaPage() {
             />
             <Button variant="outline" size="sm" onClick={() => setSchemaFileOpen(true)}>
               <FileJson />
-              View schema file
+              {t("schema.viewSchemaFile")}
             </Button>
           </>
         }
@@ -226,8 +228,8 @@ function SchemaPage() {
         {graph.tables.length === 0 ? (
           <EmptyState
             icon={Braces}
-            title="This deployment doesn't have any tables"
-            description="Create a table and add a convex/schema.ts to see your tables and the relationships between them."
+            title={t("schema.emptyTitle")}
+            description={t("schema.emptyDescription")}
           />
         ) : (
           <div className="h-[calc(100dvh-12rem)] min-h-[480px]">
@@ -243,7 +245,7 @@ function SchemaPage() {
         )}
         {selectedTable ? (
           <p className="text-xs text-muted-foreground">
-            Selected: <span className="font-mono">{selectedTable}</span>
+            {t("schema.selected")} <span className="font-mono">{selectedTable}</span>
           </p>
         ) : null}
       </PageBody>
@@ -251,16 +253,13 @@ function SchemaPage() {
       <Dialog open={schemaFileOpen} onOpenChange={setSchemaFileOpen}>
         <DialogContent className="w-[min(56rem,calc(100vw-2rem))]">
           <DialogHeader>
-            <DialogTitle>Schema file</DialogTitle>
-            <DialogDescription>
-              The active schema returned by `getSchemas`, equivalent to the tables
-              registered from convex/schema.ts.
-            </DialogDescription>
+            <DialogTitle>{t("schema.fileTitle")}</DialogTitle>
+            <DialogDescription>{t("schema.fileDescription")}</DialogDescription>
           </DialogHeader>
           <JsonBlock value={schema} maxHeight="60vh" />
           <DialogFooter>
             <Button variant="outline" onClick={() => setSchemaFileOpen(false)}>
-              Close
+              {t("schema.close")}
             </Button>
           </DialogFooter>
         </DialogContent>

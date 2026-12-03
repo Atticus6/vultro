@@ -33,6 +33,8 @@ import { CodeEditor } from "@/components/code-editor";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Pagination, TableSkeleton } from "@/components/ui-kit";
 import { errorMessage, formatRelativeTime, formatTimestamp, shortId } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
+import { translate, type Locale } from "@/lib/i18n/messages";
 import {
   nanosToMillis,
   parseComponentModules,
@@ -75,7 +77,7 @@ function cronArgsJson(cron: CronJob): string {
 }
 
 /** 官方 Cron Jobs 的 Schedule 列展示的是人类可读的 UTC 时间。 */
-function cronScheduleLabel(cron: CronJob): string {
+function cronScheduleLabel(cron: CronJob, locale: Locale): string {
   const schedule = cron.cronSpec?.cronSchedule as
     | {
         type?: string;
@@ -89,6 +91,9 @@ function cronScheduleLabel(cron: CronJob): string {
   if (!schedule) return "";
   const minute = Number(schedule.minuteUTC ?? 0);
   const clock = (hour: number) => {
+    if (locale === "zh") {
+      return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")} UTC`;
+    }
     const normalized = hour % 12 === 0 ? 12 : hour % 12;
     const suffix = hour < 12 ? "AM" : "PM";
     return `${normalized}:${String(minute).padStart(2, "0")} ${suffix} UTC`;
@@ -97,21 +102,40 @@ function cronScheduleLabel(cron: CronJob): string {
     case "interval": {
       const seconds = Number(schedule.seconds ?? 0);
       if (seconds % 3600 === 0) {
-        return `Every ${seconds / 3600} hour${seconds === 3600 ? "" : "s"}`;
+        const count = seconds / 3600;
+        return translate(
+          locale,
+          count === 1
+            ? "schedules.cron.everyHours.one"
+            : "schedules.cron.everyHours.other",
+          { count },
+        );
       }
       if (seconds % 60 === 0) {
-        return `Every ${seconds / 60} minute${seconds === 60 ? "" : "s"}`;
+        const count = seconds / 60;
+        return translate(
+          locale,
+          count === 1
+            ? "schedules.cron.everyMinutes.one"
+            : "schedules.cron.everyMinutes.other",
+          { count },
+        );
       }
-      return `Every ${seconds} seconds`;
+      return translate(locale, "schedules.cron.everySeconds", { count: seconds });
     }
     case "hourly":
-      return `Every hour at :${String(minute).padStart(2, "0")} UTC`;
+      return translate(locale, "schedules.cron.everyHourAt", {
+        minute: String(minute).padStart(2, "0"),
+      });
     case "daily":
-      return `At ${clock(Number(schedule.hourUTC ?? 0))}`;
+      return translate(locale, "schedules.cron.at", {
+        time: clock(Number(schedule.hourUTC ?? 0)),
+      });
     case "weekly":
-      return `Every ${schedule.dayOfWeek ?? "week"} at ${clock(
-        Number(schedule.hourUTC ?? 0),
-      )}`;
+      return translate(locale, "schedules.cron.weekly", {
+        day: schedule.dayOfWeek ?? translate(locale, "schedules.cron.week"),
+        time: clock(Number(schedule.hourUTC ?? 0)),
+      });
     case "cron":
       return schedule.cron ?? "";
     default:
@@ -120,17 +144,35 @@ function cronScheduleLabel(cron: CronJob): string {
 }
 
 /** “Next run in 6 hours” 形式的相对时间。 */
-function nextRunLabel(cron: CronJob): string {
+function nextRunLabel(cron: CronJob, locale: Locale): string {
   const next = nanosToMillis(cron.nextTs);
   if (next === null) return "";
   const diff = next - Date.now();
-  if (diff <= 0) return "Next run soon";
+  if (diff <= 0) return translate(locale, "schedules.cron.nextSoon");
   const minutes = Math.max(1, Math.round(diff / 60_000));
-  if (minutes < 60) return `Next run in ${minutes} minute${minutes === 1 ? "" : "s"}`;
+  if (minutes < 60) {
+    return translate(
+      locale,
+      minutes === 1
+        ? "schedules.cron.nextInMinutes.one"
+        : "schedules.cron.nextInMinutes.other",
+      { count: minutes },
+    );
+  }
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `Next run in ${hours} hour${hours === 1 ? "" : "s"}`;
+  if (hours < 24) {
+    return translate(
+      locale,
+      hours === 1 ? "schedules.cron.nextInHours.one" : "schedules.cron.nextInHours.other",
+      { count: hours },
+    );
+  }
   const days = Math.round(hours / 24);
-  return `Next run in ${days} day${days === 1 ? "" : "s"}`;
+  return translate(
+    locale,
+    days === 1 ? "schedules.cron.nextInDays.one" : "schedules.cron.nextInDays.other",
+    { count: days },
+  );
 }
 
 export function SchedulesView({
@@ -142,6 +184,7 @@ export function SchedulesView({
 }) {
   const client = useConvex();
   const navigate = useNavigate();
+  const { t, locale } = useI18n();
   const [tab, setTab] = useState<Tab>(initialTab);
 
   // 路由切换（浏览器前进/后退或直接打开深层链接）时同步当前 Tab。
@@ -262,21 +305,25 @@ export function SchedulesView({
     <div className="flex flex-col gap-4">
       <div className="flex gap-4 border-b border-border">
         <TabButton active={tab === "scheduled"} onClick={() => selectTab("scheduled")}>
-          Scheduled Functions
+          {t("schedules.scheduledFunctions")}
         </TabButton>
         <TabButton active={tab === "crons"} onClick={() => selectTab("crons")}>
-          Cron Jobs
+          {t("schedules.cronJobs")}
         </TabButton>
       </div>
 
-      {error ? <p className="text-sm text-destructive">Action failed: {error}</p> : null}
+      {error ? (
+        <p className="text-sm text-destructive">
+          {t("schedules.actionFailed", { message: error })}
+        </p>
+      ) : null}
 
       {tab === "scheduled" ? (
         <>
           <div className="flex max-w-6xl flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <select
-                aria-label="Filter scheduled runs by function"
+                aria-label={t("schedules.filterAria")}
                 className="h-8 w-80 max-w-full rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                 value={filterPath}
                 onChange={(event) => {
@@ -284,7 +331,7 @@ export function SchedulesView({
                   setPage(0);
                 }}
               >
-                <option value="">All functions</option>
+                <option value="">{t("schedules.allFunctions")}</option>
                 {functionOptions.map((path) => (
                   <option key={path} value={path}>
                     {path}
@@ -298,7 +345,7 @@ export function SchedulesView({
                 onClick={() => setCancelAllOpen(true)}
               >
                 <Trash2 />
-                Cancel All
+                {t("schedules.cancelAll")}
               </Button>
             </div>
 
@@ -312,7 +359,7 @@ export function SchedulesView({
                       <TableRow>
                         <TableHead className="w-32">
                           <span className="inline-flex items-center gap-1">
-                            ID
+                            {t("schedules.id")}
                             <Info className="size-3 text-muted-foreground" />
                           </span>
                         </TableHead>
@@ -322,7 +369,7 @@ export function SchedulesView({
                             className="inline-flex items-center gap-1 hover:text-foreground"
                             onClick={() => setSortAsc((value) => !value)}
                           >
-                            Scheduled Time
+                            {t("schedules.scheduledTime")}
                             {sortAsc ? (
                               <ChevronDown className="size-3 rotate-180" />
                             ) : (
@@ -330,15 +377,15 @@ export function SchedulesView({
                             )}
                           </button>
                         </TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Function</TableHead>
+                        <TableHead>{t("schedules.status")}</TableHead>
+                        <TableHead>{t("schedules.function")}</TableHead>
                         <TableHead className="w-16 text-right">
                           <div className="relative inline-flex">
                             <Button
                               variant="ghost"
                               size="icon-xs"
-                              aria-label="Open table settings"
-                              title="Open table settings"
+                              aria-label={t("schedules.tableSettings")}
+                              title={t("schedules.tableSettings")}
                               onClick={() => setSettingsOpen((value) => !value)}
                             >
                               <Settings2 />
@@ -358,7 +405,9 @@ export function SchedulesView({
                                   ) : (
                                     <Pause className="size-3.5" />
                                   )}
-                                  {paused ? "Resume live updates" : "Pause live updates"}
+                                  {paused
+                                    ? t("schedules.resumeLive")
+                                    : t("schedules.pauseLive")}
                                 </button>
                               </div>
                             ) : null}
@@ -376,11 +425,10 @@ export function SchedulesView({
                               </div>
                               <div className="flex flex-col gap-1">
                                 <p className="text-base font-medium">
-                                  Schedule functions to run later
+                                  {t("schedules.emptyScheduledTitle")}
                                 </p>
                                 <p className="text-sm text-muted-foreground">
-                                  Scheduled functions can run after an amount of time
-                                  passes, or at a specific date.
+                                  {t("schedules.emptyScheduledDescription")}
                                 </p>
                               </div>
                               <a
@@ -389,7 +437,7 @@ export function SchedulesView({
                                 rel="noreferrer"
                                 className="text-sm text-primary underline-offset-4 hover:underline"
                               >
-                                Learn more about scheduled functions
+                                {t("schedules.learnScheduled")}
                               </a>
                             </div>
                           </TableCell>
@@ -419,8 +467,8 @@ export function SchedulesView({
                               <Button
                                 variant="ghost"
                                 size="icon-xs"
-                                aria-label="Cancel scheduled job"
-                                title="Cancel scheduled job"
+                                aria-label={t("schedules.cancelJob")}
+                                title={t("schedules.cancelJob")}
                                 disabled={busy}
                                 onClick={() =>
                                   void runAction(() =>
@@ -458,17 +506,17 @@ export function SchedulesView({
       ) : (
         <div className="flex max-w-6xl flex-col gap-3">
           <p className="text-sm text-muted-foreground">
-            Total cron jobs {visibleCrons.length}
+            {t("schedules.totalCronJobs", { count: visibleCrons.length })}
           </p>
           <div className="overflow-hidden rounded-xl border border-border">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Schedule</TableHead>
-                  <TableHead>Function</TableHead>
-                  <TableHead>Next/Last Run</TableHead>
-                  <TableHead>Args</TableHead>
+                  <TableHead>{t("schedules.name")}</TableHead>
+                  <TableHead>{t("schedules.schedule")}</TableHead>
+                  <TableHead>{t("schedules.function")}</TableHead>
+                  <TableHead>{t("schedules.nextLastRun")}</TableHead>
+                  <TableHead>{t("schedules.args")}</TableHead>
                   <TableHead className="w-10" />
                 </TableRow>
               </TableHeader>
@@ -480,9 +528,11 @@ export function SchedulesView({
                         <div className="flex size-12 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500/20 to-sky-500/20 text-fuchsia-600 dark:text-fuchsia-300">
                           <Repeat className="size-6" />
                         </div>
-                        <p className="text-base font-medium">No cron jobs</p>
+                        <p className="text-base font-medium">
+                          {t("schedules.emptyCronsTitle")}
+                        </p>
                         <p className="text-sm text-muted-foreground">
-                          Define crons in convex/crons.ts to run functions on a schedule.
+                          {t("schedules.emptyCronsDescription")}
                         </p>
                       </div>
                     </TableCell>
@@ -493,7 +543,7 @@ export function SchedulesView({
                       <TableRow>
                         <TableCell className="text-xs">{cron.name}</TableCell>
                         <TableCell className="text-xs text-muted-foreground">
-                          {cronScheduleLabel(cron)}
+                          {cronScheduleLabel(cron, locale)}
                         </TableCell>
                         <TableCell className="text-xs">
                           <Link
@@ -505,7 +555,7 @@ export function SchedulesView({
                           </Link>
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">
-                          {nextRunLabel(cron)}
+                          {nextRunLabel(cron, locale)}
                         </TableCell>
                         <TableCell>
                           <Button
@@ -515,15 +565,15 @@ export function SchedulesView({
                             onClick={() => setArgsCron(cron)}
                           >
                             <ExternalLink className="size-3.5" />
-                            Arguments
+                            {t("schedules.arguments")}
                           </Button>
                         </TableCell>
                         <TableCell>
                           <Button
                             variant="ghost"
                             size="icon-xs"
-                            aria-label="Show cron job details"
-                            title="Show cron job details"
+                            aria-label={t("schedules.cronDetails")}
+                            title={t("schedules.cronDetails")}
                             onClick={() =>
                               setExpandedCron((current) =>
                                 current === cron._id ? null : cron._id,
@@ -542,11 +592,15 @@ export function SchedulesView({
                         <TableRow>
                           <TableCell colSpan={6} className="bg-muted/40 text-xs">
                             <div className="flex flex-wrap items-center gap-4">
-                              <span className="text-muted-foreground">Last run</span>
-                              <span>
-                                {formatRelativeTime(nanosToMillis(cron.prevTs))}
+                              <span className="text-muted-foreground">
+                                {t("schedules.lastRun")}
                               </span>
-                              <span className="text-muted-foreground">Status</span>
+                              <span>
+                                {formatRelativeTime(nanosToMillis(cron.prevTs), locale)}
+                              </span>
+                              <span className="text-muted-foreground">
+                                {t("schedules.status")}
+                              </span>
                               <Badge
                                 variant={
                                   cron.lastRun?.status?.type === "err"
@@ -554,7 +608,7 @@ export function SchedulesView({
                                     : "outline"
                                 }
                               >
-                                {cron.lastRun?.status?.type ?? "never"}
+                                {cron.lastRun?.status?.type ?? t("schedules.never")}
                               </Badge>
                               {cron.lastRun?.status?.error ? (
                                 <span className="font-mono text-destructive">
@@ -577,9 +631,9 @@ export function SchedulesView({
       <ConfirmDialog
         open={cancelAllOpen}
         onOpenChange={setCancelAllOpen}
-        title="Cancel all scheduled functions?"
-        description="Cancels pending and running scheduled jobs only. Completed history is kept."
-        confirmLabel="Cancel All"
+        title={t("schedules.cancelAllTitle")}
+        description={t("schedules.cancelAllDescription")}
+        confirmLabel={t("schedules.cancelAll")}
         destructive
         pending={busy}
         onConfirm={() =>
@@ -597,7 +651,7 @@ export function SchedulesView({
       >
         <SheetContent className="w-full gap-0 p-0 data-[side=right]:sm:!max-w-[42.5rem]">
           <SheetHeader className="border-b border-border px-6 py-4">
-            <SheetTitle>Cron job arguments</SheetTitle>
+            <SheetTitle>{t("schedules.cronArguments")}</SheetTitle>
           </SheetHeader>
           <div className="min-h-0 flex-1 px-6 py-4">
             {argsCron ? (

@@ -5,7 +5,11 @@
  * 测试（见 `test/format.test.ts`）。Dashboard 的表格 / 日志页会大量复用
  * 它们，保持输出稳定比「本地化到极致」更重要：同一个时间戳在所有页面
  * 都显示成同一种格式，排查问题时不会被格式差异干扰。
+ *
+ * 需要本地化的文案（相对时间、JSON 校验错误）通过可选的 `locale`
+ * 参数显式传入，默认英文，保证纯函数测试不受运行环境影响。
  */
+import { translate, type Locale, type TranslationKey } from "./i18n/messages";
 
 /** 把字节数格式化成人类可读的大小（1024 进制）。 */
 export function formatBytes(bytes: number): string {
@@ -41,29 +45,79 @@ export function formatTimestamp(ms: number | null | undefined): string {
 }
 
 /** 相对时间，例如 `3 minutes ago`；与官方调度 / 历史列表一致。 */
-export function formatRelativeTime(ms: number | null | undefined): string {
+export function formatRelativeTime(
+  ms: number | null | undefined,
+  locale: Locale = "en",
+): string {
   if (ms === null || ms === undefined || !Number.isFinite(ms)) return "—";
   const diff = Date.now() - ms;
   const abs = Math.abs(diff);
   const future = diff < 0;
-  const units: Array<[number, string]> = [
+  const units = [
     [1000, "second"],
     [60_000, "minute"],
     [3_600_000, "hour"],
     [86_400_000, "day"],
-  ];
-  let label = "just now";
+  ] as const;
   for (let i = units.length - 1; i >= 0; i--) {
     const [size, unit] = units[i]!;
     if (abs >= size) {
       const count = Math.floor(abs / size);
-      label = `${count} ${unit}${count === 1 ? "" : "s"}`;
-      break;
+      return translate(locale, relativeTimeKey(unit, count, future), { count });
     }
   }
-  if (label === "just now") return label;
-  return future ? `in ${label}` : `${label} ago`;
+  return translate(locale, "time.justNow");
 }
+
+/**
+ * 选择相对时间对应的词条。
+ *
+ * 用 switch 而不是拼接字符串，保证返回的 key 在编译期就是合法的
+ * `TranslationKey`，拼错名字会直接类型报错。
+ */
+function relativeTimeKey(
+  unit: (typeof RELATIVE_UNITS)[number],
+  count: number,
+  future: boolean,
+): TranslationKey {
+  const one = count === 1;
+  if (unit === "second") {
+    return future
+      ? one
+        ? "time.inSecond.one"
+        : "time.inSecond.other"
+      : one
+        ? "time.secondAgo.one"
+        : "time.secondAgo.other";
+  }
+  if (unit === "minute") {
+    return future
+      ? one
+        ? "time.inMinute.one"
+        : "time.inMinute.other"
+      : one
+        ? "time.minuteAgo.one"
+        : "time.minuteAgo.other";
+  }
+  if (unit === "hour") {
+    return future
+      ? one
+        ? "time.inHour.one"
+        : "time.inHour.other"
+      : one
+        ? "time.hourAgo.one"
+        : "time.hourAgo.other";
+  }
+  return future
+    ? one
+      ? "time.inDay.one"
+      : "time.inDay.other"
+    : one
+      ? "time.dayAgo.one"
+      : "time.dayAgo.other";
+}
+
+const RELATIVE_UNITS = ["second", "minute", "hour", "day"] as const;
 
 /** 把 `executionTime`（秒）格式化成毫秒 / 秒。 */
 export function formatDuration(seconds: number | null | undefined): string {
@@ -96,7 +150,10 @@ export function stringifyJson(value: unknown): string {
  * 报出更晦涩的错误，不如在编辑器里直接提示。空输入按 `{}` 处理，方便
  * 新建文档时只改其中几个字段。
  */
-export function parseJsonObject(text: string): Record<string, unknown> {
+export function parseJsonObject(
+  text: string,
+  locale: Locale = "en",
+): Record<string, unknown> {
   const trimmed = text.trim();
   if (!trimmed) return {};
   let parsed: unknown;
@@ -104,11 +161,13 @@ export function parseJsonObject(text: string): Record<string, unknown> {
     parsed = JSON.parse(trimmed);
   } catch (error) {
     throw new Error(
-      `Failed to parse JSON: ${error instanceof Error ? error.message : String(error)}`,
+      translate(locale, "parseJson.failed", {
+        message: error instanceof Error ? error.message : String(error),
+      }),
     );
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error('Expected a JSON object, e.g. { "text": "hello" }');
+    throw new Error(translate(locale, "parseJson.expectedObject"));
   }
   return parsed as Record<string, unknown>;
 }
@@ -139,31 +198,38 @@ export function errorMessage(error: unknown): string {
  * 数组里的每一项都必须是对象；空数组视为无效，避免用户误点“创建”后
  * 什么也没发生。
  */
-export function parseJsonDocuments(text: string): Record<string, unknown>[] {
+export function parseJsonDocuments(
+  text: string,
+  locale: Locale = "en",
+): Record<string, unknown>[] {
   const trimmed = text.trim();
-  if (!trimmed) throw new Error("Enter at least one JSON object.");
+  if (!trimmed) throw new Error(translate(locale, "parseJson.enterAtLeastOne"));
   let parsed: unknown;
   try {
     parsed = JSON.parse(trimmed);
   } catch (error) {
     throw new Error(
-      `Failed to parse JSON: ${error instanceof Error ? error.message : String(error)}`,
+      translate(locale, "parseJson.failed", {
+        message: error instanceof Error ? error.message : String(error),
+      }),
     );
   }
   const documents = Array.isArray(parsed) ? parsed : [parsed];
-  if (documents.length === 0) throw new Error("The documents array cannot be empty.");
+  if (documents.length === 0) {
+    throw new Error(translate(locale, "parseJson.emptyArray"));
+  }
   for (const [index, document] of documents.entries()) {
     if (!document || typeof document !== "object" || Array.isArray(document)) {
-      throw new Error(`Item ${index + 1} is not a JSON object.`);
+      throw new Error(translate(locale, "parseJson.itemNotObject", { index: index + 1 }));
     }
   }
   return documents as Record<string, unknown>[];
 }
 
-/** 官方 Logs 行时间格式：`Dec 03, 00:26:57.945`。 */
-export function formatLogTimestamp(ms: number): string {
+/** 官方 Logs 行时间格式：`Dec 03, 00:26:57.945`；中文界面使用本地化日期。 */
+export function formatLogTimestamp(ms: number, locale: Locale = "en"): string {
   const date = new Date(ms);
-  const text = date.toLocaleString("en-US", {
+  const text = date.toLocaleString(locale === "zh" ? "zh-CN" : "en-US", {
     month: "short",
     day: "2-digit",
     hour: "2-digit",

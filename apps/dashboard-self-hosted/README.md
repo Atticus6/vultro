@@ -90,6 +90,21 @@ bun run preview
 浏览器 history 路由，静态托管需要把未知路径回退到 `index.html`
 （Cloudflare Assets 用 `not_found_handling: "single-page-application"`）。
 
+## 国际化
+
+Dashboard 内置中文 / 英文两套界面，语言在侧边栏底部或登录页右上角切换，
+选择写入 `localStorage`（`vultro.dashboard.locale`），未选择时按浏览器语言
+自动判断。
+
+- 词条分别在 [`src/lib/i18n/en.json`](./src/lib/i18n/en.json) 与
+  [`src/lib/i18n/zh.json`](./src/lib/i18n/zh.json)；
+- `TranslationKey` 由 `en.json` 的 key 自动推导，`t("…")` 写错 key 会在
+  类型检查阶段报错；
+- `zh.json` 被约束为 `Record<TranslationKey, string>`，漏翻同样编译失败；
+- 占位符使用 `{name}`，通过 `t("key", { name })` 插值。
+
+新增文案时先加英文 key，再补中文翻译，最后在组件里使用 `useI18n().t`。
+
 ## 测试
 
 ```bash

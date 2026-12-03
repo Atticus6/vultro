@@ -5,6 +5,7 @@ import { AppShell } from "@/components/app-shell";
 import { LoginPage } from "@/components/login";
 import { RouteError } from "@/components/route-error";
 import { DeploymentProvider, useDeployment } from "@/lib/deployment";
+import { useI18n } from "@/lib/i18n";
 import { ThemeProvider } from "@/lib/theme";
 
 /**
@@ -36,12 +37,13 @@ function RootComponent() {
 
 function RootGate() {
   const { status, target } = useDeployment();
+  const { t } = useI18n();
 
   if (status === "checking") {
     return (
       <div className="flex min-h-dvh items-center justify-center gap-2 bg-background text-sm text-muted-foreground">
         <Loader2 className="size-4 animate-spin" />
-        Connecting to deployment…
+        {t("root.connecting")}
       </div>
     );
   }
@@ -51,14 +53,15 @@ function RootGate() {
 }
 
 function NotFound() {
+  const { t } = useI18n();
   return (
     <div className="flex min-h-dvh items-center justify-center bg-background">
       <div className="flex items-center gap-3 text-sm">
         <h2 className="text-2xl font-semibold">404</h2>
         <span className="h-8 w-px bg-border" />
-        <p className="text-muted-foreground">This page does not exist.</p>
+        <p className="text-muted-foreground">{t("root.notFound")}</p>
         <Button variant="link" nativeButton={false} render={<Link to="/" />}>
-          Go home
+          {t("root.goHome")}
         </Button>
       </div>
     </div>

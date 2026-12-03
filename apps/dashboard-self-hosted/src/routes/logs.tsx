@@ -32,6 +32,8 @@ import {
 } from "@/lib/format";
 import { parseComponentModules } from "@/lib/system-types";
 import type { DeploymentEvent, PaginatedDeploymentEvents } from "@/lib/system-types";
+import { useI18n } from "@/lib/i18n";
+import { translate, type Locale } from "@/lib/i18n/messages";
 import { useAsyncResource } from "@/lib/use-async";
 
 /**
@@ -79,28 +81,24 @@ interface FunctionRow {
 
 type LogRow = EventRow | FunctionRow;
 
-function eventSentence(event: DeploymentEvent): string {
-  const verb =
+function eventSentence(event: DeploymentEvent, locale: Locale): string {
+  const key =
     event.action === "add_documents"
-      ? "added"
+      ? "events.added"
       : event.action === "delete_documents"
-        ? "deleted"
-        : "updated";
-  const table = event.metadata.table ?? "a table";
-  const component = event.metadata.component
-    ? ` in component ${event.metadata.component}`
-    : "";
-  return `An admin ${verb} a document ${
-    event.action === "add_documents"
-      ? "to"
-      : event.action === "delete_documents"
-        ? "from"
-        : "in"
-  } ${table}${component}`;
+        ? "events.deleted"
+        : "events.updated";
+  const table = event.metadata.table ?? translate(locale, "events.tableFallback");
+  const sentence = translate(locale, key, { table });
+  return event.metadata.component
+    ? sentence +
+        translate(locale, "events.component", { component: event.metadata.component })
+    : sentence;
 }
 
 function LogsPage() {
   const { target } = useDeployment();
+  const { t, locale } = useI18n();
   const [componentFilter, setComponentFilter] = useState("");
   const [functionFilter, setFunctionFilter] = useState("");
   const [types, setTypes] = useState<Set<LogType>>(
@@ -174,7 +172,7 @@ function LogsPage() {
         id: event._id,
         at: event._creationTime,
         type: "log/info",
-        message: eventSentence(event),
+        message: eventSentence(event, locale),
         event,
       });
     }
@@ -212,6 +210,7 @@ function LogsPage() {
     types,
     clearedAt,
     asc,
+    locale,
   ]);
 
   const visible = useMemo(() => {
@@ -250,16 +249,16 @@ function LogsPage() {
     <>
       <PageHeader
         icon={Info}
-        title="Logs"
+        title={t("logs.title")}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <select
-              aria-label="Components"
+              aria-label={t("logs.components")}
               className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
               value={componentFilter}
               onChange={(event) => setComponentFilter(event.target.value)}
             >
-              <option value="">All components</option>
+              <option value="">{t("logs.allComponents")}</option>
               {componentOptions.map((component) => (
                 <option key={component} value={component}>
                   {component}
@@ -267,12 +266,12 @@ function LogsPage() {
               ))}
             </select>
             <select
-              aria-label="Functions"
+              aria-label={t("logs.functions")}
               className="h-8 max-w-56 rounded-lg border border-input bg-transparent px-2 text-sm"
               value={functionFilter}
               onChange={(event) => setFunctionFilter(event.target.value)}
             >
-              <option value="">All functions</option>
+              <option value="">{t("logs.allFunctions")}</option>
               {functionOptions
                 .filter((fn) => !componentFilter || fn.component === componentFilter)
                 .map((fn) => (
@@ -289,8 +288,8 @@ function LogsPage() {
                 onClick={() => setTypesOpen((value) => !value)}
               >
                 {types.size === LOG_TYPES.length
-                  ? "All log types"
-                  : `${types.size} log types`}
+                  ? t("logs.allLogTypes")
+                  : t("logs.logTypesCount", { count: types.size })}
                 <ChevronDown className="size-3.5" />
               </Button>
               {typesOpen ? (
@@ -325,14 +324,14 @@ function LogsPage() {
             <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               className="h-8 pr-8 pl-7"
-              placeholder="Filter logs..."
+              placeholder={t("logs.filterPlaceholder")}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
             {search ? (
               <button
                 type="button"
-                aria-label="Clear search"
+                aria-label={t("logs.clearSearch")}
                 className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                 onClick={() => setSearch("")}
               >
@@ -341,7 +340,7 @@ function LogsPage() {
             ) : null}
           </div>
           <Button variant="outline" size="sm" onClick={() => setClearedAt(Date.now())}>
-            Clear Logs
+            {t("logs.clearLogs")}
           </Button>
         </div>
 
@@ -355,13 +354,13 @@ function LogsPage() {
                     className="inline-flex items-center gap-1 hover:text-foreground"
                     onClick={() => setAsc((value) => !value)}
                   >
-                    Timestamp
+                    {t("logs.timestamp")}
                     <ChevronDown className="size-3" />
                   </button>
                 </TableHead>
-                <TableHead className="w-[5.5rem]">ID</TableHead>
-                <TableHead className="w-[5rem]">Status</TableHead>
-                <TableHead>Function</TableHead>
+                <TableHead className="w-[5.5rem]">{t("logs.id")}</TableHead>
+                <TableHead className="w-[5rem]">{t("logs.status")}</TableHead>
+                <TableHead>{t("logs.function")}</TableHead>
                 <TableHead className="w-24 text-right">
                   <Button
                     variant="outline"
@@ -369,7 +368,7 @@ function LogsPage() {
                     onClick={() => setPaused((value) => !value)}
                   >
                     {paused ? <Play /> : <Pause />}
-                    {paused ? "Resume" : "Pause"}
+                    {paused ? t("common.resume") : t("common.pause")}
                   </Button>
                 </TableHead>
               </TableRow>
@@ -381,7 +380,7 @@ function LogsPage() {
                     colSpan={5}
                     className="py-16 text-center text-sm text-muted-foreground"
                   >
-                    No logs match the current filters.
+                    {t("logs.empty")}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -392,7 +391,7 @@ function LogsPage() {
                     onClick={() => setSelected(row)}
                   >
                     <TableCell className="font-mono text-xs text-muted-foreground">
-                      {formatLogTimestamp(row.at)}
+                      {formatLogTimestamp(row.at, locale)}
                     </TableCell>
                     <TableCell className="font-mono text-xs text-muted-foreground">
                       {row.kind === "function" ? shortId(row.id) : null}
@@ -403,7 +402,9 @@ function LogsPage() {
                           <Badge
                             variant={row.type === "failure" ? "destructive" : "secondary"}
                           >
-                            {row.type === "failure" ? "failure" : "success"}
+                            {row.type === "failure"
+                              ? t("logs.failure")
+                              : t("logs.success")}
                           </Badge>
                           <span className="text-xs text-muted-foreground">
                             {formatDuration(row.log.executionTime)}
@@ -444,11 +445,13 @@ function LogsPage() {
         <DialogContent className="w-[min(42rem,calc(100vw-2rem))]">
           <DialogHeader>
             <DialogTitle>
-              {selected?.kind === "event" ? "Deployment event" : "Function log"}
+              {selected?.kind === "event"
+                ? t("logs.deploymentEvent")
+                : t("logs.functionLog")}
             </DialogTitle>
             <DialogDescription>
               {selected?.kind === "event"
-                ? eventSentence(selected.event)
+                ? eventSentence(selected.event, locale)
                 : selected?.kind === "function"
                   ? selected.message
                   : ""}
@@ -462,21 +465,21 @@ function LogsPage() {
             <div className="flex flex-col gap-3 text-sm">
               <div className="grid gap-2 sm:grid-cols-2">
                 <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Function</span>
+                  <span className="text-muted-foreground">{t("logs.labelFunction")}</span>
                   <span className="font-mono text-xs">{selected.log.identifier}</span>
                 </span>
                 <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Type</span>
+                  <span className="text-muted-foreground">{t("logs.type")}</span>
                   <span className="font-mono text-xs">{selected.log.udfType}</span>
                 </span>
                 <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Duration</span>
+                  <span className="text-muted-foreground">{t("logs.duration")}</span>
                   <span className="font-mono text-xs">
                     {formatDuration(selected.log.executionTime)}
                   </span>
                 </span>
                 <span className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Caller</span>
+                  <span className="text-muted-foreground">{t("logs.caller")}</span>
                   <span className="font-mono text-xs">{selected.log.caller}</span>
                 </span>
               </div>
@@ -495,7 +498,7 @@ function LogsPage() {
           ) : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => setSelected(null)}>
-              Close
+              {t("common.close")}
             </Button>
           </DialogFooter>
         </DialogContent>
