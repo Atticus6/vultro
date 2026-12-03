@@ -9,7 +9,6 @@ import {
 } from "./values.ts";
 import { decodeDocumentId } from "./id-codec.ts";
 import { listComponentInfo } from "./components.ts";
-import { executeCustomQuery } from "./custom-query.ts";
 import { validatorMeta } from "./schema-values.ts";
 
 /**
@@ -620,38 +619,19 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
       default: systemMutation({
         args: {},
         handler: async (ctx: SystemContext, args: any) => {
-          const source = typeof args?.source === "string" ? args.source : "";
-          const schema = runtime().schema;
-          return executeCustomQuery(
-            source,
-            {
-              tableNames: [...schema.tables.keys()],
-              indexFields: (table, index) => {
-                const info = schema.tables.get(table);
-                return info?.indexes.get(index)?.fields ?? null;
-              },
-              // systemComponentTarget 会把带 componentId 的调用转发到组件
-              // Runtime，此时 ctx.db 已经指向组件自己的表。
-              scan: async (table) => await ctx.db.query(table).collect(),
-              get: async (id) => await ctx.db.get(id),
-              search: async (table, index, field, term, filters) =>
-                await ctx.db
-                  .query(table)
-                  .withSearchIndex(index, (builder: any) => {
-                    builder.search(field, term);
-                    for (const filter of filters) {
-                      builder.eq(filter.field, jsonToConvex(filter.value));
-                    }
-                  })
-                  .collect(),
-              vectorSearch: (table, index, vector, limit, filters) =>
-                runtime().vectorSearchForDashboard(table, index, vector, limit, filters),
-              storageGet: (id) => runtime().storage.get(id),
-              storageGetUrl: async (id) => runtime().storage.getUrl(id),
-              storageGetMetadata: async (id) => runtime().storage.getMetadata(id),
-            },
-            args?.args ?? {},
-          );
+          // Custom Query 不再执行任意源码。和 Concave 一样，运行时只允许
+          // 执行已经 codegen / 构建好的 query；Dashboard / CLI 传函数路径
+          // 和参数即可。`ctx.runQuery` 会强制目标是 query，不能借这里
+          // 执行 mutation / action。
+          const path = typeof args?.path === "string" ? args.path.trim() : "";
+          if (!path) {
+            throw new Error(
+              "Custom Query source execution is disabled. Pass { path, args } " +
+                "to run an existing query function.",
+            );
+          }
+          const value = await ctx.runQuery(path as never, args?.args ?? {});
+          return { value, logLines: [] };
         },
       }),
     },

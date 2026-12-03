@@ -33,6 +33,17 @@ const modules = {
       args: {},
       handler: async (ctx: any) => ctx.db.query("notes").collect(),
     }),
+    listUpper: query({
+      args: {},
+      handler: async (ctx: any) => {
+        const rows = await ctx.db.query("notes").collect();
+        const first = await ctx.db.get(rows[0]._id);
+        return {
+          texts: rows.map((row: any) => row.text.toUpperCase()),
+          first: first.text,
+        };
+      },
+    }),
   },
 };
 
@@ -1173,31 +1184,37 @@ describe("本机信任来源", () => {
       .jobs.filter((job) => job.state === "pending" || job.state === "running");
   }
 
-  test("Custom query 通过 QuickJS 执行任意 query body", async () => {
+  test("Custom query 执行预构建 query", async () => {
     const { runtime, db } = setup();
     try {
       await runtime.runMutation("notes:add", { text: "alpha" });
       await runtime.runMutation("notes:add", { text: "beta" });
       const result = await runtime.runMutation(
         "_system/frontend/runCustomQuery:default",
-        {
-          source: `export default query({
-            handler: async (ctx) => {
-              const rows = await ctx.db.query("notes").collect();
-              const first = await ctx.db.get(rows[0]._id);
-              return {
-                texts: rows.map((row) => row.text.toUpperCase()),
-                first: first.text,
-              };
-            },
-          });`,
-        },
+        { path: "notes:listUpper", args: {} },
         { allowSystem: true },
       );
       expect((result.result as { value: unknown }).value).toEqual({
         texts: ["ALPHA", "BETA"],
         first: "alpha",
       });
+
+      // mutation 也不能借 Custom Query 入口执行。
+      await expect(
+        runtime.runMutation(
+          "_system/frontend/runCustomQuery:default",
+          { path: "notes:add", args: { text: "nope" } },
+          { allowSystem: true },
+        ),
+      ).rejects.toThrow(/mutation|query/);
+
+      await expect(
+        runtime.runMutation(
+          "_system/frontend/runCustomQuery:default",
+          { source: "return 1" },
+          { allowSystem: true },
+        ),
+      ).rejects.toThrow(/source execution is disabled/);
     } finally {
       db.close();
     }

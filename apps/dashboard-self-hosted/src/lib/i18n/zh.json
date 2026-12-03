@@ -320,6 +320,8 @@
   "data.output": "输出",
   "data.customTestQuery": "自定义测试查询",
   "data.customQueryLabel": "自定义查询",
+  "data.customQueryPath": "查询函数路径（例如 messages:list）",
+  "data.customQueryArgs": "参数（JSON 对象）",
   "data.runCustomQuery": "运行自定义查询",
   "data.emptyResult": "运行该函数后会在这里显示结果。",
   "data.sortAscending": "升序排列",

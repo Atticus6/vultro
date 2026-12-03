@@ -449,21 +449,6 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
         return { build: { outDir: "dist/client", emptyOutDir: true } };
       }
 
-      if (vultroMetadata?.runtime === "cloudflare") {
-        // Cloudflare 构建由 @vultro/cf 注入静态 `?module` wasm 的 QuickJS
-        // variant；core 的默认 wasmfile 加载器只适合 Bun / Node，永远不会
-        // 执行。把它别名到占位模块，避免 Worker 同时携带两套 QuickJS 与
-        // 两份 WASM。
-        return {
-          resolve: {
-            alias: {
-              "@vultro/core/quickjs-default": fileURLToPath(
-                new URL("./quickjs-default-stub.ts", import.meta.url),
-              ),
-            },
-          },
-        };
-      }
       return null;
     },
 
@@ -556,9 +541,7 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
         // workspace 包是 TS 源码（@vultro/node、@vultro/core ...），
         // Node 不能直接 import；构建时强制打进 bundle。
         //
-        // QuickJS 不再静态内联：core 通过 `@vultro/core/quickjs-default`
-        // 动态加载 wasmfile variant，Vite 会把它拆成独立 chunk + .wasm
-        // 资产，只有第一次执行 Dashboard Custom Query 时才加载。
+        // 运行时只执行已经构建好的项目模块，不再需要动态代码执行沙箱。
         ssr: { noExternal: [/^@vultro\//] },
         build: {
           ssr: serverBuildEntry,
@@ -571,11 +554,6 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
           },
         },
       });
-      // QuickJS 的 emscripten chunk 用 `new URL("emscripten-module.wasm",
-      // import.meta.url)` 在运行时读取 WASM；Vite 的 SSR 构建不会自动把
-      // node_modules 里的这个文件复制进 assets。这里补一次拷贝，保证
-      // `dist/server` 是自包含的（不依赖部署机上的 node_modules 布局）。
-      copyQuickJsWasm(join(projectRoot, "dist/server"));
       config.logger.info(`[vultro] server -> dist/server/index.js`);
     },
 
@@ -768,42 +746,6 @@ function withRoutePrefix(baseUrl: string, prefix?: string): string {
   const withSlash = `/${trimmed}`;
   if (baseUrl === withSlash || baseUrl.endsWith(withSlash)) return baseUrl;
   return `${baseUrl}${withSlash}`;
-}
-
-/**
- * 把 QuickJS 的 emscripten WASM 复制到 SSR 产物。
- *
- * `@jitl/quickjs-wasmfile-release-sync` 的 emscripten chunk 在运行时用
- * `new URL("emscripten-module.wasm", import.meta.url)` + `readFileSync`
- * 读取 WASM。Vite 的 SSR 构建会把这个 chunk 拆出来，但不会自动复制
- * node_modules 里的 `.wasm` 文件，导致构建后的 Custom Query 找不到 WASM。
- *
- * 这里从 `@vultro/core` 的安装位置解析 QuickJS 包，把 WASM 放到 chunk
- * 同级的 `assets/` 目录；插件本身不需要声明 QuickJS 依赖。
- */
-function copyQuickJsWasm(outDir: string): void {
-  const wasmPath = resolveQuickJsWasm();
-  if (!wasmPath) return;
-  const assetsDir = join(outDir, "assets");
-  mkdirSync(assetsDir, { recursive: true });
-  copyFileSync(wasmPath, join(assetsDir, "emscripten-module.wasm"));
-}
-
-/** 解析 QuickJS 的 emscripten WASM 文件；解析失败时返回 undefined。 */
-function resolveQuickJsWasm(): string | undefined {
-  try {
-    const require = createRequire(import.meta.url);
-    // 从 core 的入口文件继续解析：QuickJS 是 core 的依赖，可能被 Bun 的
-    // 隔离安装放在 packages/core/node_modules 下，不能从插件目录直接找。
-    const coreEntry = require.resolve("@vultro/core");
-    const coreRequire = createRequire(coreEntry);
-    const quickjsPackage = coreRequire.resolve(
-      "@jitl/quickjs-wasmfile-release-sync/package.json",
-    );
-    return join(dirname(quickjsPackage), "dist", "emscripten-module.wasm");
-  } catch {
-    return undefined;
-  }
 }
 
 /**

@@ -151,23 +151,14 @@ describe("Convex HTTP API", () => {
     db.close();
   });
 
-  test("官方 /api/run_test_function 执行任意只读 query", async () => {
+  test("官方 /api/run_test_function 只执行预构建 query", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     const api = createHttpApi(runtime, { adminToken: "test-key" });
     try {
       await runtime.runMutation("messages:send", { body: "alpha" });
       const response = await post(api, "/api/run_test_function", {
         adminKey: "test-key",
-        bundle: {
-          path: "testQuery.js",
-          source: `import { query, internalQuery } from "convex:/_system/repl/wrappers.js";
-export default query({
-  handler: async (ctx) => {
-    const rows = await ctx.db.query("messages").collect();
-    return rows.map((row) => row.body.toUpperCase());
-  },
-});`,
-        },
+        path: "messages:list",
         args: {},
         format: "convex_encoded_json",
       });
@@ -175,8 +166,20 @@ export default query({
       const body = (await response.json()) as any;
       expect(body).toMatchObject({
         status: "success",
-        value: ["ALPHA"],
+        value: [{ body: "alpha" }],
         logLines: [],
+      });
+
+      // 任意源码不再执行，避免重新引入 QuickJS 沙箱。
+      const rejected = await post(api, "/api/run_test_function", {
+        adminKey: "test-key",
+        bundle: { source: "return 1" },
+        args: {},
+      });
+      expect(rejected.status).toBe(400);
+      expect((await rejected.json()) as any).toMatchObject({
+        status: "error",
+        errorMessage: expect.stringContaining("source execution is disabled"),
       });
     } finally {
       db.close();

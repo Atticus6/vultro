@@ -536,7 +536,8 @@ function DataPage() {
   const runCustomQueryMutation = useMutation(
     "_system/frontend/runCustomQuery:default" as never,
   ) as unknown as (args: {
-    source: string;
+    path: string;
+    args?: Record<string, unknown>;
     componentId?: string;
   }) => Promise<{ value: unknown; logLines: string[] }>;
 
@@ -697,9 +698,8 @@ function DataPage() {
   >(null);
   const [schemaTab, setSchemaTab] = useState<"saved" | "generated">("saved");
   const [customQueryOpen, setCustomQueryOpen] = useState(false);
-  const [customQueryCode, setCustomQueryCode] = useState(
-    'export default query({\n  handler: async (ctx) => {\n    console.log("Write and test your query function here!");\n    return await ctx.db.query("messages").take(10);\n  },\n});',
-  );
+  const [customQueryPath, setCustomQueryPath] = useState("messages:list");
+  const [customQueryArgs, setCustomQueryArgs] = useState("{}");
   const [customQueryOutput, setCustomQueryOutput] = useState<string | null>(null);
   const panelOpen = addPanelOpen || settingsView !== null;
   useEffect(() => {
@@ -817,8 +817,13 @@ function DataPage() {
   async function runCustomQuery() {
     setCustomQueryOutput(null);
     try {
+      const parsed = customQueryArgs.trim() === "" ? {} : JSON.parse(customQueryArgs);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Arguments must be a JSON object.");
+      }
       const result = await runCustomQueryMutation({
-        source: customQueryCode,
+        path: customQueryPath.trim(),
+        args: parsed as Record<string, unknown>,
         ...(componentId ? { componentId } : {}),
       });
       setCustomQueryOutput(JSON.stringify(result.value ?? null, null, 2));
@@ -2068,13 +2073,21 @@ function DataPage() {
                 <option value="custom">{t("data.customTestQuery")}</option>
               </select>
               <span className="text-xs text-muted-foreground">
-                {t("data.customQueryLabel")}
+                {t("data.customQueryPath")}
+              </span>
+              <Input
+                value={customQueryPath}
+                onChange={(event) => setCustomQueryPath(event.target.value)}
+                placeholder="messages:list"
+              />
+              <span className="text-xs text-muted-foreground">
+                {t("data.customQueryArgs")}
               </span>
               <CodeEditor
-                language="javascript"
-                height="16rem"
-                value={customQueryCode}
-                onChange={setCustomQueryCode}
+                language="json"
+                height="10rem"
+                value={customQueryArgs}
+                onChange={setCustomQueryArgs}
               />
               <Button className="w-full" onClick={() => void runCustomQuery()}>
                 <Code2 />

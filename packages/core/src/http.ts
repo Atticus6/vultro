@@ -295,11 +295,14 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
     isSystemRequest(c.req.raw, options.adminToken, c.get("local") === true);
 
   // 官方 dashboard / CLI 的 Custom Query 入口。请求体里的 adminKey
-  // 由本地或配置的管理 token 校验；源码交给 QuickJS 只读沙箱执行。
+  // 由本地或配置的管理 token 校验。与 Concave 一致，这里只执行已经
+  // codegen / 构建好的 query，不接受任意 JavaScript 源码。
   app.post("/api/run_test_function", async (c) => {
     const body = (await parseBody(c.req.raw)) as {
       adminKey?: unknown;
-      bundle?: { source?: unknown };
+      path?: unknown;
+      functionPath?: unknown;
+      bundle?: { source?: unknown; path?: unknown };
       args?: unknown;
       componentId?: unknown;
     };
@@ -311,16 +314,36 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
         403,
       );
     }
-    const source = typeof body.bundle?.source === "string" ? body.bundle.source : "";
+    const path =
+      typeof body.path === "string"
+        ? body.path
+        : typeof body.functionPath === "string"
+          ? body.functionPath
+          : typeof body.bundle?.path === "string"
+            ? body.bundle.path
+            : "";
     const componentId =
       typeof body.componentId === "string" && body.componentId !== ""
         ? body.componentId
         : undefined;
+    if (!path) {
+      return c.json(
+        {
+          status: "error",
+          errorMessage:
+            "Custom Query source execution is disabled. Pass { path, args } " +
+            "to run an existing query function.",
+          errorData: null,
+          logLines: [],
+        },
+        400,
+      );
+    }
     try {
       const { result } = await runtime.runMutation(
         "_system/frontend/runCustomQuery:default",
         {
-          source,
+          path,
           args: body.args ?? {},
           ...(componentId ? { componentId } : {}),
         },

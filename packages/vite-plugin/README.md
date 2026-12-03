@@ -135,15 +135,15 @@ dist/play/wrangler.json
 ```text
 dist/client/          前端静态资源
 dist/server/index.js  Bun / Node 服务端（API + dist/client 静态托管）
-dist/server/assets/   QuickJS 懒加载 chunk 与 emscripten-module.wasm
+dist/server/assets/   服务端拆分 chunk
 ```
 
 - `runtime: "bun"` → `@vultro/bun`（`Bun.serve` + `Bun.SQL`）；
 - `runtime: "node"` → `@vultro/node`（`node:http` + `node:sqlite` + `ws`）；
 - 服务端只包含当前运行时的适配层：Node 不会打包 `Bun.SQL` / `Bun.serve`，
   Bun 也不会打包 `node:sqlite` / `ws`；
-- QuickJS 只在 Dashboard Custom Query 首次执行时加载，不会进入服务端主
-  bundle；`emscripten-module.wasm` 由插件自动复制到 `assets/`，产物自包含；
+- Custom Query 只执行已经 codegen / 构建好的 query，不在运行时执行任意
+  源码，因此产物不需要 QuickJS 或额外的 `.wasm` 沙箱资产；
 - dev 时两种运行时都把 API 放到 `node_modules/.vultro/dev.sock`，由 Vite 在同一端口
   转发；Node 入口通过 `jiti` 加载 TypeScript。
 

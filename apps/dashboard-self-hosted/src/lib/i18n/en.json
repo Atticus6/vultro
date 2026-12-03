@@ -320,6 +320,8 @@
   "data.output": "Output",
   "data.customTestQuery": "Custom test query",
   "data.customQueryLabel": "Custom Query",
+  "data.customQueryPath": "Query function path (e.g. messages:list)",
+  "data.customQueryArgs": "Arguments (JSON object)",
   "data.runCustomQuery": "Run Custom Query",
   "data.emptyResult": "Run this function to produce a result.",
   "data.sortAscending": "Sort ascending",
