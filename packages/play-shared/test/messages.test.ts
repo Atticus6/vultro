@@ -8,8 +8,8 @@ import schema from "../convex/schema";
  * messages 业务函数与 schema 描述测试。
  *
  * 这里验证两件事：
- * - 官方 `v` 经 `describeValidators` 包装后，`.description()` 写入的字段
- *   注释会进入 `getSchemas` 输出（dashboard Schema 页读取该字段）；
+ * - `@vultro/core` 导出的 `v` 支持 `.meta({ title, description })`，
+ *   字段标题与描述会进入 `getSchemas` 输出（dashboard Schema 页读取）；
  * - 包装后的 validator 仍是官方 validator，消息读写不受影响。
  */
 function createBackend() {
@@ -46,14 +46,16 @@ describe("messages 业务函数", () => {
         tables: Array<{
           tableName: string;
           documentType: {
-            value: Record<string, { description?: string }>;
+            value: Record<string, { title?: string; description?: string }>;
           };
         }>;
       };
       const messagesTable = active.tables.find((table) => table.tableName === "messages");
+      expect(messagesTable?.documentType.value.body?.title).toBe("消息体");
       expect(messagesTable?.documentType.value.body?.description).toContain(
         "全文搜索索引",
       );
+      expect(messagesTable?.documentType.value.author?.title).toBe("发送者");
       expect(messagesTable?.documentType.value.author?.description).toContain(
         "发送者名称",
       );

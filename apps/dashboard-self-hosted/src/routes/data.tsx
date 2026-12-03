@@ -617,14 +617,22 @@ function DataPage() {
     return map;
   }, [filterFields, docs, schemaTable?.documentType]);
 
-  /** 字段描述（Vultro `.description()` 扩展），用于表头 tooltip / 列菜单。 */
-  const fieldDescriptions = useMemo(() => {
-    const map = new Map<string, string>();
+  /** 字段元数据（Vultro `.meta()` 扩展），用于表头 tooltip / 列菜单。 */
+  const fieldMetas = useMemo(() => {
+    const map = new Map<string, { title: string; description?: string }>();
     const documentType = schemaTable?.documentType as
-      { value?: Record<string, { description?: unknown }> } | undefined;
+      | {
+          value?: Record<string, { title?: unknown; description?: unknown }>;
+        }
+      | undefined;
     for (const [name, entry] of Object.entries(documentType?.value ?? {})) {
-      if (typeof entry?.description === "string") {
-        map.set(name, entry.description);
+      if (typeof entry?.title === "string") {
+        map.set(name, {
+          title: entry.title,
+          ...(typeof entry.description === "string"
+            ? { description: entry.description }
+            : {}),
+        });
       }
     }
     return map;
@@ -1591,7 +1599,7 @@ function DataPage() {
                           <TableHead key={column}>
                             <HeaderMenuButton
                               field={column}
-                              description={fieldDescriptions.get(column)}
+                              meta={fieldMetas.get(column)}
                               sortField={sortField}
                               order={order}
                               onOpen={setColumnMenu}
@@ -2083,14 +2091,19 @@ function DataPage() {
           }}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          {fieldDescriptions.get(columnMenu.field) ? (
+          {fieldMetas.get(columnMenu.field) ? (
             <div className="border-b border-border px-2 pt-1 pb-2">
-              <div className="font-mono text-[11px] text-foreground">
+              <div className="text-[11px] font-medium text-foreground">
+                {fieldMetas.get(columnMenu.field)?.title}
+              </div>
+              <div className="font-mono text-[10px] text-muted-foreground">
                 {columnMenu.field}
               </div>
-              <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                {fieldDescriptions.get(columnMenu.field)}
-              </p>
+              {fieldMetas.get(columnMenu.field)?.description ? (
+                <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                  {fieldMetas.get(columnMenu.field)?.description}
+                </p>
+              ) : null}
             </div>
           ) : null}
           <MenuButton
@@ -2398,14 +2411,14 @@ function DataPage() {
 
 function HeaderMenuButton({
   field,
-  description,
+  meta,
   sortField,
   order,
   onOpen,
 }: {
   field: string;
-  /** schema 里的字段描述；悬停表头即可看到。 */
-  description?: string;
+  /** schema 里的字段标题 / 描述；悬停表头即可看到。 */
+  meta?: { title: string; description?: string };
   sortField: string;
   order: "asc" | "desc";
   onOpen: (menu: { field: string; x: number; y: number }) => void;
@@ -2414,7 +2427,7 @@ function HeaderMenuButton({
   return (
     <button
       type="button"
-      title={description}
+      title={meta ? [meta.title, meta.description].filter(Boolean).join("\n") : undefined}
       className="inline-flex items-center gap-1 hover:text-foreground"
       onClick={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();

@@ -240,7 +240,6 @@ export {
 
 // Convex 值工具（官方 convex/values 的再导出，不是 concavejs）
 export {
-  v,
   ConvexError,
   ValidationError,
   convexToJson,
@@ -252,6 +251,15 @@ export {
   serializeError,
   type AnyValidator,
 } from "./values.ts";
+
+// Vultro schema 扩展：支持 `v.string().meta({ title, description })`
+export {
+  v,
+  validatorMeta,
+  describeValidators,
+  type ValidatorMeta,
+  type WithMeta,
+} from "./schema-values.ts";
 
 // Convex 兼容的文档 ID 编解码
 export {

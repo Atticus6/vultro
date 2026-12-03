@@ -46,7 +46,9 @@ export interface SchemaFieldData {
   name: string;
   type: string;
   optional: boolean;
-  /** 通过 `v.string().description()` 写入的字段描述。 */
+  /** 通过 `v.string().meta({ title })` 写入的字段标题。 */
+  title?: string;
+  /** 通过 `v.string().meta({ description })` 写入的字段说明。 */
   description?: string;
 }
 
@@ -117,7 +119,7 @@ function TableNodeView({ data, selected }: NodeProps<TableNode>) {
               "flex h-7 items-center gap-1.5 px-2.5 text-xs",
               data.highlightedFields.has(field.name) && "bg-primary/10",
             )}
-            title={field.description}
+            title={fieldTooltip(field)}
           >
             <span
               className={cn(
@@ -128,7 +130,7 @@ function TableNodeView({ data, selected }: NodeProps<TableNode>) {
               {field.name}
               {field.optional ? <span className="text-muted-foreground">?</span> : null}
             </span>
-            {field.description ? (
+            {field.title || field.description ? (
               <Info className="size-3 shrink-0 text-muted-foreground/70" />
             ) : null}
             <span className="ml-auto min-w-0 shrink truncate pl-2 font-mono text-[10px] text-muted-foreground">
@@ -179,6 +181,14 @@ function TableNodeView({ data, selected }: NodeProps<TableNode>) {
       ) : null}
     </div>
   );
+}
+
+/** 字段 tooltip：标题必填，描述选填，二者用换行分隔。 */
+function fieldTooltip(field: SchemaFieldData): string | undefined {
+  const parts = [field.title, field.description].filter(
+    (part): part is string => typeof part === "string" && part.length > 0,
+  );
+  return parts.length > 0 ? parts.join("\n") : undefined;
 }
 
 const nodeTypes = { table: TableNodeView };
@@ -516,6 +526,11 @@ function SchemaCanvas({
                   </span>
                   <span className="truncate text-muted-foreground">{field.type}</span>
                 </div>
+                {field.title ? (
+                  <p className="wrap-break-word text-[10px] leading-snug text-foreground">
+                    {field.title}
+                  </p>
+                ) : null}
                 {field.description ? (
                   <p className="wrap-break-word text-[10px] leading-snug text-muted-foreground">
                     {field.description}

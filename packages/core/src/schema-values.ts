@@ -1,54 +1,68 @@
 import { v as convexV } from "convex/values";
 
 /**
- * Vultro schema 扩展：给 validator 增加 `.description()`。
+ * Vultro schema 扩展：给 validator 增加 `.meta()` 元数据。
  *
- * Convex 官方 validator 没有描述字段；这里在不修改 `convex/values` 包的
- * 前提下，用 Proxy 包装 `v.*` 工厂，在每个返回的 validator 上挂一个
- * 非枚举的 `description(text)` 方法。描述文本存在 WeakMap 里，序列化到
- * dashboard SchemaJson 时由 `validatorDescription()` 读取。
+ * Convex 官方 validator 没有字段标题 / 描述；这里在不修改 `convex/values`
+ * 包的前提下，用 Proxy 包装 `v.*` 工厂，在每个返回的 validator 上挂一个
+ * 非枚举的 `meta({ title, description? })` 方法。元数据存在 WeakMap 里，
+ * 序列化到 dashboard SchemaJson 时由 `validatorMeta()` 读取。
  *
+ * `title` 必填，`description` 选填，语义类似 PostgreSQL 的 column comment。
  * 之所以不直接改 `v.string()` 的 prototype：官方包没有导出 BaseValidator，
  * prototype 补丁在类型层也不可声明。Proxy 包装能同时保持：
  * - 运行时仍是官方 validator 实例，codegen 类型推导不变；
- * - `v.string().description("...")` 在 TypeScript 中可见；
+ * - `v.string().meta({ title: "..." })` 在 TypeScript 中可见；
  * - 不依赖 `@concavejs/*`，也不改 `convex` 包。
  */
 
-const descriptions = new WeakMap<object, string>();
+export interface ValidatorMeta {
+  /** 面向 dashboard 展示的字段标题，必填。 */
+  title: string;
+  /** 更长的字段说明，选填。 */
+  description?: string;
+}
 
-/** `.description()` 返回的 validator 类型；链式调用仍能拿回原类型。 */
-export type Described<T> = T & {
-  description(text: string): Described<T>;
+const metadata = new WeakMap<object, ValidatorMeta>();
+
+/** `.meta()` 返回的 validator 类型；链式调用仍能拿回原类型。 */
+export type WithMeta<T> = T & {
+  meta(meta: ValidatorMeta): WithMeta<T>;
 };
 
-type DescribedBuilder<T> = {
+type MetaBuilder<T> = {
   [K in keyof T]: T[K] extends (...args: infer Args) => infer Result
-    ? (...args: Args) => Described<Result & object>
+    ? (...args: Args) => WithMeta<Result & object>
     : T[K];
 };
 
-function withDescription<T extends object>(validator: T): Described<T> {
-  if (typeof (validator as { description?: unknown }).description !== "function") {
-    Object.defineProperty(validator, "description", {
+function withMeta<T extends object>(validator: T): WithMeta<T> {
+  if (typeof (validator as { meta?: unknown }).meta !== "function") {
+    Object.defineProperty(validator, "meta", {
       configurable: true,
       enumerable: false,
-      value(this: T, text: string) {
-        descriptions.set(this, text);
+      value(this: T, meta: ValidatorMeta) {
+        if (!meta || typeof meta.title !== "string" || !meta.title.trim()) {
+          throw new Error("Validator meta.title is required.");
+        }
+        metadata.set(this, {
+          title: meta.title,
+          ...(meta.description ? { description: meta.description } : {}),
+        });
         return this;
       },
     });
   }
-  return validator as Described<T>;
+  return validator as WithMeta<T>;
 }
 
 /**
- * 包装官方 `convex/values` 的 `v`，返回支持 `.description()` 的构建器。
+ * 包装官方 `convex/values` 的 `v`，返回支持 `.meta()` 的构建器。
  *
- * schema 里仍然从 `convex/values` 导入 `v`，只是经过这一层包装，避免
- * 应用代码依赖 Vultro 私有路径。
+ * `@vultro/core` 根导出已经默认使用这层包装；需要保留官方 import 路径的
+ * 调用方也可以用它手动包装。
  */
-export function describeValidators<T extends object>(builder: T): DescribedBuilder<T> {
+export function describeValidators<T extends object>(builder: T): MetaBuilder<T> {
   const wrapped = new Map<PropertyKey, unknown>();
   return new Proxy(builder, {
     get(target, property, receiver) {
@@ -58,21 +72,19 @@ export function describeValidators<T extends object>(builder: T): DescribedBuild
       if (cached) return cached;
       const factory = (...args: unknown[]) => {
         const result = value.apply(target, args);
-        return result && typeof result === "object"
-          ? withDescription(result as object)
-          : result;
+        return result && typeof result === "object" ? withMeta(result as object) : result;
       };
       wrapped.set(property, factory);
       return factory;
     },
-  }) as DescribedBuilder<T>;
+  }) as MetaBuilder<T>;
 }
 
-/** 读取 validator 上通过 `.description()` 写入的描述。 */
-export function validatorDescription(validator: unknown): string | undefined {
+/** 读取 validator 上通过 `.meta()` 写入的元数据。 */
+export function validatorMeta(validator: unknown): ValidatorMeta | undefined {
   if (!validator || typeof validator !== "object") return undefined;
-  return descriptions.get(validator);
+  return metadata.get(validator);
 }
 
-/** 默认导出：已包装的 `v`，供不需要保留官方导入路径的调用方使用。 */
+/** 默认导出：已包装的 `v`；`@vultro/core` 根导出复用它。 */
 export const v = describeValidators(convexV);

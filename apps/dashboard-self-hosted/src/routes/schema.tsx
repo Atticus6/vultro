@@ -177,10 +177,11 @@ function SchemaPage() {
       const fields = fieldsOf(table.documentType);
       return {
         table: table.tableName,
-        fields: fields.map(({ name, type, optional, description }) => ({
+        fields: fields.map(({ name, type, optional, title, description }) => ({
           name,
           type,
           optional,
+          title,
           description,
         })),
         indexes: indexesOf(table),
