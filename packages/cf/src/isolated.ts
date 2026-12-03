@@ -77,6 +77,7 @@ export interface IsolatedDataServiceLike {
     path: string,
     argsJson: string,
     kind: "mutation" | "action",
+    id?: string,
   ): Promise<string>;
   schedulerCancel(id: string): Promise<void>;
 }
@@ -209,8 +210,8 @@ export function createIsolatedUdfExecutor(options: IsolatedUdfExecutorOptions) {
               service.storageStore(encodeBase64(bytes), options?.contentType),
           },
           scheduler: {
-            runAt: (runAt, path, args, kind) =>
-              service.schedulerRunAt(runAt, path, JSON.stringify(args), kind),
+            runAt: (runAt, path, args, kind, id) =>
+              service.schedulerRunAt(runAt, path, JSON.stringify(args), kind, id),
             cancel: (id) => service.schedulerCancel(id),
           },
         },

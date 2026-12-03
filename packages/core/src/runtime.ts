@@ -7,6 +7,7 @@ import {
   type Doc,
   type Expression,
   type PendingWrite,
+  type TransactionSharedState,
 } from "./database.ts";
 import { decodeDocumentId } from "./id-codec.ts";
 import {
@@ -58,6 +59,7 @@ import {
   type HyperdriveClientLike,
 } from "./hyperdrive.ts";
 import { createMysqlDocumentStore, type MysqlClientLike } from "./mysql.ts";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { UsageLimitService } from "./usage-limits.ts";
 
 /**
@@ -80,38 +82,24 @@ const globalConvex = globalThis as unknown as {
   };
 };
 /**
- * 当前正在执行的 runtime namespace；用于把函数句柄编码成绝对路径。
+ * 当前执行上下文的 runtime namespace；用于把函数句柄编码成绝对路径。
  *
- * 存在 `globalThis` 上而不是模块局部：Bun 在 workspace 里可能通过不同
- * specifier 加载两份 `@vultro/core`，但 `globalThis.Convex.asyncSyscall`
- * 只有一份，句柄栈必须共享，否则 namespace 会丢失。
+ * 用 `AsyncLocalStorage` 而不是全局栈：两个组件的 action 可能并发执行，
+ * 全局栈会让 A 在 await 恢复后看到 B 的 namespace。ALS 把状态绑定到
+ * 当前异步调用链，嵌套调用和并发调用都能正确隔离。
  */
-const handleState = globalThis as unknown as {
-  __vultroHandleNamespaces?: string[];
-};
-handleState.__vultroHandleNamespaces ??= [];
-const handleNamespaces = handleState.__vultroHandleNamespaces;
+const handleNamespaceStorage = new AsyncLocalStorage<string>();
 
 function currentHandleNamespace(): string {
-  return handleNamespaces[handleNamespaces.length - 1] ?? "";
+  return handleNamespaceStorage.getStore() ?? "";
 }
 
-/**
- * 在一段 handler 执行期间记录 namespace，供 createFunctionHandle 使用。
- *
- * 必须 `await` 回调结果再恢复栈：handler 是异步的，如果同步 finally
- * 直接 pop，真正的 await 之后的代码会看到空 namespace。
- */
+/** 在一段 handler 执行期间记录 namespace，供 createFunctionHandle 使用。 */
 async function withHandleNamespace<T>(
   namespace: string,
   fn: () => T | Promise<T>,
 ): Promise<T> {
-  handleNamespaces.push(namespace);
-  try {
-    return await fn();
-  } finally {
-    handleNamespaces.pop();
-  }
+  return handleNamespaceStorage.run(namespace, async () => await fn());
 }
 
 /** 把 Convex 的函数地址编码成 Vultro 句柄。 */
@@ -244,6 +232,8 @@ export interface RemoteSchedulerLike {
     path: string,
     args: Record<string, unknown>,
     kind: "mutation" | "action",
+    /** 调用方本地已生成的 job id；保证提交前后引用一致。 */
+    id?: string,
   ): Promise<string>;
   cancel(id: string): Promise<void>;
 }
@@ -474,8 +464,9 @@ export interface BatchQueryResult {
  * 「mutation 失败不会留下幽灵计划任务」。
  */
 interface MutationEffects {
-  schedules: ScheduledJob[];
-  cancels: string[];
+  /** 任务 + 发起它的 runtime；组件内部调度的任务必须写回组件 scheduler。 */
+  schedules: Array<{ job: ScheduledJob; runtime: Runtime }>;
+  cancels: Array<{ id: string; runtime: Runtime }>;
   /**
    * 待删除的文件字节。
    *
@@ -486,11 +477,18 @@ interface MutationEffects {
    * 反过来的代价是：提交成功但删除失败时留下孤儿字节。这是更安全的取舍——
    * 孤儿文件只浪费空间，不会破坏可见数据。
    */
-  storageDeletes: string[];
+  storageDeletes: Array<{ id: string; runtime: Runtime }>;
+  /** 参与本次事务、且需要同步 Vectorize 的组件 runtime。 */
+  vectorizeRuntimes: Set<Runtime>;
 }
 
 function createEffects(): MutationEffects {
-  return { schedules: [], cancels: [], storageDeletes: [] };
+  return {
+    schedules: [],
+    cancels: [],
+    storageDeletes: [],
+    vectorizeRuntimes: new Set(),
+  };
 }
 
 /** 官方 `httpRouter()` 返回对象的最小结构。 */
@@ -514,6 +512,10 @@ export class Runtime {
   private readonly handleNamespace: string;
   /** 顶层 app Runtime；自身为 app 时为 undefined。 */
   private readonly parentRoot?: Runtime;
+  /** isolated 模式 remote scheduler 调用失败、等待重试的任务。 */
+  private remoteScheduleRetries: Array<{ runtime: Runtime; job: ScheduledJob }> = [];
+  /** 已经取消、但可能仍在重试队列里的 remote job id。 */
+  private remoteScheduleCancellations = new Set<string>();
   readonly store: DocumentStore;
   readonly schema: SchemaInfo;
   readonly registry: FunctionRegistry;
@@ -777,20 +779,30 @@ export class Runtime {
     args: Record<string, unknown>,
     options: RunOptions = {},
   ): Promise<QueryResult> {
-    const fn = this.registry.require(path, "query");
-    this.assertPublic(fn, options.allowSystem);
-    return this.runQuery(path, args, options);
+    const target = this.resolveRuntimeTarget(options.componentPath, options.rootScoped);
+    const fn = target.registry.require(path, "query");
+    target.assertPublic(fn, options.allowSystem);
+    const { componentPath: _ignored, rootScoped: _ignoredRoot, ...rest } = options;
+    return target.runQuery(path, args, rest);
   }
 
   /** 执行公开 mutation。 */
   async runPublicMutation(
     path: string,
     args: Record<string, unknown>,
-    options: { notify?: boolean; identity?: unknown; allowSystem?: boolean } = {},
+    options: {
+      notify?: boolean;
+      identity?: unknown;
+      allowSystem?: boolean;
+      componentPath?: string;
+      rootScoped?: boolean;
+    } = {},
   ): Promise<RunResult> {
-    const fn = this.registry.require(path, "mutation");
-    this.assertPublic(fn, options.allowSystem);
-    return this.runMutation(path, args, options);
+    const target = this.resolveRuntimeTarget(options.componentPath, options.rootScoped);
+    const fn = target.registry.require(path, "mutation");
+    target.assertPublic(fn, options.allowSystem);
+    const { componentPath: _ignored, rootScoped: _ignoredRoot, ...rest } = options;
+    return target.runMutation(path, args, rest);
   }
 
   /** 执行公开 action。 */
@@ -799,9 +811,11 @@ export class Runtime {
     args: Record<string, unknown>,
     options: RunOptions = {},
   ): Promise<QueryResult> {
-    const fn = this.registry.require(path, "action");
-    this.assertPublic(fn, options.allowSystem);
-    return this.runAction(path, args, options);
+    const target = this.resolveRuntimeTarget(options.componentPath, options.rootScoped);
+    const fn = target.registry.require(path, "action");
+    target.assertPublic(fn, options.allowSystem);
+    const { componentPath: _ignored, rootScoped: _ignoredRoot, ...rest } = options;
+    return target.runAction(path, args, rest);
   }
 
   /**
@@ -1263,7 +1277,13 @@ export class Runtime {
             effects,
           ),
         );
+        const writes = tx.pendingWrites();
         await tx.commit();
+        // 在事务锁内按提交顺序入队 Vectorize，避免后提交的旧写入覆盖新值。
+        this.queueVectorizeWrites(writes);
+        for (const runtime of effects.vectorizeRuntimes) {
+          if (runtime !== this) runtime.queueVectorizeWrites(writes);
+        }
         await this.flushBackends();
         if (options.notify !== false) this.onCommit?.(commitTs);
         return {
@@ -1271,12 +1291,14 @@ export class Runtime {
           version: commitTs,
           logLines: executed.logLines,
           usage: this.usageFromTransaction(tx),
-          writes: tx.pendingWrites(),
+          writes,
         };
       });
       await this.applyEffects(effects);
-      this.queueVectorizeWrites(outcome.writes);
-      await this.flushVectorize();
+      const vectorizeRuntimes = new Set<Runtime>([this, ...effects.vectorizeRuntimes]);
+      for (const runtime of vectorizeRuntimes) {
+        await runtime.flushVectorize();
+      }
       await this.flushBackends();
       this.recordExecution({
         path,
@@ -2105,13 +2127,41 @@ export class Runtime {
   }
 
   /**
-   * 在已持有事务锁的上下文（query / mutation）里读取组件数据。
+   * 为另一个 runtime（组件 / app）创建事务视图。
    *
-   * 组件的表有自己的前缀，所以用组件 runtime 新建一个只读事务，直接读
-   * 组件自己的 scoped store；不能再调用 `runQuery`，否则会重复获取同一把
-   * 互斥锁而死锁。
+   * overlay 与 writes 与调用方共享，因此组件写入会随顶层 mutation 一起
+   * 提交或回滚；只是表名解析换成目标 runtime 的 scoped store。
    */
-  private async runQueryWithoutLock(
+  private forkTransaction(
+    tx: Transaction | D1AsyncTransaction,
+    target: Runtime,
+    readOnly: boolean,
+  ): Transaction | D1AsyncTransaction {
+    // 写事务必须复制一层 overlay / writes：子 mutation 失败时直接丢弃
+    // 自己的副本即可，不会碰到父事务或并发兄弟的已成功写入。
+    const shared: TransactionSharedState = readOnly
+      ? tx.shared
+      : {
+          overlay: new Map(tx.shared.overlay),
+          writes: new Map(tx.shared.writes),
+        };
+    if (tx.isAsync) {
+      if (!target.asyncStore) {
+        throw new Error("Cannot fork an async transaction to a sync component");
+      }
+      return new D1AsyncTransaction(target.asyncStore, tx.commitTs, readOnly, shared);
+    }
+    return new Transaction(target.store, tx.commitTs, readOnly, shared);
+  }
+
+  /**
+   * 在已持有事务锁的上下文里读取组件数据。
+   *
+   * 复用调用方事务的 overlay / writes，保证「先写组件再读」能看到未提交
+   * 数据；不能再调用 public `runQuery`，否则会重复获取同一把锁而死锁。
+   */
+  private async runQueryWithSharedTransaction(
+    tx: Transaction | D1AsyncTransaction,
     componentPath: string | undefined,
     rootScoped: boolean | undefined,
     path: string,
@@ -2119,46 +2169,82 @@ export class Runtime {
     identity?: unknown,
   ): Promise<unknown> {
     const target = this.resolveRuntimeTarget(componentPath, rootScoped);
+    if (target === this) {
+      return this.runQueryInTransaction(tx, path, args, path, identity);
+    }
     const fn = target.registry.require(path, "query");
     const decodedArgs = target.prepareArgs(fn, args);
-    const tx = target.createReadTransaction(target.store.commitTs);
-    return target.executeQueryHandler(fn, tx, decodedArgs, fn.path, identity);
+    const readTx = target.forkTransaction(tx, target, true);
+    try {
+      return await target.executeQueryHandler(fn, readTx, decodedArgs, fn.path, identity);
+    } finally {
+      tx.mergeUsage(readTx);
+    }
   }
 
   /**
    * 在父 mutation 持有锁时执行组件 mutation。
    *
-   * 组件写事务使用组件自己的 scoped store，提交时间戳从共享 store 递增，
-   * 不重新加锁（否则死锁）。它和父事务不是原子提交，这与官方组件
-   * （workflow / workpool）的实际使用方式一致：它们把组件 journal 当成
-   * 独立持久化状态，而不是父业务事务的一部分。
+   * 组件写入进入父事务共享的 overlay / writes，由父 mutation 统一 commit；
+   * 父事务抛错时组件写入自然回滚。scheduler / storage 副作用也共享同一个
+   * effects，提交后由对应 owner runtime 应用。
    */
-  private async runMutationWithoutLock(
+  private async runMutationWithSharedTransaction(
+    tx: Transaction | D1AsyncTransaction,
     componentPath: string | undefined,
     rootScoped: boolean | undefined,
     path: string,
     args: Record<string, unknown>,
-    identity?: unknown,
+    identity: unknown,
+    effects: MutationEffects,
   ): Promise<unknown> {
     const target = this.resolveRuntimeTarget(componentPath, rootScoped);
-    const fn = target.registry.require(path, "mutation");
-    const decodedArgs = target.prepareArgs(fn, args);
-    const commitTs = target.store.nextCommitTs();
-    const tx = target.createWriteTransaction(commitTs);
-    const effects = createEffects();
-    const result = await target.executeMutationHandler(
-      fn,
-      tx,
-      decodedArgs,
-      fn.path,
-      identity,
-      effects,
-    );
-    await tx.commit();
-    await target.applyEffects(effects);
-    await target.flushBackends();
-    target.onCommit?.(commitTs);
-    return result;
+    // 每个子 mutation 拥有独立的写入副本和 effects；成功后才合并回父事务，
+    // 失败直接丢弃。这样并发兄弟不会互相覆盖回滚，父事务也能保持原子提交。
+    const childTx = target.forkTransaction(tx, target, false);
+    const childEffects = createEffects();
+    const baseWrites = new Map(childTx.shared.writes);
+    const baseOverlay = new Map(childTx.shared.overlay);
+    try {
+      const fn = target.registry.require(path, "mutation");
+      const decodedArgs = target.prepareArgs(fn, args);
+      const result = await target.executeMutationHandler(
+        fn,
+        childTx,
+        decodedArgs,
+        fn.path,
+        identity,
+        childEffects,
+      );
+
+      // 只把子事务真正修改过的条目合并回父事务；继承来的旧值不能覆盖
+      // 并发兄弟写入的新值。子事务显式删除的条目也要传播删除。
+      for (const [key, value] of childTx.shared.writes) {
+        if (baseWrites.get(key) !== value) tx.shared.writes.set(key, value);
+      }
+      for (const key of baseWrites.keys()) {
+        if (!childTx.shared.writes.has(key)) tx.shared.writes.delete(key);
+      }
+      for (const [key, value] of childTx.shared.overlay) {
+        if (baseOverlay.get(key) !== value) tx.shared.overlay.set(key, value);
+      }
+      for (const key of baseOverlay.keys()) {
+        if (!childTx.shared.overlay.has(key)) tx.shared.overlay.delete(key);
+      }
+      effects.schedules.push(...childEffects.schedules);
+      effects.cancels.push(...childEffects.cancels);
+      effects.storageDeletes.push(...childEffects.storageDeletes);
+      for (const runtime of childEffects.vectorizeRuntimes) {
+        effects.vectorizeRuntimes.add(runtime);
+      }
+      // 组件可能配置了自己的 Vectorize index；提交后需要由它同步，
+      // 不能只依赖顶层 runtime 的配置。
+      if (target.vectorizeIndex) effects.vectorizeRuntimes.add(target);
+      return result;
+    } finally {
+      // 即使子 mutation 抛错，失败前已发生的读写也要计入执行日志。
+      tx.mergeUsage(childTx);
+    }
   }
 
   /**
@@ -2309,7 +2395,8 @@ export class Runtime {
       runQuery: async (reference: unknown, args?: Record<string, unknown>) => {
         const resolved = resolveFunctionReference(reference);
         if (resolved.componentPath || resolved.rootScoped) {
-          return this.runQueryWithoutLock(
+          return this.runQueryWithSharedTransaction(
+            tx,
             resolved.componentPath,
             resolved.rootScoped,
             resolved.path,
@@ -2369,7 +2456,8 @@ export class Runtime {
       runQuery: async (reference: unknown, args?: Record<string, unknown>) => {
         const resolved = resolveFunctionReference(reference);
         if (resolved.componentPath || resolved.rootScoped) {
-          return this.runQueryWithoutLock(
+          return this.runQueryWithSharedTransaction(
+            tx,
             resolved.componentPath,
             resolved.rootScoped,
             resolved.path,
@@ -2387,24 +2475,13 @@ export class Runtime {
       },
       runMutation: async (reference: unknown, args?: Record<string, unknown>) => {
         const resolved = resolveFunctionReference(reference);
-        if (resolved.componentPath || resolved.rootScoped) {
-          // 父 mutation 已经持有共享锁，不能再走会重新加锁的 runMutation；
-          // 这里用目标 runtime 自己的 store 开一个独立写事务并立即提交。
-          // 官方组件（workflow journal / workpool）依赖这种嵌套写，但它们
-          // 本身不要求与父事务原子提交。
-          return this.runMutationWithoutLock(
-            resolved.componentPath,
-            resolved.rootScoped,
-            resolved.path,
-            args ?? {},
-            identity,
-          );
-        }
-        return this.runMutationInTransaction(
+        // 所有嵌套 mutation 都走子事务副本；成功才合并写入与副作用。
+        return this.runMutationWithSharedTransaction(
           tx,
+          resolved.componentPath,
+          resolved.rootScoped,
           resolved.path,
           args ?? {},
-          callerPath,
           identity,
           effects,
         );
@@ -2528,7 +2605,7 @@ export class Runtime {
             // 在 mutation 里（有 effects）延迟到提交后删，避免回滚后元数据
             // 还在但字节已丢；action 没有事务，直接删即可。
             if (effects) {
-              effects.storageDeletes.push(storageId);
+              effects.storageDeletes.push({ id: storageId, runtime: this });
               return;
             }
             if (remote) await remote.delete(storageId);
@@ -2569,7 +2646,6 @@ export class Runtime {
    * 就能暴露，而不是等到未来执行时才失败。
    */
   private createMutationScheduler(effects: MutationEffects) {
-    const remote = this.remoteScheduler;
     return {
       runAfter: async (
         delayMs: number,
@@ -2582,10 +2658,9 @@ export class Runtime {
           );
         }
         const job = this.buildScheduledJob(reference, args, Date.now() + delayMs);
-        if (remote) {
-          return remote.runAt(job.runAt, job.path, job.args, job.kind);
-        }
-        effects.schedules.push(job);
+        // isolated 模式的 remote scheduler 也要延迟到事务提交后再落库；
+        // 否则外层 mutation 回滚时会出现「文档没了但任务还在」。
+        effects.schedules.push({ job, runtime: this });
         return job.id;
       },
       runAt: async (
@@ -2597,15 +2672,11 @@ export class Runtime {
           throw new Error("scheduler.runAt expects a Unix timestamp in milliseconds");
         }
         const job = this.buildScheduledJob(reference, args, timestamp);
-        if (remote) {
-          return remote.runAt(job.runAt, job.path, job.args, job.kind);
-        }
-        effects.schedules.push(job);
+        effects.schedules.push({ job, runtime: this });
         return job.id;
       },
       cancel: async (id: string) => {
-        if (remote) return remote.cancel(id);
-        effects.cancels.push(id);
+        effects.cancels.push({ id, runtime: this });
       },
     };
   }
@@ -2698,19 +2769,32 @@ export class Runtime {
     args: Record<string, unknown> | undefined,
     runAt: number,
     kind?: "mutation" | "action",
+    id?: string,
   ): Promise<string> {
-    const fn = this.registry.get(path);
-    if (!fn) throw new Error(`Function "${path}" is not registered`);
+    const resolved = resolveFunctionReference(path);
+    let target: Runtime = this;
+    let storedPath = resolved.path;
+    if (resolved.componentPath || resolved.rootScoped) {
+      const absoluteComponent = resolved.rootScoped
+        ? (resolved.componentPath ?? "")
+        : [this.namespace, resolved.componentPath].filter(Boolean).join(".");
+      target = this.root.resolveRuntimeTarget(absoluteComponent || undefined, true);
+      storedPath = `vultro://${absoluteComponent}/${resolved.path}`;
+    }
+    const fn = target.registry.get(resolved.path);
+    if (!fn) throw new Error(`Function "${resolved.path}" is not registered`);
     if (kind && fn.kind !== kind) {
-      throw new Error(`Scheduled function "${path}" is a ${fn.kind}, expected ${kind}`);
+      throw new Error(
+        `Scheduled function "${resolved.path}" is a ${fn.kind}, expected ${kind}`,
+      );
     }
     if (fn.kind !== "mutation" && fn.kind !== "action") {
       throw new Error(
         `Cannot schedule a ${fn.kind}: only mutations and actions can be scheduled`,
       );
     }
-    const decodedArgs = this.prepareArgs(fn, args ?? {});
-    const job = this.scheduler.create(path, decodedArgs, runAt, fn.kind);
+    const decodedArgs = target.prepareArgs(fn, args ?? {});
+    const job = this.scheduler.create(storedPath, decodedArgs, runAt, fn.kind, id);
     this.scheduler.insert(job);
     this.onSchedule?.(job.runAt);
     await this.flushBackends();
@@ -2731,13 +2815,16 @@ export class Runtime {
   /** mutation 提交后应用 scheduler 副作用。 */
   private async applyEffects(effects: MutationEffects): Promise<void> {
     // 文件字节的删除放在最前面：它独立于事务，失败也不应阻止 schedule / cancel。
-    for (const storageId of effects.storageDeletes) {
+    for (const effect of effects.storageDeletes) {
       try {
-        if (this.remoteStorage) await this.remoteStorage.delete(storageId);
-        else await this.storage.delete(storageId);
+        if (effect.runtime.remoteStorage) {
+          await effect.runtime.remoteStorage.delete(effect.id);
+        } else {
+          await effect.runtime.storage.delete(effect.id);
+        }
       } catch (error) {
         // 事务已提交，字节删不掉只会留下孤儿文件，不影响可见数据。
-        this.recordExecution({
+        effect.runtime.recordExecution({
           path: "storage:delete",
           kind: "dashboard",
           status: "error",
@@ -2747,15 +2834,46 @@ export class Runtime {
       }
     }
 
-    let earliest: number | null = null;
-    for (const job of effects.schedules) {
+    // 按 onSchedule 回调聚合最早时间：app 与组件共享同一个 deployment
+    // alarm 时，后设置的较晚时间不能覆盖更早的任务。
+    const earliestByCallback = new Map<(runAt: number) => void, number>();
+    for (const effect of effects.schedules) {
       try {
-        this.scheduler.insert(job);
-        earliest = earliest === null ? job.runAt : Math.min(earliest, job.runAt);
+        if (effect.runtime.remoteScheduler) {
+          try {
+            await effect.runtime.remoteScheduler.runAt(
+              effect.job.runAt,
+              effect.job.path,
+              effect.job.args,
+              effect.job.kind,
+              effect.job.id,
+            );
+          } catch (error) {
+            // 文档事务已经提交；保留 stable job id，稍后重试 remote scheduler。
+            this.remoteScheduleRetries.push({
+              runtime: effect.runtime,
+              job: effect.job,
+            });
+            throw error;
+          }
+        } else {
+          effect.runtime.scheduler.insert(effect.job);
+        }
+        const callback = effect.runtime.onSchedule;
+        if (callback) {
+          const previous = earliestByCallback.get(callback);
+          earliestByCallback.set(
+            callback,
+            previous === undefined
+              ? effect.job.runAt
+              : Math.min(previous, effect.job.runAt),
+          );
+        }
+        await effect.runtime.flushBackends();
       } catch (error) {
         // 事务已经提交；这里只能记录错误，不能把 mutation 判为失败。
-        this.recordExecution({
-          path: `scheduler:${job.path}`,
+        effect.runtime.recordExecution({
+          path: `scheduler:${effect.job.path}`,
           kind: "dashboard",
           status: "error",
           durationMs: 0,
@@ -2766,12 +2884,21 @@ export class Runtime {
 
     // 先 insert 再 cancel：同一个 mutation 里「先 schedule 后 cancel」是合法用法，
     // 如果反过来处理，cancel 会找不到刚创建的任务。
-    for (const id of effects.cancels) {
+    for (const effect of effects.cancels) {
       try {
-        this.scheduler.cancel(id);
+        if (effect.runtime.remoteScheduler) {
+          await effect.runtime.remoteScheduler.cancel(effect.id);
+          // 如果这个 job 还在失败重试队列里，保留取消状态，避免重试后复活。
+          if (this.remoteScheduleRetries.some((entry) => entry.job.id === effect.id)) {
+            this.remoteScheduleCancellations.add(effect.id);
+          }
+        } else {
+          effect.runtime.scheduler.cancel(effect.id);
+        }
+        await effect.runtime.flushBackends();
       } catch (error) {
-        this.recordExecution({
-          path: `scheduler:cancel:${id}`,
+        effect.runtime.recordExecution({
+          path: `scheduler:cancel:${effect.id}`,
           kind: "dashboard",
           status: "error",
           durationMs: 0,
@@ -2780,7 +2907,51 @@ export class Runtime {
       }
     }
 
-    if (earliest !== null) this.onSchedule?.(earliest);
+    // 每个 onSchedule 回调只设置一次 alarm，取最早的时间。
+    for (const [callback, runAt] of earliestByCallback) {
+      try {
+        callback(runAt);
+      } catch (error) {
+        // 任务已经落库；alarm 设置失败不能把已提交的 mutation 判为失败。
+        this.recordExecution({
+          path: "scheduler:onSchedule",
+          kind: "dashboard",
+          status: "error",
+          durationMs: 0,
+          error: messageOf(error),
+        });
+      }
+    }
+
+    await this.retryRemoteSchedules();
+  }
+
+  /**
+   * 重试提交后失败的 remote scheduler 调用。
+   *
+   * 使用同一个稳定 job id，服务端 insert 是幂等的；即使首次 RPC 实际成功但
+   * 响应丢失，重试也不会产生重复任务。
+   */
+  private async retryRemoteSchedules(): Promise<void> {
+    if (this.remoteScheduleRetries.length === 0) return;
+    const pending = this.remoteScheduleRetries;
+    this.remoteScheduleRetries = [];
+    for (const entry of pending) {
+      if (this.remoteScheduleCancellations.delete(entry.job.id)) continue;
+      const remote = entry.runtime.remoteScheduler;
+      if (!remote) continue;
+      try {
+        await remote.runAt(
+          entry.job.runAt,
+          entry.job.path,
+          entry.job.args,
+          entry.job.kind,
+          entry.job.id,
+        );
+      } catch {
+        this.remoteScheduleRetries.push(entry);
+      }
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -3350,7 +3521,7 @@ export class Runtime {
 
     // 配置了外部 Vectorize 时优先使用它；filter 无法翻译成 Vectorize
     // metadata filter 时回退到本地索引，避免语义变化。
-    if (this.vectorizeIndex && !tx.hasPendingWrites()) {
+    if (this.vectorizeIndex && !tx.hasPendingWrites(tableName)) {
       const userFilter = this.vectorizeFilter(filterExpression);
       if (userFilter) {
         try {
@@ -3386,7 +3557,7 @@ export class Runtime {
 
     type Entry = { docId: string; vector: number[]; bytes: number };
     let entries: Entry[] | null = null;
-    if (!tx.hasPendingWrites()) {
+    if (!tx.hasPendingWrites(tableName)) {
       if (tx.isAsync) {
         const asyncStore = tx.store as unknown as {
           vectorEntries?: (

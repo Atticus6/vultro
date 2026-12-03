@@ -97,10 +97,13 @@ function createFakeService() {
       path: string,
       _args: string,
       kind: "mutation" | "action",
+      id?: string,
     ) {
-      const id = `job-${jobs.length + 1}`;
-      jobs.push({ id, runAt, path, kind });
-      return id;
+      // isolated runtime 会把本地生成的 job id 一起传过来，保证 mutation
+      // 返回值与最终落库的 id 一致。
+      const jobId = id ?? `job-${jobs.length + 1}`;
+      jobs.push({ id: jobId, runAt, path, kind });
+      return jobId;
     },
     async schedulerCancel(id: string) {
       const index = jobs.findIndex((job) => job.id === id);

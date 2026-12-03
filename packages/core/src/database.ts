@@ -1042,13 +1042,26 @@ export function fieldValue(doc: Doc, field: string): unknown {
  * - `commit()` 时统一生成 SQL 写入，一次性落库；
  * - 事务失败时直接把对象丢弃即可，不需要显式回滚。
  */
-export class Transaction {
-  readonly isAsync = false;
-  private readonly overlay = new Map<
+/**
+ * 可共享的事务状态。
+ *
+ * 跨组件调用必须和外层 mutation 共用 overlay / writes，才能做到
+ * 「组件写入随顶层事务一起提交或回滚」。fork 出来的子事务只是把
+ * `store` 换成组件的 scoped store，overlay / writes 仍然指向同一份数据。
+ */
+export interface TransactionSharedState {
+  overlay: Map<
     string,
     { tableNumber: number; tableName: string; id: string; doc: Doc | null }
-  >();
-  private readonly writes = new Map<string, PendingWrite>();
+  >;
+  writes: Map<string, PendingWrite>;
+}
+
+export class Transaction {
+  readonly isAsync = false;
+  private readonly overlay: TransactionSharedState["overlay"];
+  private readonly writes: TransactionSharedState["writes"];
+  readonly shared: TransactionSharedState;
   /** 事务内读取 / 写入统计，供官方 dashboard 的 usageStats 展示。 */
   private readDocuments = 0;
   private readBytes = 0;
@@ -1061,7 +1074,12 @@ export class Transaction {
     readonly store: DocumentStore,
     readonly commitTs: number,
     readonly readOnly = false,
-  ) {}
+    shared?: TransactionSharedState,
+  ) {
+    this.shared = shared ?? { overlay: new Map(), writes: new Map() };
+    this.overlay = this.shared.overlay;
+    this.writes = this.shared.writes;
+  }
 
   /** 把表名解析成表号，供 `v.id(...)` 校验使用。 */
   private get validationContext() {
@@ -1107,6 +1125,26 @@ export class Transaction {
       textIndexQueryBytes: this.textIndexQueryBytes,
       vectorIndexReadQueryBytes: this.vectorIndexReadQueryBytes,
     };
+  }
+
+  /** 把 fork 子事务的用量合并回父事务，确保执行日志不会漏计组件读写。 */
+  mergeUsage(other: {
+    usageStats(): {
+      readDocuments: number;
+      readBytes: number;
+      writeDocuments: number;
+      writeBytes: number;
+      textIndexQueryBytes: number;
+      vectorIndexReadQueryBytes: number;
+    };
+  }): void {
+    const usage = other.usageStats();
+    this.readDocuments += usage.readDocuments;
+    this.readBytes += usage.readBytes;
+    this.writeDocuments += usage.writeDocuments;
+    this.writeBytes += usage.writeBytes;
+    this.textIndexQueryBytes += usage.textIndexQueryBytes;
+    this.vectorIndexReadQueryBytes += usage.vectorIndexReadQueryBytes;
   }
 
   /** 记录一次搜索查询实际读取的搜索字段字节数（供 searchQueryGb 计量）。 */
@@ -1214,12 +1252,17 @@ export class Transaction {
     next._creationTime = current._creationTime;
     validateDocument(table.validator, next, table.name, this.validationContext);
     this.setOverlay(table, id, next);
-    this.writes.set(`${table.number}:${id}`, {
+    const key = `${table.number}:${id}`;
+    const previous = this.writes.get(key);
+    // 同一事务内 insert 后再 patch：保留最初的 before（undefined），
+    // 否则历史会把它记成 update 一条并不存在的已提交文档。
+    const before = previous ? previous.before : current;
+    this.writes.set(key, {
       kind: "put",
       tableNumber: table.number,
       id,
       doc: next,
-      before: current,
+      ...(before ? { before } : {}),
     });
   }
 
@@ -1244,12 +1287,15 @@ export class Transaction {
     };
     validateDocument(table.validator, next, table.name, this.validationContext);
     this.setOverlay(table, id, next);
-    this.writes.set(`${table.number}:${id}`, {
+    const key = `${table.number}:${id}`;
+    const previous = this.writes.get(key);
+    const before = previous ? previous.before : current;
+    this.writes.set(key, {
       kind: "put",
       tableNumber: table.number,
       id,
       doc: next,
-      before: current,
+      ...(before ? { before } : {}),
     });
   }
 
@@ -1276,9 +1322,11 @@ export class Transaction {
       );
     }
     validateDocument(table.validator, document, table.name, this.validationContext);
-    const before = this.get(tableName, id) ?? undefined;
+    const key = `${table.number}:${id}`;
+    const previous = this.writes.get(key);
+    const before = previous ? previous.before : (this.get(tableName, id) ?? undefined);
     this.setOverlay(table, id, document as Doc);
-    this.writes.set(`${table.number}:${id}`, {
+    this.writes.set(key, {
       kind: "put",
       tableNumber: table.number,
       id,
@@ -1294,18 +1342,38 @@ export class Transaction {
     if (!current) {
       throw new Error(`Document ${id} not found in table "${tableName}"`);
     }
+    const key = `${table.number}:${id}`;
+    const previous = this.writes.get(key);
+    // 同一事务内 insert 后 delete：净效果就是没有这条文档。
+    if (previous?.kind === "put" && !previous.before) {
+      this.writes.delete(key);
+      this.overlay.delete(this.key(table.number, id));
+      // 净效果不落库，但 delete 调用本身仍算一次文档写入。
+      this.writeDocuments += 1;
+      return;
+    }
     this.setOverlay(table, id, null);
-    this.writes.set(`${table.number}:${id}`, {
+    this.writes.set(key, {
       kind: "delete",
       tableNumber: table.number,
       id,
-      before: current,
+      before: previous?.before ?? current,
     });
   }
 
-  /** 当前事务是否有未提交写入。查询执行器用它决定能否安全地使用索引。 */
-  hasPendingWrites(): boolean {
-    return this.overlay.size > 0;
+  /**
+   * 当前事务是否有未提交写入。
+   *
+   * 传入表名时只检查该表，避免「写 app 表」导致「读组件表」也放弃索引、
+   * 退化成全表扫描。
+   */
+  hasPendingWrites(tableName?: string): boolean {
+    if (!tableName) return this.overlay.size > 0;
+    const table = this.store.getTable(tableName);
+    for (const write of this.writes.values()) {
+      if (write.tableNumber === table.number) return true;
+    }
+    return false;
   }
 
   /** 本次事务的写入集；提交后 Runtime 用它同步外部 Vectorize。 */
@@ -1660,7 +1728,7 @@ export class QueryBuilder {
         `unique() found multiple documents (${results.length}) in table "${this.tableName}"`,
       );
     }
-    return results[0]!;
+    return results[0] ?? null;
   }
 
   /** 分页读取。 */
@@ -1699,7 +1767,7 @@ export class QueryBuilder {
     // 文档扫描，保证 read-your-writes。
     if (this.search) {
       let candidates: Doc[];
-      const indexed = this.tx.hasPendingWrites()
+      const indexed = this.tx.hasPendingWrites(this.tableName)
         ? null
         : this.tx.store.searchDocIds(
             table,
@@ -1736,7 +1804,7 @@ export class QueryBuilder {
 
     let candidates: Doc[];
 
-    if (index && !index.virtual && !this.tx.hasPendingWrites()) {
+    if (index && !index.virtual && !this.tx.hasPendingWrites(this.tableName)) {
       // 只读查询：用索引做等值收窄。没有等值条件时退化为读取整个索引。
       const equalityConstraints = this.constraints.filter((item) => item.op === "eq");
       let ids: Set<string> | null = null;

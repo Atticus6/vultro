@@ -541,12 +541,14 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
       args?: Record<string, unknown>;
       runAt?: number;
       kind?: "mutation" | "action";
+      id?: string;
     };
     const id = await runtime.scheduleRemoteJob(
       String(body.path),
       body.args ?? {},
       Number(body.runAt),
       body.kind,
+      body.id,
     );
     return c.json({ id });
   });

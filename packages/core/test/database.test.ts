@@ -186,6 +186,11 @@ describe("查询构建器", () => {
       "b",
     ]);
     expect((await new QueryBuilder(tx, "messages").first())?.body).toBe("a");
+    expect(
+      await new QueryBuilder(tx, "messages")
+        .filter((q) => q.eq(q.field("body"), "missing"))
+        .unique(),
+    ).toBeNull();
     await expect(new QueryBuilder(tx, "messages").unique()).rejects.toThrow(/multiple/);
 
     const firstPage = await new QueryBuilder(tx, "messages").paginate({

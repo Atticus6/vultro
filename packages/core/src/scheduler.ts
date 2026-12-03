@@ -183,12 +183,13 @@ export class SchedulerService {
     args: Record<string, unknown>,
     runAt: number,
     kind: ScheduledJobKind,
+    id?: string,
   ): ScheduledJob {
     if (!Number.isFinite(runAt)) {
       throw new Error("Scheduled run time must be a finite timestamp");
     }
     return {
-      id: `s_${randomUUID().replaceAll("-", "")}`,
+      id: id ?? `s_${randomUUID().replaceAll("-", "")}`,
       path,
       args,
       kind,
@@ -199,8 +200,9 @@ export class SchedulerService {
     };
   }
 
-  /** 落库一条任务。 */
+  /** 落库一条任务；重复 id 视为已成功（remote scheduler 重试用）。 */
   insert(job: ScheduledJob): void {
+    if (this.get(job.id)) return;
     this.sql.exec(
       `INSERT INTO _vultro_scheduled_jobs
        (id, path, args_json, kind, run_at, state, created_at, attempts, namespace)

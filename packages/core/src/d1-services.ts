@@ -57,15 +57,21 @@ class D1WriteQueue {
     await statement.run();
   }
 
-  enqueue(statements: D1PreparedStatementLike[]): void {
+  enqueue(statements: D1PreparedStatementLike[], onError?: () => void): void {
     if (statements.length === 0) return;
-    this.pending = this.pending.then(async () => {
-      if (this.database.batch) {
-        await this.database.batch(statements);
-      } else {
-        for (const statement of statements) await this.run(statement);
-      }
-    });
+    this.pending = this.pending
+      .then(async () => {
+        if (this.database.batch) {
+          await this.database.batch(statements);
+        } else {
+          for (const statement of statements) await this.run(statement);
+        }
+      })
+      .catch((error) => {
+        // 让调用方清除「已入队但未持久化」的内存状态，便于同 id 重试。
+        onError?.();
+        throw error;
+      });
   }
 
   async flush(): Promise<void> {
@@ -163,12 +169,13 @@ export class D1SchedulerService {
     args: Record<string, unknown>,
     runAt: number,
     kind: ScheduledJobKind,
+    id?: string,
   ): ScheduledJob {
     if (!Number.isFinite(runAt)) {
       throw new Error("Scheduled run time must be a finite timestamp");
     }
     return {
-      id: `s_${randomUUID().replaceAll("-", "")}`,
+      id: id ?? `s_${randomUUID().replaceAll("-", "")}`,
       path,
       args,
       kind,
@@ -180,24 +187,31 @@ export class D1SchedulerService {
   }
 
   insert(job: ScheduledJob): void {
+    if (this.jobs.has(job.id)) return;
     this.jobs.set(job.id, { ...job, state: "pending", attempts: 0 });
-    this.queue.enqueue([
-      this.database
-        .prepare(
-          `INSERT INTO _vultro_scheduled_jobs
-           (id, path, args_json, kind, run_at, state, created_at, attempts, namespace)
-           VALUES (?, ?, ?, ?, ?, 'pending', ?, 0, ?)`,
-        )
-        .bind(
-          job.id,
-          job.path,
-          JSON.stringify(convexToJson((job.args ?? {}) as never)),
-          job.kind,
-          job.runAt,
-          job.createdAt,
-          this.namespace,
-        ),
-    ]);
+    this.queue.enqueue(
+      [
+        this.database
+          .prepare(
+            `INSERT OR IGNORE INTO _vultro_scheduled_jobs
+             (id, path, args_json, kind, run_at, state, created_at, attempts, namespace)
+             VALUES (?, ?, ?, ?, ?, 'pending', ?, 0, ?)`,
+          )
+          .bind(
+            job.id,
+            job.path,
+            JSON.stringify(convexToJson((job.args ?? {}) as never)),
+            job.kind,
+            job.runAt,
+            job.createdAt,
+            this.namespace,
+          ),
+      ],
+      () => {
+        const current = this.jobs.get(job.id);
+        if (current?.state === "pending") this.jobs.delete(job.id);
+      },
+    );
   }
 
   cancel(id: string): boolean {

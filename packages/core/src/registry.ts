@@ -229,7 +229,13 @@ function parseReferencePath(reference: string): ResolvedFunctionReference | unde
   const exportName = parts[parts.length - 1]!;
   const modulePath = parts.slice(1, -1).join("/");
   return {
-    path: modulePath ? `${modulePath}:${exportName}` : exportName,
+    // 默认导出在注册表里的路径就是模块路径（与 createApiProxy 一致）。
+    path:
+      exportName === "default"
+        ? modulePath || "default"
+        : modulePath
+          ? `${modulePath}:${exportName}`
+          : exportName,
     componentPath,
   };
 }

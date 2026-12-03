@@ -186,3 +186,92 @@ export default counter;
     ).rejects.toThrow("组件循环 mount");
   });
 });
+
+describe("convex.config.ts 解析边界", () => {
+  test("允许没有 schema 的组件", async () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+    writeProjectFile(
+      rootDir,
+      "convex/convex.config.ts",
+      `import { defineApp } from "convex/server";
+import counter from "../components/counter/convex.config";
+const app = defineApp();
+app.use(counter);
+export default app;
+`,
+    );
+    writeProjectFile(
+      rootDir,
+      "components/counter/convex.config.ts",
+      `import { defineComponent } from "convex/server";
+export default defineComponent("counter");
+`,
+    );
+    writeProjectFile(
+      rootDir,
+      "components/counter/convex/items.ts",
+      `import { mutation } from "@vultro/core";
+export const add = mutation({ args: {}, handler: async (ctx: any) => ctx.db.insert("items", {}) });
+`,
+    );
+
+    await generate(testOptions(rootDir, { command: "codegen", typecheck: "disable" }));
+    const generated = readFileSync(
+      join(rootDir, "convex/_generated/components.ts"),
+      "utf8",
+    );
+    expect(generated).toContain('"counter": {');
+    expect(generated).toContain('"items": __component_1_module_0');
+    expect(generated).toContain("schema: undefined");
+  });
+
+  test("顶层 name 不会被嵌套 args.name 覆盖", async () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+    writeComponentProject(rootDir);
+    writeProjectFile(
+      rootDir,
+      "convex/convex.config.ts",
+      `import { defineApp } from "convex/server";
+import counter from "../components/counter/convex.config";
+const app = defineApp();
+app.use(counter, { args: { name: "inner" }, name: "outer" });
+export default app;
+`,
+    );
+
+    await generate(testOptions(rootDir, { command: "codegen", typecheck: "disable" }));
+    const generated = readFileSync(
+      join(rootDir, "convex/_generated/components.ts"),
+      "utf8",
+    );
+    expect(generated).toContain('"outer": {');
+    expect(generated).not.toContain('"inner": {');
+  });
+
+  test("注释和字符串里的 // 不会破坏组件扫描", async () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+    writeComponentProject(rootDir);
+    writeProjectFile(
+      rootDir,
+      "convex/convex.config.ts",
+      `import { defineApp } from "convex/server";
+import counter from "../components/counter/convex.config";
+const app = defineApp();
+// app.use(ghost, { name: "ghost" });
+app.use(counter, { env: { PREFIX: "a//b" } });
+export default app;
+`,
+    );
+
+    await generate(testOptions(rootDir, { command: "codegen", typecheck: "disable" }));
+    const generated = readFileSync(
+      join(rootDir, "convex/_generated/components.ts"),
+      "utf8",
+    );
+    expect(generated).toContain('"counter": {');
+    expect(generated).not.toContain('"ghost": {');
+  });
+});

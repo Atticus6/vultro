@@ -468,7 +468,6 @@ describe("@convex-dev/workflow 组件 API", () => {
 
       await restart(ctx, components.workflow, workflowId, {
         from: "nap",
-        startAsync: true,
       });
       const status = await drive(t, ctx, workflowId);
       expect(status).toEqual({
@@ -487,7 +486,6 @@ describe("@convex-dev/workflow 组件 API", () => {
       // WorkflowManager 上的 restart 与独立函数等价。
       await workflow.restart(ctx, workflowId, {
         from: 0,
-        startAsync: true,
       });
       expect(await drive(t, ctx, workflowId)).toEqual({
         type: "completed",

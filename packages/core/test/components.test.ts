@@ -45,6 +45,20 @@ const componentModules = {
       handler: async (ctx: any, args: { text: string }) =>
         ctx.db.insert("items", { text: args.text }),
     }),
+    patch: mutation({
+      args: { id: v.string(), text: v.string() },
+      handler: async (ctx: any, args: { id: string; text: string }) => {
+        await ctx.db.patch(args.id, { text: args.text });
+        return args.id;
+      },
+    }),
+    addThenThrow: mutation({
+      args: { text: v.string() },
+      handler: async (ctx: any, args: { text: string }) => {
+        await ctx.db.insert("items", { text: args.text });
+        throw new Error("component boom");
+      },
+    }),
     list: query({
       args: {},
       handler: async (ctx: any) => ctx.db.query("items").collect(),
@@ -645,5 +659,154 @@ describe("组件函数引用", () => {
     } finally {
       db.close();
     }
+  });
+});
+
+describe("跨组件事务语义", () => {
+  test("app mutation 回滚会同时撤销组件写入", async () => {
+    const componentAdd = makeComponentFunctionReference("counter", "items:add");
+    const { runtime, db } = createTestRuntime({
+      schema: appSchema,
+      modules: {
+        ...appModules,
+        bridge: {
+          failAfterWrite: mutation({
+            args: {},
+            handler: async (ctx: any) => {
+              await ctx.runMutation(componentAdd, { text: "rolled back" });
+              throw new Error("rollback");
+            },
+          }),
+        },
+      },
+      components: {
+        counter: { schema: componentSchema, modules: componentModules },
+      },
+    });
+    try {
+      await expect(runtime.runMutation("bridge:failAfterWrite", {})).rejects.toThrow(
+        "rollback",
+      );
+      expect(
+        (await runtime.runComponentQuery("counter", "items:list", {})).result,
+      ).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("同 runtime 的 vultro 句柄复用调用方事务", async () => {
+    const { runtime, db } = createTestRuntime({
+      schema: appSchema,
+      modules: {
+        ...appModules,
+        bridge: {
+          writeThenRead: mutation({
+            args: { value: v.string() },
+            handler: async (ctx: any, args: { value: string }) => {
+              await ctx.db.insert("items", { value: args.value });
+              return ctx.runQuery("vultro:///items:list", {});
+            },
+          }),
+        },
+      },
+    });
+    try {
+      expect(
+        (await runtime.runMutation("bridge:writeThenRead", { value: "pending" })).result,
+      ).toEqual([expect.objectContaining({ value: "pending" })]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("组件 mutation 失败只回滚子事务，父 mutation 可以继续提交", async () => {
+    const componentAddThenThrow = makeComponentFunctionReference(
+      "counter",
+      "items:addThenThrow",
+    );
+    const { runtime, db } = createTestRuntime({
+      schema: appSchema,
+      modules: {
+        ...appModules,
+        bridge: {
+          catchChildFailure: mutation({
+            args: {},
+            handler: async (ctx: any) => {
+              await expect(
+                ctx.runMutation(componentAddThenThrow, { text: "partial" }),
+              ).rejects.toThrow("component boom");
+              await ctx.db.insert("items", { value: "parent kept" });
+              return "ok";
+            },
+          }),
+        },
+      },
+      components: {
+        counter: { schema: componentSchema, modules: componentModules },
+      },
+    });
+    try {
+      expect((await runtime.runMutation("bridge:catchChildFailure", {})).result).toBe(
+        "ok",
+      );
+      expect((await runtime.runPublicQuery("items:list", {})).result).toEqual([
+        expect.objectContaining({ value: "parent kept" }),
+      ]);
+      expect(
+        (await runtime.runComponentQuery("counter", "items:list", {})).result,
+      ).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("同一事务内 insert 后 patch 仍记录为 insert", async () => {
+    const componentAdd = makeComponentFunctionReference("counter", "items:add");
+    const componentPatch = makeComponentFunctionReference("counter", "items:patch");
+    const { runtime, db } = createTestRuntime({
+      schema: appSchema,
+      modules: {
+        ...appModules,
+        bridge: {
+          addAndPatch: mutation({
+            args: {},
+            handler: async (ctx: any) => {
+              const id = await ctx.runMutation(componentAdd, { text: "v1" });
+              await ctx.runMutation(componentPatch, { id, text: "v2" });
+              return id;
+            },
+          }),
+        },
+      },
+      components: {
+        counter: { schema: componentSchema, modules: componentModules },
+      },
+    });
+    try {
+      await runtime.runMutation("bridge:addAndPatch", {});
+      const ops = db
+        .query(
+          `SELECT op FROM _vultro_history WHERE table_name = 'counter/items' ORDER BY seq`,
+        )
+        .all() as Array<{ op: string }>;
+      expect(ops.map((row) => row.op)).toEqual(["insert"]);
+      expect(
+        (await runtime.runComponentQuery("counter", "items:list", {})).result,
+      ).toEqual([expect.objectContaining({ text: "v2" })]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("组件默认导出引用解析为模块路径", () => {
+    expect(
+      resolveFunctionReference({
+        [Symbol.for("toReferencePath")]: "_reference/childComponent/worker/jobs/default",
+      }),
+    ).toEqual({
+      path: "jobs",
+      componentPath: "worker",
+    });
   });
 });

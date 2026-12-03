@@ -287,13 +287,14 @@ export function createDataServiceRpc(options: RpcEntrypointOptions = {}) {
       path: string,
       argsJson: string,
       kind: "mutation" | "action",
+      id?: string,
     ) {
       const body = (await fetchBinding(
         this.runtimeEnv,
         binding,
         "global",
         "/internal/scheduler/run-at",
-        { path, args: parseJson(argsJson) ?? {}, runAt, kind },
+        { path, args: parseJson(argsJson) ?? {}, runAt, kind, id },
       )) as { id?: string } | null;
       return String(body?.id ?? "");
     }

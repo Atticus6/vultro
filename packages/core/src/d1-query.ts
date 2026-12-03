@@ -24,6 +24,7 @@ import {
   type PaginationOptions,
   type PaginationResult,
   type PendingWrite,
+  type TransactionSharedState,
 } from "./database.ts";
 import { getIndex, getSearchIndex, type IndexInfo, type TableInfo } from "./schema.ts";
 import {
@@ -67,11 +68,9 @@ export interface D1AsyncStoreLike {
 /** D1 异步事务：overlay 与同步 Transaction 相同，但读取 / 提交是 async。 */
 export class D1AsyncTransaction {
   readonly isAsync = true;
-  private readonly overlay = new Map<
-    string,
-    { tableNumber: number; tableName: string; id: string; doc: Doc | null }
-  >();
-  private readonly writes = new Map<string, PendingWrite>();
+  private readonly overlay: TransactionSharedState["overlay"];
+  private readonly writes: TransactionSharedState["writes"];
+  readonly shared: TransactionSharedState;
   private readDocuments = 0;
   private readBytes = 0;
   private writeDocuments = 0;
@@ -83,7 +82,12 @@ export class D1AsyncTransaction {
     readonly store: D1AsyncStoreLike,
     readonly commitTs: number,
     readonly readOnly = false,
-  ) {}
+    shared?: TransactionSharedState,
+  ) {
+    this.shared = shared ?? { overlay: new Map(), writes: new Map() };
+    this.overlay = this.shared.overlay;
+    this.writes = this.shared.writes;
+  }
 
   private get validationContext() {
     return {
@@ -123,6 +127,26 @@ export class D1AsyncTransaction {
     };
   }
 
+  /** 把 fork 子事务的用量合并回父事务，确保执行日志不会漏计组件读写。 */
+  mergeUsage(other: {
+    usageStats(): {
+      readDocuments: number;
+      readBytes: number;
+      writeDocuments: number;
+      writeBytes: number;
+      textIndexQueryBytes: number;
+      vectorIndexReadQueryBytes: number;
+    };
+  }): void {
+    const usage = other.usageStats();
+    this.readDocuments += usage.readDocuments;
+    this.readBytes += usage.readBytes;
+    this.writeDocuments += usage.writeDocuments;
+    this.writeBytes += usage.writeBytes;
+    this.textIndexQueryBytes += usage.textIndexQueryBytes;
+    this.vectorIndexReadQueryBytes += usage.vectorIndexReadQueryBytes;
+  }
+
   /** 记录一次搜索查询实际读取的搜索字段字节数（供 searchQueryGb 计量）。 */
   countTextIndexQuery(bytes: number): void {
     this.textIndexQueryBytes += bytes;
@@ -133,8 +157,13 @@ export class D1AsyncTransaction {
     this.vectorIndexReadQueryBytes += bytes;
   }
 
-  hasPendingWrites(): boolean {
-    return this.overlay.size > 0;
+  hasPendingWrites(tableName?: string): boolean {
+    if (!tableName) return this.overlay.size > 0;
+    const table = this.store.getTable(tableName);
+    for (const write of this.writes.values()) {
+      if (write.tableNumber === table.number) return true;
+    }
+    return false;
   }
 
   /** 本次事务的写入集；提交后 Runtime 用它同步外部 Vectorize。 */
@@ -221,12 +250,15 @@ export class D1AsyncTransaction {
     next._creationTime = current._creationTime;
     validateDocument(table.validator, next, table.name, this.validationContext);
     this.setOverlay(table, id, next);
-    this.writes.set(`${table.number}:${id}`, {
+    const key = `${table.number}:${id}`;
+    const previous = this.writes.get(key);
+    const before = previous ? previous.before : current;
+    this.writes.set(key, {
       kind: "put",
       tableNumber: table.number,
       id,
       doc: next,
-      before: current,
+      ...(before ? { before } : {}),
     });
   }
 
@@ -246,12 +278,15 @@ export class D1AsyncTransaction {
     };
     validateDocument(table.validator, next, table.name, this.validationContext);
     this.setOverlay(table, id, next);
-    this.writes.set(`${table.number}:${id}`, {
+    const key = `${table.number}:${id}`;
+    const previous = this.writes.get(key);
+    const before = previous ? previous.before : current;
+    this.writes.set(key, {
       kind: "put",
       tableNumber: table.number,
       id,
       doc: next,
-      before: current,
+      ...(before ? { before } : {}),
     });
   }
 
@@ -266,9 +301,13 @@ export class D1AsyncTransaction {
       );
     }
     validateDocument(table.validator, document, table.name, this.validationContext);
-    const before = (await this.get(tableName, id)) ?? undefined;
+    const key = `${table.number}:${id}`;
+    const previous = this.writes.get(key);
+    const before = previous
+      ? previous.before
+      : ((await this.get(tableName, id)) ?? undefined);
     this.setOverlay(table, id, document as Doc);
-    this.writes.set(`${table.number}:${id}`, {
+    this.writes.set(key, {
       kind: "put",
       tableNumber: table.number,
       id,
@@ -282,12 +321,21 @@ export class D1AsyncTransaction {
     const table = this.store.getTable(tableName);
     const current = await this.get(tableName, id);
     if (!current) throw new Error(`Document ${id} not found in table "${tableName}"`);
+    const key = `${table.number}:${id}`;
+    const previous = this.writes.get(key);
+    if (previous?.kind === "put" && !previous.before) {
+      this.writes.delete(key);
+      this.overlay.delete(this.key(table.number, id));
+      // 净效果不落库，但 delete 调用本身仍算一次文档写入。
+      this.writeDocuments += 1;
+      return;
+    }
     this.setOverlay(table, id, null);
-    this.writes.set(`${table.number}:${id}`, {
+    this.writes.set(key, {
       kind: "delete",
       tableNumber: table.number,
       id,
-      before: current,
+      before: previous?.before ?? current,
     });
   }
 
@@ -447,7 +495,7 @@ export class D1AsyncQueryBuilder {
     if (this.search) {
       const table = this.tx.store.getTable(this.tableName);
       let candidates: Doc[] | null = null;
-      if (!this.tx.hasPendingWrites() && this.tx.store.searchDocIds) {
+      if (!this.tx.hasPendingWrites(this.tableName) && this.tx.store.searchDocIds) {
         const ids = await this.tx.store.searchDocIds(
           table,
           this.search.index,

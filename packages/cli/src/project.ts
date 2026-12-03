@@ -389,14 +389,14 @@ async function loadConfigRegistrations(
     // 本地组件的目录约定是 `<root>/convex/`；npm 包通常把编译产物直接
     // 放在 `dist/component/`（schema.js 与函数模块同级）。后者没有
     // `convex/` 子目录时，把配置所在目录当作模块目录。
-    const componentConvexDir = existsSync(join(componentRoot, "convex"))
-      ? join(componentRoot, "convex")
-      : componentRoot;
-    if (
-      !existsSync(componentConvexDir) ||
-      (!existsSync(join(componentConvexDir, "schema.js")) &&
-        !existsSync(join(componentConvexDir, "schema.ts")))
-    ) {
+    // schema 是可选的：组件可以只有函数、没有表。
+    const localConvexDir = join(componentRoot, "convex");
+    const componentConvexDir = existsSync(localConvexDir)
+      ? localConvexDir
+      : spec.startsWith(".")
+        ? localConvexDir
+        : componentRoot;
+    if (!existsSync(componentConvexDir)) {
       throw new ProjectError(
         `组件 ${spec} 缺少 convex/ 目录：${relative(rootDir, componentConvexDir)}`,
       );
@@ -407,8 +407,7 @@ async function loadConfigRegistrations(
       /defineComponent(?:<[^>]*>)?\(\s*["'`]([^"'`]+)["'`]/.exec(
         componentSource,
       )?.[1] ?? basename(componentRoot);
-    const aliasMatch = /name\s*:\s*["'`]([^"'`]+)["'`]/.exec(use.options);
-    const name = aliasMatch?.[1] ?? definedName;
+    const name = topLevelComponentName(use.options) ?? definedName;
     if (name.includes(".") || name.includes("/")) {
       throw new ProjectError(
         `组件挂载名 "${name}" 不能包含 "." 或 "/"；嵌套组件请使用组件自己的 convex.config.ts`,
@@ -462,6 +461,128 @@ async function loadConfigRegistrations(
 }
 
 /**
+ * 去掉 JS / TS 注释，但完整保留字符串和模板字符串。
+ *
+ * 不能用简单正则直接删 `//`：`{ env: { PREFIX: "a//b" } }` 里的协议
+ * 片段也会被删掉，进而破坏后面的括号匹配。这里逐字符扫描，只有真正
+ * 位于字符串之外时才跳过注释。
+ */
+function stripComments(source: string): string {
+  let result = "";
+  let quote: string | undefined;
+  let escaped = false;
+  for (let index = 0; index < source.length; index++) {
+    const char = source[index]!;
+    if (quote) {
+      result += char;
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === quote) quote = undefined;
+      continue;
+    }
+    if (char === '"' || char === "'" || char === "`") {
+      quote = char;
+      result += char;
+      continue;
+    }
+    if (char === "/" && source[index + 1] === "/") {
+      while (index < source.length && source[index] !== "\n") index += 1;
+      result += "\n";
+      continue;
+    }
+    if (char === "/" && source[index + 1] === "*") {
+      index += 2;
+      while (
+        index < source.length &&
+        !(source[index] === "*" && source[index + 1] === "/")
+      ) {
+        index += 1;
+      }
+      index += 1;
+      result += " ";
+      continue;
+    }
+    result += char;
+  }
+  return result;
+}
+
+/** 从字符串字面量起始位置读取内容；不是字符串时返回 undefined。 */
+function readStringLiteral(
+  source: string,
+  start: number,
+): { value: string; end: number } | undefined {
+  const quote = source[start];
+  if (quote !== '"' && quote !== "'" && quote !== "`") return undefined;
+  let value = "";
+  let escaped = false;
+  for (let index = start + 1; index < source.length; index++) {
+    const char = source[index]!;
+    if (escaped) {
+      value += char;
+      escaped = false;
+      continue;
+    }
+    if (char === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (char === quote) return { value, end: index + 1 };
+    value += char;
+  }
+  return undefined;
+}
+
+/**
+ * 读取 `.use(component, options)` 里 **顶层** 的 `name` 选项。
+ *
+ * 不能直接正则第一个 `name:`：options 可能包含
+ * `{ args: { name: "inner" }, name: "outer" }`，嵌套值不该被当成
+ * 组件挂载名。
+ */
+function topLevelComponentName(options: string): string | undefined {
+  const objectStart = options.indexOf("{");
+  if (objectStart === -1) return undefined;
+  let depth = 0;
+  let quote: string | undefined;
+  let escaped = false;
+  for (let index = objectStart; index < options.length; index++) {
+    const char = options[index]!;
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === quote) quote = undefined;
+      continue;
+    }
+    if (char === '"' || char === "'" || char === "`") {
+      quote = char;
+      continue;
+    }
+    if (char === "{") {
+      depth += 1;
+      continue;
+    }
+    if (char === "}") {
+      depth -= 1;
+      if (depth === 0) break;
+      continue;
+    }
+    if (depth !== 1 || char !== "n") continue;
+    if (!options.startsWith("name", index)) continue;
+    const before = options[index - 1];
+    if (before && before !== "{" && before !== "," && !/\s/.test(before)) continue;
+    let cursor = index + 4;
+    while (cursor < options.length && /\s/.test(options[cursor]!)) cursor += 1;
+    if (options[cursor] !== ":") continue;
+    cursor += 1;
+    while (cursor < options.length && /\s/.test(options[cursor]!)) cursor += 1;
+    const literal = readStringLiteral(options, cursor);
+    if (literal) return literal.value;
+  }
+  return undefined;
+}
+
+/**
  * 扫描 `component.use(...)` 调用。
  *
  * 不能简单用正则匹配到第一个 `)`：npm 组件经常把 env / args 对象作为
@@ -473,10 +594,9 @@ function findComponentUses(
 ): Array<{ identifier: string; options: string }> {
   const result: Array<{ identifier: string; options: string }> = [];
   // npm 包里的 config 注释经常出现 `app.use(workpool, ...)` 示例，不能
-  // 把它当成真实注册；先去掉行注释和块注释再扫描。
-  const code = source
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+  // 把它当成真实注册。这里只剥离真正的注释，保留字符串里的 "//"，
+  // 否则 `{ env: { PREFIX: "a//b" } }` 会把后面的括号一起吃掉。
+  const code = stripComments(source);
   const pattern = /\.use\(\s*([A-Za-z_$][\w$]*)/g;
   for (const match of code.matchAll(pattern)) {
     const openIndex = code.indexOf("(", match.index ?? 0);
