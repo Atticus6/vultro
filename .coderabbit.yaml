@@ -7,6 +7,24 @@
 # 全部不再被审查。排除规则始终优先，顺序无关。
 
 reviews:
+  # 自动审查开关与生效分支。
+  # CodeRabbit 默认只审查「目标分支是仓库默认分支（main）」的 PR。项目改用
+  # dev 作为开发集成分支后，必须把 dev 加进 base_branches，否则提到 dev 的
+  # PR 不会触发自动 review。改动这里会影响所有新 PR 的审查行为。
+  auto_review:
+    enabled: true
+    base_branches:
+      - main
+      - dev
+    # 草稿 PR 还在开发中，不自动审查，避免产生噪音。
+    drafts: false
+
+  # 每个 PR 给出高层总结，便于快速了解变更意图。
+  high_level_summary: true
+
+  # 不自动要求 Changes Requested，审查意见以建议形式给出，由人工决定是否阻塞合并。
+  request_changes_workflow: false
+
   path_filters:
     # 包管理器生成的锁文件（CodeRabbit 默认也会跳过，这里显式声明以防默认项变化）。
     - "!**/bun.lock"
