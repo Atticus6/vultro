@@ -12,7 +12,19 @@
  * - 变更进入 D1 写队列，由 `flush()` 在 mutation / alarm 结束前统一等待。
  */
 
+import { convexToJson, jsonToConvex } from "convex/values";
 import type { D1DatabaseLike, D1PreparedStatementLike } from "./d1.ts";
+
+/** 模块加载时捕获 UUID 生成器，避免 workflow 临时移除全局 crypto。 */
+const capturedCrypto: Crypto | undefined = globalThis.crypto;
+const randomUUID: () => string =
+  typeof capturedCrypto?.randomUUID === "function"
+    ? () => capturedCrypto.randomUUID()
+    : () =>
+        "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
+          const value = Math.floor(Math.random() * 16);
+          return (char === "x" ? value : (value & 0x3) | 0x8).toString(16);
+        });
 import type {
   ScheduledJob,
   ScheduledJobKind,
@@ -128,7 +140,7 @@ export class D1SchedulerService {
     return {
       id: row.id,
       path: row.path,
-      args: jsonParse(row.args_json, {}),
+      args: jsonToConvex(jsonParse(row.args_json, {})) as Record<string, unknown>,
       kind: row.kind === "action" ? "action" : "mutation",
       runAt: Number(row.run_at),
       state:
@@ -156,7 +168,7 @@ export class D1SchedulerService {
       throw new Error("Scheduled run time must be a finite timestamp");
     }
     return {
-      id: `s_${crypto.randomUUID().replaceAll("-", "")}`,
+      id: `s_${randomUUID().replaceAll("-", "")}`,
       path,
       args,
       kind,
@@ -179,7 +191,7 @@ export class D1SchedulerService {
         .bind(
           job.id,
           job.path,
-          JSON.stringify(job.args ?? {}),
+          JSON.stringify(convexToJson((job.args ?? {}) as never)),
           job.kind,
           job.runAt,
           job.createdAt,

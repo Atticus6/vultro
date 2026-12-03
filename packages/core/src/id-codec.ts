@@ -19,6 +19,17 @@ const ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
 const DECODE: Record<string, number> = Object.create(null);
 for (let i = 0; i < ALPHABET.length; i++) DECODE[ALPHABET[i]!] = i;
 
+/**
+ * 在模块加载时捕获 Web Crypto。
+ *
+ * 官方 workflow 组件执行 handler 时会临时把 `globalThis.crypto` 设为
+ * undefined（Convex 后端在 JS 之外生成 ID，所以允许这样做）。Vultro 的
+ * 文档 ID 在 JS 内生成，必须使用捕获到的引用，否则组件里的 journal
+ * 写入会崩溃。
+ */
+const webCrypto: Crypto | undefined =
+  typeof globalThis.crypto !== "undefined" ? globalThis.crypto : undefined;
+
 /** 随机内部 ID 固定 16 字节（128 位）。 */
 export const INTERNAL_ID_LENGTH = 16;
 /** 表号为 1 时编码后的最短长度（1 + 16 + 2 字节 -> 31 个 Base32 字符）。 */
@@ -171,7 +182,14 @@ export function verifyFletcher16(data: Uint8Array, checksum: Uint8Array): boolea
 /** 生成 16 字节加密安全随机数，作为文档内部 ID。 */
 export function generateInternalId(): Uint8Array {
   const bytes = new Uint8Array(INTERNAL_ID_LENGTH);
-  crypto.getRandomValues(bytes);
+  if (webCrypto) {
+    webCrypto.getRandomValues(bytes);
+  } else {
+    // 极端环境（没有 Web Crypto）用 Math.random 兜底，保证 ID 仍然唯一。
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
   return bytes;
 }
 

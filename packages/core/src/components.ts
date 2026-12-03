@@ -179,6 +179,8 @@ export function createRuntimeGraph(options: RuntimeGraphOptions): Runtime {
       schema: scopedSchema,
       modules: plan.definition.modules,
       namespace: plan.path,
+      // 组件既需要自己的 namespace，也需要回到顶层解析函数句柄。
+      root: parent.root,
       store: scopedStore as unknown as DocumentStore,
       lock: parent.lock,
       onCommit: options.onCommit,

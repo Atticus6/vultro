@@ -220,10 +220,13 @@ export {
   internal,
   createApiProxy,
   makeFunctionReference,
+  makeComponentFunctionReference,
   getFunctionName,
+  resolveFunctionReference,
   normalizeModuleName,
   canonicalizePath,
   type RegisteredFunction,
+  type ResolvedFunctionReference,
 } from "./registry.ts";
 
 // Schema 归一化

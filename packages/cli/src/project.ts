@@ -373,10 +373,8 @@ async function loadConfigRegistrations(
 
   const registrations: ProjectComponent[] = [];
   const seen = new Set<string>();
-  for (const match of source.matchAll(
-    /\.use\(\s*([A-Za-z_$][\w$]*)\s*(?:,\s*\{([^}]*)\})?\s*\)/g,
-  )) {
-    const identifier = match[1]!;
+  for (const use of findComponentUses(source)) {
+    const identifier = use.identifier;
     const spec = imports.get(identifier);
     if (!spec) {
       throw new ProjectError(
@@ -385,13 +383,20 @@ async function loadConfigRegistrations(
     }
     const componentConfigPath = resolveComponentSpec(spec, dirname(configPath));
     if (!componentConfigPath) {
-      throw new ProjectError(
-        `无法解析组件 "${spec}"；当前只支持相对路径的 convex.config 导入`,
-      );
+      throw new ProjectError(`无法解析组件 "${spec}"；请检查包名或相对路径是否正确`);
     }
     const componentRoot = dirname(componentConfigPath);
-    const componentConvexDir = join(componentRoot, "convex");
-    if (!existsSync(componentConvexDir)) {
+    // 本地组件的目录约定是 `<root>/convex/`；npm 包通常把编译产物直接
+    // 放在 `dist/component/`（schema.js 与函数模块同级）。后者没有
+    // `convex/` 子目录时，把配置所在目录当作模块目录。
+    const componentConvexDir = existsSync(join(componentRoot, "convex"))
+      ? join(componentRoot, "convex")
+      : componentRoot;
+    if (
+      !existsSync(componentConvexDir) ||
+      (!existsSync(join(componentConvexDir, "schema.js")) &&
+        !existsSync(join(componentConvexDir, "schema.ts")))
+    ) {
       throw new ProjectError(
         `组件 ${spec} 缺少 convex/ 目录：${relative(rootDir, componentConvexDir)}`,
       );
@@ -399,10 +404,10 @@ async function loadConfigRegistrations(
 
     const componentSource = readFileSync(componentConfigPath, "utf8");
     const definedName =
-      /defineComponent(?:<[^>]*>)?\(\s*["'`]([^"'`]+)["'`]\s*\)/.exec(
+      /defineComponent(?:<[^>]*>)?\(\s*["'`]([^"'`]+)["'`]/.exec(
         componentSource,
       )?.[1] ?? basename(componentRoot);
-    const aliasMatch = /name\s*:\s*["'`]([^"'`]+)["'`]/.exec(match[2] ?? "");
+    const aliasMatch = /name\s*:\s*["'`]([^"'`]+)["'`]/.exec(use.options);
     const name = aliasMatch?.[1] ?? definedName;
     if (name.includes(".") || name.includes("/")) {
       throw new ProjectError(
@@ -456,9 +461,76 @@ async function loadConfigRegistrations(
   return registrations;
 }
 
-/** 解析组件 import spec；支持相对路径与省略扩展名 / index。 */
+/**
+ * 扫描 `component.use(...)` 调用。
+ *
+ * 不能简单用正则匹配到第一个 `)`：npm 组件经常把 env / args 对象作为
+ * 第二个参数（例如 `use(workpool, { env: { LOG_LEVEL: ... } })`）。这里
+ * 按括号配对找到完整的参数文本，再从中提取 `name: "..."` 别名。
+ */
+function findComponentUses(
+  source: string,
+): Array<{ identifier: string; options: string }> {
+  const result: Array<{ identifier: string; options: string }> = [];
+  // npm 包里的 config 注释经常出现 `app.use(workpool, ...)` 示例，不能
+  // 把它当成真实注册；先去掉行注释和块注释再扫描。
+  const code = source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+  const pattern = /\.use\(\s*([A-Za-z_$][\w$]*)/g;
+  for (const match of code.matchAll(pattern)) {
+    const openIndex = code.indexOf("(", match.index ?? 0);
+    if (openIndex === -1) continue;
+    let depth = 1;
+    let quote: string | undefined;
+    let escaped = false;
+    let closeIndex = -1;
+    for (let index = openIndex + 1; index < code.length; index++) {
+      const char = code[index]!;
+      if (quote) {
+        if (escaped) escaped = false;
+        else if (char === "\\") escaped = true;
+        else if (char === quote) quote = undefined;
+        continue;
+      }
+      if (char === '"' || char === "'" || char === "`") {
+        quote = char;
+        continue;
+      }
+      if (char === "(") depth += 1;
+      else if (char === ")") {
+        depth -= 1;
+        if (depth === 0) {
+          closeIndex = index;
+          break;
+        }
+      }
+    }
+    if (closeIndex === -1) continue;
+    result.push({
+      identifier: match[1]!,
+      options: code.slice(openIndex + 1, closeIndex),
+    });
+  }
+  return result;
+}
+
+/**
+ * 解析组件 import spec。
+ *
+ * - 相对路径：支持省略扩展名 / index（本地 `components/` 目录）；
+ * - npm 包：通过 Node/Bun 的 `require.resolve` 解析 package exports，
+ *   例如 `@convex-dev/workflow/convex.config`。
+ */
 function resolveComponentSpec(spec: string, baseDir: string): string | undefined {
-  if (!spec.startsWith(".")) return undefined;
+  if (!spec.startsWith(".")) {
+    try {
+      const require = createRequire(join(baseDir, "package.json"));
+      return require.resolve(spec);
+    } catch {
+      return undefined;
+    }
+  }
   const absolute = resolve(baseDir, spec);
   const candidates = [
     absolute,

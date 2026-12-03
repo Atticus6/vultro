@@ -33,6 +33,7 @@ import {
 import {
   FunctionRegistry,
   getFunctionName,
+  resolveFunctionReference,
   type RegisteredFunction,
 } from "./registry.ts";
 import type { SqlExecutor } from "./sql.ts";
@@ -58,6 +59,102 @@ import {
 } from "./hyperdrive.ts";
 import { createMysqlDocumentStore, type MysqlClientLike } from "./mysql.ts";
 import { UsageLimitService } from "./usage-limits.ts";
+
+/**
+ * 官方 Convex 组件（workflow / workpool 等）会通过 `convex/server` 的
+ * `createFunctionHandle()` 请求函数句柄。Convex 后端用 syscall 实现，
+ * Vultro 这边把「句柄」定义为可直接解析的函数路径字符串：
+ *
+ * - app 函数：`"workflows:myWorkflow"`
+ * - 组件内函数：`"_reference/childComponent/<mount>/<module>/<export>"`，
+ *   运行时已有组件引用解析逻辑。
+ *
+ * 这里安装一个最小 syscall 兼容层，避免官方组件在 Vultro 上直接抛
+ * "Convex is not defined"。只处理函数句柄；其它 syscall 仍然报错，
+ * 避免静默行为不一致。
+ */
+const globalConvex = globalThis as unknown as {
+  Convex?: {
+    asyncSyscall?: (op: string, arg: string) => Promise<string>;
+    syscall?: (op: string, arg: string) => string;
+  };
+};
+/**
+ * 当前正在执行的 runtime namespace；用于把函数句柄编码成绝对路径。
+ *
+ * 存在 `globalThis` 上而不是模块局部：Bun 在 workspace 里可能通过不同
+ * specifier 加载两份 `@vultro/core`，但 `globalThis.Convex.asyncSyscall`
+ * 只有一份，句柄栈必须共享，否则 namespace 会丢失。
+ */
+const handleState = globalThis as unknown as {
+  __vultroHandleNamespaces?: string[];
+};
+handleState.__vultroHandleNamespaces ??= [];
+const handleNamespaces = handleState.__vultroHandleNamespaces;
+
+function currentHandleNamespace(): string {
+  return handleNamespaces[handleNamespaces.length - 1] ?? "";
+}
+
+/**
+ * 在一段 handler 执行期间记录 namespace，供 createFunctionHandle 使用。
+ *
+ * 必须 `await` 回调结果再恢复栈：handler 是异步的，如果同步 finally
+ * 直接 pop，真正的 await 之后的代码会看到空 namespace。
+ */
+async function withHandleNamespace<T>(
+  namespace: string,
+  fn: () => T | Promise<T>,
+): Promise<T> {
+  handleNamespaces.push(namespace);
+  try {
+    return await fn();
+  } finally {
+    handleNamespaces.pop();
+  }
+}
+
+/** 把 Convex 的函数地址编码成 Vultro 句柄。 */
+function encodeFunctionHandle(address: {
+  name?: string;
+  reference?: string;
+  functionHandle?: string;
+}): string {
+  const namespace = currentHandleNamespace();
+  if (address.name) {
+    // 已经是 Vultro 句柄（workpool 会把句柄再次传给 createFunctionHandle）
+    // 时直接复用，避免出现 vultro://a/vultro://b 的双重编码。
+    if (address.name.startsWith("vultro://")) return address.name;
+    return `vultro://${namespace}/${address.name}`;
+  }
+  if (address.reference?.startsWith("vultro://")) return address.reference;
+  if (address.reference?.startsWith("_reference/childComponent/")) {
+    const parts = address.reference
+      .slice("_reference/childComponent/".length)
+      .split("/")
+      .filter(Boolean);
+    const mount = parts.shift();
+    const exportName = parts.pop();
+    if (mount && exportName) {
+      const modulePath = parts.join("/");
+      const target = [namespace, mount].filter(Boolean).join(".");
+      return `vultro://${target}/${modulePath ? `${modulePath}:${exportName}` : exportName}`;
+    }
+  }
+  if (address.functionHandle) return address.functionHandle;
+  throw new Error("createFunctionHandle received an invalid function reference");
+}
+
+globalConvex.Convex ??= {};
+globalConvex.Convex.asyncSyscall ??= async (op, arg) => {
+  if (op === "1.0/createFunctionHandle") {
+    return JSON.stringify(encodeFunctionHandle(JSON.parse(arg)));
+  }
+  throw new Error(`Unsupported Convex async syscall: ${op}`);
+};
+globalConvex.Convex.syscall ??= (op) => {
+  throw new Error(`Unsupported Convex syscall: ${op}`);
+};
 import {
   ProjectService,
   type CloudAccountConfig,
@@ -183,6 +280,8 @@ export interface RuntimeOptions {
   prefix?: string;
   /** 存储 / 调度器命名空间；组件 Runtime 使用组件名。 */
   namespace?: string;
+  /** 顶层 app Runtime；组件 Runtime 通过它解析绝对函数句柄。 */
+  root?: Runtime;
   /**
    * 文件字节后端（R2 / S3 / 本地磁盘）。
    *
@@ -278,6 +377,10 @@ export interface RunOptions {
    * 仍然不能访问系统函数。
    */
   allowSystem?: boolean;
+  /** 目标组件路径（由组件函数引用解析而来）。 */
+  componentPath?: string;
+  /** `componentPath` 是否从 deployment 根开始（函数句柄使用）。 */
+  rootScoped?: boolean;
 }
 
 /** 与官方 dashboard `UsageStats` 对齐的资源使用统计。 */
@@ -407,6 +510,10 @@ export interface HttpActionMatch {
 }
 
 export class Runtime {
+  /** 当前 runtime 的组件路径（app 为空字符串），用于生成函数句柄。 */
+  private readonly handleNamespace: string;
+  /** 顶层 app Runtime；自身为 app 时为 undefined。 */
+  private readonly parentRoot?: Runtime;
   readonly store: DocumentStore;
   readonly schema: SchemaInfo;
   readonly registry: FunctionRegistry;
@@ -468,6 +575,8 @@ export class Runtime {
   private nextLogId = 1;
 
   constructor(options: RuntimeOptions) {
+    this.handleNamespace = options.namespace ?? "";
+    this.parentRoot = options.root;
     this.mutex = options.lock ?? new Mutex();
     this.modules = options.modules;
     this.schema =
@@ -793,6 +902,35 @@ export class Runtime {
     return component.runPublicAction(path, args, options);
   }
 
+  /** 顶层 app Runtime；组件 runtime 通过它解析绝对函数句柄。 */
+  get root(): Runtime {
+    return this.parentRoot ?? this;
+  }
+
+  /** 当前 namespace（app 为空）。 */
+  get namespace(): string {
+    return this.handleNamespace;
+  }
+
+  /**
+   * 解析组件的目标 runtime。
+   *
+   * - 普通组件引用：从当前 runtime 向下查找；
+   * - 函数句柄（rootScoped）：从顶层 app 开始查找，空路径表示 app 本身。
+   */
+  private resolveRuntimeTarget(
+    componentPath: string | undefined,
+    rootScoped: boolean | undefined,
+  ): Runtime {
+    const base = rootScoped ? this.root : this;
+    if (!componentPath) return base;
+    const target = base.component(componentPath);
+    if (!target) {
+      throw new Error(`Component "${componentPath}" is not mounted`);
+    }
+    return target;
+  }
+
   /** 是否配置了 JWT verifier。 */
   get authEnabled(): boolean {
     return this.verifyToken !== undefined;
@@ -962,6 +1100,11 @@ export class Runtime {
     args: Record<string, unknown>,
     options: RunOptions = {},
   ): Promise<QueryResult> {
+    if (options.componentPath || options.rootScoped) {
+      const target = this.resolveRuntimeTarget(options.componentPath, options.rootScoped);
+      const { componentPath: _ignored, rootScoped: _ignoredRoot, ...rest } = options;
+      return target.runQuery(path, args, rest);
+    }
     const componentTarget = this.systemComponentTarget(path, args);
     if (componentTarget) return componentTarget.runQuery(path, args, options);
     const fn = this.registry.require(path, "query");
@@ -1078,8 +1221,19 @@ export class Runtime {
   async runMutation(
     path: string,
     args: Record<string, unknown>,
-    options: { notify?: boolean; identity?: unknown; allowSystem?: boolean } = {},
+    options: {
+      notify?: boolean;
+      identity?: unknown;
+      allowSystem?: boolean;
+      componentPath?: string;
+      rootScoped?: boolean;
+    } = {},
   ): Promise<RunResult> {
+    if (options.componentPath || options.rootScoped) {
+      const target = this.resolveRuntimeTarget(options.componentPath, options.rootScoped);
+      const { componentPath: _ignored, rootScoped: _ignoredRoot, ...rest } = options;
+      return target.runMutation(path, args, rest);
+    }
     const componentTarget = this.systemComponentTarget(path, args);
     if (componentTarget) return componentTarget.runMutation(path, args, options);
     const fn = this.registry.require(path, "mutation");
@@ -1169,6 +1323,11 @@ export class Runtime {
     args: Record<string, unknown>,
     options: RunOptions = {},
   ): Promise<QueryResult> {
+    if (options.componentPath || options.rootScoped) {
+      const target = this.resolveRuntimeTarget(options.componentPath, options.rootScoped);
+      const { componentPath: _ignored, rootScoped: _ignoredRoot, ...rest } = options;
+      return target.runAction(path, args, rest);
+    }
     const fn = this.registry.require(path, "action");
     const decodedArgs = this.prepareArgs(fn, args);
     if (!path.startsWith("_system/")) {
@@ -1186,7 +1345,9 @@ export class Runtime {
       const executed = await captureConsole(async () => {
         const ctx = this.createActionContext(path, decodedArgs, options.identity);
         const result = normalizeResult(
-          await fn.handler(ctx as never, decodedArgs as never),
+          await withHandleNamespace(this.namespace, () =>
+            fn.handler(ctx as never, decodedArgs as never),
+          ),
         );
         this.validateReturn(fn, result);
         return result;
@@ -1944,6 +2105,63 @@ export class Runtime {
   }
 
   /**
+   * 在已持有事务锁的上下文（query / mutation）里读取组件数据。
+   *
+   * 组件的表有自己的前缀，所以用组件 runtime 新建一个只读事务，直接读
+   * 组件自己的 scoped store；不能再调用 `runQuery`，否则会重复获取同一把
+   * 互斥锁而死锁。
+   */
+  private async runQueryWithoutLock(
+    componentPath: string | undefined,
+    rootScoped: boolean | undefined,
+    path: string,
+    args: Record<string, unknown>,
+    identity?: unknown,
+  ): Promise<unknown> {
+    const target = this.resolveRuntimeTarget(componentPath, rootScoped);
+    const fn = target.registry.require(path, "query");
+    const decodedArgs = target.prepareArgs(fn, args);
+    const tx = target.createReadTransaction(target.store.commitTs);
+    return target.executeQueryHandler(fn, tx, decodedArgs, fn.path, identity);
+  }
+
+  /**
+   * 在父 mutation 持有锁时执行组件 mutation。
+   *
+   * 组件写事务使用组件自己的 scoped store，提交时间戳从共享 store 递增，
+   * 不重新加锁（否则死锁）。它和父事务不是原子提交，这与官方组件
+   * （workflow / workpool）的实际使用方式一致：它们把组件 journal 当成
+   * 独立持久化状态，而不是父业务事务的一部分。
+   */
+  private async runMutationWithoutLock(
+    componentPath: string | undefined,
+    rootScoped: boolean | undefined,
+    path: string,
+    args: Record<string, unknown>,
+    identity?: unknown,
+  ): Promise<unknown> {
+    const target = this.resolveRuntimeTarget(componentPath, rootScoped);
+    const fn = target.registry.require(path, "mutation");
+    const decodedArgs = target.prepareArgs(fn, args);
+    const commitTs = target.store.nextCommitTs();
+    const tx = target.createWriteTransaction(commitTs);
+    const effects = createEffects();
+    const result = await target.executeMutationHandler(
+      fn,
+      tx,
+      decodedArgs,
+      fn.path,
+      identity,
+      effects,
+    );
+    await tx.commit();
+    await target.applyEffects(effects);
+    await target.flushBackends();
+    target.onCommit?.(commitTs);
+    return result;
+  }
+
+  /**
    * mutation 内部调用 mutation：共享事务，最终一起提交。
    */
   async runMutationInTransaction(
@@ -1987,7 +2205,11 @@ export class Runtime {
     identity?: unknown,
   ): Promise<unknown> {
     const ctx = this.createQueryContext(tx, callerPath, identity);
-    const result = normalizeResult(await fn.handler(ctx as never, args as never));
+    const result = normalizeResult(
+      await withHandleNamespace(this.namespace, () =>
+        fn.handler(ctx as never, args as never),
+      ),
+    );
     this.assertNotQueryBuilder(result);
     this.validateReturn(fn, result);
     return result;
@@ -2002,7 +2224,11 @@ export class Runtime {
     effects: MutationEffects = createEffects(),
   ): Promise<unknown> {
     const ctx = this.createMutationContext(tx, callerPath, identity, effects);
-    const result = normalizeResult(await fn.handler(ctx as never, args as never));
+    const result = normalizeResult(
+      await withHandleNamespace(this.namespace, () =>
+        fn.handler(ctx as never, args as never),
+      ),
+    );
     this.assertNotQueryBuilder(result);
     this.validateReturn(fn, result);
     return result;
@@ -2080,20 +2306,36 @@ export class Runtime {
     return {
       db: this.createDatabaseReader(tx),
       auth: this.createAuthContext(identity),
-      runQuery: async (reference: unknown, args?: Record<string, unknown>) =>
-        this.runQueryInTransaction(
+      runQuery: async (reference: unknown, args?: Record<string, unknown>) => {
+        const resolved = resolveFunctionReference(reference);
+        if (resolved.componentPath || resolved.rootScoped) {
+          return this.runQueryWithoutLock(
+            resolved.componentPath,
+            resolved.rootScoped,
+            resolved.path,
+            args ?? {},
+            identity,
+          );
+        }
+        return this.runQueryInTransaction(
           tx,
-          getFunctionName(reference),
+          resolved.path,
           args ?? {},
           callerPath,
           identity,
-        ),
+        );
+      },
       // Convex 的 query ctx 没有 runMutation，这里显式报错，帮助用户尽早发现问题。
       runMutation: () => {
         throw new Error("Mutations cannot be called from a query");
       },
       meta: {
         getFunctionName: () => callerPath,
+        // 官方组件（workflow 的 workflowMutation）通过它拿当前函数名。
+        getFunctionMetadata: async () => ({ name: callerPath }),
+        // batch-worker 用它给队列批次打快照时间戳。
+        getSnapshotTs: () => BigInt(tx.commitTs) * 1_000_000n,
+        getTransactionMetrics: async () => emptyTransactionMetrics(),
       },
       storage: this.createStorageContext("read"),
       scheduler: this.createQueryScheduler(),
@@ -2124,25 +2366,54 @@ export class Runtime {
     return {
       db: this.createDatabaseWriter(tx),
       auth: this.createAuthContext(identity),
-      runQuery: async (reference: unknown, args?: Record<string, unknown>) =>
-        this.runQueryInTransaction(
+      runQuery: async (reference: unknown, args?: Record<string, unknown>) => {
+        const resolved = resolveFunctionReference(reference);
+        if (resolved.componentPath || resolved.rootScoped) {
+          return this.runQueryWithoutLock(
+            resolved.componentPath,
+            resolved.rootScoped,
+            resolved.path,
+            args ?? {},
+            identity,
+          );
+        }
+        return this.runQueryInTransaction(
           tx,
-          getFunctionName(reference),
+          resolved.path,
           args ?? {},
           callerPath,
           identity,
-        ),
-      runMutation: async (reference: unknown, args?: Record<string, unknown>) =>
-        this.runMutationInTransaction(
+        );
+      },
+      runMutation: async (reference: unknown, args?: Record<string, unknown>) => {
+        const resolved = resolveFunctionReference(reference);
+        if (resolved.componentPath || resolved.rootScoped) {
+          // 父 mutation 已经持有共享锁，不能再走会重新加锁的 runMutation；
+          // 这里用目标 runtime 自己的 store 开一个独立写事务并立即提交。
+          // 官方组件（workflow journal / workpool）依赖这种嵌套写，但它们
+          // 本身不要求与父事务原子提交。
+          return this.runMutationWithoutLock(
+            resolved.componentPath,
+            resolved.rootScoped,
+            resolved.path,
+            args ?? {},
+            identity,
+          );
+        }
+        return this.runMutationInTransaction(
           tx,
-          getFunctionName(reference),
+          resolved.path,
           args ?? {},
           callerPath,
           identity,
           effects,
-        ),
+        );
+      },
       meta: {
         getFunctionName: () => callerPath,
+        getFunctionMetadata: async () => ({ name: callerPath }),
+        getSnapshotTs: () => BigInt(tx.commitTs) * 1_000_000n,
+        getTransactionMetrics: async () => emptyTransactionMetrics(),
       },
       // 传 effects：`ctx.storage.delete` 延迟到事务提交后执行。
       storage: this.createStorageContext("write", effects),
@@ -2168,17 +2439,41 @@ export class Runtime {
     return {
       // Action 不能直接访问数据库，只能通过 runQuery / runMutation 间接访问。
       auth: this.createAuthContext(identity),
-      runQuery: async (reference: unknown, args?: Record<string, unknown>) =>
-        (await this.runQuery(getFunctionName(reference), args ?? {}, { identity }))
-          .result,
-      runMutation: async (reference: unknown, args?: Record<string, unknown>) =>
-        (await this.runMutation(getFunctionName(reference), args ?? {}, { identity }))
-          .result,
-      runAction: async (reference: unknown, args?: Record<string, unknown>) =>
-        (await this.runAction(getFunctionName(reference), args ?? {}, { identity }))
-          .result,
+      runQuery: async (reference: unknown, args?: Record<string, unknown>) => {
+        const resolved = resolveFunctionReference(reference);
+        return (
+          await this.runQuery(resolved.path, args ?? {}, {
+            identity,
+            componentPath: resolved.componentPath,
+            rootScoped: resolved.rootScoped,
+          })
+        ).result;
+      },
+      runMutation: async (reference: unknown, args?: Record<string, unknown>) => {
+        const resolved = resolveFunctionReference(reference);
+        return (
+          await this.runMutation(resolved.path, args ?? {}, {
+            identity,
+            componentPath: resolved.componentPath,
+            rootScoped: resolved.rootScoped,
+          })
+        ).result;
+      },
+      runAction: async (reference: unknown, args?: Record<string, unknown>) => {
+        const resolved = resolveFunctionReference(reference);
+        return (
+          await this.runAction(resolved.path, args ?? {}, {
+            identity,
+            componentPath: resolved.componentPath,
+            rootScoped: resolved.rootScoped,
+          })
+        ).result;
+      },
       meta: {
         getFunctionName: () => path,
+        getFunctionMetadata: async () => ({ name: path }),
+        getSnapshotTs: () => BigInt(Date.now()) * 1_000_000n,
+        getTransactionMetrics: async () => emptyTransactionMetrics(),
       },
       storage: this.createStorageContext("write"),
       scheduler: this.createActionScheduler(),
@@ -2367,17 +2662,29 @@ export class Runtime {
     args: Record<string, unknown> | undefined,
     runAt: number,
   ): ScheduledJob {
-    const path = getFunctionName(reference);
-    const fn = this.registry.get(path);
-    if (!fn) throw new Error(`Function "${path}" is not registered`);
+    const resolved = resolveFunctionReference(reference);
+    let target: Runtime = this;
+    let storedPath = resolved.path;
+    if (resolved.componentPath || resolved.rootScoped) {
+      // 组件函数 / 函数句柄：统一存成绝对句柄，执行时再从 root 解析。
+      const absoluteComponent = resolved.rootScoped
+        ? (resolved.componentPath ?? "")
+        : [this.namespace, resolved.componentPath].filter(Boolean).join(".");
+      target = this.root.resolveRuntimeTarget(absoluteComponent || undefined, true);
+      storedPath = `vultro://${absoluteComponent}/${resolved.path}`;
+    }
+    const fn = target.registry.get(resolved.path);
+    if (!fn) {
+      throw new Error(`Function "${resolved.path}" is not registered`);
+    }
     if (fn.kind !== "mutation" && fn.kind !== "action") {
       throw new Error(
         `Cannot schedule a ${fn.kind}: only mutations and actions can be scheduled`,
       );
     }
     const decodedArgs = args ?? {};
-    this.prepareArgs(fn, decodedArgs);
-    return this.scheduler.create(path, decodedArgs, runAt, fn.kind);
+    target.prepareArgs(fn, decodedArgs);
+    return this.scheduler.create(storedPath, decodedArgs, runAt, fn.kind);
   }
 
   /** 供 isolated 数据服务调用的按路径调度入口。 */
@@ -2758,6 +3065,37 @@ export class Runtime {
   }
 
   private async executeScheduledJob(job: ScheduledJob): Promise<unknown> {
+    const resolved = resolveFunctionReference(job.path);
+    if (resolved.rootScoped || resolved.componentPath) {
+      const target = this.resolveRuntimeTarget(
+        resolved.componentPath,
+        resolved.rootScoped,
+      );
+      const fn = target.registry.get(resolved.path);
+      if (!fn) {
+        throw new Error(`Function "${resolved.path}" is not registered`);
+      }
+      if (fn.kind === "mutation") {
+        return (
+          await this.runMutation(resolved.path, job.args, {
+            componentPath: resolved.componentPath,
+            rootScoped: resolved.rootScoped,
+          })
+        ).result;
+      }
+      if (fn.kind === "action") {
+        return (
+          await this.runAction(resolved.path, job.args, {
+            componentPath: resolved.componentPath,
+            rootScoped: resolved.rootScoped,
+          })
+        ).result;
+      }
+      throw new Error(
+        `Scheduled function "${resolved.path}" is a ${fn.kind}, not a mutation/action`,
+      );
+    }
+
     const fn = this.registry.get(job.path);
     if (!fn) throw new Error(`Function "${job.path}" is not registered`);
     if (fn.kind === "mutation") {
@@ -3093,6 +3431,37 @@ export class Runtime {
     return results.sort(compareVectorResults).slice(0, limit);
   }
 
+  /**
+   * `ctx.db.system.get("_scheduled_functions", id)` 兼容层。
+   *
+   * 官方 batch-worker / workpool 用系统表判断循环任务是否仍处于 pending，
+   * 并据此决定是否需要重新调度。Vultro 的任务存在
+   * `_vultro_scheduled_jobs`，这里转换成 Convex 的 `_scheduled_functions`
+   * 文档形状（至少包含 batch-worker 依赖的 `state.kind` 与 `scheduledTime`）。
+   */
+  private systemScheduledFunction(id: string): Promise<Record<string, unknown> | null> {
+    const job = this.scheduler.get(id);
+    if (!job) return Promise.resolve(null);
+    const state =
+      job.state === "pending"
+        ? { kind: "pending" }
+        : job.state === "running"
+          ? { kind: "inProgress" }
+          : job.state === "success"
+            ? { kind: "success" }
+            : job.state === "cancelled"
+              ? { kind: "canceled" }
+              : { kind: "failed", error: job.error ?? "scheduled function failed" };
+    return Promise.resolve({
+      _id: job.id,
+      _creationTime: job.createdAt,
+      name: job.path,
+      args: job.args,
+      scheduledTime: job.runAt,
+      state,
+    });
+  }
+
   private createDatabaseReader(tx: Transaction | D1AsyncTransaction) {
     if (tx.isAsync) {
       const asyncTx = tx as D1AsyncTransaction;
@@ -3103,6 +3472,8 @@ export class Runtime {
       return {
         get,
         query: (tableName: string) => new D1AsyncQueryBuilder(asyncTx, tableName),
+        // 官方组件（workpool）用它给文档写入 commit 时间戳。
+        vars: { commitTs: BigInt(asyncTx.commitTs) * 1_000_000n },
         normalizeId: (tableName: string, id: string) => {
           try {
             const table = this.store.getTable(tableName);
@@ -3113,7 +3484,10 @@ export class Runtime {
           }
         },
         system: {
-          get,
+          get: (tableOrId: string, maybeId?: string) =>
+            tableOrId === "_scheduled_functions"
+              ? this.systemScheduledFunction(maybeId ?? tableOrId)
+              : get(tableOrId, maybeId),
           query: (tableName: string) => new D1AsyncQueryBuilder(asyncTx, tableName),
           normalizeId: (tableName: string, id: string) => id,
         },
@@ -3131,6 +3505,8 @@ export class Runtime {
     return {
       get,
       query: (tableName: string) => new QueryBuilder(syncTx, tableName),
+      // 官方组件（workpool）用它给文档写入 commit 时间戳。
+      vars: { commitTs: BigInt(syncTx.commitTs) * 1_000_000n },
       normalizeId: (tableName: string, id: string) => {
         try {
           const table = this.store.getTable(tableName);
@@ -3141,7 +3517,10 @@ export class Runtime {
         }
       },
       system: {
-        get,
+        get: (tableOrId: string, maybeId?: string) =>
+          tableOrId === "_scheduled_functions"
+            ? this.systemScheduledFunction(maybeId ?? tableOrId)
+            : get(tableOrId, maybeId),
         query: (tableName: string) => new QueryBuilder(syncTx, tableName),
         normalizeId: (tableName: string, id: string) => id,
       },
@@ -3229,6 +3608,25 @@ export function looksLikeValidator(value: unknown): value is AnyValidator {
 
 /** 重新导出文档校验函数，方便单元测试直接验证 schema。 */
 export { validateDocument };
+
+/**
+ * Convex `ctx.meta.getTransactionMetrics()` 的最小兼容实现。
+ *
+ * 官方 workflow / workpool 只在清理大批量数据时用它判断是否要继续分批。
+ * Vultro 的事务没有硬性配额，返回全部“非常充足”的额度即可。
+ */
+function emptyTransactionMetrics() {
+  const unlimited = { used: 0, remaining: Number.MAX_SAFE_INTEGER };
+  return {
+    bytesRead: { ...unlimited },
+    bytesWritten: { ...unlimited },
+    databaseQueries: { ...unlimited },
+    documentsRead: { ...unlimited },
+    documentsWritten: { ...unlimited },
+    functionsScheduled: { ...unlimited },
+    scheduledFunctionArgsBytes: { ...unlimited },
+  };
+}
 
 /** 把未知错误转成可读消息。 */
 function messageOf(error: unknown): string {

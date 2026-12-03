@@ -6,7 +6,14 @@ import {
   makeFunctionReference,
 } from "convex/server";
 import { v } from "convex/values";
-import { createHttpApi, mutation, query } from "../src/index.ts";
+import {
+  action,
+  createHttpApi,
+  makeComponentFunctionReference,
+  mutation,
+  query,
+  resolveFunctionReference,
+} from "../src/index.ts";
 import { createTestRuntime } from "./helpers.ts";
 
 const appSchema = defineSchema({
@@ -533,6 +540,108 @@ describe("嵌套组件", () => {
       expect(
         (await runtime.runComponentQuery("counter.notes", "notes:list", {})).result,
       ).toEqual([expect.objectContaining({ body: "snapshot child" })]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("组件函数引用", () => {
+  test("解析 Vultro 句柄与 Convex reference path", () => {
+    expect(resolveFunctionReference("vultro:///items:add")).toEqual({
+      path: "items:add",
+      componentPath: undefined,
+      rootScoped: true,
+    });
+    expect(resolveFunctionReference("vultro://counter/items:add")).toEqual({
+      path: "items:add",
+      componentPath: "counter",
+      rootScoped: true,
+    });
+    expect(
+      resolveFunctionReference({
+        [Symbol.for("toReferencePath")]: "_reference/childComponent/counter/items/add",
+      }),
+    ).toEqual({
+      path: "items:add",
+      componentPath: "counter",
+    });
+  });
+
+  test("app 的 query / mutation / action 可以通过组件引用调用组件函数", async () => {
+    const componentAdd = makeComponentFunctionReference("counter", "items:add");
+    const componentList = makeComponentFunctionReference("counter", "items:list");
+    const { runtime, db } = createTestRuntime({
+      schema: appSchema,
+      modules: {
+        ...appModules,
+        bridge: {
+          read: query({
+            args: {},
+            handler: async (ctx: any) => ctx.runQuery(componentList, {}),
+          }),
+          write: mutation({
+            args: { text: v.string() },
+            handler: async (ctx: any, args: { text: string }) => {
+              await ctx.runMutation(componentAdd, { text: args.text });
+              return ctx.runQuery(componentList, {});
+            },
+          }),
+          invoke: action({
+            args: { text: v.string() },
+            handler: async (ctx: any, args: { text: string }) => {
+              await ctx.runMutation(componentAdd, { text: args.text });
+              return ctx.runQuery(componentList, {});
+            },
+          }),
+        },
+      },
+      components: {
+        counter: { schema: componentSchema, modules: componentModules },
+      },
+    });
+    try {
+      expect((await runtime.runQuery("bridge:read", {})).result).toEqual([]);
+
+      // mutation 内写组件会使用组件自己的写事务，父事务后续读取能看到数据。
+      expect(
+        (await runtime.runMutation("bridge:write", { text: "from mutation" })).result,
+      ).toEqual([expect.objectContaining({ text: "from mutation" })]);
+
+      expect(
+        (await runtime.runAction("bridge:invoke", { text: "from action" })).result,
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ text: "from mutation" }),
+          expect.objectContaining({ text: "from action" }),
+        ]),
+      );
+    } finally {
+      db.close();
+    }
+  });
+
+  test("scheduler 可以执行组件函数句柄", async () => {
+    const { runtime, db } = createTestRuntime({
+      schema: appSchema,
+      modules: appModules,
+      components: {
+        counter: { schema: componentSchema, modules: componentModules },
+      },
+    });
+    try {
+      const job = runtime.scheduler.create(
+        "vultro://counter/items:add",
+        { text: "scheduled component" },
+        Date.now(),
+        "mutation",
+      );
+      runtime.scheduler.insert(job);
+      await runtime.runDueScheduledJobs(Date.now() + 1_000);
+      expect(
+        (await runtime.runComponentQuery("counter", "items:list", {})).result,
+      ).toEqual([expect.objectContaining({ text: "scheduled component" })]);
+      expect(runtime.scheduler.get(job.id)?.state).toBe("success");
     } finally {
       db.close();
     }

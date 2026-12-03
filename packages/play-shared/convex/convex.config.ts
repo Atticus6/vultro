@@ -1,4 +1,5 @@
 import { defineApp } from "convex/server";
+import workflow from "@convex-dev/workflow/convex.config";
 import counter from "../components/counter/convex.config";
 
 /**
@@ -9,5 +10,7 @@ import counter from "../components/counter/convex.config";
  */
 const app = defineApp();
 app.use(counter);
+// 官方 Workflow 组件（内部还会 mount 自己的 workpool 子组件）。
+app.use(workflow);
 
 export default app;

@@ -21,6 +21,23 @@ src/vite-config.ts 三个 app 共用的 Vite 配置工厂
 三个 app 的 `vultro.config.ts` 都把 `convexDir` 指向本包的 `convex/`，并由
 `@vultro/vite-plugin` 在编译期注入虚拟入口。
 
+## Workflow 组件
+
+`convex/convex.config.ts` 通过 npm 包直接 mount 了官方 Workflow 组件：
+
+```ts
+import workflow from "@convex-dev/workflow/convex.config";
+app.use(workflow);
+```
+
+`vultro codegen` 会递归解析 npm 组件包（包括内部 mount 的
+`@convex-dev/workpool` / `@convex-dev/batch-worker`），把编译后的组件模块
+注册到 `convex/_generated/components.ts`。`test/workflow.test.ts` 使用真实的
+workflow / workpool 组件模块，覆盖官方客户端的 start、status、list、
+listSteps、sendEvent、createEvent、cancel、restart、cleanup、onComplete，
+以及 runQuery / runMutation / runAction / sleep / awaitEvent / runWorkflow
+等 step API。
+
 ## 测试
 
 ```bash

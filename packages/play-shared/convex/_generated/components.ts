@@ -10,6 +10,39 @@ import * as __component_0_schema from "../../components/counter/convex/schema";
 import * as __component_1_module_0 from "../../components/counter/convex/counter";
 import * as __component_1_schema from "../../components/counter/components/notes/convex/schema";
 import * as __component_2_module_0 from "../../components/counter/components/notes/convex/notes";
+import * as __component_2_schema from "../../../../node_modules/@convex-dev/workflow/dist/component/schema";
+import * as __component_3_module_0 from "../../../../node_modules/@convex-dev/workflow/dist/component/event";
+import * as __component_3_module_1 from "../../../../node_modules/@convex-dev/workflow/dist/component/journal";
+import * as __component_3_module_2 from "../../../../node_modules/@convex-dev/workflow/dist/component/logging";
+import * as __component_3_module_3 from "../../../../node_modules/@convex-dev/workflow/dist/component/model";
+import * as __component_3_module_4 from "../../../../node_modules/@convex-dev/workflow/dist/component/oversizedValues";
+import * as __component_3_module_5 from "../../../../node_modules/@convex-dev/workflow/dist/component/pool";
+import * as __component_3_module_6 from "../../../../node_modules/@convex-dev/workflow/dist/component/utils";
+import * as __component_3_module_7 from "../../../../node_modules/@convex-dev/workflow/dist/component/workflow";
+import * as __component_3_schema from "../../../../node_modules/@convex-dev/workpool/dist/component/schema";
+import * as __component_4_module_0 from "../../../../node_modules/@convex-dev/workpool/dist/component/complete";
+import * as __component_4_module_1 from "../../../../node_modules/@convex-dev/workpool/dist/component/config";
+import * as __component_4_module_2 from "../../../../node_modules/@convex-dev/workpool/dist/component/danger";
+import * as __component_4_module_3 from "../../../../node_modules/@convex-dev/workpool/dist/component/deadLetter";
+import * as __component_4_module_4 from "../../../../node_modules/@convex-dev/workpool/dist/component/errors";
+import * as __component_4_module_5 from "../../../../node_modules/@convex-dev/workpool/dist/component/kick";
+import * as __component_4_module_6 from "../../../../node_modules/@convex-dev/workpool/dist/component/lib";
+import * as __component_4_module_7 from "../../../../node_modules/@convex-dev/workpool/dist/component/logging";
+import * as __component_4_module_8 from "../../../../node_modules/@convex-dev/workpool/dist/component/loop";
+import * as __component_4_module_9 from "../../../../node_modules/@convex-dev/workpool/dist/component/migrations";
+import * as __component_4_module_10 from "../../../../node_modules/@convex-dev/workpool/dist/component/pendingStart";
+import * as __component_4_module_11 from "../../../../node_modules/@convex-dev/workpool/dist/component/recovery";
+import * as __component_4_module_12 from "../../../../node_modules/@convex-dev/workpool/dist/component/shared";
+import * as __component_4_module_13 from "../../../../node_modules/@convex-dev/workpool/dist/component/stats";
+import * as __component_4_module_14 from "../../../../node_modules/@convex-dev/workpool/dist/component/worker";
+import * as __component_4_schema from "../../../../node_modules/@convex-dev/batch-worker/dist/component/schema";
+import * as __component_5_module_0 from "../../../../node_modules/@convex-dev/batch-worker/dist/component/functions";
+import * as __component_5_module_1 from "../../../../node_modules/@convex-dev/batch-worker/dist/component/kick";
+import * as __component_5_module_2 from "../../../../node_modules/@convex-dev/batch-worker/dist/component/lib";
+import * as __component_5_module_3 from "../../../../node_modules/@convex-dev/batch-worker/dist/component/logging";
+import * as __component_5_module_4 from "../../../../node_modules/@convex-dev/batch-worker/dist/component/loop";
+import * as __component_5_module_5 from "../../../../node_modules/@convex-dev/batch-worker/dist/component/monitor";
+import * as __component_5_module_6 from "../../../../node_modules/@convex-dev/batch-worker/dist/component/shared";
 
 export const components = {
   "counter": {
@@ -19,6 +52,22 @@ export const components = {
       "notes": {
         schema: __component_1_schema.default,
         modules: { "notes": __component_2_module_0 },
+      },
+    },
+  },
+  "workflow": {
+    schema: __component_2_schema.default,
+    modules: { "event": __component_3_module_0, "journal": __component_3_module_1, "logging": __component_3_module_2, "model": __component_3_module_3, "oversizedValues": __component_3_module_4, "pool": __component_3_module_5, "utils": __component_3_module_6, "workflow": __component_3_module_7 },
+    components: {
+      "workpool": {
+        schema: __component_3_schema.default,
+        modules: { "complete": __component_4_module_0, "config": __component_4_module_1, "danger": __component_4_module_2, "deadLetter": __component_4_module_3, "errors": __component_4_module_4, "kick": __component_4_module_5, "lib": __component_4_module_6, "logging": __component_4_module_7, "loop": __component_4_module_8, "migrations": __component_4_module_9, "pendingStart": __component_4_module_10, "recovery": __component_4_module_11, "shared": __component_4_module_12, "stats": __component_4_module_13, "worker": __component_4_module_14 },
+        components: {
+          "batchWorker": {
+            schema: __component_4_schema.default,
+            modules: { "functions": __component_5_module_0, "kick": __component_5_module_1, "lib": __component_5_module_2, "logging": __component_5_module_3, "loop": __component_5_module_4, "monitor": __component_5_module_5, "shared": __component_5_module_6 },
+          },
+        },
       },
     },
   },

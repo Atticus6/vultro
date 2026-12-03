@@ -1228,16 +1228,17 @@ export class Transaction {
     if (!document || typeof document !== "object" || Array.isArray(document)) {
       throw new Error(`Replace on "${tableName}" expects a document object`);
     }
-    if ("_id" in document || "_creationTime" in document) {
-      throw new Error("Cannot replace system fields (_id, _creationTime)");
-    }
     const table = this.store.getTable(tableName);
     const current = this.get(tableName, id);
     if (!current) {
       throw new Error(`Document ${id} not found in table "${tableName}"`);
     }
+    // 与 Convex 对齐：`replace` 可能收到从 `ctx.db.get()` 直接传回的文档
+    // （带 `_id` / `_creationTime`）。系统字段由存储层维护，这里忽略调用方
+    // 传入的值，避免官方组件（例如 workflow / workpool）无法 replace。
+    const { _id: _ignoredId, _creationTime: _ignoredCreationTime, ...fields } = document;
     const next: Doc = {
-      ...document,
+      ...fields,
       _id: id,
       _creationTime: current._creationTime,
     };
@@ -1649,15 +1650,11 @@ export class QueryBuilder {
 
   /**
    * 返回唯一一条结果。
-   * - 0 条：抛错；
-   * - 多条：抛错；
-   * 与 Convex 的 `.unique()` 语义一致。
+   * - 0 条：返回 null（与 Convex 一致，方便"没有配置就创建默认值"）；
+   * - 多条：抛错。
    */
-  async unique(): Promise<Doc> {
+  async unique(): Promise<Doc | null> {
     const results = this.execute();
-    if (results.length === 0) {
-      throw new Error(`unique() found no documents in table "${this.tableName}"`);
-    }
     if (results.length > 1) {
       throw new Error(
         `unique() found multiple documents (${results.length}) in table "${this.tableName}"`,
@@ -1962,6 +1959,26 @@ export class ScopedDocumentStore {
 
   scan(table: TableInfo): Doc[] {
     return this.parent.scan(table);
+  }
+
+  /**
+   * 组件表的索引查询。
+   *
+   * QueryBuilder 直接调用 store 的索引方法；ScopedDocumentStore 只负责把
+   * 表名映射到带组件前缀的物理表，索引条目本身仍然由父 store 维护。
+   */
+  findIndexDocIds(
+    table: TableInfo,
+    index: IndexInfo,
+    field: string,
+    value: unknown,
+  ): Set<string> {
+    return this.parent.findIndexDocIds(table, index, field, value);
+  }
+
+  /** 取出某个索引下的全部文档 ID（组件 scoped store 转发）。 */
+  allIndexDocIds(table: TableInfo, index: IndexInfo): Set<string> {
+    return this.parent.allIndexDocIds(table, index);
   }
 
   async getAsync(table: TableInfo, id: string): Promise<Doc | null> {

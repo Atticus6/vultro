@@ -116,7 +116,15 @@ export type DatabaseWriter = GenericDatabaseWriter<DataModel>;
 }
 
 /** 生成 api.js：运行时使用官方 anyApi 代理。 */
-export function renderApiJs(): string {
+export function renderApiJs(components: ProjectComponent[] = []): string {
+  const entries = components
+    .map(
+      (component) =>
+        `  ${JSON.stringify(component.name)}: createComponentApi(${JSON.stringify(
+          component.path,
+        )}),`,
+    )
+    .join("\n");
   return `${GENERATED_HEADER}
 import { anyApi } from "convex/server";
 
@@ -129,7 +137,38 @@ import { anyApi } from "convex/server";
 export const api = anyApi;
 export const internal = anyApi;
 
-export const components = {};
+/**
+ * 组件函数引用代理。
+ *
+ * 复用 Convex 官方的 "toReferencePath" 约定：
+ * components.workflow.workflow.create 会生成
+ * "_reference/childComponent/workflow/workflow/create"，运行时据此把调用
+ * 转发到对应组件的函数注册表。
+ */
+function createComponentApi(componentPath, pathParts = []) {
+  return new Proxy(
+    {},
+    {
+      get(_, prop) {
+        if (typeof prop === "string") {
+          return createComponentApi(componentPath, [...pathParts, prop]);
+        }
+        if (prop === Symbol.for("toReferencePath")) {
+          return (
+            \`_reference/childComponent/\${componentPath}\` +
+            pathParts.map((part) => \`/\${part}\`).join("")
+          );
+        }
+        if (prop === Symbol.toStringTag) return "FunctionReference";
+        return undefined;
+      },
+    },
+  );
+}
+
+export const components = {
+${entries}
+};
 `;
 }
 
@@ -287,7 +326,7 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: {};
+export declare const components: Record<string, any>;
 `;
   }
 
@@ -319,7 +358,7 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: {};
+export declare const components: Record<string, any>;
 `;
 }
 
@@ -655,7 +694,7 @@ export function renderGeneratedFiles(
   return [
     { fileName: "server.js", content: renderServerJs() },
     { fileName: "server.d.ts", content: renderServerDts() },
-    { fileName: "api.js", content: renderApiJs() },
+    { fileName: "api.js", content: renderApiJs(project.components) },
     {
       fileName: "api.d.ts",
       content: renderApiDts(project.modules, options.staticApi),

@@ -1,4 +1,24 @@
+import { convexToJson, jsonToConvex } from "convex/values";
 import type { SqlExecutor } from "./sql.ts";
+
+/**
+ * 捕获 UUID 生成器。
+ *
+ * 官方 workflow 执行 handler 时会临时移除 `globalThis.crypto`；如果此时
+ * 组件内部调用 scheduler，直接读全局 crypto 会失败。这里在模块加载时
+ * 捕获函数引用，保证定时任务 ID 始终可用。
+ */
+const capturedCrypto: Crypto | undefined = globalThis.crypto;
+const randomUUID: () => string =
+  typeof capturedCrypto?.randomUUID === "function"
+    ? () => capturedCrypto.randomUUID()
+    : () => {
+        // 兜底：非加密随机 UUID v4，仅用于本地极端环境。
+        return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
+          const value = Math.floor(Math.random() * 16);
+          return (char === "x" ? value : (value & 0x3) | 0x8).toString(16);
+        });
+      };
 
 /**
  * ============================================================================
@@ -73,7 +93,7 @@ interface ScheduledJobRow {
 function rowToJob(row: ScheduledJobRow): ScheduledJob {
   let args: Record<string, unknown> = {};
   try {
-    const parsed = JSON.parse(row.args_json) as unknown;
+    const parsed = jsonToConvex(JSON.parse(row.args_json)) as unknown;
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       args = parsed as Record<string, unknown>;
     }
@@ -168,7 +188,7 @@ export class SchedulerService {
       throw new Error("Scheduled run time must be a finite timestamp");
     }
     return {
-      id: `s_${crypto.randomUUID().replaceAll("-", "")}`,
+      id: `s_${randomUUID().replaceAll("-", "")}`,
       path,
       args,
       kind,
@@ -187,7 +207,9 @@ export class SchedulerService {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       job.id,
       job.path,
-      JSON.stringify(job.args ?? {}),
+      // 用 Convex 的 JSON 编码，支持 bigint（官方 batch-worker 会调度
+      // `{ generation: 1n }` 这类参数）。
+      JSON.stringify(convexToJson((job.args ?? {}) as never)),
       job.kind,
       job.runAt,
       "pending",

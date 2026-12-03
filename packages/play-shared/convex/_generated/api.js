@@ -15,4 +15,36 @@ import { anyApi } from "convex/server";
 export const api = anyApi;
 export const internal = anyApi;
 
-export const components = {};
+/**
+ * 组件函数引用代理。
+ *
+ * 复用 Convex 官方的 "toReferencePath" 约定：
+ * components.workflow.workflow.create 会生成
+ * "_reference/childComponent/workflow/workflow/create"，运行时据此把调用
+ * 转发到对应组件的函数注册表。
+ */
+function createComponentApi(componentPath, pathParts = []) {
+  return new Proxy(
+    {},
+    {
+      get(_, prop) {
+        if (typeof prop === "string") {
+          return createComponentApi(componentPath, [...pathParts, prop]);
+        }
+        if (prop === Symbol.for("toReferencePath")) {
+          return (
+            `_reference/childComponent/${componentPath}` +
+            pathParts.map((part) => `/${part}`).join("")
+          );
+        }
+        if (prop === Symbol.toStringTag) return "FunctionReference";
+        return undefined;
+      },
+    },
+  );
+}
+
+export const components = {
+  "counter": createComponentApi("counter"),
+  "workflow": createComponentApi("workflow"),
+};

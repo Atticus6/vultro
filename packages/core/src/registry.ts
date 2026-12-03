@@ -17,6 +17,10 @@ import type { AnyValidator } from "./values.ts";
  */
 
 const FUNCTION_NAME = Symbol.for("functionName");
+/** Convex 官方组件引用的 reference path 标记。 */
+const TO_REFERENCE_PATH = Symbol.for("toReferencePath");
+/** Vultro 额外支持的显式组件路径标记。 */
+export const COMPONENT_PATH = Symbol.for("vultro.componentPath");
 
 export interface RegisteredFunction {
   /** Convex 函数路径，例如 `messages:send`。 */
@@ -154,7 +158,11 @@ export class FunctionRegistry {
       isSystem: moduleName.startsWith("_system/"),
       argsValidator: definition.argsValidator,
       returnsValidator: definition.returnsValidator,
-      handler: definition.handler as RegisteredFunction["handler"],
+      // 官方 `convex/server` 构建器把真实 handler 放在 `_handler` 上，
+      // 直接调用函数体本身只会打印 "should not call directly" 警告。
+      // Vultro 自己的构建器两者都设置，优先使用 `_handler` 可同时兼容。
+      handler: (definition._handler ??
+        definition.handler) as RegisteredFunction["handler"],
       definition,
     };
     this.functions.set(path, registered);
@@ -200,20 +208,94 @@ export function canonicalizePath(path: string): string {
   return path.replace(/\.js(?=$|:)/, "");
 }
 
-/** 从函数引用（`api.foo.bar` 或字符串）中取出路径。 */
-export function getFunctionName(reference: unknown): string {
-  if (typeof reference === "string") return canonicalizePath(reference);
-  if (typeof reference === "function") {
-    const name = (reference as unknown as Record<PropertyKey, unknown>)[FUNCTION_NAME];
-    if (typeof name === "string") return canonicalizePath(name);
+/** 解析后的函数引用：函数路径 + 可选的组件挂载路径。 */
+export interface ResolvedFunctionReference {
+  path: string;
+  componentPath?: string;
+  /**
+   * 函数句柄（`vultro://...`）使用从 deployment 根开始的绝对组件路径。
+   * 普通组件引用（`_reference/childComponent/...`）则是相对于当前组件的。
+   */
+  rootScoped?: boolean;
+}
+
+/** 解析 `_reference/childComponent/<mount>/<module...>/<export>`。 */
+function parseReferencePath(reference: string): ResolvedFunctionReference | undefined {
+  const prefix = "_reference/childComponent/";
+  if (!reference.startsWith(prefix)) return undefined;
+  const parts = reference.slice(prefix.length).split("/").filter(Boolean);
+  if (parts.length < 2) return undefined;
+  const componentPath = parts[0]!;
+  const exportName = parts[parts.length - 1]!;
+  const modulePath = parts.slice(1, -1).join("/");
+  return {
+    path: modulePath ? `${modulePath}:${exportName}` : exportName,
+    componentPath,
+  };
+}
+
+/**
+ * 从函数引用中同时取出函数路径与组件路径。
+ *
+ * 支持字符串、带 `functionName` 标记的普通引用，以及 Convex 官方组件的
+ * `toReferencePath` 引用。组件路径为空表示当前 runtime。
+ */
+export function resolveFunctionReference(reference: unknown): ResolvedFunctionReference {
+  if (typeof reference === "string") {
+    // Vultro 函数句柄：vultro://<组件路径>/<函数路径>，空组件路径表示 app。
+    if (reference.startsWith("vultro://")) {
+      const rest = reference.slice("vultro://".length);
+      const slash = rest.indexOf("/");
+      const namespace = slash === -1 ? rest : rest.slice(0, slash);
+      const path = slash === -1 ? "" : rest.slice(slash + 1);
+      return {
+        path: canonicalizePath(path),
+        componentPath: namespace === "" ? undefined : namespace,
+        rootScoped: true,
+      };
+    }
+    return { path: canonicalizePath(reference) };
   }
-  if (typeof reference === "object" && reference !== null) {
-    const name = (reference as Record<PropertyKey, unknown>)[FUNCTION_NAME];
-    if (typeof name === "string") return canonicalizePath(name);
+  if (
+    typeof reference === "function" ||
+    (typeof reference === "object" && reference !== null)
+  ) {
+    const record = reference as Record<PropertyKey, unknown>;
+    const name = record[FUNCTION_NAME];
+    if (typeof name === "string") {
+      const componentPath = record[COMPONENT_PATH];
+      return {
+        path: canonicalizePath(name),
+        componentPath:
+          typeof componentPath === "string" && componentPath !== ""
+            ? componentPath
+            : undefined,
+      };
+    }
+    const referencePath = record[TO_REFERENCE_PATH];
+    if (typeof referencePath === "string") {
+      const parsed = parseReferencePath(referencePath);
+      if (parsed) return parsed;
+    }
   }
   throw new Error(
     `Expected a function reference like api.module.function, got ${JSON.stringify(reference)}`,
   );
+}
+
+/** 从函数引用（`api.foo.bar` 或字符串）中取出路径。 */
+export function getFunctionName(reference: unknown): string {
+  return resolveFunctionReference(reference).path;
+}
+
+/** 显式构造一个指向组件的函数引用（便于测试 / 内部代码）。 */
+export function makeComponentFunctionReference(
+  componentPath: string,
+  name: string,
+): FunctionReference<any, "public"> {
+  const ref = makeFunctionReference(name) as unknown as Record<PropertyKey, unknown>;
+  ref[COMPONENT_PATH] = componentPath;
+  return ref as unknown as FunctionReference<any, "public">;
 }
 
 /**
