@@ -87,11 +87,16 @@ function fieldsOf(documentType: unknown): Array<SchemaFieldData & { raw: unknown
     return [];
   }
   return Object.entries(value.value as Record<string, unknown>).map(([name, field]) => {
-    const entry = field as { fieldType?: unknown; optional?: boolean };
+    const entry = field as {
+      fieldType?: unknown;
+      optional?: boolean;
+      description?: unknown;
+    };
     return {
       name,
       type: typeLabel(entry.fieldType),
       optional: entry.optional === true,
+      description: typeof entry.description === "string" ? entry.description : undefined,
       raw: entry.fieldType,
     };
   });
@@ -172,10 +177,11 @@ function SchemaPage() {
       const fields = fieldsOf(table.documentType);
       return {
         table: table.tableName,
-        fields: fields.map(({ name, type, optional }) => ({
+        fields: fields.map(({ name, type, optional, description }) => ({
           name,
           type,
           optional,
+          description,
         })),
         indexes: indexesOf(table),
         references: fields

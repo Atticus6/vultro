@@ -10,9 +10,11 @@ import {
   FolderOpen,
   History,
   LogOut,
+  Moon,
   PanelLeftClose,
   ScrollText,
   Settings,
+  Sun,
 } from "lucide-react";
 import { useConvexConnectionState } from "convex/react";
 import { Badge } from "@vultro/ui/components/badge";
@@ -39,6 +41,7 @@ import { TooltipProvider } from "@vultro/ui/components/tooltip";
 import { RunFunctionButton } from "./run-function-button";
 import { ThemeToggle } from "./theme-toggle";
 import { useDeployment } from "@/lib/deployment";
+import { useTheme } from "@/lib/theme";
 
 /**
  * 应用外壳。
@@ -142,6 +145,16 @@ export function AppShell() {
           <SidebarFooter className="p-3">
             <SidebarMenu>
               <SidebarMenuItem>
+                <ThemeMenuItem />
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton tooltip="Log out" onClick={disconnect}>
+                  <LogOut />
+                  <span>Log out</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <div className="my-1 h-px bg-sidebar-border" />
+              <SidebarMenuItem>
                 <CollapseSidebarButton />
               </SidebarMenuItem>
             </SidebarMenu>
@@ -172,6 +185,27 @@ export function AppShell() {
         </SidebarInset>
       </SidebarProvider>
     </TooltipProvider>
+  );
+}
+
+/**
+ * 侧边栏主题切换。
+ *
+ * 桌面端没有移动端那条顶部 header，因此主题切换必须放在侧边栏底部；
+ * 收起成 icon 时通过 tooltip 展示当前动作。按钮文案描述“点击后会切换到
+ * 哪个主题”，避免用户误以为它显示的是当前状态。
+ */
+function ThemeMenuItem() {
+  const { resolvedTheme, toggleTheme } = useTheme();
+  const dark = resolvedTheme === "dark";
+  return (
+    <SidebarMenuButton
+      tooltip={dark ? "Switch to light theme" : "Switch to dark theme"}
+      onClick={toggleTheme}
+    >
+      {dark ? <Sun /> : <Moon />}
+      <span>{dark ? "Light" : "Dark"}</span>
+    </SidebarMenuButton>
   );
 }
 

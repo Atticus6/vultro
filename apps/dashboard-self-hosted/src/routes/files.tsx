@@ -271,7 +271,9 @@ function FilesPage() {
         ) : null}
         <div
           className={`min-h-[43rem] overflow-hidden rounded-xl border ${
-            dragging ? "border-primary bg-primary/5" : "border-border"
+            dragging
+              ? "border-primary bg-primary/5"
+              : "border-border dark:border-white/20"
           }`}
           onDragOver={(event) => {
             event.preventDefault();

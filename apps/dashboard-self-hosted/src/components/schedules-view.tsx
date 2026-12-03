@@ -306,7 +306,7 @@ export function SchedulesView({
               <TableSkeleton />
             ) : (
               <>
-                <div className="min-h-[41rem] overflow-hidden rounded-xl border border-border">
+                <div className="min-h-[41rem] overflow-hidden rounded-xl border border-border dark:border-white/20">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -460,7 +460,7 @@ export function SchedulesView({
           <p className="text-sm text-muted-foreground">
             Total cron jobs {visibleCrons.length}
           </p>
-          <div className="overflow-hidden rounded-xl border border-border">
+          <div className="overflow-hidden rounded-xl border border-border dark:border-white/20">
             <Table>
               <TableHeader>
                 <TableRow>

@@ -617,6 +617,19 @@ function DataPage() {
     return map;
   }, [filterFields, docs, schemaTable?.documentType]);
 
+  /** 字段描述（Vultro `.description()` 扩展），用于表头 tooltip / 列菜单。 */
+  const fieldDescriptions = useMemo(() => {
+    const map = new Map<string, string>();
+    const documentType = schemaTable?.documentType as
+      { value?: Record<string, { description?: unknown }> } | undefined;
+    for (const [name, entry] of Object.entries(documentType?.value ?? {})) {
+      if (typeof entry?.description === "string") {
+        map.set(name, entry.description);
+      }
+    }
+    return map;
+  }, [schemaTable?.documentType]);
+
   /**
    * 官方 Add filter 的箭头表示「该字段有多个过滤入口」，会展开子菜单
    * （Table scan / 普通索引 / 搜索索引）。当前 dashboard 的过滤器始终走
@@ -1551,7 +1564,7 @@ function DataPage() {
                   </Button>
                 </div>
               ) : (
-                <div className="overflow-hidden rounded-xl border border-border">
+                <div className="overflow-hidden rounded-xl border border-border dark:border-white/20 [&_td]:border-r [&_td]:border-border [&_td:last-child]:border-r-0 [&_th]:border-r [&_th]:border-border [&_th:last-child]:border-r-0 dark:[&_td]:border-white/20 dark:[&_th]:border-white/20">
                   <Table className="table-fixed">
                     <TableHeader>
                       <TableRow>
@@ -1578,6 +1591,7 @@ function DataPage() {
                           <TableHead key={column}>
                             <HeaderMenuButton
                               field={column}
+                              description={fieldDescriptions.get(column)}
                               sortField={sortField}
                               order={order}
                               onOpen={setColumnMenu}
@@ -2069,6 +2083,16 @@ function DataPage() {
           }}
           onPointerDown={(event) => event.stopPropagation()}
         >
+          {fieldDescriptions.get(columnMenu.field) ? (
+            <div className="border-b border-border px-2 pt-1 pb-2">
+              <div className="font-mono text-[11px] text-foreground">
+                {columnMenu.field}
+              </div>
+              <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                {fieldDescriptions.get(columnMenu.field)}
+              </p>
+            </div>
+          ) : null}
           <MenuButton
             icon={<ArrowUp className="size-3.5" />}
             label="Sort ascending"
@@ -2374,11 +2398,14 @@ function DataPage() {
 
 function HeaderMenuButton({
   field,
+  description,
   sortField,
   order,
   onOpen,
 }: {
   field: string;
+  /** schema 里的字段描述；悬停表头即可看到。 */
+  description?: string;
   sortField: string;
   order: "asc" | "desc";
   onOpen: (menu: { field: string; x: number; y: number }) => void;
@@ -2387,6 +2414,7 @@ function HeaderMenuButton({
   return (
     <button
       type="button"
+      title={description}
       className="inline-flex items-center gap-1 hover:text-foreground"
       onClick={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();

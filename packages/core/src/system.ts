@@ -10,6 +10,7 @@ import {
 import { decodeDocumentId } from "./id-codec.ts";
 import { listComponentInfo } from "./components.ts";
 import { executeCustomQuery } from "./custom-query.ts";
+import { validatorDescription } from "./schema-values.ts";
 
 /**
  * ============================================================================
@@ -97,13 +98,19 @@ export function validatorJson(validator: AnyValidator | undefined): unknown {
       return {
         type: "object",
         value: Object.fromEntries(
-          Object.entries(validator.fields ?? {}).map(([name, field]) => [
-            name,
-            {
-              fieldType: validatorJson(field),
-              optional: field.isOptional === "optional",
-            },
-          ]),
+          Object.entries(validator.fields ?? {}).map(([name, field]) => {
+            // 字段描述是 Vultro 扩展（类似 PostgreSQL COMMENT），放在
+            // field 条目上而不是 validator JSON 内部，dashboard 直接读取。
+            const description = validatorDescription(field);
+            return [
+              name,
+              {
+                fieldType: validatorJson(field),
+                optional: field.isOptional === "optional",
+                ...(description ? { description } : {}),
+              },
+            ];
+          }),
         ),
       };
     default:

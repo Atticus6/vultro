@@ -1,5 +1,10 @@
 import { defineSchema, defineTable } from "convex/server";
-import { v } from "convex/values";
+import { v as convexV } from "convex/values";
+import { describeValidators } from "@vultro/core/schema";
+
+// 在官方 `v` 上启用 Vultro 扩展的 `.description()`；validator 本身仍是
+// 官方实例，codegen / 运行时校验都不受影响。
+const v = describeValidators(convexV);
 
 /**
  * 应用 schema。
@@ -9,8 +14,10 @@ import { v } from "convex/values";
  */
 export default defineSchema({
   messages: defineTable({
-    body: v.string(),
-    author: v.optional(v.string()),
+    body: v.string().description("消息正文；全文搜索索引 search_body 使用该字段。"),
+    author: v
+      .optional(v.string())
+      .description("发送者名称，可选；也是 search_body 的过滤字段。"),
   })
     .index("by_body", ["body"])
     .searchIndex("search_body", {

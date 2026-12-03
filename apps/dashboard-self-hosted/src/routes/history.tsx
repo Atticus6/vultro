@@ -153,7 +153,7 @@ function HistoryPage() {
           </Button>
         </div>
 
-        <div className="max-h-[calc(100dvh-11rem)] max-w-6xl overflow-y-auto rounded-xl border border-border">
+        <div className="max-h-[calc(100dvh-11rem)] max-w-6xl overflow-y-auto rounded-xl border border-border dark:border-white/20">
           {rows.length === 0 ? (
             <div className="p-10 text-center text-sm text-muted-foreground">
               No deployment history matches the current range.

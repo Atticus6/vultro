@@ -17,6 +17,7 @@ import "@xyflow/react/dist/style.css";
 import {
   ArrowUpRight,
   ChevronDown,
+  Info,
   Fingerprint,
   Maximize2,
   Minus,
@@ -45,6 +46,8 @@ export interface SchemaFieldData {
   name: string;
   type: string;
   optional: boolean;
+  /** 通过 `v.string().description()` 写入的字段描述。 */
+  description?: string;
 }
 
 export interface SchemaIndexData {
@@ -114,6 +117,7 @@ function TableNodeView({ data, selected }: NodeProps<TableNode>) {
               "flex h-7 items-center gap-1.5 px-2.5 text-xs",
               data.highlightedFields.has(field.name) && "bg-primary/10",
             )}
+            title={field.description}
           >
             <span
               className={cn(
@@ -124,6 +128,9 @@ function TableNodeView({ data, selected }: NodeProps<TableNode>) {
               {field.name}
               {field.optional ? <span className="text-muted-foreground">?</span> : null}
             </span>
+            {field.description ? (
+              <Info className="size-3 shrink-0 text-muted-foreground/70" />
+            ) : null}
             <span className="ml-auto min-w-0 shrink truncate pl-2 font-mono text-[10px] text-muted-foreground">
               {field.type}
             </span>
@@ -501,15 +508,19 @@ function SchemaCanvas({
           <div className="flex flex-col gap-1">
             <span className="text-xs font-medium text-muted-foreground">Fields</span>
             {selected.fields.map((field) => (
-              <div
-                key={field.name}
-                className="flex items-center justify-between gap-2 text-xs"
-              >
-                <span className="font-mono">
-                  {field.name}
-                  {field.optional ? "?" : ""}
-                </span>
-                <span className="truncate text-muted-foreground">{field.type}</span>
+              <div key={field.name} className="flex flex-col gap-0.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono">
+                    {field.name}
+                    {field.optional ? "?" : ""}
+                  </span>
+                  <span className="truncate text-muted-foreground">{field.type}</span>
+                </div>
+                {field.description ? (
+                  <p className="wrap-break-word text-[10px] leading-snug text-muted-foreground">
+                    {field.description}
+                  </p>
+                ) : null}
               </div>
             ))}
             {selected.fields.length === 0 ? (

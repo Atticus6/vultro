@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./config": "./src/config.ts",
+    "./schema": "./src/schema-values.ts",
     "./quickjs-default": "./src/quickjs-default.ts",
     "./sqlite-runtime": "./src/sqlite-runtime.ts",
     "./test": "./test/helpers.ts"
