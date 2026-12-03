@@ -4,7 +4,7 @@
 
 - 业务函数与 React UI：`packages/play-shared`
 - 运行时：`@vultro/bun`（`Bun.serve` + `Bun.SQL`）
-- dev server：Vite 前端 + Bun 子进程（Unix socket），`/v1/*` 由 Vite 转发
+- dev server：Vite 前端 + Bun runtime（in-process middleware，同一端口）
 
 ```bash
 bun run dev                 # http://localhost:8788

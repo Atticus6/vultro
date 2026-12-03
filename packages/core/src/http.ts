@@ -969,7 +969,7 @@ function isSystemRequest(
   local: boolean,
 ): boolean {
   // 平台层基于**真实连接来源**声明的本机请求直接放行：
-  // - Bun / Node dev 的后端监听 Unix socket，只有本机的 Vite 代理能连；
+  // - Bun / Node dev 的 runtime 直接挂在 Vite middleware 上，连接来自本机；
   // - Cloudflare dev 的本地 workerd 由 Vite 插件注入 trust 变量。
   // 伪造 Host 头无法伪造这里的 `local`（见 HttpRequestContext.local 的注释），
   // 因此本地开发不再需要 VULTRO_ADMIN_TOKEN。

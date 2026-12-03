@@ -4,7 +4,7 @@
 
 - 业务函数与 React UI：`packages/play-shared`
 - 运行时：`@vultro/node`（`node:http` + `node:sqlite` + `ws`）
-- dev server：Vite 前端 + Node 子进程（jiti 加载 TS，Unix socket），`/v1/*` 由 Vite 转发
+- dev server：Vite 前端 + Node runtime（in-process middleware，同一端口）
 
 ```bash
 bun run dev                 # http://localhost:8789

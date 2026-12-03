@@ -1,15 +1,13 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { listConvexSourceFiles, type EntryRuntimeOptions } from "./entry.ts";
 
 /**
  * Bun 运行时的开发服务器支持。
  *
- * Vite dev server 跑在 Node 上，而 `runtime: "bun"` 需要真正的 Bun 进程
- * （`Bun.serve` / `Bun.SQL`）。这里生成一个只提供 HTTP + WebSocket API 的
- * Bun 入口，用子进程启动，再由 Vite 的 proxy 把 `/v1/*` 转发过去。页面本身
- * 仍由 Vite 提供，React HMR 不受影响。
+ * dev 模式要求 Vite 本身运行在 Bun 下（`VULTRO_BUN=bun vultro dev`），
+ * 这样 `Bun.SQL` 可用。生成的入口只导出 runtime，由 Vite middleware 直接
+ * 调用；页面和 HMR 仍由 Vite 提供。build 模式仍然生成独立的 Bun 服务器。
  */
 
 /** 生成 Bun 入口需要的项目信息。 */
@@ -20,12 +18,10 @@ export interface BunEntryInput {
   /** 解析后的 Bun 配置（dataDir / hostname / port）。 */
   bun: { port: number; hostname: string; dataDir: string };
   /**
-   * `dev`：监听 Unix socket，由 Vite 在同一个端口转发；
+   * `dev`：只导出 runtime，由 Vite middleware 直接调用；
    * `build`：监听 TCP 端口，作为独立服务器运行。
    */
   mode: "dev" | "build";
-  /** dev 模式的 Unix socket 路径。 */
-  socketPath?: string;
 }
 
 /** 生成 `node_modules/.vultro/bun-entry.ts` 的内容。 */
@@ -46,10 +42,12 @@ export function renderBunEntry(input: BunEntryInput): string {
     "/* eslint-disable */",
     "/**",
     " * 此文件由 @vultro/vite-plugin 为 Bun 运行时生成，不参与提交。",
-    " * dev：API 监听 Unix socket，由 Vite 同端口转发；build：独立服务器。",
+    " * dev：导出 runtime，由 Vite middleware 直接调用；build：独立服务器。",
     " */",
     "",
-    'import { createBunHandler, createBunRuntime } from "@vultro/bun";',
+    input.mode === "dev"
+      ? 'import { createBunRuntime } from "@vultro/bun";'
+      : 'import { createBunHandler, createBunRuntime } from "@vultro/bun";',
     `import { components } from ${JSON.stringify(
       join(input.convexDir, "_generated", "components.ts"),
     )};`,
@@ -94,12 +92,9 @@ export function renderBunEntry(input: BunEntryInput): string {
   lines.push("});");
   lines.push("");
   if (input.mode === "dev") {
-    lines.push('const handler = createBunHandler(runtime, { transport: "unix" });');
-    lines.push("Bun.serve({");
-    lines.push(`  unix: ${JSON.stringify(input.socketPath)},`);
-    lines.push("  fetch: handler.fetch,");
-    lines.push("  websocket: handler.websocket,");
-    lines.push("});");
+    // dev 模式不再自己监听端口 / Unix socket；Vite 通过 ssrLoadModule
+    // 加载这个模块，并直接把请求交给 `runtime.handle`。
+    lines.push("export { runtime };");
   } else {
     // 生产服务器：API + dist/client 静态资源都在同一个 Bun 进程里。
     lines.push('const handler = createBunHandler(runtime, { transport: "tcp" });');
@@ -143,40 +138,6 @@ export function writeBunEntry(input: BunEntryInput): string {
   mkdirSync(directory, { recursive: true });
   writeFileSync(entryPath, renderBunEntry(input), "utf8");
   return entryPath;
-}
-
-/** 启动 Bun 子进程；stdout / stderr 交给调用方转发到 Vite logger。 */
-export function startBunBackend(options: {
-  bunBinary: string;
-  entryPath: string;
-  cwd: string;
-  onLog: (line: string) => void;
-  onError: (error: unknown) => void;
-}): ChildProcess {
-  const child = spawn(options.bunBinary, ["--watch", options.entryPath], {
-    cwd: options.cwd,
-    stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, NO_COLOR: "1" },
-  });
-
-  const forward = (chunk: Buffer | string) => {
-    for (const line of String(chunk).split(/\r?\n/)) {
-      if (line.trim()) options.onLog(line);
-    }
-  };
-  child.stdout?.on("data", forward);
-  child.stderr?.on("data", forward);
-  child.on("error", options.onError);
-  return child;
-}
-
-/** 删除上一次运行残留的 Unix socket 文件（Bun 不接受已存在的路径）。 */
-export function removeStaleSocket(socketPath: string): void {
-  try {
-    unlinkSync(socketPath);
-  } catch {
-    // 不存在时忽略。
-  }
 }
 
 /** 读取 schema 源码，用于判断默认导出还是具名导出。 */

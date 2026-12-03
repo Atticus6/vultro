@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vultro dev",
+    "dev": "vultro dev --bun",
     "build": "vite build",
     "start": "bun dist/server/index.js",
     "typecheck": "bun check",

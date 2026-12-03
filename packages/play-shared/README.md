@@ -59,7 +59,7 @@ bunx playwright install chromium
 ## Dashboard
 
 本地 dashboard 通过 `_system/frontend/*` 连接任一 app。本地开发对来自本机的
-请求**直接放行**（bun/node 走 Unix socket，Cloudflare dev 由 vite 插件注入
-trust 变量），无需任何环境变量。
+请求**直接放行**（bun/node 的 runtime 直接挂在 Vite middleware 上，
+Cloudflare dev 由 vite 插件注入 trust 变量），无需任何环境变量。
 
 生产环境必须设置 `VULTRO_ADMIN_TOKEN`（`Authorization: Convex <key>`）。

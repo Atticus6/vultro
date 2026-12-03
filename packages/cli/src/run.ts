@@ -24,7 +24,11 @@ export function viteArgs(
   viaBun = false,
 ): string[] {
   const base = mode === "build" ? ["build"] : [];
-  return viaBun ? ["x", "vite", ...base, ...passthrough] : [...base, ...passthrough];
+  // `--bun` 强制 Vite 进程运行在 Bun 下；runtime: "bun" 的 dev 集成需要
+  // Bun.SQL / 原生 WebSocket，而不是 Node 的兼容层。
+  return viaBun
+    ? ["--bun", "x", "vite", ...base, ...passthrough]
+    : [...base, ...passthrough];
 }
 
 /**
@@ -82,8 +86,11 @@ export function viteCommand(
   rootDir: string,
   mode: "dev" | "build",
   passthrough: string[],
+  runtime?: "cloudflare" | "bun" | "node",
 ): ViteCommand {
-  const bun = process.env.VULTRO_BUN;
+  // `--bun` 也直接选择 Bun 启动 Vite；否则 runtime: "bun" 的 dev 集成
+  // 会因为 Vite 跑在 Node 下而无法访问 Bun.SQL。
+  const bun = process.env.VULTRO_BUN ?? (runtime === "bun" ? "bun" : undefined);
   if (bun) {
     return {
       command: bun,
@@ -105,7 +112,12 @@ export function viteCommand(
 /** 在应用根目录启动 Vite，并返回退出码。 */
 export function runVite(mode: "dev" | "build", options: CliOptions): Promise<number> {
   const rootDir = findAppDir(options.dir);
-  const { command, args, label } = viteCommand(rootDir, mode, options.passthrough);
+  const { command, args, label } = viteCommand(
+    rootDir,
+    mode,
+    options.passthrough,
+    options.runtime,
+  );
 
   return new Promise<number>((resolvePromise, reject) => {
     const child = spawn(command, args, {

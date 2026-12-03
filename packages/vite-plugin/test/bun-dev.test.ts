@@ -10,8 +10,8 @@ import {
 } from "./helpers.ts";
 
 /**
- * `runtime: "bun"` 的开发链路：Bun 入口生成 + Vite 代理配置。
- * 真实子进程 / E2E 由 `bun scripts/e2e.ts` 在手工切换 runtime 后覆盖。
+ * `runtime: "bun"` 的开发链路：Bun 入口生成 + Vite middleware 路由。
+ * 真实运行时由 `bun scripts/e2e.ts` 在手工切换 runtime 后覆盖。
  */
 
 afterEach(() => {
@@ -34,21 +34,18 @@ describe("bun dev", () => {
       entryOptions: { prefix: "/v1" },
       bun: { port: 3000, hostname: "127.0.0.1", dataDir: join(rootDir, ".vultro") },
       mode: "dev",
-      socketPath: join(rootDir, "node_modules/.vultro/dev.sock"),
     });
 
-    expect(code).toContain(
-      'import { createBunHandler, createBunRuntime } from "@vultro/bun";',
-    );
+    expect(code).toContain('import { createBunRuntime } from "@vultro/bun";');
     expect(code).toContain(`from "${join(rootDir, "convex/schema.ts")}"`);
     expect(code).toContain(`from "${join(rootDir, "convex/messages.ts")}"`);
     expect(code).toContain('"messages": __module_0');
     expect(code).toContain('prefix: "/v1"');
     expect(code).toContain(`dataDir: ${JSON.stringify(join(rootDir, ".vultro"))}`);
-    expect(code).toContain(
-      `unix: ${JSON.stringify(join(rootDir, "node_modules/.vultro/dev.sock"))}`,
-    );
-    expect(code).toContain("Bun.serve");
+    // dev 入口只导出 runtime，由 Vite middleware 直接调用。
+    expect(code).toContain("export { runtime };");
+    expect(code).not.toContain("Bun.serve");
+    expect(code).not.toContain("unix:");
   });
 
   test("writeBunEntry 写到 node_modules/.vultro/bun-entry.ts", () => {
@@ -65,7 +62,6 @@ describe("bun dev", () => {
       convexDir: join(rootDir, "convex"),
       bun: { port: 3000, hostname: "127.0.0.1", dataDir: join(rootDir, ".vultro") },
       mode: "dev",
-      socketPath: join(rootDir, "node_modules/.vultro/dev.sock"),
     });
 
     expect(entryPath).toBe(join(rootDir, "node_modules/.vultro/bun-entry.ts"));

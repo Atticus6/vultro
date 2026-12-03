@@ -54,8 +54,9 @@ describe("vultro dev / build", () => {
     expect(options.command).toBe("dev");
     expect(options.passthrough).toEqual(["--port", "8787", "--host"]);
     expect(viteArgs("dev", options.passthrough)).toEqual(["--port", "8787", "--host"]);
-    // 显式 Bun 模式仍保留 `bun x vite` 的参数形态。
+    // 显式 Bun 模式用 `bun --bun x vite`，强制 Vite 跑在 Bun 运行时。
     expect(viteArgs("dev", options.passthrough, true)).toEqual([
+      "--bun",
       "x",
       "vite",
       "--port",
@@ -85,6 +86,7 @@ describe("vultro dev / build", () => {
       "--emptyOutDir",
     ]);
     expect(viteArgs("build", options.passthrough, true)).toEqual([
+      "--bun",
       "x",
       "vite",
       "build",
@@ -132,5 +134,12 @@ describe("vultro dev / build", () => {
     const emptyRoot = tempDir();
     expect(findLocalVite(emptyRoot)).toBeUndefined();
     expect(viteCommand(emptyRoot, "build", []).command).toBe("npx");
+
+    // runtime: "bun" 直接用 `bun --bun x vite`，保证 dev runtime 能访问 Bun.SQL。
+    expect(viteCommand(root, "dev", [], "bun")).toEqual({
+      command: "bun",
+      args: ["--bun", "x", "vite"],
+      label: "bun x vite",
+    });
   });
 });

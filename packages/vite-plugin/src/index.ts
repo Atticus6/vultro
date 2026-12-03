@@ -7,7 +7,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { request as httpRequest } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,8 +25,9 @@ import {
   workerFirstRoutes,
   type EntryRuntimeOptions,
 } from "./entry.ts";
-import { removeStaleSocket, startBunBackend, writeBunEntry } from "./bun-dev.ts";
-import { startNodeBackend, writeNodeEntry, writeNodeRunner } from "./node-dev.ts";
+import { writeBunEntry } from "./bun-dev.ts";
+import { writeNodeEntry } from "./node-dev.ts";
+import { installRuntimeDev, type ViteRuntimeLike } from "./runtime-dev.ts";
 import {
   readyAgentStatus,
   startAgentStatus,
@@ -201,10 +201,11 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
   let vultroMetadata: VultroConfigMetadata | undefined;
   /** 是否新增 / 删除了模块文件；虚拟入口的 import 列表需要重建。 */
   let moduleListChanged = false;
-  /** runtime: "bun" / "node" 时的 Unix socket、子进程与代理是否已安装。 */
-  let runtimeSocketPath: string | undefined;
-  let runtimeChild: import("node:child_process").ChildProcess | undefined;
-  let unixProxyInstalled = false;
+  /** runtime: "bun" / "node" 时直接挂在 Vite dev server 上。 */
+  let devRuntime: ViteRuntimeLike | undefined;
+  let devRuntimeEntry: string | undefined;
+  let devRuntimeError: string | undefined;
+  let runtimeDevCleanup: (() => void) | undefined;
   /** bun / node 构建时生成的服务器入口与是否已经完成打包。 */
   let serverBuildEntry: string | undefined;
   let serverBuilt = false;
@@ -315,104 +316,91 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
     }
   };
 
-  /** 启动 Bun API 子进程（仅 runtime: "bun" 的 dev 模式）。 */
-  const startBunRuntime = (devServer: ViteDevServer): void => {
-    if (!vultroMetadata?.bun) return;
-    const socketPath = join(projectRoot, "node_modules", ".vultro", "dev.sock");
-    removeStaleSocket(socketPath);
-    runtimeSocketPath = socketPath;
-
-    const entryPath = writeBunEntry({
-      rootDir: projectRoot,
-      convexDir,
-      entryOptions: vultroMetadata.entryOptions,
-      bun: vultroMetadata.bun,
-      mode: "dev",
-      socketPath,
-    });
-
-    // 与 Vite 共用同一个 HTTP 端口：HTTP / WebSocket 通过 Unix socket
-    // 转发给 Bun，不再额外监听一个 TCP 端口。
-    if (!unixProxyInstalled) {
-      installUnixProxy(devServer, socketPath, vultroMetadata.entryOptions?.prefix ?? "");
-      unixProxyInstalled = true;
-    }
-
-    try {
-      runtimeChild = startBunBackend({
-        bunBinary: options.bunBinary ?? process.env.VULTRO_BUN ?? "bun",
-        entryPath,
-        cwd: projectRoot,
-        onLog: (line) => devServer.config.logger.info(`[vultro:bun] ${line}`),
-        onError: (error) =>
-          devServer.config.logger.error(
-            `[vultro:bun] 启动失败：${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          ),
-      });
-    } catch (error) {
-      reportError(error, false);
+  /** 关闭当前 in-process runtime，准备重新加载。 */
+  const disposeDevRuntime = async (): Promise<void> => {
+    const runtime = devRuntime;
+    devRuntime = undefined;
+    if (runtime?.close) {
+      try {
+        await runtime.close();
+      } catch (error) {
+        config.logger.error(
+          `[vultro] 关闭 dev runtime 失败：${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
   };
 
-  /** 启动 Node API 子进程（runtime: "node" 的 dev 模式）。 */
-  const startNodeRuntime = (devServer: ViteDevServer): void => {
-    if (!vultroMetadata?.node) return;
-    const socketPath = join(projectRoot, "node_modules", ".vultro", "dev.sock");
-    removeStaleSocket(socketPath);
-    runtimeSocketPath = socketPath;
-
-    writeNodeEntry({
-      rootDir: projectRoot,
-      convexDir,
-      entryOptions: vultroMetadata.entryOptions,
-      node: vultroMetadata.node,
-      mode: "dev",
-      socketPath,
-    });
-    const runnerPath = writeNodeRunner(projectRoot);
-    if (!unixProxyInstalled) {
-      installUnixProxy(devServer, socketPath, vultroMetadata.entryOptions?.prefix ?? "");
-      unixProxyInstalled = true;
-    }
-
+  /**
+   * 通过 Vite 自己的 SSR 模块图加载 dev runtime。
+   *
+   * 与 Nitro 的 dev integration 一致：不另起进程，不经过 socket / proxy；
+   * Vite middleware 直接调用 `runtime.handle`。
+   */
+  const reloadDevRuntime = async (devServer: ViteDevServer): Promise<void> => {
+    await disposeDevRuntime();
+    if (!devRuntimeEntry) return;
     try {
-      runtimeChild = startNodeBackend({
-        runnerPath,
-        cwd: projectRoot,
-        onLog: (line) => devServer.config.logger.info(`[vultro:node] ${line}`),
-        onError: (error) =>
-          devServer.config.logger.error(
-            `[vultro:node] 启动失败：${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          ),
-      });
+      const module = (await devServer.ssrLoadModule(
+        `${devRuntimeEntry}?t=${Date.now()}`,
+      )) as { runtime?: ViteRuntimeLike };
+      if (!module.runtime) {
+        throw new Error("dev entry 没有导出 runtime");
+      }
+      devRuntime = module.runtime;
+      devRuntimeError = undefined;
     } catch (error) {
-      reportError(error, false);
+      devRuntimeError = error instanceof Error ? error.message : String(error);
+      config.logger.error(`[vultro] 加载 dev runtime 失败：${devRuntimeError}`);
     }
   };
 
-  /** 结束当前 Node 子进程并清理 socket；用于 codegen 后重启。 */
-  const stopNodeRuntime = async (): Promise<void> => {
-    const child = runtimeChild;
-    runtimeChild = undefined;
-    if (child && !child.killed) {
-      await new Promise<void>((resolveStop) => {
-        const timer = setTimeout(() => {
-          child.kill("SIGKILL");
-          resolveStop();
-        }, 1500);
-        child.once("exit", () => {
-          clearTimeout(timer);
-          resolveStop();
-        });
-        child.kill("SIGTERM");
+  /** 启动 Bun / Node 的 in-process runtime，并安装 middleware。 */
+  const startDevRuntime = async (
+    devServer: ViteDevServer,
+    kind: "bun" | "node",
+  ): Promise<void> => {
+    if (kind === "bun" && typeof (globalThis as { Bun?: unknown }).Bun === "undefined") {
+      devRuntimeError =
+        'runtime: "bun" 需要 Vite 运行在 Bun 下；请使用 `vultro dev --bun`。';
+      config.logger.error(`[vultro] ${devRuntimeError}`);
+      return;
+    }
+
+    devRuntimeEntry =
+      kind === "bun"
+        ? writeBunEntry({
+            rootDir: projectRoot,
+            convexDir,
+            entryOptions: vultroMetadata?.entryOptions,
+            bun: vultroMetadata?.bun ?? {
+              port: 0,
+              hostname: "localhost",
+              dataDir: ".vultro",
+            },
+            mode: "dev",
+          })
+        : writeNodeEntry({
+            rootDir: projectRoot,
+            convexDir,
+            entryOptions: vultroMetadata?.entryOptions,
+            node: vultroMetadata?.node ?? {
+              port: 0,
+              hostname: "localhost",
+              dataDir: ".vultro",
+            },
+            mode: "dev",
+          });
+
+    if (!runtimeDevCleanup) {
+      runtimeDevCleanup = installRuntimeDev(devServer, {
+        getRuntime: () => devRuntime,
+        getError: () => devRuntimeError,
+        shouldHandle: (pathname) =>
+          shouldProxyToVultro(pathname, vultroMetadata?.entryOptions?.prefix ?? ""),
       });
     }
-    if (runtimeSocketPath) removeStaleSocket(runtimeSocketPath);
-    runtimeSocketPath = undefined;
+    await reloadDevRuntime(devServer);
   };
 
   /** 把 codegen 错误转成可读信息；dev 下只提示，build 下由调用方抛出。 */
@@ -446,7 +434,12 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
 
       if (vultroMetadata?.runtime === "bun" || vultroMetadata?.runtime === "node") {
         // 与 Cloudflare 构建对齐：前端资源进 dist/client，服务端进 dist/server。
-        return { build: { outDir: "dist/client", emptyOutDir: true } };
+        // dev 时 `ssrLoadModule` 需要把 workspace 里的 @vultro TS 源码一起
+        // 转译，不能按 node_modules 直接外部化。
+        return {
+          build: { outDir: "dist/client", emptyOutDir: true },
+          ...(env.command === "serve" ? { ssr: { noExternal: [/^@vultro\//] } } : {}),
+        };
       }
 
       return null;
@@ -578,13 +571,15 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
           // 新增 / 删除 convex 模块会改变虚拟入口的 import 列表。单靠
           // moduleGraph.invalidate 不足以让 Cloudflare Worker 环境重建，
           // 重启一次 dev server 最可靠（与手动改 vite.config 的行为一致）。
-          if (moduleListChanged && server) {
+          const runtimeKind = vultroMetadata?.runtime;
+          if (server && (runtimeKind === "bun" || runtimeKind === "node")) {
+            // in-process runtime 直接重新加载 dev 入口；不需要重启 Vite，
+            // 也不需要重新创建子进程 / socket。
+            moduleListChanged = false;
+            await reloadDevRuntime(server);
+          } else if (moduleListChanged && server) {
             moduleListChanged = false;
             await server.restart();
-          } else if (server && vultroMetadata?.runtime === "node") {
-            // Node 通过 jiti 加载源码，没有内置 watch；codegen 后重启子进程。
-            await stopNodeRuntime();
-            startNodeRuntime(server);
           }
         },
         onError: (error) => reportError(error, false),
@@ -634,9 +629,9 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
       }
 
       if (vultroMetadata?.runtime === "bun") {
-        startBunRuntime(devServer);
+        await startDevRuntime(devServer, "bun");
       } else if (vultroMetadata?.runtime === "node") {
-        startNodeRuntime(devServer);
+        await startDevRuntime(devServer, "node");
       }
 
       // agent/status.json：让外部脚本 / agent 感知 dev server 的存活与就绪。
@@ -694,18 +689,15 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
         });
       }
 
-      // 关闭 dev server 时释放计时器、watcher 回调与 Bun 子进程，
-      // 避免热重启后端口占用 / 重复生成。
+      // 关闭 dev server 时释放计时器、watcher 回调与 in-process runtime。
       devServer.httpServer?.once("close", () => {
         agentStopped = true;
         if (agentDataDir) stopAgentStatus(agentDataDir);
         if (watcherHandler) devServer.watcher.off("all", watcherHandler);
         queue?.dispose();
-        runtimeChild?.kill("SIGTERM");
-        runtimeChild = undefined;
-        if (runtimeSocketPath) removeStaleSocket(runtimeSocketPath);
-        runtimeSocketPath = undefined;
-        unixProxyInstalled = false;
+        runtimeDevCleanup?.();
+        runtimeDevCleanup = undefined;
+        void disposeDevRuntime();
       });
     },
   };
@@ -722,9 +714,9 @@ function readRuntimeOverride(): "cloudflare" | "bun" | "node" | undefined {
 /**
  * 解析 dev server 的对外地址（agent/status.json 的 `backendUrl`）。
  *
- * Bun / Node 的后端子进程只监听 Unix socket，对外统一经 Vite 代理；
- * Cloudflare 的 workerd 也由 Vite 托管。因此三个运行时的后端地址都是
- * dev server 本身，API 路径是 `<backendUrl><prefix>/...`。
+ * Bun / Node 的运行时直接挂在 Vite dev server 的 middleware 上，Cloudflare
+ * 的 workerd 也由 Vite 托管。因此三个运行时的后端地址都是 dev server
+ * 本身，API 路径是 `<backendUrl><prefix>/...`。
  */
 function resolveDevServerUrl(devServer: ViteDevServer): string {
   const local = devServer.resolvedUrls?.local?.[0];
@@ -872,97 +864,6 @@ export function shouldProxyToVultro(pathname: string, prefix: string): boolean {
       `^${route.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\*/g, ".*")}`,
     ).test(pathname),
   );
-}
-
-/**
- * 把 Bun 子进程的 Unix socket 接到 Vite 的同一个 HTTP 端口。
- *
- * - HTTP：connect middleware 直接转发并 pipe 响应；
- * - WebSocket：监听 `upgrade`，只接管 Vultro 路径，Vite HMR 的 upgrade
- *   （非 `/v1/*`）原样放行；
- * - 不额外监听 TCP 端口。
- */
-function installUnixProxy(
-  devServer: ViteDevServer,
-  socketPath: string,
-  prefix: string,
-): void {
-  devServer.middlewares.use((request, response, next) => {
-    const url = request.url ?? "/";
-    const pathname = url.split("?")[0] ?? "/";
-    if (!shouldProxyToVultro(pathname, prefix)) {
-      next();
-      return;
-    }
-
-    const upstream = httpRequest(
-      {
-        socketPath,
-        path: url,
-        method: request.method,
-        headers: { ...request.headers, host: "localhost" },
-      },
-      (upstreamResponse) => {
-        response.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.headers);
-        upstreamResponse.pipe(response);
-      },
-    );
-    upstream.on("error", (error) => {
-      if (!response.headersSent) {
-        response.writeHead(502, { "content-type": "text/plain; charset=utf-8" });
-      }
-      response.end(`Bun backend unavailable: ${error.message}`);
-    });
-    request.pipe(upstream);
-  });
-
-  const onUpgrade = (
-    request: import("node:http").IncomingMessage,
-    socket: import("node:net").Socket,
-    head: Buffer,
-  ): void => {
-    const pathname = (request.url ?? "/").split("?")[0] ?? "/";
-    // 不是 Vultro 路径：交给 Vite HMR 的 upgrade 监听器。
-    if (!shouldProxyToVultro(pathname, prefix)) return;
-
-    const upstream = httpRequest({
-      socketPath,
-      path: request.url,
-      method: request.method,
-      headers: {
-        ...request.headers,
-        host: "localhost",
-        connection: "Upgrade",
-        upgrade: request.headers.upgrade ?? "websocket",
-      },
-    });
-
-    upstream.on("upgrade", (upstreamResponse, upstreamSocket, upstreamHead) => {
-      const lines = ["HTTP/1.1 101 Switching Protocols"];
-      for (let index = 0; index < upstreamResponse.rawHeaders.length; index += 2) {
-        lines.push(
-          `${upstreamResponse.rawHeaders[index]}: ${
-            upstreamResponse.rawHeaders[index + 1]
-          }`,
-        );
-      }
-      socket.write(`${lines.join("\r\n")}\r\n\r\n`);
-      if (upstreamHead.length > 0) socket.write(upstreamHead);
-      if (head.length > 0) upstreamSocket.write(head);
-
-      upstreamSocket.on("error", () => socket.destroy());
-      socket.on("error", () => upstreamSocket.destroy());
-      upstreamSocket.pipe(socket);
-      socket.pipe(upstreamSocket);
-    });
-    upstream.on("error", () => socket.destroy());
-    upstream.end();
-  };
-
-  devServer.httpServer?.on("upgrade", onUpgrade);
-  devServer.httpServer?.once("close", () => {
-    devServer.httpServer?.off("upgrade", onUpgrade);
-  });
 }
 
 /**

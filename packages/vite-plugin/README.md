@@ -120,15 +120,17 @@ dist/play/wrangler.json
 失效：同一个 `vite.config.ts` 既能构建 Cloudflare Worker，也能在 Bun 运行时
 下工作，不需要条件展开 `cloudflare()`。
 
-`runtime: "bun"` 的 dev 模式还会：
+`runtime: "bun"` / `"node"` 的 dev 模式不会另起子进程，也不会创建 Unix
+socket：
 
-1. 生成 `node_modules/.vultro/bun-entry.ts`（调用 `createBunRuntime` + `Bun.serve`）；
-2. 用 `bun --watch` 启动 API 子进程，convex 文件变化自动重启；
-3. Bun 监听 `node_modules/.vultro/dev.sock` **Unix socket**，Vite 在同一个 HTTP 端口上把
-   `/v1/*`（HTTP 与 WebSocket）转发过去——不会额外占用 TCP 端口；
-4. 页面与 HMR 仍由 Vite 提供；dev server 关闭时会清理子进程与 socket 文件。
+1. 生成 `node_modules/.vultro/bun-entry.ts` / `node-entry.ts`，只导出 runtime；
+2. 通过 Vite 的 `ssrLoadModule` 在 dev server 进程内加载 runtime；
+3. connect middleware 直接调用 `runtime.handle()`，WebSocket upgrade 复用
+   Vite 自己的 `httpServer`；
+4. 页面与 HMR 仍由 Vite 提供；convex 文件变化时只重新加载 runtime。
 
-因此 `bun run dev` 在两种运行时下都能打开同一个 Todo List。
+`runtime: "bun"` 需要 Vite 本身运行在 Bun 下，`play-bun` 的 dev 脚本使用
+`vultro dev --bun`。
 
 `runtime: "bun"` / `"node"` 的 `vite build` 与 Worker 构建对齐，产出两份：
 
@@ -144,8 +146,8 @@ dist/server/assets/   服务端拆分 chunk
   Bun 也不会打包 `node:sqlite` / `ws`；
 - Custom Query 只执行已经 codegen / 构建好的 query，不在运行时执行任意
   源码，因此产物不需要 QuickJS 或额外的 `.wasm` 沙箱资产；
-- dev 时两种运行时都把 API 放到 `node_modules/.vultro/dev.sock`，由 Vite 在同一端口
-  转发；Node 入口通过 `jiti` 加载 TypeScript。
+- dev 时两种运行时都直接挂在 Vite dev server 的 middleware 上，监听同一个
+  HTTP 端口；不经过子进程、Unix socket 或反向代理。
 
 部署后直接用 Bun 运行：
 

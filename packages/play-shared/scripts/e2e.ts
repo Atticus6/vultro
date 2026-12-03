@@ -24,8 +24,9 @@ const url = baseUrl.endsWith(ROUTE_PREFIX) ? baseUrl : `${baseUrl}${ROUTE_PREFIX
 /**
  * 系统 UDF 的 admin key。
  *
- * 本地开发：系统接口对本机连接**直接放行**（bun/node 走 Unix socket，
- * Cloudflare dev 由 vite 插件注入 trust 变量），不需要任何环境变量。
+ * 本地开发：系统接口对本机连接**直接放行**（bun/node runtime 直接挂在
+ * Vite middleware 上，Cloudflare dev 由 vite 插件注入 trust 变量），
+ * 不需要任何环境变量。
  *
  * 非本机 / 生产部署必须与 Worker secret 的 `VULTRO_ADMIN_TOKEN` 一致。
  */
