@@ -41,16 +41,19 @@ Durable Object / Worker 专属类型。** 平台能力只能通过以下扩展�
 
 Cloudflare 运行时除默认的 DO SQLite / D1 外，还支持两类外部后端：
 
-- **Postgres（Hyperdrive）**：`vultro.config.ts` 里写
-  `cloudflare.docstore: "postgres"`（或 `"hyperdrive"`）并声明
-  `cloudflare.postgres` / `cloudflare.hyperdrive`，wrangler 会生成 Hyperdrive
-  绑定；
-- **MySQL / TiDB**：写 `cloudflare.docstore: "mysql"` 并声明
-  `cloudflare.mysql`，连接串从 Worker secret（默认 `VULTRO_MYSQL_URL`）读取，
-  **绝不能写进 wrangler vars 或代码**。
+**Hyperdrive 同时支持 Postgres 与 MySQL**，绑定只提供连接串，驱动由应用选择：
 
-**驱动不放进 `@vultro/cf`**：`pg` / `mysql2` 只装在真正使用外部数据库的 app 里，
-由自定义 Worker 入口通过 `createRuntime({ postgres: { createClient } })` /
+- **Postgres**：`cloudflare.docstore: "postgres"`（或 `"hyperdrive"`）并声明
+  `cloudflare.postgres` / `cloudflare.hyperdrive`，wrangler 生成 Hyperdrive 绑定，
+  自定义入口用 `pg` 创建 `HyperdriveClientLike`；
+- **MySQL / TiDB**：`cloudflare.docstore: "mysql"` 并声明
+  `cloudflare.hyperdrive`（推荐，同样由 Hyperdrive 提供连接串）或
+  `cloudflare.mysql`（连接串从 secret `VULTRO_MYSQL_URL` 读取，绝不能写进
+  wrangler vars 或代码），自定义入口用 `mysql2` 创建 `MysqlClientLike`。
+
+**驱动不放进 `@vultro/cf`**：`pg` / `mysql2` 只装在真正使用外部数据库的 app 里
+（目前是 `packages/cf` 的 devDependencies，供集成测试使用），由自定义 Worker
+入口通过 `createRuntime({ postgres: { createClient } })` /
 `mysql: { createClient }` 注入 client。这样 `apps/play-cloudflare` 的
 `docstore: "sqlite"` 部署不会引入无关驱动，也不会把 `node:process` 等 Node
 内建模块带进 Worker。配置了外部 docstore 却没注入 client 时 DO 会直接报错，

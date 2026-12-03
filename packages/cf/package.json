@@ -10,6 +10,8 @@
   },
   "scripts": {
     "test": "bun test",
+    "test:postgres": "bun test test/external-db.test.ts -t \"Hyperdrive pg\"",
+    "test:mysql": "bun test test/external-db.test.ts -t \"Hyperdrive mysql\"",
     "typecheck": "bun check",
     "format": "bun fmt",
     "format:check": "bun fmt --check"
@@ -21,6 +23,9 @@
     "quickjs-emscripten-core": "0.32.0"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "latest",
+    "@types/pg": "^8.23.1",
+    "mysql2": "^3.26.1",
+    "pg": "^8.23.1"
   }
 }

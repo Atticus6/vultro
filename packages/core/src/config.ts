@@ -104,8 +104,9 @@ interface VultroCloudflareCommon {
   /**
    * MySQL 连接串的环境变量名（secret），默认 `VULTRO_MYSQL_URL`。
    *
-   * 只声明变量名，值由 `wrangler secret put VULTRO_MYSQL_URL` 注入；
-   * `docstore: "mysql"` 时必须声明。
+   * 只声明变量名，值由 `wrangler secret put VULTRO_MYSQL_URL` 注入。
+   * Hyperdrive 也支持 MySQL：若改用 `cloudflare.hyperdrive` 绑定，则不需要
+   * 这个 secret 变量。`docstore: "mysql"` 时两者至少声明一个。
    */
   mysql?: { urlVar?: string } | boolean;
   /** 同步分片配置；写入 `VULTRO_SYNC_SHARDS` / `VULTRO_SYNC_REGIONS`。 */
@@ -147,9 +148,13 @@ export type VultroCloudflareOptions = VultroCloudflareCommon &
         postgres?: { binding?: string } | boolean;
       }
     | {
-        /** 文档存到外部 MySQL；必须声明 `mysql`（连接串从 secret 读取）。 */
+        /**
+         * 文档存到外部 MySQL。Hyperdrive 同时支持 MySQL 与 Postgres：
+         * 可以声明 `hyperdrive` 绑定（推荐），也可以声明 `mysql` secret 变量。
+         */
         docstore: "mysql";
-        mysql: { urlVar?: string } | boolean;
+        hyperdrive?: { binding?: string } | boolean;
+        mysql?: { urlVar?: string } | boolean;
       }
   );
 
@@ -372,8 +377,11 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
         `cloudflare.docstore: "${docstore}" 需要同时配置 cloudflare.hyperdrive 或 cloudflare.postgres。`,
       );
     }
-    if (docstore === "mysql" && !mysql) {
-      throw new Error('cloudflare.docstore: "mysql" 需要同时配置 cloudflare.mysql。');
+    // Hyperdrive 同时支持 MySQL / Postgres，MySQL 必须声明其中一种连接来源。
+    if (docstore === "mysql" && !mysql && !hyperdrive && !postgres) {
+      throw new Error(
+        'cloudflare.docstore: "mysql" 需要 cloudflare.hyperdrive 或 cloudflare.mysql。',
+      );
     }
   }
   const entryOptions: ResolvedEntryOptions | undefined = generatedEntry
@@ -482,7 +490,8 @@ function buildWranglerConfig(
       (typeof postgres === "object" && postgres.binding) ||
       "HYPERDRIVE";
   }
-  if (usesMysql) {
+  // 只有真的用 secret 变量时才写变量名；MySQL 走 Hyperdrive 绑定时不写。
+  if (usesMysql && mysql) {
     vars.VULTRO_MYSQL_URL_VAR =
       (typeof mysql === "object" && mysql.urlVar) || "VULTRO_MYSQL_URL";
   }

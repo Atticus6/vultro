@@ -389,6 +389,30 @@ describe("vultro defineConfig", () => {
         runtime: "cloudflare",
         cloudflare: { worker, docstore: "mysql" },
       } as unknown as VultroConfig),
-    ).toThrow(/需要同时配置 cloudflare\.mysql/);
+    ).toThrow(/需要 cloudflare\.hyperdrive 或 cloudflare\.mysql/);
+  });
+
+  test("docstore: mysql 可以走 Hyperdrive 绑定，不再需要 secret 变量", () => {
+    const root = createTempRoot();
+
+    const config = resolveVultroConfig({
+      root,
+      runtime: "cloudflare",
+      cloudflare: {
+        worker: { name: "play", compatibilityDate: "2026-11-23" },
+        docstore: "mysql",
+        hyperdrive: { binding: "MYSQL_HYPERDRIVE" },
+      },
+    });
+
+    expect(config.wrangler?.hyperdrive).toEqual([
+      { binding: "MYSQL_HYPERDRIVE", id: "replace-with-hyperdrive-id" },
+    ]);
+    expect(config.wrangler?.vars).toMatchObject({
+      VULTRO_DOCSTORE: "mysql",
+      VULTRO_HYPERDRIVE_BINDING: "MYSQL_HYPERDRIVE",
+    });
+    // 走 Hyperdrive 时不生成 secret 变量名。
+    expect(config.wrangler?.vars?.VULTRO_MYSQL_URL_VAR).toBeUndefined();
   });
 });
