@@ -1143,20 +1143,21 @@ function injectWranglerConfig(
 
   wrangler.assets = {
     ...assets,
-    // frameworkEntry 组合模式：用户自定义 API 的路径不可枚举，必须让
-    // **所有**请求先进入 Worker（prefix → Vultro，其余 → 自定义入口）；
-    // 静态资源由自定义入口自行通过 env.ASSETS.fetch 提供。
-    // 插件路由优先保留，应用显式配置的额外路径追加在后面。
+    // frameworkEntry 组合模式下，静态资源保持 assets-first：请求命中
+    // 静态文件时直接由 Cloudflare Assets 托管（TanStack Start 官方
+    // Cloudflare 集成的行为），未命中的路径落到 Worker，由自定义入口
+    // 按 prefix 拆分路由。SPA 回退会让自定义入口的页面路由永远拿不到
+    // 请求（被 index.html 吞掉），必须关闭。
     ...(metadata.frameworkEntry
-      ? { run_worker_first: true as const }
-      : {
-          run_worker_first: [
-            ...new Set([
-              ...workerFirstRoutes(metadata.entryOptions?.prefix ?? ""),
-              ...existing,
-            ]),
-          ],
-        }),
+      ? { ...assets, not_found_handling: "none" as const }
+      : {}),
+    // 插件路由优先保留，应用显式配置的额外路径追加在后面。
+    run_worker_first: [
+      ...new Set([
+        ...workerFirstRoutes(metadata.entryOptions?.prefix ?? ""),
+        ...existing,
+      ]),
+    ],
   };
 
   const directory = join(rootDir, "node_modules", ".vultro");

@@ -9,23 +9,15 @@ import handler from "@tanstack/react-start/server-entry";
  * - Vultro 的 `cloudflare.frameworkEntry` 指向它，Vultro 生成的 Worker
  *   主入口把 `<prefix>` 下的请求留给 Vultro 运行时，其余转发到这里。
  *
- * wrangler 已被 Vultro 配置成 `run_worker_first: true`（所有请求先进
- * Worker），因此静态资源（TanStack 的 client bundle）需要在这里显式
- * 转发给 Cloudflare Assets。
+ * TanStack 的 handler 自己处理静态资源（内部回退到 `env.ASSETS.fetch`）
+ * 和 bindings 注入，所以这里只需要把 Cloudflare 的 `env` / `ctx`
+ * 原样传过去，不需要做任何路径判断。
  */
 export default {
-  async fetch(
-    request: Request,
-    env: { ASSETS: { fetch: (req: Request) => Promise<Response> } },
-    _ctx: unknown,
-  ) {
-    const url = new URL(request.url);
-    // TanStack 的 client bundle / 其它静态文件交给 Assets 托管。
-    if (url.pathname.startsWith("/assets/")) {
-      return env.ASSETS.fetch(request);
-    }
-    // TanStack 的 server entry 只接收 (request, opts?)——bindings 由
-    // TanStack 自己的 Cloudflare 集成注入，这里不需要转发 env / ctx。
-    return handler.fetch(request);
+  async fetch(request: Request, env: unknown, ctx: unknown) {
+    // TanStack 的类型只声明了 (request, opts?)，但 Cloudflare 官方示例
+    // 就是直接 `fetch: handler.fetch`——运行时接收完整的 (request, env, ctx)。
+    // @ts-expect-error handler 类型未声明 env / ctx。
+    return handler.fetch(request, env, ctx);
   },
 };

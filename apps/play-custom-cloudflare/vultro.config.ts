@@ -25,6 +25,10 @@ export default defineConfig({
     // 自定义入口：prefix 外的请求（TanStack Start 的 SSR 页面与路由）
     // 都由它处理。TanStack Start 自动检测 src/server.ts 作为它的
     // 自定义 server entry，因此一个文件同时服务两个框架。
+    //
+    // 注意 assets 配置：frameworkEntry 模式下插件会强制
+    // `not_found_handling: "none"`（未命中静态文件的请求落到 Worker，
+    // 由自定义入口按 prefix 拆分路由），这里的 SPA 回退会被覆盖。
     frameworkEntry: "src/server.ts",
     // 显式声明文档存储类型：本示例用 DO SQLite，不需要 pg / mysql2 驱动。
     // 只有把 docstore 改成 "postgres" / "mysql" 时才需要安装对应驱动。
