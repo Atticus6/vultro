@@ -268,20 +268,6 @@ export interface VultroConfig {
    * 省略时由 Vite 插件在编译期注入虚拟入口。
    */
   entry?: string;
-  /**
-   * 文件存储后端（所有运行时通用）。
-   *
-   * 每个后端一个包：`@vultro/storage-r2` / `-local` / `-s3`。省略时使用
-   * 运行时默认值；`cloudflare.storage` 存在时优先。
-   */
-  storage?: StorageBackend;
-  /**
-   * 文档存储后端（所有运行时通用）。
-   *
-   * 每个后端一个包：`@vultro/docstore-sqlite` / `-d1` / `-postgres` / `-mysql`。
-   * `cloudflare.docStore` 存在时优先。
-   */
-  docStore?: DocStoreBackend;
   /** Cloudflare 配置；`runtime: "cloudflare"` 时必填 `worker`。 */
   cloudflare?: VultroCloudflareOptions;
   /** Bun 配置；`runtime: "bun"` 时可选。 */
@@ -375,6 +361,10 @@ export interface VultroConfigMetadata {
   node?: ResolvedNodeConfig;
   /** `runtime: "cloud"` 时的解析结果（workerd 监听 / 存储 / 环境变量）。 */
   cloud?: ResolvedCloudConfig;
+  /** 启动横幅 / agent 状态展示的存储后端名（含运行时默认值）。 */
+  storageName?: string;
+  /** 启动横幅 / agent 状态展示的文档存储后端名（含默认值）。 */
+  docStoreName?: string;
   /**
    * `cloudflare.frameworkEntry` 的解析结果（绝对路径）。
    *
@@ -470,11 +460,10 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
 
   const cloudflare = runtime === "cloudflare" ? options.cloudflare : undefined;
   // 后端包的选择器：cloudflare 专属字段优先，其次顶层（Bun / Node 复用）。
-  const storageBackend =
-    (cloudflare as { storage?: StorageBackend } | undefined)?.storage ?? options.storage;
-  const docStoreBackend =
-    (cloudflare as { docStore?: DocStoreBackend } | undefined)?.docStore ??
-    options.docStore;
+  const storageBackend = (cloudflare as { storage?: StorageBackend } | undefined)
+    ?.storage;
+  const docStoreBackend = (cloudflare as { docStore?: DocStoreBackend } | undefined)
+    ?.docStore;
   if (storageBackend) {
     assertBackendRuntimes("storage", storageBackend, runtime);
     if (!storageBackend.module || !storageBackend.exportName) {
@@ -582,6 +571,22 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
     resolved.node = resolveBunConfig(options.node, rootDir);
   }
 
+  // 启动横幅 / agent 状态用的后端名：显式选择优先，否则展示运行时默认值。
+  const storageName =
+    storageBackend?.name ??
+    (runtime === "cloudflare"
+      ? cloudflare?.r2 === false
+        ? "sqlite"
+        : "r2"
+      : runtime === "cloud"
+        ? options.cloud?.r2 === false
+          ? "sqlite"
+          : "r2"
+        : "local");
+  const docStoreName =
+    docStoreBackend?.name ??
+    (cloudflare as { docstore?: string } | undefined)?.docstore ??
+    "sqlite";
   const metadata: VultroConfigMetadata = {
     rootDir,
     convexDir,
@@ -589,6 +594,8 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
     entryPath,
     entryOptions,
     generatedEntry,
+    storageName,
+    docStoreName,
     ...(resolved.bun ? { bun: resolved.bun } : {}),
     ...(resolved.node ? { node: resolved.node } : {}),
     ...(resolved.cloud ? { cloud: resolved.cloud } : {}),

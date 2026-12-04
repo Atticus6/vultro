@@ -15,6 +15,8 @@ import { dirname, join } from "node:path";
  *   "pid": 495279,
  *   "startedAt": "2026-12-03T05:48:39.402Z",
  *   "runtime": "bun",
+ *   "storage": "local",
+ *   "docStore": "sqlite",
  *   "backendUrl": "http://127.0.0.1:3210",
  *   "ready": false,
  *   "updatedAt": "2026-12-03T05:52:57.208Z",
@@ -42,8 +44,12 @@ export interface AgentStatus {
   pid: number;
   /** dev server 本次启动时间（ISO 8601）。 */
   startedAt: string;
-  /** 运行时：`bun` / `node` / `cloudflare`。 */
+  /** 运行时：`bun` / `node` / `cloudflare` / `cloud`。 */
   runtime: string;
+  /** 文件存储后端名（例如 `r2` / `local` / `s3`）。 */
+  storage?: string;
+  /** 文档存储后端名（例如 `sqlite` / `d1` / `postgres` / `mysql`）。 */
+  docStore?: string;
   /**
    * 后端 API 的可达地址，**含路由前缀**（例如 `http://localhost:8788/v1`）。
    * API 挂在 `<backendUrl>/api/*`，health 在 `<backendUrl>/health`。
@@ -85,11 +91,15 @@ function mergeWrite(
   now = new Date().toISOString(),
 ): AgentStatus | undefined {
   const existing = readAgentStatus(dataDir);
+  const storage = patch.storage ?? existing?.storage;
+  const docStore = patch.docStore ?? existing?.docStore;
   const next: AgentStatus = {
     statusVersion: AGENT_STATUS_VERSION,
     pid: patch.pid ?? existing?.pid ?? process.pid,
     startedAt: existing?.startedAt ?? now,
     runtime: patch.runtime ?? existing?.runtime ?? "node",
+    ...(storage ? { storage } : {}),
+    ...(docStore ? { docStore } : {}),
     backendUrl: patch.backendUrl ?? existing?.backendUrl ?? "",
     ready: patch.ready ?? existing?.ready ?? false,
     updatedAt: now,
@@ -114,11 +124,19 @@ function mergeWrite(
  */
 export function startAgentStatus(
   dataDir: string,
-  init: { pid: number; runtime: string; backendUrl: string },
+  init: {
+    pid: number;
+    runtime: string;
+    backendUrl: string;
+    storage?: string;
+    docStore?: string;
+  },
 ): AgentStatus | undefined {
   return mergeWrite(dataDir, {
     pid: init.pid,
     runtime: init.runtime,
+    ...(init.storage ? { storage: init.storage } : {}),
+    ...(init.docStore ? { docStore: init.docStore } : {}),
     backendUrl: init.backendUrl,
     ready: false,
     stopped: false,

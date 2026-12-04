@@ -169,6 +169,9 @@ const RUNTIME_GENERATED_FILES = new Set(["api.js", "server.js"]);
  */
 const VULTRO_CONFIG_METADATA_KEY = "__vultro";
 
+/** 同一个进程只打印一次启动摘要（build 会创建多个 Vite environment）。 */
+let vultroSummaryLogged = false;
+
 /** `defineConfig` 挂载在配置对象上的项目结构信息。 */
 interface VultroConfigMetadata {
   rootDir: string;
@@ -181,6 +184,10 @@ interface VultroConfigMetadata {
   node?: { port: number; hostname: string; dataDir: string };
   /** Cloud（workerd）运行时的解析结果。 */
   cloud?: CloudRuntimeConfig;
+  /** 启动横幅 / agent 状态展示的存储后端名。 */
+  storageName?: string;
+  /** 启动横幅 / agent 状态展示的文档存储后端名。 */
+  docStoreName?: string;
   /**
    * `cloudflare.frameworkEntry` 的解析结果（绝对路径）。
    *
@@ -341,6 +348,10 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
       if (!metadata) return;
 
       applyMetadata(metadata);
+      if (!vultroSummaryLogged) {
+        vultroSummaryLogged = true;
+        logVultroSummary(metadata);
+      }
       // `mode` 区分 dev / build：dev 时注入本地免 token 的变量（见
       // injectWranglerConfig），生产构建的 wrangler 配置不受影响。
       injectWranglerConfig(resolved, metadata, projectRoot, mode);
@@ -975,6 +986,8 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
             startAgentStatus(agentDataDir, {
               pid: process.pid,
               runtime: agentRuntime,
+              storage: vultroMetadata?.storageName,
+              docStore: vultroMetadata?.docStoreName,
               // backendUrl 含路由前缀：API 在 `<backendUrl>/api/*`，
               // health 在 `<backendUrl>/health`。
               backendUrl,
@@ -1015,6 +1028,42 @@ function isExposedServerHost(host: string | boolean | undefined): boolean {
   if (host === true) return true;
   const normalized = host.trim().toLowerCase();
   return normalized !== "localhost" && normalized !== "127.0.0.1" && normalized !== "::1";
+}
+
+/**
+ * 启动 / 打包时打印运行时、文件存储与文档存储摘要。
+ *
+ * 只在配置解析完成后调用一次；TTY 下使用颜色和边框，CI / 重定向时退化为
+ * 纯文本，避免日志里出现控制字符。
+ */
+function logVultroSummary(metadata: VultroConfigMetadata): void {
+  const rows: Array<[string, string]> = [
+    ["runtime", metadata.runtime ?? "unknown"],
+    ["storage", metadata.storageName ?? "unknown"],
+    ["docstore", metadata.docStoreName ?? "unknown"],
+  ];
+  const labelWidth = Math.max(...rows.map(([label]) => label.length));
+  const color = process.stdout.isTTY && !process.env.NO_COLOR;
+  const paint = (code: string, value: string) =>
+    color ? `\x1b[${code}m${value}\x1b[0m` : value;
+  const valueWidth = Math.max(...rows.map(([, value]) => value.length));
+  // 行内容是 `│ label  value │`；内宽 = 两侧空格 + label + 2 空格 + value。
+  const inner = labelWidth + valueWidth + 4;
+  const title = " Vultro ";
+  const top = `  ${paint("2", "╭─")}${paint("1;38;5;208", title)}${paint(
+    "2",
+    `${"─".repeat(Math.max(0, inner - 1 - title.length))}╮`,
+  )}`;
+  const lines = rows.map(([label, value]) => {
+    const paddedLabel = label.padEnd(labelWidth);
+    const paddedValue = value.padEnd(valueWidth);
+    return `  ${paint("2", "│")} ${paint("2", paddedLabel)}  ${paint(
+      "36",
+      paddedValue,
+    )} ${paint("2", "│")}`;
+  });
+  const footer = `  ${paint("2", `╰${"─".repeat(inner)}╯`)}`;
+  console.log([top, ...lines, footer].join("\n"));
 }
 
 /** 读取 CLI 传入的运行时覆盖（`vultro dev --cf` 等）。 */

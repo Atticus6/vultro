@@ -98,15 +98,16 @@ Bun / Node 的本地布局：
 ## S3
 
 ```ts
-import { s3Storage } from "@vultro/storage-s3";
+import { createS3BlobStore } from "@vultro/storage-s3";
 
-export default defineConfig({
-  storage: s3Storage({
+await createBunRuntime({
+  modules,
+  dataDir: ".vultro",
+  blobs: createS3BlobStore({
     bucket: "my-bucket",
     region: "us-east-1",
     prefix: "my-app",
   }),
-  bun: { port: 8788 },
 });
 ```
 

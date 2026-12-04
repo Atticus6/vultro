@@ -48,6 +48,8 @@ describe("agent status 文件", () => {
     const status = startAgentStatus(dataDir, {
       pid: 4242,
       runtime: "bun",
+      storage: "local",
+      docStore: "sqlite",
       backendUrl: "http://127.0.0.1:8788",
     });
 
@@ -55,6 +57,8 @@ describe("agent status 文件", () => {
       statusVersion: 1,
       pid: 4242,
       runtime: "bun",
+      storage: "local",
+      docStore: "sqlite",
       backendUrl: "http://127.0.0.1:8788",
       ready: false,
       stopped: false,
