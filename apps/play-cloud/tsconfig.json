@@ -5,7 +5,8 @@
 		"jsx": "react-jsx",
 		"module": "preserve",
 		"moduleResolution": "bundler",
-		"types": ["node"],
+		// vite/client 提供 *.css 副作用导入的模块声明（TS7 的 TS2882 严格检查）。
+		"types": ["node", "vite/client"],
 		"strict": true,
 		"noEmit": true,
 		"allowImportingTsExtensions": true,

@@ -123,6 +123,59 @@ export interface CloudDevProxyOptions {
   getTargetPort: () => number | undefined;
   getError: () => string | undefined;
   shouldHandle: (pathname: string) => boolean;
+  /** 是否开启了 `VULTRO_TRUST_LOCALHOST`；开启时必须拒绝带转发头或非本机来源的无 token 请求。 */
+  isTrustLocalhost?: () => boolean;
+  /**
+   * 部署配置的 admin token（`cloud.env.VULTRO_ADMIN_TOKEN`）。
+   *
+   * 配置后，非本机请求的 `Authorization: Convex <token>` 必须**精确匹配**
+   * 才能通过 localhost-trust 兜底——只做语法检查会让伪造 token 的请求
+   * 绕过守卫直接拿到管理员权限。未配置时（纯本地开发）保持原行为：
+   * 允许带任意 Convex 语法的请求通过，供本机代理 / 隧道场景使用。
+   */
+  getAdminToken?: () => string | undefined;
+}
+
+/**
+ * 与 `runtime-dev.ts` 一致：带转发头或非回环地址一律视为非本机来源，
+ * 不能依赖可被客户端伪造的 `Host` 头授予本机管理员信任。
+ */
+export function isLocalCloudRequest(request: IncomingMessage): boolean {
+  if (
+    request.headers["x-forwarded-for"] ||
+    request.headers["x-real-ip"] ||
+    request.headers.forwarded
+  ) {
+    return false;
+  }
+  const address = request.socket.remoteAddress ?? "";
+  if (!address) return true;
+  const normalized = address.replace(/^::ffff:/, "");
+  return normalized === "127.0.0.1" || normalized === "::1" || normalized === "localhost";
+}
+
+function hasConvexAdminAuth(request: IncomingMessage): boolean {
+  const auth = request.headers.authorization;
+  return typeof auth === "string" && /^Convex\s+\S+/i.test(auth.trim());
+}
+
+/**
+ * 判断非本机请求是否携带了**无效**的 admin 凭据。
+ *
+ * 仅当部署配置了 `VULTRO_ADMIN_TOKEN` 时才参与判定：此时凭据必须精确
+ * 匹配，错误 token 要在进入 localhost-trust 兜底**之前**就被拒绝；
+ * 未配置 token 时返回 false（不参与判定，维持纯本地开发的兜底语义）。
+ * 导出是为了单测覆盖。
+ */
+export function hasInvalidConvexAdminAuth(
+  request: IncomingMessage,
+  adminToken: string | undefined,
+): boolean {
+  if (!adminToken) return false;
+  const auth = request.headers.authorization?.trim();
+  if (typeof auth !== "string") return false;
+  const match = /^Convex\s+(.+)$/i.exec(auth);
+  return match?.[1]?.trim() !== adminToken;
 }
 
 /**
@@ -138,6 +191,25 @@ export function installCloudDevProxy(
     if (!options.shouldHandle(pathname)) {
       next();
       return;
+    }
+
+    if (options.isTrustLocalhost?.()) {
+      // 配置了 admin token 时先拒绝错误凭据，再考虑 localhost-trust 兜底；
+      // 顺序不能反，否则伪造 token 会绕过守卫拿到管理员权限。
+      if (hasInvalidConvexAdminAuth(request, options.getAdminToken?.())) {
+        response.statusCode = 403;
+        response.setHeader("content-type", "text/plain; charset=utf-8");
+        response.end("Forbidden: invalid admin credentials");
+        return;
+      }
+      if (!isLocalCloudRequest(request) && !hasConvexAdminAuth(request)) {
+        response.statusCode = 403;
+        response.setHeader("content-type", "text/plain; charset=utf-8");
+        response.end(
+          "Forbidden: non-local request rejected under VULTRO_TRUST_LOCALHOST",
+        );
+        return;
+      }
     }
 
     const port = options.getTargetPort();
@@ -184,6 +256,18 @@ export function installCloudDevProxy(
   ): void => {
     const pathname = (request.url ?? "/").split("?")[0] ?? "/";
     if (!options.shouldHandle(pathname)) return;
+
+    if (options.isTrustLocalhost?.()) {
+      // 与 HTTP 路径一致：先拒绝错误凭据，再做 localhost-trust 兜底判断。
+      if (hasInvalidConvexAdminAuth(request, options.getAdminToken?.())) {
+        clientSocket.destroy();
+        return;
+      }
+      if (!isLocalCloudRequest(request) && !hasConvexAdminAuth(request)) {
+        clientSocket.destroy();
+        return;
+      }
+    }
 
     const port = options.getTargetPort();
     if (!port) {

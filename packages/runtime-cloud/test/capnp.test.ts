@@ -46,4 +46,37 @@ describe("capnp config", () => {
   test("rejects empty modules", () => {
     expect(() => renderWorkerdCapnp({ modules: [] })).toThrow();
   });
+
+  test("filters nodejs_compat flags when compatibilityDate >= 2026-08-04", () => {
+    const capnp = renderWorkerdCapnp({
+      modules: [{ name: "worker.mjs", type: "esModule", embedPath: "./worker.mjs" }],
+      compatibilityDate: "2026-11-29",
+      compatibilityFlags: ["nodejs_compat", "nodejs_compat_v2", "custom_flag"],
+    });
+    expect(capnp).not.toContain("nodejs_compat");
+    expect(capnp).toContain('"custom_flag"');
+
+    const legacy = renderWorkerdCapnp({
+      modules: [{ name: "worker.mjs", type: "esModule", embedPath: "./worker.mjs" }],
+      compatibilityDate: "2026-07-01",
+    });
+    expect(legacy).toContain('"nodejs_compat"');
+  });
+
+  test("rejects reserved VULTRO_* binding names in vars and fromEnvironment", () => {
+    expect(() =>
+      renderWorkerdCapnp({
+        modules: [{ name: "worker.mjs", type: "esModule", embedPath: "./worker.mjs" }],
+        vars: { VULTRO_DO: "override" },
+      }),
+    ).toThrow(/VULTRO_DO/);
+
+    expect(() =>
+      renderWorkerdCapnp({
+        modules: [{ name: "worker.mjs", type: "esModule", embedPath: "./worker.mjs" }],
+        r2Dir: "/tmp/r2",
+        fromEnvironment: ["VULTRO_R2"],
+      }),
+    ).toThrow(/VULTRO_R2/);
+  });
 });

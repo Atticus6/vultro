@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 import type { WorkerdModuleSpec } from "./capnp.ts";
@@ -93,8 +93,40 @@ export async function bundleCloudWorker(
   const rootDir = resolve(options.rootDir);
   const outDir = resolve(options.outDir);
   const capnpDir = resolve(options.capnpDir ?? outDir);
+  const resolveDir = resolve(options.resolveDir ?? rootDir);
 
   if (options.cleanOutDir !== false && existsSync(outDir)) {
+    const lexicalOutDir = resolve(outDir);
+    const canonicalOutDir = canonicalPath(outDir);
+    const entryPathAbs = options.entryFile
+      ? resolve(rootDir, options.entryFile)
+      : undefined;
+    const protectedDirs = [
+      rootDir,
+      resolveDir,
+      // 入口文件的所在目录和入口文件本身都要保护：目录覆盖「outDir 是入口
+      // 父目录」的情况，文件本身覆盖「outDir 恰好等于入口文件路径」的极端
+      // 配置错误——否则 rmSync 会把还没打包的入口源码直接删掉。
+      ...(entryPathAbs ? [dirname(entryPathAbs), entryPathAbs] : []),
+    ];
+    for (const protectedDir of protectedDirs) {
+      // 词法路径与 canonical（realpath）路径都要检查：符号链接场景下，
+      // outDir 内的链接目录 realpath 指向 outDir 之外，仅按 canonical 判断
+      // 会漏掉「rmSync 删掉链接本身、后续构建读不到入口」的情况；
+      // 反过来，通过链接别名指向 outDir 的场景只有 canonical 能识别。
+      for (const protectedVariant of [
+        resolve(protectedDir),
+        canonicalPath(protectedDir),
+      ]) {
+        for (const outDirVariant of [lexicalOutDir, canonicalOutDir]) {
+          if (isSameOrParentDir(outDirVariant, protectedVariant)) {
+            throw new Error(
+              `bundleCloudWorker 拒绝清空 outDir（${outDir}），因为它包含或等于受保护目录（${protectedDir}）。`,
+            );
+          }
+        }
+      }
+    }
     rmSync(outDir, { recursive: true, force: true });
   }
   mkdirSync(outDir, { recursive: true });
@@ -107,8 +139,13 @@ export async function bundleCloudWorker(
     ...(existsSync(fallbackNodeModules) ? [fallbackNodeModules] : []),
   ];
 
-  const resolveDir = resolve(options.resolveDir ?? rootDir);
   const entryFileName = options.entryFileName ?? "worker.mjs";
+  // .wasm 资产固定输出在输出根目录；入口 chunk 可能位于子目录
+  // （entryFileName 带 `/`），此时导入必须写成从入口到根的相对路径，
+  // 否则 workerd 按导入方所在目录解析会找不到模块。
+  const wasmImportPrefix = entryFileName.includes("/")
+    ? `${toPosix(relative(dirname(entryFileName), "."))}/`
+    : "./";
   const entryTarget = options.entryFile
     ? resolve(rootDir, options.entryFile)
     : join(resolveDir, "__vultro_cloud_entry__.ts");
@@ -156,7 +193,7 @@ export async function bundleCloudWorker(
           asset = { fileName, bytes };
           wasmAssets.set(absPath, asset);
         }
-        return { id: `./${asset.fileName}`, external: true };
+        return { id: `${wasmImportPrefix}${asset.fileName}`, external: true };
       }
 
       // 文本 / 二进制静态资源（虚拟 id 以 `.mjs` 结尾，确保 Vite/Rolldown 按 ESM 处理）。
@@ -223,8 +260,6 @@ export async function bundleCloudWorker(
       alias: {
         "@vultro/runtime-cloud/worker": workerEntryAbs,
       },
-      conditions: ["workerd", "worker", "browser"],
-      mainFields: ["browser", "module", "main"],
     },
     // 兼容部分静态依赖包对 `process.env.NODE_ENV` 的读取。
     define: {
@@ -235,6 +270,11 @@ export async function bundleCloudWorker(
     ssr: {
       target: "webworker",
       noExternal: true,
+      // Vite 7/8 不会把顶层 resolve.conditions/mainFields 继承给 SSR 环境，必须显式写在这里。
+      resolve: {
+        conditions: ["workerd", "worker", "browser"],
+        mainFields: ["browser", "module", "main"],
+      },
     },
     build: {
       ssr: entryTarget,
@@ -260,12 +300,25 @@ export async function bundleCloudWorker(
     "output" in item ? item.output : [],
   );
 
-  const chunkFiles = outputs
-    .filter((item) => item.type === "chunk" && /\.(?:m?js|cjs)$/.test(item.fileName))
+  const emittedChunks = outputs.filter((item) => item.type === "chunk") as Extract<
+    (typeof outputs)[number],
+    { type: "chunk" }
+  >[];
+  // 入口 chunk 必须用产物元数据识别：entryFileName 支持 `[hash]` 等
+  // Rolldown 模式，按字面文件名匹配在展开后必然失配，还会把假路径
+  // 塞进 workerd 清单。找不到入口 chunk 直接构建失败。
+  const entryChunk =
+    emittedChunks.find((item) => item.isEntry) ??
+    emittedChunks.find((item) => item.fileName === entryFileName);
+  if (!entryChunk) {
+    throw new Error(
+      `bundleCloudWorker 未能在构建产物中找到入口 chunk（${entryFileName}）。`,
+    );
+  }
+  const entryPath = join(outDir, entryChunk.fileName);
+  const chunkFiles = emittedChunks
+    .filter((item) => /\.(?:m?js|cjs)$/.test(item.fileName))
     .map((item) => join(outDir, item.fileName));
-  const entryPath =
-    chunkFiles.find((file) => basename(file) === entryFileName) ??
-    join(outDir, entryFileName);
   const orderedChunks = [entryPath, ...chunkFiles.filter((file) => file !== entryPath)];
 
   const wasmFiles = outputs
@@ -358,6 +411,21 @@ function matchesExternal(id: string, matchers: Array<string | RegExp>): boolean 
       ? id === matcher || id.startsWith(`${matcher}/`)
       : matcher.test(id),
   );
+}
+
+function canonicalPath(targetPath: string): string {
+  try {
+    return existsSync(targetPath) ? realpathSync(targetPath) : resolve(targetPath);
+  } catch {
+    return resolve(targetPath);
+  }
+}
+
+function isSameOrParentDir(candidate: string, target: string): boolean {
+  const rel = relative(candidate, target);
+  if (rel === "") return true;
+  if (isAbsolute(rel)) return false;
+  return rel !== ".." && !rel.startsWith(`..${sep}`);
 }
 
 function toPosix(value: string): string {

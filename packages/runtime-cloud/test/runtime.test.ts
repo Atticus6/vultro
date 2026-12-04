@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConvexHttpClient } from "convex/browser";
@@ -167,7 +174,10 @@ export default runtime.worker;
       text: string;
     }>;
     expect(list.map((n) => n.text)).toEqual(["hello-workerd"]);
-    expect(await (await fetch(new URL(fileUrl, server2.url))).text()).toBe("blob-ok");
+    const fileUrl2 = (await client2.query(getUrlRef, {
+      id: storageId,
+    })) as string;
+    expect(await (await fetch(new URL(fileUrl2, server2.url))).text()).toBe("blob-ok");
   }, 30_000);
 
   test("bundles virtual entryCode and text assets via Vite", async () => {
@@ -203,5 +213,100 @@ export default {
     const res = await fetch(server.url);
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("hello-from-txt");
+  }, 30_000);
+
+  test("refuses cleanOutDir when outDir equals or contains protected source directories", async () => {
+    const rootDir = makeTempDir("vultro-cloud-guard-");
+    const entryFile = join(rootDir, "entry.ts");
+    writeFileSync(
+      entryFile,
+      "export default { fetch() { return new Response('ok'); } };\n",
+    );
+
+    await expect(
+      bundleCloudWorker({ rootDir, outDir: rootDir, entryFile }),
+    ).rejects.toThrow(/outDir/);
+    expect(existsSync(entryFile)).toBe(true);
+
+    // 符号链接别名指向同一个项目目录时也必须拒绝清空。
+    const aliasParent = makeTempDir("vultro-cloud-alias-");
+    const aliasDir = join(aliasParent, "alias-root");
+    symlinkSync(rootDir, aliasDir);
+    await expect(
+      bundleCloudWorker({ rootDir, outDir: aliasDir, entryFile }),
+    ).rejects.toThrow(/outDir/);
+    expect(existsSync(entryFile)).toBe(true);
+
+    // `..app` 位于 outDir 内部（非上层 `..`），应识别为包含关系并拒绝清空。
+    const nestedApp = join(rootDir, "..app");
+    mkdirSync(nestedApp, { recursive: true });
+    const nestedEntry = join(nestedApp, "entry.ts");
+    writeFileSync(
+      nestedEntry,
+      "export default { fetch() { return new Response('nested'); } };\n",
+    );
+    await expect(
+      bundleCloudWorker({ rootDir: nestedApp, outDir: rootDir, entryFile: nestedEntry }),
+    ).rejects.toThrow(/outDir/);
+    expect(existsSync(nestedEntry)).toBe(true);
+
+    // outDir 恰好等于入口文件本身的极端配置错误：必须拒绝而不是把入口删掉。
+    const fileAsOutDir = makeTempDir("vultro-cloud-file-");
+    const entryPath = join(fileAsOutDir, "entry.ts");
+    writeFileSync(
+      entryPath,
+      "export default { fetch() { return new Response('file'); } };\n",
+    );
+    await expect(
+      bundleCloudWorker({
+        rootDir: fileAsOutDir,
+        outDir: entryPath,
+        entryFile: entryPath,
+      }),
+    ).rejects.toThrow(/outDir/);
+    expect(existsSync(entryPath)).toBe(true);
+  });
+
+  test("并发 stop() 共享同一个 shutdown，全部等待进程退出", async () => {
+    const rootDir = makeTempDir("vultro-cloud-stop-");
+    const outDir = join(rootDir, "dist");
+    const bundled = await bundleCloudWorker({
+      rootDir,
+      outDir,
+      entryCode: `export default { fetch() { return new Response("ok"); } };`,
+    });
+    const server = await startWorkerd({
+      capnpPath: join(outDir, "workerd.capnp"),
+      capnp: {
+        name: "test-concurrent-stop",
+        modules: bundled.modules,
+        listenAddress: "127.0.0.1:0",
+        doStorageDir: "inMemory",
+        r2Dir: false,
+      },
+    });
+
+    // 记录子进程真实退出时间；每个 stop() 完成的时刻都必须晚于它——
+    // 如果某个 stop() 在进程退出前就提前 resolve，说明没有共享 shutdown。
+    let exitAt: number | undefined;
+    const exitRecorded = server.exited.then(() => {
+      exitAt = Date.now();
+    });
+    // 逐个记录每个 stop() 的完成时刻（不用 Promise.all 直接等全部）。
+    const stoppedAtList = await Promise.all([
+      server.stop().then(() => Date.now()),
+      server.stop().then(() => Date.now()),
+      server.stop().then(() => Date.now()),
+    ]);
+    await exitRecorded;
+    expect(exitAt).toBeDefined();
+    for (const stoppedAt of stoppedAtList) {
+      expect(stoppedAt).toBeGreaterThanOrEqual(exitAt!);
+    }
+    // 子进程被 SIGTERM / SIGKILL 结束时 exited 以 null（信号退出）resolve，
+    // 这里只断言「已退出」，不要求进程给出数字退出码。
+    await server.exited;
+    // shutdown 完成后再次调用应立即返回（幂等）。
+    await server.stop();
   }, 30_000);
 });

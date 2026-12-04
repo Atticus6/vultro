@@ -26,7 +26,7 @@ export interface WorkerdCapnpOptions {
   modules: WorkerdModuleSpec[];
   /** workerd compatibilityDate，默认 `"2026-11-29"`。 */
   compatibilityDate?: string;
-  /** 额外 compatibilityFlags；默认自动包含 `"nodejs_compat"`。 */
+  /** 额外 compatibilityFlags；`compatibilityDate < "2026-08-04"` 时默认包含 `"nodejs_compat"`。 */
   compatibilityFlags?: string[];
   /** HTTP 监听地址，默认 `"127.0.0.1:0"`（由 `--control-fd` 分配随机可用端口）。 */
   listenAddress?: string;
@@ -69,17 +69,35 @@ export function renderWorkerdCapnp(options: WorkerdCapnpOptions): string {
   if (options.modules.length === 0) {
     throw new Error("renderWorkerdCapnp 至少需要一个 Worker 模块。");
   }
+  const firstModule = options.modules[0];
+  if (!firstModule) {
+    throw new Error("renderWorkerdCapnp 至少需要一个 Worker 模块。");
+  }
+  // workerd 把 modules 的**第一个**模块当作 Worker 入口执行（不是第一个
+  // ES 模块），因此调用方必须把入口放在清单首位；bundler 的正常输出
+  // （orderedChunks）就满足这一约定。放错时直接报错，避免运行期排查。
+  if (firstModule.type !== "esModule") {
+    throw new Error(
+      "renderWorkerdCapnp 要求 modules[0] 必须是 Worker 入口（esModule 类型）。",
+    );
+  }
 
   const name = options.name ?? "vultro";
   const compatDate = options.compatibilityDate ?? "2026-11-29";
-  const compatFlags = [
-    ...(compatDate < "2026-08-04" ? ["nodejs_compat"] : []),
-    ...(options.compatibilityFlags ?? []),
-  ];
+  // workerd >= 2026-08-04 已默认内置 nodejs_compat，显式传 nodejs_compat(_v2) 会报错。
+  const builtinNodejsCompat = compatDate >= "2026-08-04";
+  const userFlags = (options.compatibilityFlags ?? []).filter(
+    (flag) =>
+      !builtinNodejsCompat || (flag !== "nodejs_compat" && flag !== "nodejs_compat_v2"),
+  );
+  const compatFlags = [...(builtinNodejsCompat ? [] : ["nodejs_compat"]), ...userFlags];
   const uniqueCompatFlags = [...new Set(compatFlags)];
   const listenAddress = options.listenAddress ?? "127.0.0.1:0";
   const useMemoryDo = !options.doStorageDir || options.doStorageDir === "inMemory";
   const useR2 = typeof options.r2Dir === "string" && options.r2Dir.length > 0;
+
+  const reservedBindings = new Set(["VULTRO_DO", "VULTRO_SYNC_DO"]);
+  if (useR2) reservedBindings.add("VULTRO_R2");
 
   const bindings: string[] = [
     `(name = "VULTRO_DO", durableObjectNamespace = "VultroDO")`,
@@ -91,9 +109,15 @@ export function renderWorkerdCapnp(options: WorkerdCapnpOptions): string {
     );
   }
   for (const [key, value] of Object.entries(options.vars ?? {})) {
+    if (reservedBindings.has(key)) {
+      throw new Error(`vars 不能使用保留绑定名 "${key}"。`);
+    }
     bindings.push(`(name = ${capnpStr(key)}, text = ${capnpStr(value)})`);
   }
   for (const envVar of options.fromEnvironment ?? []) {
+    if (reservedBindings.has(envVar)) {
+      throw new Error(`fromEnvironment 不能使用保留绑定名 "${envVar}"。`);
+    }
     bindings.push(`(name = ${capnpStr(envVar)}, fromEnvironment = ${capnpStr(envVar)})`);
   }
 

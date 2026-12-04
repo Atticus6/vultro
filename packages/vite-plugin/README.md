@@ -54,6 +54,10 @@ export default defineConfig({
 | `onGenerated`     | —                     | 每次生成结束后的回调                                |
 | `onError`         | —                     | 生成失败时的回调                                    |
 
+> `runtime: "cloud"` 且使用自定义入口时，只有入口文件本身和 `convex/`
+> 会触发 workerd 重载；入口 import 的其它依赖文件需要把所在目录显式
+> 加入 `watch`，否则改完代码 workerd 仍运行旧产物。
+
 ## 执行策略：API 还是子进程
 
 `@vultro/cli` 通过真实 `import()` 加载用户的 `convex/*.ts` 读取函数元数据，
