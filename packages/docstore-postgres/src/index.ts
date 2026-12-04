@@ -11,8 +11,8 @@ import type { DocumentStore } from "@vultro/core";
 /**
  * Postgres 文档存储选择器（纯配置）。
  *
- * 实现由 `@vultro/docstore-postgres/runtime` 注册；Cloudflare 上连接由
- * Hyperdrive / `postgres` 绑定注入，Bun / Node 由应用注入 `pg` client。
+ * 实现由 `@vultro/docstore-postgres/runtime` 注册；连接由应用注入 `pg`
+ * client（Cloudflare 自定义入口、Bun、Node 都走同一条路径）。
  */
 export function pgStore(): DocStoreBackend {
   return {

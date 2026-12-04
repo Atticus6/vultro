@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * Hyperdrive / MySQL 文档存储适配器
+ * MySQL 文档存储适配器
  * ============================================================================
  *
  * MySQL 与 SQLite / Postgres 的方言差异：
@@ -321,7 +321,7 @@ export class MysqlD1Database implements D1DatabaseLike {
   }
 }
 
-/** 创建 Hyperdrive/MySQL 文档存储。 */
+/** 创建 MySQL 文档存储。 */
 export function createMysqlDocumentStore(
   schema: SchemaInfo,
   client: MysqlClientLike,

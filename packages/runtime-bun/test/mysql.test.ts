@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "@vultro/core";
-import { mysqlStore } from "@vultro/docstore-mysql";
+import { mysqlStore } from "../../docstore-mysql/src/index.ts";
 import { createBunRuntime, type BunRuntime } from "../src/index.ts";
 import { createMysqlTestContext } from "./mysql";
 

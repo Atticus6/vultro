@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { Client } from "@vultro/docstore-postgres/driver";
-import { pgStore } from "@vultro/docstore-postgres";
-import "@vultro/docstore-postgres/runtime";
-import mysql from "@vultro/docstore-mysql/driver";
-import { mysqlStore } from "@vultro/docstore-mysql";
-import "@vultro/docstore-mysql/runtime";
+import { Client } from "../../docstore-postgres/src/driver.ts";
+import { pgStore } from "../../docstore-postgres/src/index.ts";
+import "../../docstore-postgres/src/runtime.ts";
+import mysql from "../../docstore-mysql/src/driver.ts";
+import { mysqlStore } from "../../docstore-mysql/src/index.ts";
+import "../../docstore-mysql/src/runtime.ts";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
@@ -18,11 +18,10 @@ import {
 import { createRuntime } from "@vultro/runtime-cf";
 
 /**
- * Cloudflare 运行时 + Hyperdrive 外部 SQL 的真实数据库测试。
+ * Cloudflare 运行时 + Postgres / MySQL 外部 SQL 的真实数据库测试。
  *
- * Hyperdrive 同时支持 Postgres 与 MySQL：绑定只提供连接串，Postgres 用 `pg`
- * 建连，MySQL 用 `mysql2` 建连。这里用连接串直接模拟 Hyperdrive binding 的
- * 输出，测试 DO 是否真的把文档写进外部数据库，以及新 DO 冷启动能否恢复。
+ * Postgres 用 `pg` 建连，MySQL 用 `mysql2` 建连。这里用连接串直接测试 DO 是否
+ * 真的把文档写进外部数据库，以及新 DO 冷启动能否恢复。
  *
  * 连接串只从环境变量读取，默认跳过，避免 CI 依赖外部服务：
  *
@@ -112,8 +111,8 @@ async function fetchDo(
   return { status: response.status, body: await response.json() };
 }
 
-/** Hyperdrive Postgres：隔离 schema，结束后 DROP，不污染目标库的其他表。 */
-async function createHyperdrivePgFixture(url: string) {
+/** Postgres：隔离 schema，结束后 DROP，不污染目标库的其他表。 */
+async function createPgFixture(url: string) {
   const pg = new Client({ connectionString: url });
   await pg.connect();
   const schemaName = `vultro_cf_test_${randomUUID().replace(/-/g, "")}`;
@@ -145,8 +144,8 @@ async function createHyperdrivePgFixture(url: string) {
   };
 }
 
-/** Hyperdrive MySQL：隔离 database，结束后 DROP DATABASE。 */
-async function createHyperdriveMysqlFixture(url: string) {
+/** MySQL：隔离 database，结束后 DROP DATABASE。 */
+async function createMysqlFixture(url: string) {
   const connection = await mysql.createConnection({
     uri: url,
     ssl: { rejectUnauthorized: false },
@@ -197,9 +196,9 @@ const mysqlUrl = process.env.VULTRO_TEST_MYSQL_URL;
 
 describe("Cloudflare 运行时 · Postgres / MySQL 文档存储", () => {
   test.skipIf(!postgresUrl)(
-    "Hyperdrive pg（postgres 别名）：写入落库且新 DO 可恢复",
+    "Postgres：写入落库且新 DO 可恢复",
     async () => {
-      const fixture = await createHyperdrivePgFixture(postgresUrl!);
+      const fixture = await createPgFixture(postgresUrl!);
       const runtime = createRuntime({
         schema,
         modules,
@@ -212,19 +211,19 @@ describe("Cloudflare 运行时 · Postgres / MySQL 文档存储", () => {
       try {
         await state.flush();
         const added = await fetchDo(instance, "mutation", "notes:add", {
-          text: "from hyperdrive",
+          text: "from postgres",
         });
         expect({ status: added.status, body: added.body }).toMatchObject({ status: 200 });
         await state.flush();
 
-        expect(await fixture.directRows()).toEqual(["from hyperdrive"]);
+        expect(await fixture.directRows()).toEqual(["from postgres"]);
 
         const listed = await fetchDo(instance, "query", "notes:list", {});
         expect(listed.body.value).toEqual([
-          expect.objectContaining({ text: "from hyperdrive" }),
+          expect.objectContaining({ text: "from postgres" }),
         ]);
 
-        // 全新 DO（空本地 SQLite）应只靠 Hyperdrive/Postgres 恢复同一条文档。
+        // 全新 DO（空本地 SQLite）应只靠 Postgres 恢复同一条文档。
         const freshState = createFakeDoState();
         const fresh = new (runtime.VultroDO as any)(freshState, {});
         try {
@@ -243,9 +242,9 @@ describe("Cloudflare 运行时 · Postgres / MySQL 文档存储", () => {
   );
 
   test.skipIf(!mysqlUrl)(
-    "Hyperdrive mysql：写入落库且新 DO 可恢复",
+    "MySQL：写入落库且新 DO 可恢复",
     async () => {
-      const fixture = await createHyperdriveMysqlFixture(mysqlUrl!);
+      const fixture = await createMysqlFixture(mysqlUrl!);
       const runtime = createRuntime({
         schema,
         modules,
@@ -258,16 +257,16 @@ describe("Cloudflare 运行时 · Postgres / MySQL 文档存储", () => {
       try {
         await state.flush();
         const added = await fetchDo(instance, "mutation", "notes:add", {
-          text: "from hyperdrive mysql",
+          text: "from postgres mysql",
         });
         expect({ status: added.status, body: added.body }).toMatchObject({ status: 200 });
         await state.flush();
 
-        expect(await fixture.directRows()).toEqual(["from hyperdrive mysql"]);
+        expect(await fixture.directRows()).toEqual(["from postgres mysql"]);
 
         const listed = await fetchDo(instance, "query", "notes:list", {});
         expect(listed.body.value).toEqual([
-          expect.objectContaining({ text: "from hyperdrive mysql" }),
+          expect.objectContaining({ text: "from postgres mysql" }),
         ]);
 
         const freshState = createFakeDoState();

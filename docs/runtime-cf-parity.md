@@ -6,7 +6,7 @@
 > 结论先说：Vultro 不是 `runtime-cf` 的 API 克隆，而是 Convex 兼容运行时。
 > 查询 / mutation / action、事务、schema、索引、组件、cron、scheduler、
 > storage、JWT auth、实时同步、Dashboard、search/vector 索引已经可用；
-> `runtime-cf` 的 Hyperdrive MySQL 已实现适配器；真实 MySQL 连接尚未验证。
+> `runtime-cf` 的 Postgres / MySQL 适配器已移到独立 docstore 包，真实连接尚未验证。
 
 ## 状态说明
 
@@ -49,8 +49,8 @@
 | R2 blobstore | ✅ | `StorageService` + R2 内容 / D1 元数据；E2E 与快照恢复已验证 |
 | DO SQLite / D1 文件内容 | ✅ | 未配置 R2 时写 SQLite / D1 |
 | docstore blobstore（与文档同事务） | ⚠️ | 文件元数据和内容路径已实现，但没有 `runtime-cf` 的 `docstoreBlobs()` 组合 API |
-| Hyperdrive / Postgres docstore | ✅ | 异步 client + SQL 适配器（? → $n、BIGSERIAL、ON CONFLICT）；pg-mem 持久化 / 重启测试 |
-| Hyperdrive / MySQL docstore | ✅ | MySQL 方言翻译 + fake MySQL client 持久化测试；真实 MySQL 连接未验证 |
+| Postgres docstore | ✅ | `@vultro/docstore-postgres`：异步 client + SQL 适配器（? → $n、BIGSERIAL、ON CONFLICT）；pg-mem 持久化 / 重启测试 |
+| MySQL docstore | ✅ | `@vultro/docstore-mysql`：MySQL 方言翻译 + fake MySQL client 持久化测试；真实 MySQL 连接未验证 |
 | sharded docstore | ✅ | 多 D1 shard，按文档 ID 哈希路由；scan/search/vector 跨 shard 合并；跨 shard mutation 非原子（已文档化） |
 | document search store | ✅ | `searchIndex()` / `withSearchIndex` / `search()` + 持久化倒排表（docs / tokens / filters），SQLite 与 D1 都维护 |
 | document vector store | ✅ | `vectorIndex()` + `ctx.vectorSearch` + 持久化向量表；本地 cosine similarity |
@@ -224,13 +224,13 @@ aiGatewayRequests 49 requests (cloudflare)
    需要账号级账单权限或用户自有 billing endpoint。
 2. **isolated UDF scheduler / storage 部署限制**：已通过 `DATA_SERVICE`
    在真实部署验证；依赖主 Runtime 的存储 / 调度服务，隔离 worker 不直接持久化。
-3. **Hyperdrive MySQL 真实验证**：适配器已完成并用 fake MySQL client 测试；尚未连接真实 MySQL。
+3. **MySQL 真实验证**：适配器已完成并用 fake MySQL client 测试；尚未连接真实 MySQL。
 4. **dynamic sync**：`global-auto` Coordinator + KV + countryMap / regionMap 已实现。
 
-## 8. 真实 MySQL / Hyperdrive 连接路径
+## 8. 真实 Postgres / MySQL 连接路径
 
 MySQL 适配器使用 `mysql2/promise` 或任何实现 `MysqlClientLike` 的 client。
-Cloudflare Hyperdrive 只提供 connection string，应用需要自己创建 client：
+client 由应用自己创建并注入：
 
 ```ts
 import { createPool } from "mysql2/promise";
@@ -241,29 +241,19 @@ const runtime = createRuntime({
   modules,
   mysql: {
     createClient: (env) =>
-      createPool({ uri: env.HYPERDRIVE.connectionString }),
+      createPool({ uri: env.MYSQL_URL }),
   },
 });
 ```
 
-Wrangler：
-
-```jsonc
-{
-  "hyperdrive": [
-    { "binding": "HYPERDRIVE", "id": "replace-with-hyperdrive-id" }
-  ]
-}
-```
+Wrangler 不再生成 Hyperdrive 绑定；外部 Postgres / MySQL 由配置里的
+`docStore` 包选择，连接串只从应用 env / secret 读取。
 
 当前状态：
 
 - 方言翻译、store CRUD、search/vector、history、Runtime restart 已用 fake
   MySQL client 验证；
-- 已尝试真实 Cloudflare Hyperdrive（`vultro-test`，Postgres origin
-  `<hyperdrive-origin>:2345`），部署的 Worker 返回：
-  `Server connection attempt failed: Connection Refused`；
-- 需要可用的 MySQL / Postgres origin，或修复现有 Hyperdrive 配置后重新验证。
+- 需要可用的 MySQL / Postgres origin 后重新验证。
 
 ## 9. 如何复现真实验证
 
@@ -298,14 +288,14 @@ VULTRO_VECTORIZE_NAMESPACE=vultro
 
 以下问题无法在当前仓库内单方面验证，需要真实资源或权限。
 
-### 10.1 Hyperdrive origin 不可达
+### 10.1 外部数据库 origin 不可达
 
-现有 Hyperdrive：
+现有外部数据库：
 
 ```text
 id:   c5b8…（已脱敏）
 name: vultro-test
-host: <hyperdrive-origin>:2345
+host: <db-origin>:3306
 db:   <database>
 user: <db-user>
 type: PostgreSQL
@@ -323,15 +313,15 @@ type: PostgreSQL
 本机直连：
 
 ```text
-ERR write CONNECT_TIMEOUT <hyperdrive-origin>:2345
+ERR write CONNECT_TIMEOUT <db-origin>:3306
 ```
 
 结论：
 
-- MySQL / Hyperdrive 适配器已完成，但真实连接验证失败；
+- MySQL 适配器已完成，但真实连接验证失败；
 - 需要修复 origin 网络/认证，或提供可用的 MySQL/Postgres connection string
-  或新的 Hyperdrive config；
-- 临时 Worker `vultro-hyperdrive-verify` 已删除。
+  或新的数据库连接串；
+- 临时验证 Worker 已删除。
 
 ### 10.2 Cloudflare 账单 API 403
 
@@ -368,7 +358,7 @@ GET /accounts/:id/billable-usage
 ### 10.4 真实 MySQL 连接未验证
 
 MySQL 方言翻译、CRUD、search/vector、history、Runtime restart 已用
-fake MySQL client 覆盖；但没有真实 MySQL server 或 Hyperdrive MySQL origin。
+fake MySQL client 覆盖；但没有真实 MySQL server。
 
 需要：
 
@@ -376,7 +366,7 @@ fake MySQL client 覆盖；但没有真实 MySQL server 或 Hyperdrive MySQL ori
 mysql://user:password@host:3306/database
 ```
 
-或 Cloudflare Hyperdrive MySQL config。
+或 MySQL 连接串。
 
 ### 10.5 当前仍然通过的验证
 

@@ -15,8 +15,8 @@ import { readSchema } from "../src/schema.ts";
 import { createSqlExecutorFromQueryable } from "../src/sql.ts";
 import { currentUsageFromLogs } from "../src/usage-limits.ts";
 import { createTestRuntime } from "./helpers.ts";
-import { sqliteStore } from "@vultro/docstore-sqlite";
-import "@vultro/docstore-sqlite/runtime";
+import { sqliteStore } from "../../docstore-sqlite/src/index.ts";
+import "../../docstore-sqlite/src/runtime.ts";
 
 const schema = defineSchema({
   messages: defineTable({

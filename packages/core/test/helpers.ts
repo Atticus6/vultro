@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
-import { sqliteStore } from "@vultro/docstore-sqlite";
-import "@vultro/docstore-sqlite/runtime";
+import { sqliteStore } from "../../docstore-sqlite/src/index.ts";
+import "../../docstore-sqlite/src/runtime.ts";
 import type { TokenVerifier } from "../src/auth.ts";
 import { createRuntimeGraph } from "../src/components.ts";
 import type { ComponentDefinitionInput } from "../src/components.ts";

@@ -1,11 +1,11 @@
 import type { DocumentStore } from "@vultro/core";
 import { registerDocStore, registerDocStoreDatabase } from "@vultro/core/docstore";
-import { createHyperdriveDocumentStore, PostgresD1Database } from "./hyperdrive.ts";
+import { createPostgresDocumentStore, PostgresD1Database } from "./postgres.ts";
 
-/** Postgres 文档存储实现（Hyperdrive / pg client 共用）。 */
+/** Postgres 文档存储实现（pg client）。 */
 registerDocStore("postgres", (_runtime, context) => {
   if (!context.postgres) throw new Error("pgStore requires a Postgres client");
-  return createHyperdriveDocumentStore(
+  return createPostgresDocumentStore(
     context.schema,
     context.postgres,
   ) as unknown as DocumentStore;

@@ -8,10 +8,10 @@ import {
   createUdfExecutorRpc,
 } from "@vultro/runtime-cf";
 import { defineWorker } from "@vultro/runtime-cf";
-import { pgStore } from "@vultro/docstore-postgres";
-import "@vultro/docstore-postgres/runtime";
-import { mysqlStore } from "@vultro/docstore-mysql";
-import "@vultro/docstore-mysql/runtime";
+import { pgStore } from "../../docstore-postgres/src/index.ts";
+import "../../docstore-postgres/src/runtime.ts";
+import { mysqlStore } from "../../docstore-mysql/src/index.ts";
+import "../../docstore-mysql/src/runtime.ts";
 
 const schema = defineSchema({
   messages: defineTable({ body: v.string() }),
@@ -213,7 +213,7 @@ describe("defineWorker 组合 API", () => {
     expect(fake.calls[0]!.url).toContain("/internal/mutation");
   });
 
-  test("postgres / mysql 不再生成 Hyperdrive 绑定", () => {
+  test("postgres / mysql 不生成额外绑定", () => {
     const postgres = defineWorker({
       schema,
       modules,
@@ -221,10 +221,7 @@ describe("defineWorker 组合 API", () => {
       postgres: { client: { query: async () => ({ rows: [] }) } },
       docStore: pgStore(),
     });
-    expect(postgres.requiredBindings.map((binding) => binding.binding)).not.toContain(
-      "HYPERDRIVE",
-    );
-    expect((postgres.wrangler() as { hyperdrive?: unknown }).hyperdrive).toBeUndefined();
+    expect(Object.keys(postgres.wrangler())).not.toContain("hyperdrive");
     expect(postgres.runtime.storage.docstore).toBe("postgres");
 
     const mysql = defineWorker({
@@ -234,7 +231,7 @@ describe("defineWorker 组合 API", () => {
       mysql: { client: { query: async () => ({ rows: [] }) } },
       docStore: mysqlStore(),
     });
-    expect((mysql.wrangler() as { hyperdrive?: unknown }).hyperdrive).toBeUndefined();
+    expect(Object.keys(mysql.wrangler())).not.toContain("hyperdrive");
     expect(mysql.runtime.storage.docstore).toBe("mysql");
   });
 });

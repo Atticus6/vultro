@@ -431,7 +431,7 @@ describe("vultro defineConfig", () => {
         docStore: {
           name: "sqlite",
           runtimes: ["cloudflare", "cloud", "bun", "node"],
-          module: "@vultro/docstore-sqlite",
+          module: "../../docstore-sqlite/src/index.ts",
           exportName: "sqliteStore",
           create: () => {
             throw new Error("not used");
@@ -469,7 +469,7 @@ describe("vultro defineConfig", () => {
           docStore: {
             name: "sqlite",
             runtimes: ["cloudflare", "cloud", "bun", "node"],
-            module: "@vultro/docstore-sqlite",
+            module: "../../docstore-sqlite/src/index.ts",
             exportName: "sqliteStore",
             create: () => {
               throw new Error("not used");

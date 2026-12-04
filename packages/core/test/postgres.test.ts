@@ -1,15 +1,15 @@
-import { pgStore } from "@vultro/docstore-postgres";
-import "@vultro/docstore-postgres/runtime";
+import { pgStore } from "../../docstore-postgres/src/index.ts";
+import "../../docstore-postgres/src/runtime.ts";
 import { describe, expect, test } from "bun:test";
 import { newDb } from "pg-mem";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { D1AsyncQueryBuilder, D1AsyncTransaction } from "../src/d1-query.ts";
 import {
-  createHyperdriveDocumentStore,
+  createPostgresDocumentStore,
   translatePostgresSql,
   type PostgresClientLike,
-} from "@vultro/docstore-postgres/hyperdrive";
+} from "../../docstore-postgres/src/postgres.ts";
 import { readSchema } from "../src/schema.ts";
 import { mutation, query } from "../src/index.ts";
 import { Runtime } from "../src/runtime.ts";
@@ -48,7 +48,7 @@ async function createClient(): Promise<PostgresClientLike> {
 }
 
 async function insertDocs(
-  store: ReturnType<typeof createHyperdriveDocumentStore>,
+  store: ReturnType<typeof createPostgresDocumentStore>,
   docs: Array<{ text: string; channel: string; embedding: number[] }>,
 ): Promise<string[]> {
   const tx = new D1AsyncTransaction(
@@ -60,7 +60,7 @@ async function insertDocs(
   return ids;
 }
 
-describe("Hyperdrive / Postgres 文档存储", () => {
+describe("Postgres 文档存储", () => {
   test("SQL 适配：占位符 / AUTOINCREMENT / INSERT OR REPLACE", () => {
     expect(
       translatePostgresSql("INSERT OR REPLACE INTO t (id, value) VALUES (?, ?)"),
@@ -83,7 +83,7 @@ describe("Hyperdrive / Postgres 文档存储", () => {
 
   test("写入 / 读取 / search / vector / 重启恢复", async () => {
     const client = await createClient();
-    const store = createHyperdriveDocumentStore(readSchema(rawSchema), client);
+    const store = createPostgresDocumentStore(readSchema(rawSchema), client);
     await store.load();
 
     const ids = await insertDocs(store, [
@@ -115,14 +115,14 @@ describe("Hyperdrive / Postgres 文档存储", () => {
     const index = table.vectorIndexes!.get("by_embedding")!;
     expect(await store.vectorEntries(table, index)).toHaveLength(3);
 
-    const restarted = createHyperdriveDocumentStore(readSchema(rawSchema), client);
+    const restarted = createPostgresDocumentStore(readSchema(rawSchema), client);
     await restarted.load();
     expect(await restarted.scanAsync(restarted.getTable("docs"))).toHaveLength(3);
   });
 
   test("unique() 空结果返回 null（与 Convex / SQLite 路径一致）", async () => {
     const client = await createClient();
-    const store = createHyperdriveDocumentStore(readSchema(rawSchema), client);
+    const store = createPostgresDocumentStore(readSchema(rawSchema), client);
     await store.load();
     const read = new D1AsyncTransaction(
       store as unknown as ConstructorParameters<typeof D1AsyncTransaction>[0],
@@ -136,7 +136,7 @@ describe("Hyperdrive / Postgres 文档存储", () => {
     expect(missing).toBeNull();
   });
 
-  test("Runtime 使用 Hyperdrive store 完成 mutation / query / restart", async () => {
+  test("Runtime 使用 Postgres store 完成 mutation / query / restart", async () => {
     const sqlDb = new Database(":memory:");
     const sql = createSqlExecutorFromQueryable({
       query: (text: string) => sqlDb.query(text),
@@ -168,7 +168,7 @@ describe("Hyperdrive / Postgres 文档存储", () => {
     });
     await runtime.loadBackends();
     await runtime.runPublicMutation("docs:add", {
-      text: "hello hyperdrive",
+      text: "hello postgres",
       channel: "general",
       embedding: [1, 0, 0],
     });
@@ -190,7 +190,7 @@ describe("Hyperdrive / Postgres 文档存储", () => {
 
   test("update / delete / history 持久化", async () => {
     const client = await createClient();
-    const store = createHyperdriveDocumentStore(readSchema(rawSchema), client);
+    const store = createPostgresDocumentStore(readSchema(rawSchema), client);
     await store.load();
     const [id] = await insertDocs(store, [
       { text: "before", channel: "general", embedding: [1, 0, 0] },

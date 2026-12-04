@@ -9,8 +9,8 @@ import { Runtime } from "../src/runtime.ts";
 import { readSchema } from "../src/schema.ts";
 import { createTestRuntime } from "./helpers.ts";
 import type { VectorizeIndexLike } from "../src/vector.ts";
-import { sqliteStore } from "@vultro/docstore-sqlite";
-import "@vultro/docstore-sqlite/runtime";
+import { sqliteStore } from "../../docstore-sqlite/src/index.ts";
+import "../../docstore-sqlite/src/runtime.ts";
 
 const schema = defineSchema({
   docs: defineTable({

@@ -1,5 +1,5 @@
-import { mysqlStore } from "@vultro/docstore-mysql";
-import "@vultro/docstore-mysql/runtime";
+import { mysqlStore } from "../../docstore-mysql/src/index.ts";
+import "../../docstore-mysql/src/runtime.ts";
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
@@ -9,7 +9,7 @@ import {
   createMysqlDocumentStore,
   translateMysqlSql,
   type MysqlClientLike,
-} from "@vultro/docstore-mysql/mysql";
+} from "../../docstore-mysql/src/mysql.ts";
 import { readSchema } from "../src/schema.ts";
 import { mutation, query } from "../src/index.ts";
 import { Runtime } from "../src/runtime.ts";
@@ -82,7 +82,7 @@ async function insertDocs(
   return ids;
 }
 
-describe("Hyperdrive / MySQL 适配", () => {
+describe("MySQL 文档存储", () => {
   test("方言翻译：AUTO_INCREMENT / REPLACE / INSERT IGNORE", () => {
     expect(
       translateMysqlSql(

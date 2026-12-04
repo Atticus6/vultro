@@ -70,7 +70,7 @@ export const RESOLVED_VIRTUAL_ENTRY_ID = `\0${VIRTUAL_ENTRY_ID}`;
 export interface EntryRuntimeOptions {
   prefix?: string;
   /** 与 `@vultro/core/config` 的 `VultroCloudflareDocstore` 保持一致。 */
-  docstore?: "sqlite" | "d1" | "sharded" | "hyperdrive" | "postgres" | "mysql";
+  docstore?: "sqlite" | "d1" | "sharded" | "postgres" | "mysql";
   d1ShardCount?: number;
   /** 配置层选择的文件存储后端；生成入口据此 import 对应包。 */
   storage?: StorageBackend;

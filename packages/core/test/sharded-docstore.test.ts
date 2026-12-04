@@ -4,7 +4,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import type { D1DatabaseLike, D1PreparedStatementLike } from "../src/d1.ts";
 import { D1AsyncQueryBuilder, D1AsyncTransaction } from "../src/d1-query.ts";
-import { ShardedAsyncDocumentStore } from "@vultro/docstore-d1/sharded";
+import { ShardedAsyncDocumentStore } from "../../docstore-d1/src/sharded.ts";
 import { readSchema } from "../src/schema.ts";
 import { mutation, query } from "../src/index.ts";
 import { Runtime } from "../src/runtime.ts";

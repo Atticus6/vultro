@@ -12,8 +12,8 @@ import {
 import { Runtime } from "../src/runtime.ts";
 import { createSqlExecutorFromQueryable } from "../src/sql.ts";
 import { createTestRuntime } from "./helpers.ts";
-import { sqliteStore } from "@vultro/docstore-sqlite";
-import "@vultro/docstore-sqlite/runtime";
+import { sqliteStore } from "../../docstore-sqlite/src/index.ts";
+import "../../docstore-sqlite/src/runtime.ts";
 
 const schema = defineSchema({
   notes: defineTable({ text: v.string(), done: v.boolean() })

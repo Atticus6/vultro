@@ -3,11 +3,11 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "@vultro/core";
 import { createPostgresTestContext } from "./postgres";
-import { pgStore } from "@vultro/docstore-postgres";
+import { pgStore } from "../../docstore-postgres/src/index.ts";
 import { createBunRuntime, type BunRuntime } from "../src/index.ts";
 
 /**
- * Bun 运行时 + 真实 Postgres（Neon / Hyperdrive）的端到端测试。
+ * Bun 运行时 + 真实 Postgres（Neon）的端到端测试。
  *
  * 需要显式提供连接串，避免 CI 依赖外部数据库：
  *

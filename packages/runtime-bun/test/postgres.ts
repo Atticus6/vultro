@@ -3,7 +3,7 @@ import { SQL } from "bun";
 import type { PostgresClientLike } from "@vultro/core";
 
 /**
- * 真实 Postgres（Neon / Hyperdrive）测试上下文 —— Bun 原生 SQL 版。
+ * 真实 Postgres（Neon）测试上下文 —— Bun 原生 SQL 版。
  *
  * Bun 1.4 起内置 `SQL` 客户端，Postgres / MySQL 都直接支持，因此 Bun 运行时
  * 不需要 `pg` / `mysql2` 这类驱动依赖；core 也只保留 `PostgresClientLike`

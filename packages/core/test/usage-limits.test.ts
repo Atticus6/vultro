@@ -4,8 +4,8 @@ import { v } from "convex/values";
 import { createHttpApi, mutation, query } from "../src/index.ts";
 import { Runtime } from "../src/runtime.ts";
 import { createTestRuntime } from "./helpers.ts";
-import { sqliteStore } from "@vultro/docstore-sqlite";
-import "@vultro/docstore-sqlite/runtime";
+import { sqliteStore } from "../../docstore-sqlite/src/index.ts";
+import "../../docstore-sqlite/src/runtime.ts";
 
 const schema = defineSchema({
   notes: defineTable({ text: v.string() }),

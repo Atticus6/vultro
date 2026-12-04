@@ -1,9 +1,9 @@
 /**
  * ============================================================================
- * Hyperdrive / Postgres 文档存储适配器
+ * Postgres 文档存储适配器
  * ============================================================================
  *
- * Cloudflare Hyperdrive 本身只提供连接字符串；真正的 SQL 客户端由应用选择
+ * 真正的 SQL 客户端由应用选择
  * （例如 `pg` 或 `postgres`）。这里定义一个最小的异步 client 接口，并把
  * D1 风格的 SQL 适配到 Postgres：
  *
@@ -13,12 +13,12 @@
  * - `INSERT OR IGNORE/REPLACE` → `INSERT ... ON CONFLICT DO NOTHING`。
  *
  * 复用 `AsyncCachedDocumentStore` 的文档 / 搜索 / 向量索引逻辑，避免两套存储
- * 语义分叉。应用只需提供 Hyperdrive client：
+ * 语义分叉。应用只需提供 Postgres client：
  *
  * ```ts
  * const runtime = createRuntime({
  *   ...
- *   hyperdrive: { client: new Client({ connectionString: env.HYPERDRIVE.connectionString }) },
+ *   postgres: { client: new Client({ connectionString: env.POSTGRES_URL }) },
  * });
  * ```
  */
@@ -31,7 +31,7 @@ import type {
 import { AsyncCachedDocumentStore } from "@vultro/core";
 import type { SchemaInfo } from "@vultro/core/schema-info";
 
-/** Hyperdrive 背后的 SQL client 最小接口；`pg` / `postgres` 都可适配。 */
+/** Postgres SQL client 最小接口；`pg` / `postgres` 都可适配。 */
 export interface PostgresClientLike {
   query<T = Record<string, unknown>>(
     text: string,
@@ -124,7 +124,7 @@ class PostgresPreparedStatement implements D1PreparedStatementLike {
   }
 }
 
-/** 把 Hyperdrive client 包装成 D1DatabaseLike，供 AsyncCachedDocumentStore 复用。 */
+/** 把 Postgres client 包装成 D1DatabaseLike，供 AsyncCachedDocumentStore 复用。 */
 export class PostgresD1Database implements D1DatabaseLike {
   constructor(private readonly client: PostgresClientLike) {}
 
@@ -161,8 +161,8 @@ export class PostgresD1Database implements D1DatabaseLike {
   }
 }
 
-/** 创建 Hyperdrive/Postgres 文档存储。 */
-export function createHyperdriveDocumentStore(
+/** 创建 Postgres 文档存储。 */
+export function createPostgresDocumentStore(
   schema: SchemaInfo,
   client: PostgresClientLike,
 ): AsyncCachedDocumentStore {

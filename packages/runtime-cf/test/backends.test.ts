@@ -14,8 +14,8 @@ import {
   type R2BucketLike,
   type R2ObjectBodyLike,
 } from "@vultro/storage-r2";
-import { d1Store } from "@vultro/docstore-d1";
-import "@vultro/docstore-d1/runtime";
+import { d1Store } from "../../docstore-d1/src/index.ts";
+import "../../docstore-d1/src/runtime.ts";
 import { createRuntime } from "@vultro/runtime-cf";
 import { Runtime } from "@vultro/core";
 import { createSqlExecutorFromQueryable } from "@vultro/core";

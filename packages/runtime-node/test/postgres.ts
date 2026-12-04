@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { Client } from "@vultro/docstore-postgres/driver";
+import { Client } from "../../docstore-postgres/src/driver.ts";
 import type { PostgresClientLike } from "@vultro/core";
 
 /**
- * 真实 Postgres（Neon / Hyperdrive）测试上下文。
+ * 真实 Postgres（Neon）测试上下文。
  *
  * 为什么每个测试用独立 schema：
  * - `AsyncCachedDocumentStore` 使用固定的 `_vultro_*` / 表名，多个测试共用一个

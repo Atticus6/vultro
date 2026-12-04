@@ -89,8 +89,7 @@ const composition = defineWorker({
   workerEntrypointBase: WorkerEntrypoint,
   docstore: "postgres",
   postgres: {
-    createClient: (env) =>
-      new Client({ connectionString: env.HYPERDRIVE.connectionString }),
+    createClient: (env) => new Client({ connectionString: env.POSTGRES_URL }),
   },
 });
 ```

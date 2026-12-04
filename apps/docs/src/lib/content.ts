@@ -73,7 +73,7 @@ export const runtimeEntries = [
     href: "/docs/cloudflare",
     tagline: "Durable Objects + Worker",
     description:
-      "事务跑在单个 Durable Object 里，天然串行提交；可选 D1、R2、Hyperdrive / MySQL。",
+      "事务跑在单个 Durable Object 里，天然串行提交；可选 D1、R2、Postgres / MySQL。",
   },
   {
     id: "bun",
