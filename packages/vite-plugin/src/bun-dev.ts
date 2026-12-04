@@ -1,6 +1,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { listConvexSourceFiles, type EntryRuntimeOptions } from "./entry.ts";
+import {
+  convexCloudUrlSetupLines,
+  listConvexSourceFiles,
+  type EntryRuntimeOptions,
+} from "./entry.ts";
 
 /**
  * Bun 运行时的开发服务器支持。
@@ -69,7 +73,7 @@ export function renderBunEntry(input: BunEntryInput): string {
     lines.push(`import * as __module_${index} from ${JSON.stringify(module.filePath)};`);
   });
 
-  lines.push("");
+  lines.push("", ...convexCloudUrlSetupLines(input.entryOptions?.prefix));
   lines.push("const modules = {");
   modules.forEach((module, index) => {
     lines.push(`  ${JSON.stringify(module.name)}: __module_${index},`);

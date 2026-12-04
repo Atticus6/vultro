@@ -28,20 +28,41 @@ import type { Plugin } from "vite";
 /** 虚拟模块 id 前缀；带上文件绝对路径保证每个 wasm 独立。 */
 export const WASM_MODULE_PREFIX = "\0vultro-wasm:";
 
+/** Vite `this.resolve` 的最小形状，便于测试注入。 */
+export type WasmResolver = (
+  source: string,
+  importer: string | undefined,
+) => Promise<{ id: string } | null | undefined> | { id: string } | null | undefined;
+
 /**
  * 把 `.wasm` 解析请求映射到虚拟模块 id。
  *
- * 返回 null 表示不是 wasm 导入；绝对路径 / 相对路径都会归一化，方便
- * `import "./x.wasm"` 和 `import "/abs/x.wasm"` 走同一条路径。
+ * 优先交给 Vite 自己的解析器（`this.resolve`，跳过本插件），这样
+ * `import "pkg/foo.wasm"` 这类裸包导入也能正确落到 node_modules；
+ * 没有解析器时退回相对 / 绝对路径的简单拼接（单测和自定义入口用）。
  */
-export function resolveWasmModuleId(
+export async function resolveWasmModuleId(
   source: string,
   importer: string | undefined,
-): string | null {
+  resolver?: WasmResolver,
+): Promise<string | null> {
   if (!source.endsWith(".wasm")) return null;
+  // 只转换 npm 依赖里的 `.wasm`：应用自己的 `./add.wasm` 等命名导出
+  // 交给 Vite 原生 wasm 支持处理，避免破坏其具名导出。
+  const isBareSpecifier = !source.startsWith(".") && !isAbsolute(source);
+  const isInsideDependency = importer?.includes("node_modules") ?? false;
+  if (!isBareSpecifier && !isInsideDependency) return null;
   const file = source.split("?")[0] ?? source;
-  const absolute =
-    isAbsolute(file) || !importer ? file : resolve(dirname(importer), file);
+  let absolute: string;
+  if (resolver) {
+    const resolved = await resolver(source, importer);
+    if (!resolved?.id) return null;
+    absolute = resolved.id.split("?")[0] ?? resolved.id;
+  } else if (isAbsolute(file) || !importer) {
+    absolute = file;
+  } else {
+    absolute = resolve(dirname(importer), file);
+  }
   return `${WASM_MODULE_PREFIX}${absolute}`;
 }
 
@@ -69,11 +90,15 @@ export function wasmModulePlugin(): Plugin {
   return {
     name: "vultro:wasm-module",
     enforce: "pre",
-    resolveId(source, importer) {
-      return resolveWasmModuleId(source, importer);
+    async resolveId(source, importer) {
+      return await resolveWasmModuleId(source, importer, (src, imp) =>
+        this.resolve(src, imp, { skipSelf: true }),
+      );
     },
     load(id) {
-      return loadWasmModuleCode(id);
+      const code = loadWasmModuleCode(id);
+      if (code !== null) this.addWatchFile(id.slice(WASM_MODULE_PREFIX.length));
+      return code;
     },
   };
 }

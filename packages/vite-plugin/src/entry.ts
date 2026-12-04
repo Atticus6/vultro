@@ -67,6 +67,23 @@ export interface EntryRuntimeOptions {
   d1ShardCount?: number;
 }
 
+/**
+ * 生成入口里初始化 `CONVEX_CLOUD_URL` 的代码行。
+ *
+ * Convex Auth 等组件在运行时直接读这个环境变量校验 token 的 issuer。
+ * 放在生成的入口（而不是 Runtime 里）设置，避免一个进程里多个 Runtime
+ * 互相覆盖彼此的 cloud URL。
+ */
+export function convexCloudUrlSetupLines(prefix?: string): string[] {
+  const normalized = (prefix ?? "").replace(/\/+$/, "");
+  return [
+    "// Convex Auth 组件用 CONVEX_CLOUD_URL 校验 access token 的 issuer。",
+    'const __vultroCloudBase = (process.env.VULTRO_DEPLOYMENT_URL ?? "http://localhost").replace(/\\/+$/, "");',
+    `process.env.CONVEX_CLOUD_URL ??= __vultroCloudBase + ${JSON.stringify(normalized)};`,
+    "",
+  ];
+}
+
 /** 支持的源码扩展名，与 codegen 的扫描规则一致。 */
 const SOURCE_EXTENSIONS = new Set([
   ".ts",
@@ -215,7 +232,7 @@ export function renderVirtualEntry(input: VirtualEntryInput): string {
     );
   });
 
-  lines.push("");
+  lines.push("", ...convexCloudUrlSetupLines(input.entryOptions?.prefix));
   if (schemaPath) {
     lines.push("const schema = __schema;");
   } else {

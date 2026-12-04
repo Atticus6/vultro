@@ -23,6 +23,7 @@ Cloudflare 运行时还需要应用自己安装 `@cloudflare/vite-plugin`，并�
 ```ts
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { vultro } from "@vultro/vite-plugin";
+import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [vultro(), cloudflare()],

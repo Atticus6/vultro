@@ -1,6 +1,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { listConvexSourceFiles, type EntryRuntimeOptions } from "./entry.ts";
+import {
+  convexCloudUrlSetupLines,
+  listConvexSourceFiles,
+  type EntryRuntimeOptions,
+} from "./entry.ts";
 
 /**
  * Node 运行时的 dev / build 入口生成。
@@ -65,7 +69,7 @@ export function renderNodeEntry(input: NodeEntryInput): string {
     lines.push(`import * as __module_${index} from ${JSON.stringify(module.filePath)};`);
   });
 
-  lines.push("");
+  lines.push("", ...convexCloudUrlSetupLines(input.entryOptions?.prefix));
   lines.push("const modules = {");
   modules.forEach((module, index) => {
     lines.push(`  ${JSON.stringify(module.name)}: __module_${index},`);

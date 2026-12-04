@@ -23,7 +23,7 @@ export function installBunWasmFetch(): void {
   installed = true;
   const originalFetch = globalThis.fetch;
 
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const wrappedFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const target =
       typeof input === "string" ? input : input instanceof URL ? input.href : undefined;
     if (target && isLocalWasmTarget(target)) {
@@ -34,10 +34,24 @@ export function installBunWasmFetch(): void {
     }
     return await originalFetch(input, init);
   }) as typeof fetch;
+  // 保留原生 fetch 上的附加方法（例如 Bun 的 preconnect）。
+  for (const key of Object.getOwnPropertyNames(originalFetch)) {
+    const descriptor = Object.getOwnPropertyDescriptor(originalFetch, key);
+    if (!descriptor) continue;
+    try {
+      Object.defineProperty(wrappedFetch, key, descriptor);
+    } catch {
+      // 某些内建属性不可重定义，忽略即可。
+    }
+  }
+  globalThis.fetch = wrappedFetch;
 }
 
 /** 只处理本地 WASM 文件，避免影响普通请求。 */
 function isLocalWasmTarget(target: string): boolean {
   if (!target.endsWith(".wasm")) return false;
-  return target.startsWith("file:") || target.startsWith("/");
+  // Windows 的盘符绝对路径（C:\... / C:/...）也要拦截。
+  return (
+    target.startsWith("file:") || target.startsWith("/") || /^[A-Za-z]:[\\/]/.test(target)
+  );
 }

@@ -51,13 +51,29 @@ describe("DeploymentJwtSigner", () => {
       expiresInSeconds: 60,
       issuer: "https://example.test",
     });
-    const [header, , signature] = token.split(".");
+    const [header, payloadPart, signature] = token.split(".");
     const forgedPayload = Buffer.from(
       JSON.stringify({ sub: "admin", iss: "https://example.test" }),
     ).toString("base64url");
 
     expect(await signer.verify(`${header}.${forgedPayload}.${signature}`)).toBeNull();
-    expect(await signer.verify(`${token.slice(0, -2)}xx`)).toBeNull();
+
+    // 修改解码后的签名字节，避免 base64url 尾部填充位被宽松解码忽略。
+    const signatureBase64 = (signature ?? "").replace(/-/g, "+").replace(/_/g, "/");
+    const signatureBytes = Uint8Array.from(
+      atob(signatureBase64.padEnd(Math.ceil(signatureBase64.length / 4) * 4, "=")),
+      (char) => char.charCodeAt(0),
+    );
+    signatureBytes[0] = (signatureBytes[0] ?? 0) ^ 0x01;
+    const tamperedSignature = btoa(
+      Array.from(signatureBytes, (byte) => String.fromCharCode(byte)).join(""),
+    )
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    expect(
+      await signer.verify(`${header}.${payloadPart}.${tamperedSignature}`),
+    ).toBeNull();
   });
 
   test("过期 token 不再有效", async () => {
@@ -84,9 +100,19 @@ describe("DeploymentJwtSigner", () => {
     await expect(signer.signJwt({ ...base, expiresInSeconds: -1 })).rejects.toThrow(
       /positive/,
     );
+    await expect(signer.signJwt({ ...base, expiresInSeconds: 0.5 })).rejects.toThrow(
+      /at least 1 second/,
+    );
     await expect(
       signer.signJwt({ ...base, expiresInSeconds: 60 * 60 + 1 }),
     ).rejects.toThrow(/1 hour/);
+    // NaN / Infinity 会让 exp 变成 null，等价于永不过期。
+    await expect(signer.signJwt({ ...base, expiresInSeconds: NaN })).rejects.toThrow(
+      /finite/,
+    );
+    await expect(
+      signer.signJwt({ ...base, expiresInSeconds: Number.POSITIVE_INFINITY }),
+    ).rejects.toThrow(/finite/);
   });
 
   test("claims 不能覆盖 iss / iat / exp", async () => {

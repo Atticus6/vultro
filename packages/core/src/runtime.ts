@@ -699,17 +699,9 @@ export class Runtime {
     // 本地签发的 access token 必须能被同一个 deployment 验签；外部
     // provider（Clerk / OIDC）的校验器仍然优先，两者互不影响。
     this.verifyToken = (token) => this.verifyAnyToken(token);
-    // 官方 Convex Auth 组件直接读 `process.env.CONVEX_CLOUD_URL` 校验
-    // token 的 issuer；顶层 Runtime 启动时把实际地址写进去。
-    if (!options.root) {
-      try {
-        if (typeof process !== "undefined" && process.env) {
-          process.env.CONVEX_CLOUD_URL = this.cloudUrlValue;
-        }
-      } catch {
-        // Workers 等环境可能不允许写 process.env；组件里仍可用显式配置。
-      }
-    }
+    // 注意：不在 Runtime 里写 process.env.CONVEX_CLOUD_URL。同一个进程里
+    // 可能有多个 Runtime（测试、嵌入式部署），全局赋值会让后一个覆盖前一个。
+    // 生成入口会在 Runtime 创建前按自己的 deploymentUrl / prefix 初始化它。
     // D1 cron 表需要在 ready 阶段先 load，再把 crons.ts 声明同步进去。
     if (!d1Backend) this.syncCronSpecs(options.modules);
     this.collectHttpRouters(options.modules);

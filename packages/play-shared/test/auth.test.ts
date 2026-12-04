@@ -18,6 +18,10 @@ import * as users from "../convex/users";
  * `runtime.authenticate()` 走真实验签，再注入身份执行受保护查询。
  */
 
+// Convex Auth 组件直接读 process.env.CONVEX_CLOUD_URL；测试后端没有生成入口，
+// 这里显式设置（与 createTestBackend 默认的 cloudUrl 一致）。
+process.env.CONVEX_CLOUD_URL = "http://localhost";
+
 const PASSWORD = "correct horse battery staple";
 
 function setup(): TestBackend {

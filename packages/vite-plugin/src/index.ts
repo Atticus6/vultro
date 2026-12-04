@@ -38,7 +38,12 @@ import {
 } from "./agent-status.ts";
 import { runCodegen, type CodegenFileStatus, type CodegenRunResult } from "./codegen.ts";
 import { CodegenQueue, shouldTriggerCodegen } from "./watch.ts";
-import { wasmModulePlugin, loadWasmModuleCode, resolveWasmModuleId } from "./wasm.ts";
+import {
+  WASM_MODULE_PREFIX,
+  loadWasmModuleCode,
+  resolveWasmModuleId,
+  wasmModulePlugin,
+} from "./wasm.ts";
 
 /**
  * `@vultro/vite-plugin`：在 `convex/` 源码变化时自动运行 `vultro codegen`。
@@ -191,7 +196,11 @@ function ensureCloudflareStateLink(root: string): void {
   const vultroState = join(root, ".vultro", "state");
   try {
     const stat = lstatSync(legacy);
-    if (stat.isSymbolicLink()) return;
+    if (stat.isSymbolicLink()) {
+      // 开发者可能清掉了 .vultro/；此时链接还在但目标没了，必须补回来。
+      mkdirSync(vultroState, { recursive: true });
+      return;
+    }
     if (!existsSync(vultroState)) {
       mkdirSync(dirname(vultroState), { recursive: true });
       renameSync(legacy, vultroState);
@@ -520,12 +529,14 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
       }
     },
 
-    resolveId(source, importer) {
+    async resolveId(source, importer) {
       // Bun / Node 无法直接 import `.wasm`，统一转成内嵌的 WebAssembly.Module。
       // Cloudflare 的 workerd 禁止动态编译，必须保留原生 `.wasm` 导入，
       // 因此这里按 `vultro.config.ts` 的 runtime 自动切换。
       if (vultroMetadata?.runtime === "bun" || vultroMetadata?.runtime === "node") {
-        const wasmId = resolveWasmModuleId(source, importer);
+        const wasmId = await resolveWasmModuleId(source, importer, (src, imp) =>
+          this.resolve(src, imp, { skipSelf: true }),
+        );
         if (wasmId) return wasmId;
       }
       if (!vultroMetadata?.generatedEntry) return null;
@@ -537,7 +548,10 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
 
     load(id) {
       const wasmCode = loadWasmModuleCode(id);
-      if (wasmCode !== null) return wasmCode;
+      if (wasmCode !== null) {
+        this.addWatchFile(id.slice(WASM_MODULE_PREFIX.length));
+        return wasmCode;
+      }
       if (id !== RESOLVED_VIRTUAL_ENTRY_ID) return null;
       if (!vultroMetadata?.generatedEntry) return null;
       return renderVirtualEntry({

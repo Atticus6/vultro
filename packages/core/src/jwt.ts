@@ -132,7 +132,8 @@ export class DeploymentJwtSigner {
             "jwk",
             this.privateKeyJwk,
             { name: "ECDSA", namedCurve: "P-256" },
-            true,
+            // 注入的 JWK 可能带 ext:false；请求 extractable:true 会被 WebCrypto 拒绝。
+            false,
             ["sign"],
           );
           const publicJwk = publicJwkOf(this.privateKeyJwk);
@@ -140,7 +141,7 @@ export class DeploymentJwtSigner {
             "jwk",
             publicJwk,
             { name: "ECDSA", namedCurve: "P-256" },
-            true,
+            false,
             ["verify"],
           );
           this.keyPair = { privateKey, publicKey };
@@ -164,8 +165,17 @@ export class DeploymentJwtSigner {
 
   /** 签发一个 ES256 JWT。 */
   async signJwt(options: SignJwtOptions): Promise<string> {
-    if (typeof options.expiresInSeconds !== "number" || options.expiresInSeconds <= 0) {
-      throw new Error("signJwt: expiresInSeconds must be a positive number");
+    // NaN / Infinity 会让 exp 序列化成 null，导致 token 永不过期。
+    if (
+      typeof options.expiresInSeconds !== "number" ||
+      !Number.isFinite(options.expiresInSeconds) ||
+      options.expiresInSeconds <= 0
+    ) {
+      throw new Error("signJwt: expiresInSeconds must be a positive finite number");
+    }
+    if (options.expiresInSeconds < 1) {
+      // 小于 1 秒会被 Math.floor 截成 0，签发出来的 token 立刻过期。
+      throw new Error("signJwt: expiresInSeconds must be at least 1 second");
     }
     if (options.expiresInSeconds > MAX_TTL_SECONDS) {
       // 与 Convex 保持一致：access token 不允许超过 1 小时。

@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { wasmModulePlugin } from "../src/wasm.ts";
+import {
+  loadWasmModuleCode,
+  resolveWasmModuleId,
+  wasmModulePlugin,
+} from "../src/wasm.ts";
 import { cleanupTempProjects, createTempProject } from "./helpers.ts";
 
 afterEach(() => {
@@ -11,53 +15,46 @@ afterEach(() => {
 /** 最小的合法 WASM 模块：magic + version，没有任何导出。 */
 const EMPTY_WASM = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
 
-function callResolve(
-  plugin: ReturnType<typeof wasmModulePlugin>,
-  source: string,
-  importer: string,
-): unknown {
-  const resolveId = plugin.resolveId as (
-    this: unknown,
-    source: string,
-    importer: string,
-  ) => unknown;
-  return resolveId.call({}, source, importer);
-}
-
-function callLoad(plugin: ReturnType<typeof wasmModulePlugin>, id: string): unknown {
-  const load = plugin.load as (this: unknown, id: string) => unknown;
-  return load.call({}, id);
-}
-
 describe("vultro:wasm-module", () => {
-  test("把 .wasm 解析成虚拟模块并生成 WebAssembly.Module 默认导出", () => {
+  test("把 .wasm 解析成虚拟模块并生成 WebAssembly.Module 默认导出", async () => {
     const rootDir = createTempProject();
-    mkdirSync(join(rootDir, "pkg"), { recursive: true });
-    writeFileSync(join(rootDir, "pkg/empty.wasm"), EMPTY_WASM);
-    const plugin = wasmModulePlugin();
+    const pkgDir = join(rootDir, "node_modules", "pkg");
+    mkdirSync(pkgDir, { recursive: true });
+    writeFileSync(join(pkgDir, "empty.wasm"), EMPTY_WASM);
 
-    const id = callResolve(
-      plugin,
-      "../pkg/empty.wasm",
-      join(rootDir, "pkg", "entry.ts"),
-    ) as string;
+    const id = await resolveWasmModuleId("./empty.wasm", join(pkgDir, "entry.ts"));
     expect(id).toStartWith("\0vultro-wasm:");
-    expect(id).toContain(join(rootDir, "pkg/empty.wasm"));
+    expect(id).toContain(join(pkgDir, "empty.wasm"));
 
-    const code = callLoad(plugin, id) as string;
+    const code = loadWasmModuleCode(id!);
     expect(code).toContain("export default new WebAssembly.Module(bytes)");
     expect(code).toContain(Buffer.from(EMPTY_WASM).toString("base64"));
-
-    // 生成的代码本身可以被求值成真正的模块（Node / Bun / Workers 通用）。
-    const encoded = Buffer.from(EMPTY_WASM).toString("base64");
-    expect(encoded.length).toBeGreaterThan(0);
-    // 只检查目录里确实有这个 wasm 文件，避免路径拼接写错。
-    expect(readdirSync(join(rootDir, "pkg"))).toContain("empty.wasm");
+    expect(readdirSync(pkgDir)).toContain("empty.wasm");
   });
 
-  test("非 .wasm 模块不受影响", () => {
-    const plugin = wasmModulePlugin();
-    expect(callResolve(plugin, "./messages.ts", "/tmp/entry.ts")).toBeNull();
-    expect(callLoad(plugin, "/tmp/messages.ts")).toBeNull();
+  test("裸包 wasm 导入交给 Vite 解析器，不按 importer 目录瞎拼", async () => {
+    const rootDir = createTempProject();
+    const expected = join(rootDir, "node_modules", "pkg", "empty.wasm");
+    const id = await resolveWasmModuleId(
+      "pkg/empty.wasm",
+      join(rootDir, "src", "entry.ts"),
+      async () => ({ id: expected }),
+    );
+    expect(id).toBe(`\0vultro-wasm:${expected}`);
+
+    // 解析器找不到时返回 null，不生成无效的虚拟 id。
+    expect(
+      await resolveWasmModuleId("missing/empty.wasm", "/tmp/entry.ts", async () => null),
+    ).toBeNull();
+  });
+
+  test("应用自己的 wasm 导入交给 Vite 原生处理", async () => {
+    expect(await resolveWasmModuleId("./add.wasm", "/tmp/src/entry.ts")).toBeNull();
+  });
+
+  test("非 .wasm 模块不受影响", async () => {
+    expect(await resolveWasmModuleId("./messages.ts", "/tmp/entry.ts")).toBeNull();
+    expect(loadWasmModuleCode("/tmp/messages.ts")).toBeNull();
+    expect(wasmModulePlugin().name).toBe("vultro:wasm-module");
   });
 });
