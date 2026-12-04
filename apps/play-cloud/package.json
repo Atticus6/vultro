@@ -1,0 +1,34 @@
+{
+  "name": "play-cloud",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vultro dev",
+    "build": "vite build",
+    "typecheck": "bun check",
+    "codegen": "vultro codegen ../../packages/play-shared",
+    "check:backend": "vultro check ../../packages/play-shared",
+    "test:e2e": "VULTRO_URL=http://localhost:8790 bun ../../packages/play-shared/scripts/e2e.ts",
+    "test:playwright": "playwright test",
+    "test:playwright:headed": "playwright test --headed",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vultro/cli": "workspace:*",
+    "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "@vultro/core": "workspace:*",
+    "@vultro/play-shared": "workspace:*",
+    "@vultro/runtime-cloud": "workspace:*",
+    "convex": "^1.49.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

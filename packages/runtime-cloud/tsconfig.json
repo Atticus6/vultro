@@ -1,0 +1,19 @@
+{
+  // `@vultro/runtime-cloud` 同时包含运行在 workerd 内的 worker 入口（DOM/Web 标准类型）
+  // 与宿主侧的 workerd 进程编排/打包控制面（Node/Bun 类型）。
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "Preserve",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "noUncheckedIndexedAccess": true,
+    "types": ["bun", "node"]
+  },
+  "include": ["src", "test"]
+}

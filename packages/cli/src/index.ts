@@ -87,6 +87,7 @@ function printHelp(command?: Command): void {
   --cf                  强制使用 Cloudflare 运行时
   --bun                 强制使用 Bun 运行时
   --node                强制使用 Node 运行时（默认）
+  --cloud               强制使用 Cloud（workerd）运行时
   --dir <path>          指定项目目录（默认当前目录，自动向上查找 convex/）
   <其它参数>            原样透传给 vite，例如 --port 8787、--host
   -h, --help            显示帮助`);
@@ -103,6 +104,7 @@ dist/client 与 dist/server；cloudflare 时产出 Worker 与静态资源。
   --cf                  强制使用 Cloudflare 运行时
   --bun                 强制使用 Bun 运行时
   --node                强制使用 Node 运行时（默认）
+  --cloud               强制使用 Cloud（workerd）运行时
   --dir <path>          指定项目目录（默认当前目录，自动向上查找 convex/）
   <其它参数>            原样透传给 vite build
   -h, --help            显示帮助`);

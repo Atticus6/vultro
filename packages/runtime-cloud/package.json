@@ -1,0 +1,37 @@
+{
+  "name": "@vultro/runtime-cloud",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted cloud runtime adapter for @vultro/core built on top of cloudflare/workerd",
+  "exports": {
+    ".": "./src/index.ts",
+    "./worker": "./src/worker.ts",
+    "./capnp": "./src/capnp.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "bun check",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check"
+  },
+  "dependencies": {
+    "@vultro/core": "workspace:*",
+    "@vultro/runtime-cf": "workspace:*",
+    "convex": "^1.49.0",
+    "workerd": "1.20261129.1"
+  },
+  "peerDependencies": {
+    "vite": "^7.0.0 || ^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/node": "^26.6.11",
+    "vite": "^8.4.0"
+  }
+}

@@ -7,10 +7,11 @@
   "scripts": {
     "typecheck": "bun check",
     "test": "bun packages/cli/src/index.ts codegen packages/play-shared && bun test",
-    "test:playwright": "bun run test:playwright:cloudflare && bun run test:playwright:bun && bun run test:playwright:node",
+    "test:playwright": "bun run test:playwright:cloudflare && bun run test:playwright:bun && bun run test:playwright:node && bun run test:playwright:cloud",
     "test:playwright:cloudflare": "cd apps/play-cloudflare && bun run test:playwright",
     "test:playwright:bun": "cd apps/play-bun && bun run test:playwright",
     "test:playwright:node": "cd apps/play-node && bun run test:playwright",
+    "test:playwright:cloud": "cd apps/play-cloud && bun run test:playwright",
     "test:postgres": "bun run test:postgres:node && bun run test:postgres:bun && bun run test:postgres:cf",
     "test:postgres:node": "cd packages/runtime-node && bun run test:postgres",
     "test:postgres:bun": "cd packages/runtime-bun && bun run test:postgres",

@@ -1,0 +1,207 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ConvexHttpClient } from "convex/browser";
+import { makeFunctionReference } from "convex/server";
+import {
+  bundleCloudWorker,
+  resolveWorkerdBinary,
+  startWorkerd,
+  type WorkerdInstance,
+} from "../src/index.ts";
+
+const tempDirs: string[] = [];
+const activeServers: WorkerdInstance[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  while (activeServers.length > 0) {
+    await activeServers.pop()!.stop();
+  }
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  }
+});
+
+describe("runtime-cloud workerd", () => {
+  test("resolves workerd binary and validates explicit override", () => {
+    const bin = resolveWorkerdBinary();
+    expect(existsSync(bin)).toBe(true);
+    expect(resolveWorkerdBinary(bin)).toBe(bin);
+    expect(() => resolveWorkerdBinary("/nonexistent/workerd-bin")).toThrow();
+  });
+
+  test("bundles worker + wasm and serves DO SQLite + R2 + Assets with restart persistence", async () => {
+    const rootDir = makeTempDir("vultro-cloud-rt-");
+    const outDir = join(rootDir, "dist");
+    const doDir = join(rootDir, "data/do");
+    const blobDir = join(rootDir, "data/blobs");
+    const assetsDir = join(rootDir, "assets");
+    mkdirSync(doDir, { recursive: true });
+    mkdirSync(blobDir, { recursive: true });
+    mkdirSync(assetsDir, { recursive: true });
+    writeFileSync(join(assetsDir, "index.html"), "<html><body>Cloud OK</body></html>");
+
+    // 最小合法 Wasm 模块（magic + version），验证 workerd 原生 wasm 模块加载。
+    writeFileSync(
+      join(rootDir, "tiny.wasm"),
+      new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]),
+    );
+
+    const entryFile = join(rootDir, "entry.ts");
+    writeFileSync(
+      entryFile,
+      `
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+import { mutation, query } from "@vultro/core";
+import { createRuntime } from "@vultro/runtime-cloud/worker";
+import tinyWasm from "./tiny.wasm";
+
+const schema = defineSchema({
+  notes: defineTable({ text: v.string() }),
+});
+
+const notes = {
+  add: mutation({
+    args: { text: v.string() },
+    handler: async (ctx, { text }) => {
+      if (!(tinyWasm instanceof WebAssembly.Module)) {
+        throw new Error("tiny.wasm was not loaded as WebAssembly.Module");
+      }
+      return await ctx.db.insert("notes", { text });
+    },
+  }),
+  list: query({
+    args: {},
+    handler: async (ctx) => await ctx.db.query("notes").collect(),
+  }),
+};
+
+const files = {
+  uploadUrl: mutation({
+    args: {},
+    handler: async (ctx) => await ctx.storage.generateUploadUrl(),
+  }),
+  getUrl: query({
+    args: { id: v.id("_storage") },
+    handler: async (ctx, { id }) => await ctx.storage.getUrl(id),
+  }),
+};
+
+const runtime = createRuntime({
+  schema,
+  modules: { notes, files },
+  prefix: "/v1",
+});
+
+export const VultroDO = runtime.VultroDO;
+export const VultroSyncDO = runtime.VultroSyncDO;
+export default runtime.worker;
+`,
+    );
+
+    const bundled = await bundleCloudWorker({ rootDir, outDir, entryFile });
+    expect(bundled.wasmFiles.length).toBe(1);
+
+    const capnpPath = join(outDir, "workerd.capnp");
+    const capnp = {
+      name: "test-cloud",
+      modules: bundled.modules,
+      listenAddress: "127.0.0.1:0",
+      doStorageDir: doDir,
+      r2Dir: blobDir,
+      assets: { dir: assetsDir, runWorkerFirst: ["/v1/*"] },
+      vars: { VULTRO_TRUST_LOCALHOST: "true" },
+    };
+
+    const server1 = await startWorkerd({ capnpPath, capnp });
+    activeServers.push(server1);
+
+    const spaRes = await fetch(`${server1.url}/`);
+    expect(spaRes.status).toBe(200);
+    expect(await spaRes.text()).toContain("Cloud OK");
+
+    const addNote = makeFunctionReference<"mutation">("notes:add");
+    const listNotes = makeFunctionReference<"query">("notes:list");
+    const uploadUrlRef = makeFunctionReference<"mutation">("files:uploadUrl");
+    const getUrlRef = makeFunctionReference<"query">("files:getUrl");
+
+    const client1 = new ConvexHttpClient(`${server1.url}/v1`, {
+      skipConvexDeploymentUrlCheck: true,
+      logger: false,
+    });
+    await client1.mutation(addNote, { text: "hello-workerd" });
+
+    const uploadUrl = (await client1.mutation(uploadUrlRef, {})) as string;
+    const upRes = await fetch(new URL(uploadUrl, server1.url), {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: "blob-ok",
+    });
+    expect(upRes.status).toBe(200);
+    const { storageId } = (await upRes.json()) as { storageId: string };
+    const fileUrl = (await client1.query(getUrlRef, {
+      id: storageId,
+    })) as string;
+    expect(await (await fetch(new URL(fileUrl, server1.url))).text()).toBe("blob-ok");
+
+    // 重启验证 DO SQLite 与 R2 持久化。
+    await server1.stop();
+    activeServers.pop();
+
+    const server2 = await startWorkerd({ capnpPath });
+    activeServers.push(server2);
+
+    const client2 = new ConvexHttpClient(`${server2.url}/v1`, {
+      skipConvexDeploymentUrlCheck: true,
+      logger: false,
+    });
+    const list = (await client2.query(listNotes, {})) as Array<{
+      text: string;
+    }>;
+    expect(list.map((n) => n.text)).toEqual(["hello-workerd"]);
+    expect(await (await fetch(new URL(fileUrl, server2.url))).text()).toBe("blob-ok");
+  }, 30_000);
+
+  test("bundles virtual entryCode and text assets via Vite", async () => {
+    const rootDir = makeTempDir("vultro-cloud-code-");
+    const outDir = join(rootDir, "dist");
+    writeFileSync(join(rootDir, "banner.txt"), "hello-from-txt");
+
+    const bundled = await bundleCloudWorker({
+      rootDir,
+      outDir,
+      entryCode: `
+import banner from "./banner.txt";
+export default {
+  fetch() {
+    return new Response(banner);
+  },
+};
+`,
+    });
+
+    const server = await startWorkerd({
+      capnpPath: join(outDir, "workerd.capnp"),
+      capnp: {
+        name: "test-entry-code",
+        modules: bundled.modules,
+        listenAddress: "127.0.0.1:0",
+        doStorageDir: "inMemory",
+        r2Dir: false,
+      },
+    });
+    activeServers.push(server);
+
+    const res = await fetch(server.url);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("hello-from-txt");
+  }, 30_000);
+});

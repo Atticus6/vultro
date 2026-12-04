@@ -26,7 +26,7 @@ import { relative, resolve, sep } from "node:path";
  */
 
 /** 支持的运行时。 */
-export type VultroRuntime = "cloudflare" | "bun" | "node";
+export type VultroRuntime = "cloudflare" | "bun" | "node" | "cloud";
 
 /** 生成的 Worker 入口里传给 `createRuntime` 的公共可序列化选项。 */
 export interface VultroEntryOptions {
@@ -168,6 +168,24 @@ export interface VultroBunOptions {
   dataDir?: string;
 }
 
+/** Cloud（基于 `workerd` 的极简自托管运行时）专属配置。 */
+export interface VultroCloudOptions {
+  /** HTTP 端口（生产服务与 dev 预览端口），默认 8790。 */
+  port?: number;
+  /** 监听地址，默认 `127.0.0.1`。 */
+  hostname?: string;
+  /** 数据目录（DO SQLite 与 R2 本地磁盘），默认 `"<app>/.vultro"`。 */
+  dataDir?: string;
+  /** 可选自定义 `workerd` 可执行文件路径，覆盖内置 `workerd` 包。 */
+  workerdBin?: string;
+  /** 是否启用本地 R2（`workerd` `ClusterBucket`），默认 `true`。 */
+  r2?: boolean;
+  /** `workerd` compatibilityDate，默认 `"2026-11-29"`。 */
+  compatibilityDate?: string;
+  /** 额外非敏感环境变量（注入 Worker `env`）。 */
+  env?: Record<string, string | number | boolean>;
+}
+
 /**
  * 用户配置（`vultro.config.ts` 的输入）。
  *
@@ -195,6 +213,8 @@ export interface VultroConfig {
   bun?: VultroBunOptions;
   /** Node 配置；字段与 Bun 相同（端口 / 监听地址 / 数据目录）。 */
   node?: VultroBunOptions;
+  /** Cloud 配置（基于 workerd）；`runtime: "cloud"` 时可选。 */
+  cloud?: VultroCloudOptions;
 }
 
 /**
@@ -214,6 +234,17 @@ export interface ResolvedBunConfig {
 
 /** Node 的解析结果与 Bun 结构一致。 */
 export type ResolvedNodeConfig = ResolvedBunConfig;
+
+/** 解析后的 Cloud（workerd）配置（带默认值）。 */
+export interface ResolvedCloudConfig {
+  port: number;
+  hostname: string;
+  dataDir: string;
+  workerdBin?: string;
+  r2: boolean;
+  compatibilityDate: string;
+  env: Record<string, string>;
+}
 
 /** wrangler 配置的最小子集；其它字段原样透传。 */
 export interface WranglerConfig {
@@ -268,6 +299,8 @@ export interface VultroConfigMetadata {
   bun?: ResolvedBunConfig;
   /** `runtime: "node"` 时的解析结果（端口 / 监听地址 / 数据目录）。 */
   node?: ResolvedNodeConfig;
+  /** `runtime: "cloud"` 时的解析结果（workerd 监听 / 存储 / 环境变量）。 */
+  cloud?: ResolvedCloudConfig;
 }
 
 /** 归一化后的配置（对应 Nitro 的 `NitroOptions`）。 */
@@ -286,6 +319,8 @@ export interface VultroOptions {
   bun?: ResolvedBunConfig;
   /** `runtime: "node"` 时的解析结果。 */
   node?: ResolvedNodeConfig;
+  /** `runtime: "cloud"` 时的解析结果。 */
+  cloud?: ResolvedCloudConfig;
   /** 挂在对象上的项目结构元数据（不可枚举）。 */
   [VULTRO_CONFIG_METADATA_KEY]?: VultroConfigMetadata;
 }
@@ -412,6 +447,8 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
     resolved.wrangler = buildWranglerConfig(options.cloudflare, rootDir, entrySpecifier);
   } else if (runtime === "bun") {
     resolved.bun = resolveBunConfig(options.bun, rootDir);
+  } else if (runtime === "cloud") {
+    resolved.cloud = resolveCloudConfig(options.cloud, rootDir);
   } else {
     resolved.node = resolveBunConfig(options.node, rootDir);
   }
@@ -425,6 +462,7 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
     generatedEntry,
     ...(resolved.bun ? { bun: resolved.bun } : {}),
     ...(resolved.node ? { node: resolved.node } : {}),
+    ...(resolved.cloud ? { cloud: resolved.cloud } : {}),
   };
   Object.defineProperty(resolved, VULTRO_CONFIG_METADATA_KEY, {
     value: metadata,
@@ -444,6 +482,26 @@ function resolveBunConfig(
     port: options?.port ?? 3000,
     hostname: options?.hostname ?? "0.0.0.0",
     dataDir: resolve(rootDir, options?.dataDir ?? ".vultro"),
+  };
+}
+
+/** 解析 Cloud（workerd）配置的默认值。 */
+function resolveCloudConfig(
+  options: VultroCloudOptions | undefined,
+  rootDir: string,
+): ResolvedCloudConfig {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(options?.env ?? {})) {
+    env[key] = String(value);
+  }
+  return {
+    port: options?.port ?? 8790,
+    hostname: options?.hostname ?? "127.0.0.1",
+    dataDir: resolve(rootDir, options?.dataDir ?? ".vultro"),
+    ...(options?.workerdBin ? { workerdBin: resolve(rootDir, options.workerdBin) } : {}),
+    r2: options?.r2 ?? true,
+    compatibilityDate: options?.compatibilityDate ?? "2026-11-29",
+    env,
   };
 }
 

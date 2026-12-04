@@ -74,9 +74,13 @@ function renderNode(node: ComponentNode, pad: string): string {
 export function renderComponentRegistration(
   rootDir: string,
   convexDir: string,
+  absolutePaths = false,
 ): string[] {
   const manifestFilePath = manifestFile(convexDir);
   if (!existsSync(manifestFilePath)) return ["const components = {};", ""];
+
+  const resolveImport = (absPath: string): string =>
+    absolutePaths ? absPath.split(sep).join("/") : vitePath(rootDir, absPath);
 
   const manifest = JSON.parse(
     readFileSync(manifestFilePath, "utf8"),
@@ -91,7 +95,7 @@ export function renderComponentRegistration(
       const variable = `__component_${importIndex++}_schema`;
       lines.push(
         `import * as ${variable} from ${JSON.stringify(
-          vitePath(rootDir, manifestPath(convexDir, entry.schemaPath)),
+          resolveImport(manifestPath(convexDir, entry.schemaPath)),
         )};`,
       );
       schema = `${variable}.${entry.schemaExportName ?? "default"}`;
@@ -101,7 +105,7 @@ export function renderComponentRegistration(
       const variable = `__component_${importIndex++}_module`;
       lines.push(
         `import * as ${variable} from ${JSON.stringify(
-          vitePath(rootDir, manifestPath(convexDir, module.filePath)),
+          resolveImport(manifestPath(convexDir, module.filePath)),
         )};`,
       );
       modules.push([module.name, variable]);

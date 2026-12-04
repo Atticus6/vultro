@@ -36,11 +36,11 @@ export interface CliOptions {
   fix: boolean;
   strict: boolean;
   /**
-   * `dev` / `build` 的运行时覆盖（`--cf` / `--bun` / `--node`）。
+   * `dev` / `build` 的运行时覆盖（`--cf` / `--bun` / `--node` / `--cloud`）。
    *
    * 优先级：命令行 > vultro.config.ts > 默认 `"node"`。
    */
-  runtime?: "cloudflare" | "bun" | "node";
+  runtime?: "cloudflare" | "bun" | "node" | "cloud";
   /**
    * `dev` / `build` 透传给 Vite 的参数。
    *
@@ -161,6 +161,9 @@ export function parseArgs(argv: string[]): CliOptions {
         break;
       case "--node":
         options.runtime = "node";
+        break;
+      case "--cloud":
+        options.runtime = "cloud";
         break;
       case "--writes":
         options.mcpWrites = parseBoolean(name, inlineValue, true);

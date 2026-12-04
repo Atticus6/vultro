@@ -1,0 +1,6 @@
+# 本包的 `bun fmt` 配置，与其它 play-* app 保持一致。
+[fmt]
+printWidth = 90
+[[fmt.overrides]]
+files = ["tsconfig.json"]
+options = { useTabs = true }

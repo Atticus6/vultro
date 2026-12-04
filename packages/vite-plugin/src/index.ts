@@ -27,7 +27,18 @@ import {
   workerFirstRoutes,
   type EntryRuntimeOptions,
 } from "./entry.ts";
+import {
+  bundleCloudWorker,
+  startWorkerd,
+  type WorkerdInstance,
+} from "@vultro/runtime-cloud";
 import { writeBunEntry } from "./bun-dev.ts";
+import {
+  buildCloudProduction,
+  installCloudDevProxy,
+  writeCloudEntry,
+  type CloudRuntimeConfig,
+} from "./cloud-dev.ts";
 import { writeNodeEntry } from "./node-dev.ts";
 import { installRuntimeDev, type ViteRuntimeLike } from "./runtime-dev.ts";
 import {
@@ -162,12 +173,13 @@ const VULTRO_CONFIG_METADATA_KEY = "__vultro";
 interface VultroConfigMetadata {
   rootDir: string;
   convexDir: string;
-  runtime?: "cloudflare" | "bun" | "node";
+  runtime?: "cloudflare" | "bun" | "node" | "cloud";
   entryPath: string;
   entryOptions?: EntryRuntimeOptions;
   generatedEntry: boolean;
   bun?: { port: number; hostname: string; dataDir: string };
   node?: { port: number; hostname: string; dataDir: string };
+  cloud?: CloudRuntimeConfig;
 }
 
 /** 读取配置对象上的 Vultro 元数据；非 Vultro 配置返回 undefined。 */
@@ -257,6 +269,13 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
   /** bun / node 构建时生成的服务器入口与是否已经完成打包。 */
   let serverBuildEntry: string | undefined;
   let serverBuilt = false;
+  /** runtime: "cloud" 时托管本地 workerd 进程与 HTTP/WS 代理。 */
+  let cloudServer: WorkerdInstance | undefined;
+  let cloudDevEntry: string | undefined;
+  let cloudDevError: string | undefined;
+  let cloudProxyCleanup: (() => void) | undefined;
+  let cloudBuildEntry: string | undefined;
+  let cloudBuilt = false;
 
   /** 应用 `defineConfig` 挂载的元数据。 */
   const applyMetadata = (value: VultroConfigMetadata): void => {
@@ -451,6 +470,90 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
     await reloadDevRuntime(devServer);
   };
 
+  /** 关闭当前 workerd 子进程，准备重载或退出。 */
+  const disposeCloudDev = async (): Promise<void> => {
+    const current = cloudServer;
+    cloudServer = undefined;
+    if (current) {
+      try {
+        await current.stop();
+      } catch (error) {
+        config.logger.error(
+          `[vultro] 关闭 cloud workerd 失败：${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+  };
+
+  /** 重新打包 cloud-entry 并拉起本地 workerd 实例。 */
+  const reloadCloudDev = async (): Promise<void> => {
+    await disposeCloudDev();
+    if (!cloudDevEntry) return;
+    const cloud = vultroMetadata?.cloud ?? {
+      port: 8790,
+      hostname: "127.0.0.1",
+      dataDir: join(projectRoot, ".vultro"),
+      r2: true,
+      compatibilityDate: "2026-11-29",
+      env: {},
+    };
+    const outDir = join(projectRoot, "node_modules", ".vultro", "cloud");
+    const doDir = join(cloud.dataDir, "cloud", "do");
+    const blobDir = join(cloud.dataDir, "cloud", "blobs");
+    try {
+      mkdirSync(doDir, { recursive: true });
+      if (cloud.r2) mkdirSync(blobDir, { recursive: true });
+      const bundled = await bundleCloudWorker({
+        rootDir: projectRoot,
+        outDir,
+        capnpDir: outDir,
+        entryFile: cloudDevEntry,
+      });
+      cloudServer = await startWorkerd({
+        capnpPath: join(outDir, "workerd.capnp"),
+        binaryPath: cloud.workerdBin,
+        cwd: projectRoot,
+        capnp: {
+          name: "vultro-dev",
+          modules: bundled.modules,
+          compatibilityDate: cloud.compatibilityDate,
+          listenAddress: "127.0.0.1:0",
+          doStorageDir: doDir,
+          r2Dir: cloud.r2 ? blobDir : false,
+          vars: {
+            ...cloud.env,
+            VULTRO_TRUST_LOCALHOST: "true",
+          },
+        },
+      });
+      cloudDevError = undefined;
+    } catch (error) {
+      cloudDevError = error instanceof Error ? error.message : String(error);
+      config.logger.error(`[vultro] 启动 cloud workerd 失败：${cloudDevError}`);
+    }
+  };
+
+  /** 启动 runtime: "cloud" 的 dev 代理与 workerd 实例。 */
+  const startCloudDev = async (devServer: ViteDevServer): Promise<void> => {
+    cloudDevEntry = vultroMetadata?.generatedEntry
+      ? writeCloudEntry({
+          rootDir: projectRoot,
+          convexDir,
+          entryOptions: vultroMetadata?.entryOptions,
+        })
+      : vultroMetadata?.entryPath;
+
+    if (!cloudProxyCleanup) {
+      cloudProxyCleanup = installCloudDevProxy(devServer, {
+        getTargetPort: () => cloudServer?.port,
+        getError: () => cloudDevError,
+        shouldHandle: (pathname) =>
+          shouldProxyToVultro(pathname, vultroMetadata?.entryOptions?.prefix ?? ""),
+      });
+    }
+    await reloadCloudDev();
+  };
+
   /** 把 codegen 错误转成可读信息；dev 下只提示，build 下由调用方抛出。 */
   const reportError = (error: unknown, fatal: boolean): void => {
     const message = error instanceof Error ? error.message : String(error);
@@ -495,6 +598,12 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
                 },
               }
             : {}),
+        };
+      }
+
+      if (vultroMetadata?.runtime === "cloud") {
+        return {
+          build: { outDir: "dist/client", emptyOutDir: true },
         };
       }
 
@@ -591,14 +700,36 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
           node: vultroMetadata.node,
           mode: "build",
         });
+      } else if (vultroMetadata?.runtime === "cloud") {
+        cloudBuildEntry = vultroMetadata.generatedEntry
+          ? writeCloudEntry({
+              rootDir: projectRoot,
+              convexDir,
+              entryOptions: vultroMetadata.entryOptions,
+            })
+          : vultroMetadata.entryPath;
       }
     },
 
     async closeBundle() {
+      if (config.command !== "build") return;
+
+      if (cloudBuildEntry && !cloudBuilt) {
+        cloudBuilt = true;
+        config.logger.info(`[vultro] building server (cloud / worker)`);
+        await buildCloudProduction({
+          rootDir: projectRoot,
+          entryFile: cloudBuildEntry,
+          logLevel: config.logLevel,
+        });
+        config.logger.info(`[vultro] server -> dist/server/index.js`);
+        return;
+      }
+
       // Bun / Node 服务端构建：把生成的入口打成 dist/server/index.js。
       // 使用与 Vite 客户端相同的 logLevel，保证服务端产物、chunk 大小和耗时
       // 都完整打印出来（此前用 warn 级别导致日志缺失）。
-      if (config.command !== "build" || serverBuilt || !serverBuildEntry) return;
+      if (serverBuilt || !serverBuildEntry) return;
       serverBuilt = true;
 
       config.logger.info(
@@ -656,6 +787,17 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
             // 也不需要重新创建子进程 / socket。
             moduleListChanged = false;
             await reloadDevRuntime(server);
+          } else if (server && runtimeKind === "cloud") {
+            moduleListChanged = false;
+            if (vultroMetadata?.generatedEntry) {
+              cloudDevEntry = writeCloudEntry({
+                rootDir: projectRoot,
+                convexDir,
+                entryOptions: vultroMetadata.entryOptions,
+              });
+            }
+            await reloadCloudDev();
+            server.ws?.send?.({ type: "full-reload" });
           } else if (moduleListChanged && server) {
             moduleListChanged = false;
             await server.restart();
@@ -711,19 +853,23 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         await startDevRuntime(devServer, "bun");
       } else if (vultroMetadata?.runtime === "node") {
         await startDevRuntime(devServer, "node");
+      } else if (vultroMetadata?.runtime === "cloud") {
+        await startCloudDev(devServer);
       }
 
       // agent/status.json：让外部脚本 / agent 感知 dev server 的存活与就绪。
       // CF 没有 dataDir 配置，统一用项目根目录的 `.vultro/`（与 Miniflare
-      // 持久化根一致）；Bun / Node 用各自配置里的 dataDir。
+      // 持久化根一致）；Bun / Node / Cloud 用各自配置里的 dataDir。
       const agentDataDir =
         vultroMetadata?.runtime === "bun"
           ? vultroMetadata.bun?.dataDir
           : vultroMetadata?.runtime === "node"
             ? vultroMetadata.node?.dataDir
-            : vultroMetadata?.runtime === "cloudflare"
-              ? join(projectRoot, ".vultro")
-              : undefined;
+            : vultroMetadata?.runtime === "cloud"
+              ? vultroMetadata.cloud?.dataDir
+              : vultroMetadata?.runtime === "cloudflare"
+                ? join(projectRoot, ".vultro")
+                : undefined;
       const agentRuntime = vultroMetadata?.runtime ?? "cloudflare";
       let agentStopped = false;
       if (agentDataDir) {
@@ -735,6 +881,7 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
           process.once(signal, () => {
             agentStopped = true;
             if (agentDataDir) stopAgentStatus(agentDataDir);
+            void disposeCloudDev();
           });
         }
         // resolvedUrls 在 listen 之后才可用；让出一拍再取地址。
@@ -768,7 +915,7 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         });
       }
 
-      // 关闭 dev server 时释放计时器、watcher 回调与 in-process runtime。
+      // 关闭 dev server 时释放计时器、watcher 回调与后端运行时。
       devServer.httpServer?.once("close", () => {
         agentStopped = true;
         if (agentDataDir) stopAgentStatus(agentDataDir);
@@ -776,16 +923,22 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         queue?.dispose();
         runtimeDevCleanup?.();
         runtimeDevCleanup = undefined;
+        cloudProxyCleanup?.();
+        cloudProxyCleanup = undefined;
         void disposeDevRuntime();
+        void disposeCloudDev();
       });
     },
   };
 }
 
 /** 读取 CLI 传入的运行时覆盖（`vultro dev --cf` 等）。 */
-function readRuntimeOverride(): "cloudflare" | "bun" | "node" | undefined {
+function readRuntimeOverride(): "cloudflare" | "bun" | "node" | "cloud" | undefined {
   const value = process.env.VULTRO_RUNTIME;
-  return value === "cloudflare" || value === "bun" || value === "node"
+  return value === "cloudflare" ||
+    value === "bun" ||
+    value === "node" ||
+    value === "cloud"
     ? value
     : undefined;
 }

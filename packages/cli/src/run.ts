@@ -86,7 +86,7 @@ export function viteCommand(
   rootDir: string,
   mode: "dev" | "build",
   passthrough: string[],
-  runtime?: "cloudflare" | "bun" | "node",
+  runtime?: "cloudflare" | "bun" | "node" | "cloud",
 ): ViteCommand {
   // `--bun` 也直接选择 Bun 启动 Vite；否则 runtime: "bun" 的 dev 集成
   // 会因为 Vite 跑在 Node 下而无法访问 Bun.SQL。

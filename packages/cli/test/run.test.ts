@@ -96,10 +96,11 @@ describe("vultro dev / build", () => {
     ]);
   });
 
-  test("--cf / --bun / --node 选择运行时，后写覆盖", () => {
+  test("--cf / --bun / --node / --cloud 选择运行时，后写覆盖", () => {
     expect(parseArgs(["dev", "--bun"]).runtime).toBe("bun");
     expect(parseArgs(["build", "--cf"]).runtime).toBe("cloudflare");
     expect(parseArgs(["build", "--node"]).runtime).toBe("node");
+    expect(parseArgs(["dev", "--cloud"]).runtime).toBe("cloud");
     expect(parseArgs(["dev", "--bun", "--node"]).runtime).toBe("node");
     // 运行时旗标不进入 Vite 参数。
     expect(parseArgs(["dev", "--bun", "--port", "8787"]).passthrough).toEqual([
