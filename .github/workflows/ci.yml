@@ -57,7 +57,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [play-cloudflare, play-bun, play-node, docs]
+        include:
+          - app: play-cloudflare
+            dir: plays/play-cloudflare
+          - app: play-bun
+            dir: plays/play-bun
+          - app: play-node
+            dir: plays/play-node
+          - app: docs
+            dir: apps/docs
     steps:
       - uses: actions/checkout@v4
 
@@ -72,7 +80,7 @@ jobs:
           restore-keys: ${{ runner.os }}-bun-
 
       - run: bun install --frozen-lockfile
-      - run: cd apps/${{ matrix.app }} && bun run build
+      - run: cd ${{ matrix.dir }} && bun run build
 
   playwright:
     name: Playwright (cloudflare / bun / node)
@@ -135,7 +143,7 @@ jobs:
 
       # 后台启动对应运行时的 dev server，日志留到失败时排查。
       - name: 启动 ${{ matrix.runtime }} dev server
-        working-directory: apps/${{ matrix.app }}
+        working-directory: plays/${{ matrix.app }}
         run: |
           nohup bun run dev > /tmp/vultro-e2e-dev.log 2>&1 &
           echo $! > /tmp/vultro-e2e-dev.pid
@@ -157,7 +165,7 @@ jobs:
       # 官方 Convex 客户端脚本：query / mutation / action、实时订阅、
       # internal 隔离、参数校验、Todo CRUD、全文 / 向量搜索、admin 系统 UDF。
       - name: 运行官方 Convex 客户端 E2E
-        working-directory: apps/${{ matrix.app }}
+        working-directory: plays/${{ matrix.app }}
         env:
           VULTRO_URL: http://localhost:${{ matrix.port }}
         run: bun run test:e2e

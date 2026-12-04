@@ -1,6 +1,6 @@
 # @vultro/ui
 
-`apps/play` 与 `apps/dashboard-self-hosted` 共用的 shadcn + Tailwind v4 组件包。
+`plays/play-*` 与 `apps/dashboard-self-hosted` 共用的 shadcn + Tailwind v4 组件包。
 
 - 组件源码：`src/components`
 - hooks：`src/hooks`（例如 Sidebar 使用的 `use-mobile`）
@@ -41,7 +41,7 @@ bunx --bun shadcn@latest add card input checkbox badge separator -c packages/ui
 
 ## 使用
 
-`apps/play` 通过 workspace 依赖引入本包：
+`plays/play-*` 通过 workspace 依赖引入本包：
 
 ```json
 {

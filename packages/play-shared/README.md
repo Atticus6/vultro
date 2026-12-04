@@ -14,9 +14,9 @@ src/vite-config.ts 三个 app 共用的 Vite 配置工厂
 
 ## 运行时 app
 
-- `apps/play-cloudflare`：`http://localhost:8787`
-- `apps/play-bun`：`http://localhost:8788`
-- `apps/play-node`：`http://localhost:8789`
+- `plays/play-cloudflare`：`http://localhost:8787`
+- `plays/play-bun`：`http://localhost:8788`
+- `plays/play-node`：`http://localhost:8789`
 
 三个 app 的 `vultro.config.ts` 都把 `convexDir` 指向本包的 `convex/`，并由
 `@vultro/vite-plugin` 在编译期注入虚拟入口。
@@ -45,9 +45,9 @@ listSteps、sendEvent、createEvent、cancel、restart、cleanup、onComplete，
 bun test
 
 # 每个运行时单独跑 Playwright
-cd apps/play-cloudflare && bun run test:playwright
-cd apps/play-bun && bun run test:playwright
-cd apps/play-node && bun run test:playwright
+cd plays/play-cloudflare && bun run test:playwright
+cd plays/play-bun && bun run test:playwright
+cd plays/play-node && bun run test:playwright
 ```
 
 首次运行 Playwright 前需要安装浏览器：

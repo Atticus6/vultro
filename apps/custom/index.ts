@@ -7,8 +7,8 @@
  * Vite 插件，而是直接组合 `@vultro/runtime-bun` 的 `createBunRuntime` +
  * `createBunHandler`。
  *
- * 与 `apps/play-bun` 的区别：
- * - `apps/play-bun`：Vite 前端 + Bun 子进程（由 Vite 插件编排）；
+ * 与 `plays/play-bun` 的区别：
+ * - `plays/play-bun`：Vite 前端 + Bun 子进程（由 Vite 插件编排）；
  * - `apps/custom`：Bun 内置 HTML 打包器 + `Bun.serve`，展示完全自定义的
  *   服务器编排方式。
  *

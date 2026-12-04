@@ -6,7 +6,7 @@ description: Node 构建产物、启动方式、反向代理与数据备份。
 ## 构建
 
 ```bash
-cd apps/play-node
+cd plays/play-node
 bun run build
 ```
 

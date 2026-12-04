@@ -37,7 +37,7 @@ Convex 的开发体验很好，但默认与它的托管服务绑定。Vultro 关
 bun install
 
 # 任选一个示例应用
-cd apps/play-bun
+cd plays/play-bun
 bun run dev
 ```
 

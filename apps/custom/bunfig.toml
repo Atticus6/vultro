@@ -3,7 +3,7 @@
 # `bunfig.toml` 按运行时当前目录解析，只在 `cd apps/custom && bun fmt`
 # 或 Turbo 在包目录内执行 `format` 任务时生效。
 [fmt]
-# 与 `packages/core` / `apps/play-*` 保持一致。
+# 与 `packages/core` / `plays/play-*` 保持一致。
 printWidth = 90
 
 # ---------------------------------------------------------------------------

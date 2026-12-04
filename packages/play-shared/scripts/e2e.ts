@@ -9,14 +9,14 @@
  * 4. 参数校验与服务端错误能正确回传。
  *
  * 运行方式：
- *   cd apps/play-cloudflare && bun run dev
+ *   cd plays/play-cloudflare && bun run dev
  *   VULTRO_URL=http://localhost:8787 bun ../../packages/play-shared/scripts/e2e.ts
  */
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
 import { api, internal } from "../convex/_generated/api.js";
 import { ROUTE_PREFIX } from "../src/route-prefix.ts";
 
-// API 挂在 `ROUTE_PREFIX` 下（见 apps/play-cloudflare/vultro.config.ts 的 prefix）。
+// API 挂在 `ROUTE_PREFIX` 下（见 plays/play-cloudflare/vultro.config.ts 的 prefix）。
 // 允许用 `VULTRO_URL` 覆盖主机地址；如果已经带前缀则不重复拼接。
 const baseUrl = (process.env.VULTRO_URL ?? "http://localhost:8787").replace(/\/$/, "");
 const url = baseUrl.endsWith(ROUTE_PREFIX) ? baseUrl : `${baseUrl}${ROUTE_PREFIX}`;

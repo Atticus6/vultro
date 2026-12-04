@@ -1,6 +1,6 @@
 # 运行时数据目录（SQLite 文件）
 #
-# `apps/play-bun/index.ts` 默认把数据写到 `.vultro/data.sqlite`，
+# `plays/play-bun/index.ts` 默认把数据写到 `.vultro/data.sqlite`，
 # 可通过 `VULTRO_DATA_DIR` 覆盖。数据库文件是本地运行态产物，
 # 不应提交到仓库。
 .vultro/

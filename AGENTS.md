@@ -17,9 +17,9 @@ Vultro 是一个 **Convex 兼容后端运行时**，内核与平台解耦，可�
 - UI 组件：`packages/ui`（`@vultro/ui`，shadcn + Tailwind v4）；
 - 示例应用共享代码：`packages/play-shared`（`@vultro/play-shared`）——
   `convex/` 业务函数、React UI、Convex components、单元测试与 Playwright 用例；
-- 示例应用（Cloudflare）：`apps/play-cloudflare`——共享代码 + `@vultro/runtime-cf`；
-- 示例应用（Bun）：`apps/play-bun`——共享代码 + `@vultro/runtime-bun`；
-- 示例应用（Node）：`apps/play-node`——共享代码 + `@vultro/runtime-node`；
+- 示例应用（Cloudflare）：`plays/play-cloudflare`——共享代码 + `@vultro/runtime-cf`；
+- 示例应用（Bun）：`plays/play-bun`——共享代码 + `@vultro/runtime-bun`；
+- 示例应用（Node）：`plays/play-node`——共享代码 + `@vultro/runtime-node`；
 - 自定义 Bun 服务器示例：`apps/custom`——直接使用 `Bun.serve` 组合共享代码；
 - 自托管 Dashboard：`apps/dashboard-self-hosted`——TanStack Router 文件路由 +
   `@vultro/ui` 的纯 SPA，通过 HTTP / WebSocket 连接任意部署；不新增后端，
@@ -57,7 +57,7 @@ Cloudflare 运行时除默认的 DO SQLite / D1 外，还支持两类外部后�
 **驱动不放进 `@vultro/runtime-cf`**：`pg` / `mysql2` 只装在真正使用外部数据库的 app 里
 （目前是 `packages/runtime-cf` 的 devDependencies，供集成测试使用），由自定义 Worker
 入口通过 `createRuntime({ postgres: { createClient } })` /
-`mysql: { createClient }` 注入 client。这样 `apps/play-cloudflare` 的
+`mysql: { createClient }` 注入 client。这样 `plays/play-cloudflare` 的
 `docstore: "sqlite"` 部署不会引入无关驱动，也不会把 `node:process` 等 Node
 内建模块带进 Worker。配置了外部 docstore 却没注入 client 时 DO 会直接报错，
 不会静默回退到 SQLite。`postgres` 是 `hyperdrive` 的别名，两者都对应 core 的
@@ -161,9 +161,9 @@ packages/play-shared/
 ├── e2e/*.e2e.ts              三个运行时共用的 Playwright 用例
 ├── scripts/e2e.ts            官方 Convex 客户端 E2E
 └── src/vite-config.ts        三个 app 共用的 Vite 配置工厂
-apps/play-cloudflare/         Cloudflare 运行时 app（vultro.config.ts + Vite）
-apps/play-bun/                Bun 运行时 app
-apps/play-node/               Node 运行时 app
+plays/play-cloudflare/         Cloudflare 运行时 app（vultro.config.ts + Vite）
+plays/play-bun/                Bun 运行时 app
+plays/play-node/               Node 运行时 app
 apps/custom/                  自定义 Bun.serve 示例（复用 play-shared）
 apps/dashboard-self-hosted/
 ├── src/routes/*.tsx           TanStack Router 文件路由（自动生成 routeTree.gen.ts）
@@ -309,15 +309,15 @@ VULTRO_TEST_MYSQL_URL='mysql://...' bun run test:mysql
 
 ```bash
 # Cloudflare
-cd apps/play-cloudflare && bun run dev
+cd plays/play-cloudflare && bun run dev
 VULTRO_URL=http://localhost:8787 bun ../../packages/play-shared/scripts/e2e.ts
 
 # Bun
-cd apps/play-bun && bun run dev
+cd plays/play-bun && bun run dev
 VULTRO_URL=http://localhost:8788 bun ../../packages/play-shared/scripts/e2e.ts
 
 # Node
-cd apps/play-node && bun run dev
+cd plays/play-node && bun run dev
 VULTRO_URL=http://localhost:8789 bun ../../packages/play-shared/scripts/e2e.ts
 ```
 
@@ -349,7 +349,7 @@ GitHub Actions 的 `e2e` job 会按 cloudflare / bun / node 矩阵自动跑完�
 | `packages/cli` | 88 | |
 | `packages/test` | 100 | |
 | `packages/ui` | 80 + `semi = false` | shadcn 风格：不写分号，CSS 用 4 空格 |
-| `apps/play-cloudflare` / `apps/play-bun` / `apps/play-node` / `apps/custom` | 90 | `vultro.config.ts` / `tsconfig.json` 保留 tab |
+| `plays/play-cloudflare` / `plays/play-bun` / `plays/play-node` / `apps/custom` | 90 | `vultro.config.ts` / `tsconfig.json` 保留 tab |
 | `packages/play-shared` | 90 | `convex/_generated/**` 不格式化 |
 | `apps/dashboard-self-hosted` | 90 | `src/routeTree.gen.ts` 由 TanStack Router 生成，不格式化 |
 
@@ -390,23 +390,23 @@ bun run format:check  # CI 用，只检查不写文件
    `bun run format:check` 通过。
 6. **构建**：如果修改了前端 / Worker 组合 / 配置：
    ```bash
-   cd apps/play-cloudflare && bun run build
-   cd apps/play-bun && bun run build
-   cd apps/play-node && bun run build
+   cd plays/play-cloudflare && bun run build
+   cd plays/play-bun && bun run build
+   cd plays/play-node && bun run build
    cd apps/docs && bun run build
    ```
 7. **E2E**：如果修改了 HTTP / WebSocket / 函数执行 / 官方 dashboard 兼容层：
    ```bash
    # Cloudflare（本地 dev 自动放行系统接口，无需 .dev.vars）
-   cd apps/play-cloudflare && bun run dev
+   cd plays/play-cloudflare && bun run dev
    VULTRO_URL=http://localhost:8787 bun ../../packages/play-shared/scripts/e2e.ts
 
    # Bun
-   cd apps/play-bun && bun run dev
+   cd plays/play-bun && bun run dev
    VULTRO_URL=http://localhost:8788 bun ../../packages/play-shared/scripts/e2e.ts
 
    # Node
-   cd apps/play-node && bun run dev
+   cd plays/play-node && bun run dev
    VULTRO_URL=http://localhost:8789 bun ../../packages/play-shared/scripts/e2e.ts
    ```
 

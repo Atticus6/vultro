@@ -4,9 +4,9 @@
 代码和 React UI，但不用 Vite 插件，而是直接组合 `@vultro/runtime-bun` 的
 `createBunRuntime` + `createBunHandler`。
 
-它和 `apps/play-bun` 的区别：
+它和 `plays/play-bun` 的区别：
 
-- `apps/play-bun`：Vite 前端 + Bun 子进程（开发体验与另外两个运行时一致）；
+- `plays/play-bun`：Vite 前端 + Bun 子进程（开发体验与另外两个运行时一致）；
 - `apps/custom`：Bun 原生 HTML 打包器 + `Bun.serve`，展示完全自定义的服务器
   编排方式。
 

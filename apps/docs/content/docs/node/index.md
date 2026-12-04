@@ -9,7 +9,7 @@ WebSocket 用 `ws`。内核与同步协议和另外两个运行时完全一致�
 ## 快速开始
 
 ```bash
-cd apps/play-node
+cd plays/play-node
 bun run dev
 ```
 

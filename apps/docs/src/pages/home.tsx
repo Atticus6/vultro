@@ -105,7 +105,7 @@ const quickStart = [
   {
     step: "02",
     title: "启动一个运行时",
-    code: "cd apps/play-bun\nbun run dev",
+    code: "cd plays/play-bun\nbun run dev",
     note: "也可以换成 play-cloudflare 或 play-node，端口分别是 8787 / 8788 / 8789。",
   },
   {

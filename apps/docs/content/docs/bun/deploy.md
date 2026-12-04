@@ -6,7 +6,7 @@ description: Vite 构建产物、Bun 启动方式、反向代理、数据备份�
 ## 构建
 
 ```bash
-cd apps/play-bun
+cd plays/play-bun
 bun run build
 ```
 

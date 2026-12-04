@@ -62,7 +62,7 @@ vultro check --fix
 
 ```bash
 vultro dev --port 8787
-vultro dev --dir apps/play-cloudflare --host
+vultro dev --dir plays/play-cloudflare --host
 vultro dev --bun
 vultro build --cf
 ```

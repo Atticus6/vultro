@@ -15,9 +15,9 @@ Cloudflare Durable Objects、Bun 或 Node 上。
 - Vite 插件：[`packages/vite-plugin`](./packages/vite-plugin)（`@vultro/vite-plugin`，`convex/` 变化时自动 codegen）；
 - UI 组件：[`packages/ui`](./packages/ui)（`@vultro/ui`，shadcn + Tailwind v4）；
 - 示例应用共享代码：[`packages/play-shared`](./packages/play-shared)（`convex/` + React UI + Playwright 用例）；
-- 示例应用（Cloudflare）：[`apps/play-cloudflare`](./apps/play-cloudflare)；
-- 示例应用（Bun）：[`apps/play-bun`](./apps/play-bun)；
-- 示例应用（Node）：[`apps/play-node`](./apps/play-node)；
+- 示例应用（Cloudflare）：[`plays/play-cloudflare`](./plays/play-cloudflare)；
+- 示例应用（Bun）：[`plays/play-bun`](./plays/play-bun)；
+- 示例应用（Node）：[`plays/play-node`](./plays/play-node)；
 - 自定义 Bun.serve 示例：[`apps/custom`](./apps/custom)；
 - 自托管 Dashboard：[`apps/dashboard-self-hosted`](./apps/dashboard-self-hosted)
   （TanStack Router 文件路由 + `@vultro/ui`，连接任意部署）；
@@ -34,21 +34,21 @@ bun install
 Cloudflare（Durable Objects，端口 8787）：
 
 ```bash
-cd apps/play-cloudflare
+cd plays/play-cloudflare
 bun run dev
 ```
 
 Bun（端口 8788）：
 
 ```bash
-cd apps/play-bun
+cd plays/play-bun
 bun run dev
 ```
 
 Node（端口 8789）：
 
 ```bash
-cd apps/play-node
+cd plays/play-node
 bun run dev
 ```
 
@@ -63,7 +63,7 @@ bun index.ts
 它使用 `useQuery` 实时订阅 Durable Object 中的 `todos` 表，`useMutation`
 执行增删改，并带有乐观更新。
 
-Cloudflare 绑定与 Worker 入口由 [`apps/play/vultro.config.ts`](./apps/play/vultro.config.ts)
+Cloudflare 绑定与 Worker 入口由 [`plays/play-cloudflare/vultro.config.ts`](./plays/play-cloudflare/vultro.config.ts)
 声明：`defineConfig` 自动注入 VultroDO / VultroSyncDO、D1 / R2 / 同步绑定，
 并在 Vite 编译期注入虚拟 Worker 入口（`virtual:vultro/entry`）；wrangler 配置
 由 `@vultro/vite-plugin` 读取并注入给 `@cloudflare/vite-plugin`，构建产物在 `dist/play/wrangler.json`。
@@ -72,7 +72,7 @@ Convex 标准结构。
 
 核心还实现了 `ctx.storage`（文件存储，可选 R2 内容后端）、D1 直连文档存储 / deployment 快照写穿与冷启动恢复、usage limits 持久化与 enforce、动态 createTable、`ctx.scheduler`（runAfter / runAt /
 cancel + Durable Object alarm）、`convex/crons.ts` 周期任务和
-`convex/http.ts` HTTP actions、JWT 身份校验（`ctx.auth`）和 Convex components（`convex.config.ts` 自动发现，支持嵌套 `parent.child` 组件，组件拥有独立的表 / 文件 / 计划任务命名空间）；文档变更历史和 Deployment 快照（创建 / 下载 / 恢复 / 导入）通过核心 API 提供；同步层支持 `VULTRO_SYNC_SHARDS` 分片与 `VULTRO_SYNC_REGIONS` 区域亲和（DO locationHint），提交版本会 fan-out 到所有 shard；官方 Convex 自托管 dashboard 的 Data / Functions / Schema / Files / Schedules / History / Logs 页可以直接连接 Vultro（通过 `_system/frontend/*`、`/api/shapes2` 与 `/api/app_metrics/*` 兼容层，组件数据可按 `componentId` 浏览和编辑；Logs 页会显示 `console.*` 结构化日志与 usageStats，`/api/usage` 提供调用统计）。`apps/play/convex/demo.ts` / `http.ts` / `crons.ts` 有可直接运行的示例。
+`convex/http.ts` HTTP actions、JWT 身份校验（`ctx.auth`）和 Convex components（`convex.config.ts` 自动发现，支持嵌套 `parent.child` 组件，组件拥有独立的表 / 文件 / 计划任务命名空间）；文档变更历史和 Deployment 快照（创建 / 下载 / 恢复 / 导入）通过核心 API 提供；同步层支持 `VULTRO_SYNC_SHARDS` 分片与 `VULTRO_SYNC_REGIONS` 区域亲和（DO locationHint），提交版本会 fan-out 到所有 shard；官方 Convex 自托管 dashboard 的 Data / Functions / Schema / Files / Schedules / History / Logs 页可以直接连接 Vultro（通过 `_system/frontend/*`、`/api/shapes2` 与 `/api/app_metrics/*` 兼容层，组件数据可按 `componentId` 浏览和编辑；Logs 页会显示 `console.*` 结构化日志与 usageStats，`/api/usage` 提供调用统计）。`packages/play-shared/convex/demo.ts` / `http.ts` / `crons.ts` 有可直接运行的示例。
 
 Dashboard 有两种用法：
 
@@ -97,8 +97,8 @@ Dashboard 有两种用法：
 用官方 Convex 客户端验证：
 
 ```bash
-cd apps/play
-bun scripts/e2e.ts
+cd plays/play-cloudflare
+bun run test:e2e   # 需要先启动 bun run dev
 ```
 
 ## Codegen 与检查
@@ -106,14 +106,14 @@ bun scripts/e2e.ts
 `@vultro/cli` 参考 `@concavejs/cli` 的 `codegen` / `check` 工作流，但完全独立实现：
 
 ```bash
-bun run codegen        # 生成 apps/play/convex/_generated/
+bun run codegen        # 生成 packages/play-shared/convex/_generated/
 bun run check:backend  # 校验 schema、函数模块、生成文件与 TypeScript
 ```
 
-在 `apps/play` 内也可以直接使用包脚本：
+在 `plays/play-cloudflare` 内也可以直接使用包脚本：
 
 ```bash
-cd apps/play
+cd plays/play-cloudflare
 bun run codegen
 bun run check:backend
 ```
@@ -135,20 +135,20 @@ vultro check --json --strict
 vultro check --fix
 ```
 
-开发时也可以交给 Vite 插件自动生成：`apps/play` 已在 `vite.config.ts` 中接入
+开发时也可以交给 Vite 插件自动生成：`plays/play-cloudflare` 已在 `vite.config.ts` 中接入
 `@vultro/vite-plugin`，`convex/` 下新增 / 修改 / 删除文件后会防抖执行 codegen；
 构建前也会生成一次。用法见 [`packages/vite-plugin`](./packages/vite-plugin)。
 
 ## UI 组件
 
-`packages/ui` 是 shadcn + Tailwind v4 组件包（`@vultro/ui`），`apps/play`
+`packages/ui` 是 shadcn + Tailwind v4 组件包（`@vultro/ui`），`plays/play-*`
 通过 workspace 依赖直接使用：
 
 ```tsx
 import { Button } from "@vultro/ui/components/button";
 ```
 
-`apps/play/src/client.tsx` 会先加载 `@vultro/ui/globals.css`，再加载应用
+`packages/play-shared/src/client.tsx` 会先加载 `@vultro/ui/globals.css`，再加载应用
 自己的深色样式，因此 shadcn 的主题变量和 play 的视觉风格可以共存。
 
 新增组件：
@@ -182,7 +182,7 @@ await t.close();
 - [核心架构与兼容性说明](./packages/core/README.md)
 - [CLI 使用说明](./packages/cli/README.md)
 - [项目文档站源码](./apps/docs)（可本地运行或静态部署）
-- [play 应用](./apps/play)
+- [play 应用](./plays)
 
 项目文档站使用 Vite + React + TanStack Router 做 SSG，内容在
 `apps/docs/content/docs/`，按运行时分为总览、核心、Cloudflare、Bun、Node 与

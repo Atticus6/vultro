@@ -9,7 +9,7 @@ Bun 运行时把内核接到 `Bun.serve` 与 `Bun.SQL` 上，适合自托管、�
 ## 快速开始
 
 ```bash
-cd apps/play-bun
+cd plays/play-bun
 bun run dev
 ```
 
@@ -22,7 +22,7 @@ bun run dev
 数据默认在：
 
 ```text
-apps/play-bun/.vultro/
+plays/play-bun/.vultro/
   data.sqlite
   blobs/objects/<storageId>
 ```

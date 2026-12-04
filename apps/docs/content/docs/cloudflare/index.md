@@ -25,7 +25,7 @@ Cloudflare 是 Vultro 最初的运行目标：`VultroDO` 负责串行事务，`V
 ## 快速开始
 
 ```bash
-cd apps/play-cloudflare
+cd plays/play-cloudflare
 bun run dev
 ```
 
@@ -78,7 +78,7 @@ dist/<app>/wrangler.json
 ## 构建与部署
 
 ```bash
-cd apps/play-cloudflare
+cd plays/play-cloudflare
 bun run build
 bunx wrangler deploy
 ```
