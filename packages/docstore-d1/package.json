@@ -1,0 +1,25 @@
+{
+  "name": "@vultro/docstore-d1",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "D1 document store backend for Vultro",
+  "exports": {
+    ".": "./src/index.ts",
+    "./runtime": "./src/runtime.ts",
+    "./sharded": "./src/sharded.ts",
+    "./store": "./src/store.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "bun check",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check"
+  },
+  "dependencies": {
+    "@vultro/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}

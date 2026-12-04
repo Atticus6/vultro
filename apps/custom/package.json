@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@vultro/runtime-bun": "workspace:*",
+    "@vultro/storage-s3": "workspace:*",
     "@vultro/core": "workspace:*",
     "@vultro/play-shared": "workspace:*",
     "@vultro/ui": "workspace:*",

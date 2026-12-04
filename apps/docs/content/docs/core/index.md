@@ -14,13 +14,16 @@ runtime.ts       函数执行、事务边界、ctx 注入、执行日志
 schema.ts        defineSchema / defineTable 的读取与校验
 sync-engine.ts   WebSocket 同步引擎
 http.ts          Convex HTTP API + dashboard 兼容路由
-storage.ts       ctx.storage 文件存储
 scheduler.ts     ctx.scheduler 计划任务
 crons.ts         convex/crons.ts 周期任务
 auth.ts          JWT / JWKS 验签
 components.ts    Convex components 命名空间
 snapshots.ts     Deployment 快照导出 / 恢复
 ```
+
+`ctx.storage` 的接口与默认实现位于 `@vultro/core/storage`；R2 / 本地文件夹 /
+S3 分别在 `@vultro/storage-r2` / `-local` / `-s3`。每个后端声明 `name` 与可用
+`runtimes`，配置不匹配时启动 / 打包阶段直接报错。
 
 ## 运行时组合
 

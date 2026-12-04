@@ -24,7 +24,8 @@
     "codegen": "bun packages/cli/src/index.ts codegen packages/play-shared",
     "check:backend": "bun packages/cli/src/index.ts check packages/play-shared",
     "format": "bun fmt && turbo run format",
-    "format:check": "bun fmt --check && turbo run format:check"
+    "format:check": "bun fmt --check && turbo run format:check",
+    "grap": "turbo devtools"
   },
   "devDependencies": {
     "@types/bun": "latest",

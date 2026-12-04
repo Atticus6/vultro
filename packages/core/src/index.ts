@@ -26,19 +26,6 @@
  * ```
  */
 
-export {
-  createHyperdriveDocumentStore,
-  PostgresD1Database,
-  translatePostgresSql,
-  type HyperdriveClientLike,
-} from "./hyperdrive.ts";
-export {
-  createMysqlDocumentStore,
-  MysqlD1Database,
-  translateMysqlSql,
-  type MysqlClientLike,
-} from "./mysql.ts";
-export { ShardedAsyncDocumentStore } from "./d1-sharded.ts";
 export { HttpVectorizeIndex, type VectorizeIndexLike } from "./vector.ts";
 export {
   buildSyncShardMap,
@@ -103,28 +90,37 @@ export type { CloudAccountConfig, CloudflareDomainConfig } from "./project.ts";
 // 函数 console 日志捕获；测试默认不转发到真实 console（避免预期错误刷屏）。
 export { setConsoleLogForwarding, type CapturedLogLine } from "./logging.ts";
 
-// 文件存储 / 计划任务 / cron
+// 文件存储抽象位于 core 的 `@vultro/core/storage` 子路径；具体后端在
+// `@vultro/storage-r2` / `-local` / `-s3`，core 不再绑定任何对象存储实现。
 export {
   StorageService,
   MAX_STORAGE_BYTES,
-  type FileMetadata,
-  type StorageFile,
-  type StorageListOptions,
-  type StorageListResult,
-} from "./storage.ts";
-// 文件字节后端适配器：R2 / S3 / 本地磁盘共用同一个 `BlobStore` 接口。
-export {
-  createR2BlobStore,
   type BlobStore,
   type BlobStoreObject,
   type BlobStorePutOptions,
-  type R2BucketLike,
-  type R2ObjectBodyLike,
-  type R2StorageOptions,
-} from "./blob-store.ts";
+  type FileMetadata,
+  type Storage,
+  type StorageBackend,
+  type StorageFactory,
+  type StorageRuntime,
+  type StorageFile,
+  type StorageListOptions,
+  type StorageListResult,
+  type StoragePersistence,
+  type StorageSnapshotFile,
+} from "./storage/index.ts";
+// 文档存储后端选择器（sqlite / d1 / postgres / mysql）。
+export type {
+  DocStoreBackend,
+  DocStoreContext,
+  DocStoreKind,
+  DocStoreRuntime,
+  PostgresClientLike,
+  MysqlClientLike,
+} from "./docstore.ts";
+export { AsyncCachedDocumentStore } from "./async-cached-store.ts";
 export {
   D1DeploymentStore,
-  D1CachedDocumentStore,
   type D1DatabaseLike,
   type D1PreparedStatementLike,
   type D1DeploymentSummary,
@@ -175,7 +171,7 @@ export {
 
 // 存储 / 事务 / 查询
 export {
-  DocumentStore,
+  type DocumentStore,
   ScopedDocumentStore,
   Transaction,
   QueryBuilder,

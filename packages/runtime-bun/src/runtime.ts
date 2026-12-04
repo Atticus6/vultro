@@ -28,23 +28,21 @@ import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
   SyncEngine,
-  PostgresD1Database,
-  MysqlD1Database,
   isLocalHost,
   syncSocketDataToString,
   type BlobStore,
   type D1DatabaseLike,
-  type HyperdriveClientLike,
+  type DocStoreBackend,
+  type PostgresClientLike,
   type MysqlClientLike,
   type SyncConnection,
 } from "@vultro/core";
-import {
-  createSqliteRuntime,
-  normalizePrefix,
-  type SqliteRuntime,
-} from "@vultro/core/sqlite-runtime";
+import type { StorageFactory } from "@vultro/core/storage";
+import { sqliteStore } from "@vultro/docstore-sqlite";
+import "@vultro/docstore-sqlite/runtime";
+import { createSqliteRuntime, type SqliteRuntime } from "@vultro/core/sqlite-runtime";
 import { createBunSqlDatabase, type BunSqlLike } from "./sql.ts";
-import { createLocalBlobStore } from "./blob-store.ts";
+import { createBunStorage } from "./storage.ts";
 import { installBunWasmFetch } from "./wasm-fetch.ts";
 
 /** 一个 Bun WebSocket 连接需要的最小能力。 */
@@ -89,12 +87,12 @@ export interface BunRuntimeOptions {
    */
   database?: BunSqlLike | string;
   /**
-   * 使用 Postgres（Neon / Hyperdrive）作为文档存储。
+   * 使用 Postgres（Neon）作为文档存储。
    *
    * 与 `database` 二选一；提供后不再创建本地 SQLite。`pg` / `postgres`
-   * 的 client 都满足 `HyperdriveClientLike`，由调用方负责连接生命周期。
+   * 的 client 都满足 `PostgresClientLike`，由调用方负责连接生命周期。
    */
-  postgres?: HyperdriveClientLike;
+  postgres?: PostgresClientLike;
   /**
    * 使用 MySQL / TiDB 作为文档存储。
    *
@@ -103,6 +101,15 @@ export interface BunRuntimeOptions {
    * 连接生命周期。
    */
   mysql?: MysqlClientLike;
+  /**
+   * 自定义文件存储工厂；省略时使用 Bun 默认值（原生 SQLite + 本地文件夹）。
+   *
+   * 生成的入口会从 `vultro.config.ts` 的 `storage: s3Storage()` 等选择器
+   * 注入；嵌入式调用也可以直接传工厂。
+   */
+  storage?: StorageFactory;
+  /** 文档存储后端包选择器；省略时使用本地 SQLite 适配路径。 */
+  docStore?: DocStoreBackend;
   /** deployment 的公开地址，用于 `ctx.storage.getUrl()` 返回绝对 URL。 */
   deploymentUrl?: string;
   /**
@@ -217,15 +224,34 @@ export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunR
   }
 
   const resolved = resolveDataDir(options);
+  // Storage 工厂只描述「字节放哪里」；SQL / D1 / 前缀 / deploymentUrl 都由
+  // Runtime 通过 StorageContext 注入，避免两边各算一次。
+  const docStore = options.docStore ?? sqliteStore();
+  const storage =
+    options.storage ??
+    createBunStorage({
+      dataDir: resolved.dir,
+      ...(options.blobDir ? { blobDir: options.blobDir } : {}),
+      ...(options.blobs ? { blobs: options.blobs } : {}),
+    });
+
   if (options.mysql) {
+    const database = docStore.createDatabase?.("bun", { mysql: options.mysql });
+    if (!database) {
+      throw new Error(
+        "mysql requires `docStore: mysqlStore()` from @vultro/docstore-mysql",
+      );
+    }
     return createSqliteRuntime({
-      database: new MysqlD1Database(options.mysql),
+      database,
       schema: options.schema,
       modules: options.modules,
       components: options.components,
       deploymentUrl: options.deploymentUrl,
       prefix: options.prefix,
-      blobs: resolveBlobs(options, resolved.dir),
+      storage,
+      docStore,
+      runtime: "bun",
       adminToken: options.adminToken,
       trustLocalhost: options.trustLocalhost,
       // MySQL client 由调用方管理，运行时不负责关闭。
@@ -233,15 +259,24 @@ export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunR
   }
 
   if (options.postgres) {
+    const database = docStore.createDatabase?.("bun", {
+      postgres: options.postgres,
+    });
+    if (!database) {
+      throw new Error(
+        "postgres requires `docStore: pgStore()` from @vultro/docstore-postgres",
+      );
+    }
     return createSqliteRuntime({
-      database: new PostgresD1Database(options.postgres),
+      database,
       schema: options.schema,
       modules: options.modules,
       components: options.components,
       deploymentUrl: options.deploymentUrl,
       prefix: options.prefix,
-      // 字节后端：默认 `local`，目录在数据目录下的 `blobs/`。
-      blobs: resolveBlobs(options, resolved.dir),
+      storage,
+      docStore,
+      runtime: "bun",
       adminToken: options.adminToken,
       trustLocalhost: options.trustLocalhost,
       // pg client 由调用方管理，运行时不负责关闭。
@@ -256,36 +291,13 @@ export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunR
     components: options.components,
     deploymentUrl: options.deploymentUrl,
     prefix: options.prefix,
-    // 字节后端：默认 `local`，目录在数据目录下的 `blobs/`。
-    blobs: resolveBlobs(options, resolved.dir),
+    storage,
+    docStore: docStore,
+    runtime: "bun",
     adminToken: options.adminToken,
     trustLocalhost: options.trustLocalhost,
     closeDatabase: () => sql.close(),
   });
-}
-
-/**
- * 解析 `blobs` 选项。
- *
- * 默认走本地磁盘：Bun 自带文件系统，把字节写到磁盘比塞进 SQLite 更合理
- * （数据库只留元数据，体积不会随文件增长）。
- *
- * `BlobStore` 实例（如 `createS3BlobStore(...)`）原样返回，runtime 不关心
- * 具体是哪种后端；`"none"` 则关闭外部字节后端。
- */
-function resolveBlobs(
-  options: BunRuntimeOptions,
-  dataDir: string | undefined,
-): BlobStore | undefined {
-  const mode = options.blobs;
-  // `"none"` 显式关闭外部字节后端：字节只存 SQLite 的 base64 副本。
-  if (mode === "none") return undefined;
-  // 已经是 BlobStore 实例（`createS3BlobStore` / `createLocalBlobStore`）。
-  if (mode) return mode;
-
-  // 默认：本地磁盘，目录在数据目录下的 `blobs/`。
-  const defaultRoot = dataDir ? `${dataDir}/blobs` : `${process.cwd()}/.vultro/blobs`;
-  return createLocalBlobStore({ root: options.blobDir ?? defaultRoot });
 }
 
 /**

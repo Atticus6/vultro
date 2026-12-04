@@ -18,12 +18,12 @@
   },
   "dependencies": {
     "@vultro/core": "workspace:*",
+    "@vultro/docstore-d1": "workspace:*",
+    "@vultro/docstore-sqlite": "workspace:*",
+    "@vultro/storage-r2": "workspace:*",
     "convex": "^1.49.0"
   },
   "devDependencies": {
-    "@types/bun": "latest",
-    "@types/pg": "^8.23.1",
-    "mysql2": "^3.26.1",
-    "pg": "^8.23.1"
+    "@types/bun": "latest"
   }
 }

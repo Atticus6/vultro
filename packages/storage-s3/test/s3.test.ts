@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { BlobStore } from "@vultro/core";
-import { createS3BlobStore } from "../src/s3-blob-store.ts";
+import { createS3BlobStore } from "../src/index.ts";
 
 /**
  * `createS3BlobStore` 的测试。

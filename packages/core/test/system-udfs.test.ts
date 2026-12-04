@@ -12,6 +12,8 @@ import {
 import { Runtime } from "../src/runtime.ts";
 import { createSqlExecutorFromQueryable } from "../src/sql.ts";
 import { createTestRuntime } from "./helpers.ts";
+import { sqliteStore } from "@vultro/docstore-sqlite";
+import "@vultro/docstore-sqlite/runtime";
 
 const schema = defineSchema({
   notes: defineTable({ text: v.string(), done: v.boolean() })
@@ -986,6 +988,7 @@ describe("D1 异步事务下的 dashboard 写操作", () => {
       run: (text: string, ...params) => sqlite.run(text, ...(params as never[])),
     });
     const runtime = new Runtime({
+      docStore: sqliteStore(),
       sql,
       schema,
       modules,

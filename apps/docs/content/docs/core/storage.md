@@ -59,11 +59,29 @@ await ctx.storage.delete(storageId);
 
 元数据始终在 SQLite / D1；字节可以放在不同后端：
 
-| 运行时     | 默认                       | 可选                     |
-| ---------- | -------------------------- | ------------------------ |
-| Cloudflare | DO SQLite / D1 中的 base64 | R2                       |
-| Bun        | `<dataDir>/blobs`          | `"none"`、自定义目录、S3 |
-| Node       | `<dataDir>/blobs`          | `"none"`、自定义目录、S3 |
+| 运行时     | 默认                         | 可选                                       |
+| ---------- | ---------------------------- | ------------------------------------------ |
+| Cloudflare | R2（未绑定则 SQLite base64） | `@vultro/storage-r2`                       |
+| Bun        | `<dataDir>/blobs`            | `"none"`、自定义目录、`@vultro/storage-s3` |
+| Node       | `<dataDir>/blobs`            | `"none"`、自定义目录、`@vultro/storage-s3` |
+
+每种后端都是独立包，在 `vultro.config.ts` 里按需 import：
+
+```ts
+import { defineConfig } from "@vultro/core/config";
+import { r2Storage } from "@vultro/storage-r2";
+// import { s3Storage } from "@vultro/storage-s3";
+// import { localStorage } from "@vultro/storage-local";
+
+export default defineConfig({
+  cloudflare: {
+    storage: r2Storage(),
+    worker: { name: "my-app", compatibilityDate: "2026-11-23" },
+  },
+});
+```
+
+不配置 `storage` 时使用运行时默认值，应用代码不需要区分平台。
 
 Bun / Node 的本地布局：
 
@@ -80,19 +98,20 @@ Bun / Node 的本地布局：
 ## S3
 
 ```ts
-import { createS3BlobStore } from "@vultro/runtime-bun";
+import { s3Storage } from "@vultro/storage-s3";
 
-const blobs = createS3BlobStore({
-  bucket: "my-bucket",
-  region: "us-east-1",
-  accessKeyId: process.env.S3_ACCESS_KEY_ID!,
-  secretAccessKey: process.env.S3_SECRET_ACCESS_KEY!,
-  endpoint: process.env.S3_ENDPOINT,
-  prefix: "my-app",
+export default defineConfig({
+  storage: s3Storage({
+    bucket: "my-bucket",
+    region: "us-east-1",
+    prefix: "my-app",
+  }),
+  bun: { port: 8788 },
 });
 ```
 
-Bun 版直接使用 `Bun.S3Client`，不引入 AWS SDK；Node 版复用同一个适配器。
+凭据从 `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` 读取，不写进配置文件。
+适配器直接使用 `Bun.S3Client`，不引入 AWS SDK；Node 使用同一实现。
 
 ## 快照
 

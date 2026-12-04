@@ -1,16 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { SQL } from "bun";
-import type { HyperdriveClientLike } from "@vultro/core";
+import type { PostgresClientLike } from "@vultro/core";
 
 /**
  * 真实 Postgres（Neon / Hyperdrive）测试上下文 —— Bun 原生 SQL 版。
  *
  * Bun 1.4 起内置 `SQL` 客户端，Postgres / MySQL 都直接支持，因此 Bun 运行时
- * 不需要 `pg` / `mysql2` 这类驱动依赖；core 也只保留 `HyperdriveClientLike`
+ * 不需要 `pg` / `mysql2` 这类驱动依赖；core 也只保留 `PostgresClientLike`
  * 抽象接口，真正的连接由各运行时包自己创建。
  *
  * 为什么每个测试用独立 schema：
- * - `D1CachedDocumentStore` 使用固定的 `_vultro_*` 表名，多个测试共用一个
+ * - `AsyncCachedDocumentStore` 使用固定的 `_vultro_*` 表名，多个测试共用一个
  *   database 会互相看到数据；
  * - 用 `SET search_path` 把本次测试的建表 / 查询限定在独立 schema 里，测试结束
  *   `DROP SCHEMA ... CASCADE`，不会污染远端数据库的 `public`。
@@ -23,7 +23,7 @@ import type { HyperdriveClientLike } from "@vultro/core";
  */
 export interface PostgresTestContext {
   /** 适配 `PostgresD1Database` 的最小 client。 */
-  client: HyperdriveClientLike;
+  client: PostgresClientLike;
   /** 本次测试独占的 schema 名称。 */
   schema: string;
   /** 删除 schema 并关闭连接。 */
@@ -53,7 +53,7 @@ export async function createPostgresTestContext(
   const reserved = await sql.reserve();
   await reserved.unsafe(`SET search_path TO "${schema}"`);
 
-  const client: HyperdriveClientLike = {
+  const client: PostgresClientLike = {
     async query<T = Record<string, unknown>>(text: string, values?: unknown[]) {
       const result = await reserved.unsafe<T[]>(text, values as unknown[]);
       return { rows: result as T[], rowCount: result.affectedRows };

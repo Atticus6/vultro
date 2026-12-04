@@ -3,7 +3,7 @@
  * Sharded D1 文档存储
  * ============================================================================
  *
- * `runtime-cf` 支持 sharded docstore；这里实现一个与 `D1CachedDocumentStore`
+ * `runtime-cf` 支持 sharded docstore；这里实现一个与 `AsyncCachedDocumentStore`
  * 兼容的分片层：
  *
  * - 每个 shard 是独立的 D1 database；
@@ -16,16 +16,16 @@
  * schema 会为每个 shard 克隆一份，保证每个 D1 独立完成建表和编号。
  */
 
-import type { D1DatabaseLike } from "./d1.ts";
-import { D1CachedDocumentStore } from "./d1.ts";
-import type { Doc, HistoryEntry, PendingWrite } from "./database.ts";
+import type { D1DatabaseLike } from "@vultro/core/d1";
+import { AsyncCachedDocumentStore } from "@vultro/core";
+import type { Doc, HistoryEntry, PendingWrite } from "@vultro/core";
 import type {
   IndexInfo,
   SchemaInfo,
   SearchIndexInfo,
   TableInfo,
   VectorIndexInfo,
-} from "./schema.ts";
+} from "@vultro/core/schema-info";
 
 /** 稳定 FNV-1a 哈希；同一文档 ID 永远落到同一 shard。 */
 function hashShard(id: string, shards: number): number {
@@ -54,14 +54,14 @@ function cloneSchema(schema: SchemaInfo): SchemaInfo {
 /** 与 D1AsyncStoreLike 对齐的分片文档存储。 */
 export class ShardedAsyncDocumentStore {
   readonly isAsync = true;
-  private readonly stores: D1CachedDocumentStore[];
+  private readonly stores: AsyncCachedDocumentStore[];
 
   constructor(schema: SchemaInfo, databases: D1DatabaseLike[]) {
     if (databases.length === 0) {
       throw new Error("Sharded docstore requires at least one D1 database");
     }
     this.stores = databases.map(
-      (database) => new D1CachedDocumentStore(cloneSchema(schema), database),
+      (database) => new AsyncCachedDocumentStore(cloneSchema(schema), database),
     );
   }
 
@@ -204,7 +204,7 @@ export class ShardedAsyncDocumentStore {
   }
 
   async listHistoryAsync(
-    options: Parameters<D1CachedDocumentStore["listHistoryAsync"]>[0] = {},
+    options: Parameters<AsyncCachedDocumentStore["listHistoryAsync"]>[0] = {},
   ): Promise<{
     entries: HistoryEntry[];
     total: number;

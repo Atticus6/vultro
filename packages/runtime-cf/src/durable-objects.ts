@@ -10,8 +10,11 @@ import type { RuntimeOptions } from "@vultro/core";
 import { Runtime } from "@vultro/core";
 import { HttpVectorizeIndex, type VectorizeIndexLike } from "@vultro/core";
 import { createRuntimeGraph, type ComponentDefinitionInput } from "@vultro/core";
-import { ShardedAsyncDocumentStore } from "@vultro/core";
-import type { HyperdriveClientLike } from "@vultro/core";
+import { AsyncCachedDocumentStore } from "@vultro/core";
+import { ShardedAsyncDocumentStore } from "@vultro/docstore-d1/sharded";
+import { sqliteStore } from "@vultro/docstore-sqlite";
+import "@vultro/docstore-sqlite/runtime";
+import type { PostgresClientLike } from "@vultro/core";
 import type { MysqlClientLike } from "@vultro/core";
 import { createDurableObjectSqlExecutor } from "@vultro/core";
 import {
@@ -37,9 +40,11 @@ import {
   syncShardRegion,
   type SyncRegionHint,
 } from "@vultro/core";
-import type { BlobStore, R2BucketLike, R2StorageOptions } from "@vultro/core";
+import type { BlobStore, StorageFactory } from "@vultro/core/storage";
+import type { DocStoreBackend } from "@vultro/core/docstore";
+import type { R2BucketLike, R2StorageOptions } from "@vultro/storage-r2";
+import { createCloudflareStorage } from "./storage.ts";
 import {
-  D1CachedDocumentStore,
   D1DeploymentStore,
   type D1DatabaseLike,
   type D1DeploymentSummary,
@@ -96,6 +101,11 @@ interface VultroDOOptions {
   /** 挂载的 Convex components（显式传入 schema + modules）。 */
   components?: Record<string, ComponentDefinitionInput>;
   /**
+   * 文件存储工厂；通常由配置里的 `storage: r2Storage()` 生成入口注入。
+   * 省略时默认 DO SQLite / D1 + R2。
+   */
+  storage?: StorageFactory;
+  /**
    * 文件字节后端（任意 `BlobStore`，例如 S3）。
    *
    * 与 `r2` 二选一，优先使用 `blobs`。Cloudflare 上通常直接用 R2；
@@ -110,25 +120,15 @@ interface VultroDOOptions {
   d1Shards?: D1DatabaseLike[];
   /** sharded docstore 的 shard 数量；绑定名为 VULTRO_D1_0..N-1。 */
   d1ShardCount?: number;
-  /** Hyperdrive / Postgres 文档存储；client 或按 env 懒创建。 */
-  hyperdrive?: {
-    client?: HyperdriveClientLike;
-    createClient?: (env: RuntimeEnv) => HyperdriveClientLike;
+  /** Postgres 文档存储 client（由应用 / 自定义入口注入）。 */
+  postgres?: {
+    client?: PostgresClientLike;
+    createClient?: (env: RuntimeEnv) => PostgresClientLike;
   };
-  /** Hyperdrive / MySQL 文档存储。 */
+  /** MySQL 文档存储 client（由应用 / 自定义入口注入）。 */
   mysql?: {
     client?: MysqlClientLike;
     createClient?: (env: RuntimeEnv) => MysqlClientLike;
-  };
-  /**
-   * Hyperdrive / Postgres 文档存储的别名。
-   *
-   * `defineWorker({ postgres })` 与 `{ hyperdrive }` 等价；两者同时存在时
-   * 优先使用 `hyperdrive` 的 client / createClient。
-   */
-  postgres?: {
-    client?: HyperdriveClientLike;
-    createClient?: (env: RuntimeEnv) => HyperdriveClientLike;
   };
   /**
    * 文档存储后端：`sqlite`（默认）或 `d1`。
@@ -136,7 +136,9 @@ interface VultroDOOptions {
    * `d1` 模式把文档直接保存在 D1（内存读缓存 + 异步批量写），不再写穿
    * deployment 快照；scheduler / storage 仍使用 DO SQLite。
    */
-  docstore?: "sqlite" | "d1" | "sharded" | "hyperdrive" | "postgres" | "mysql";
+  docstore?: "sqlite" | "d1" | "sharded" | "postgres" | "mysql";
+  /** 文档存储后端包选择器；提供后优先于 `docstore` / `storeFactory`。 */
+  docStore?: DocStoreBackend;
   /** SyncDO 分片 / 区域亲和配置。 */
   sync?: {
     shards?: number;
@@ -207,9 +209,9 @@ export function createRuntime(options: VultroDOOptions) {
     private readonly state: DurableObjectStateLike;
     private readonly env: RuntimeEnv;
     private readonly d1?: D1DeploymentStore;
-    private readonly d1Direct?: D1CachedDocumentStore | ShardedAsyncDocumentStore;
+    private readonly d1Direct?: AsyncCachedDocumentStore | ShardedAsyncDocumentStore;
     private readonly d1Mode: "none" | "snapshot" | "document";
-    private readonly hyperdriveMode: boolean;
+    private readonly externalSqlMode: boolean;
     /** 当前 deployment 的 SyncDO shard 数量。 */
     private readonly syncShardCount: number;
     /** shard 索引对应的 Cloudflare locationHint。 */
@@ -348,26 +350,37 @@ export function createRuntime(options: VultroDOOptions) {
       // 数据库的 app 里，SQLite / D1 部署不需要这些依赖也不会打进 Worker。
       const postgresClient =
         options.postgres?.client ?? options.postgres?.createClient?.(env);
-      const hyperdriveClient =
-        options.hyperdrive?.client ??
-        options.hyperdrive?.createClient?.(env) ??
-        postgresClient;
       const mysqlClient = options.mysql?.client ?? options.mysql?.createClient?.(env);
       const directD1 =
         (d1Config !== undefined || shardedD1) && (docstoreMode === "d1" || shardedD1);
-      const wantsHyperdrive =
-        docstoreMode === "hyperdrive" || docstoreMode === "postgres";
+      // 文件存储：DO SQLite（或 D1）+ R2。SQL / D1 / 前缀由 Runtime 通过
+      // StorageContext 注入；这里只选择字节后端。
+      const storageFactory =
+        options.storage ??
+        createCloudflareStorage({
+          ...(options.blobs ? { blobs: options.blobs } : {}),
+          ...(r2
+            ? { bucket: r2.bucket, ...(r2.prefix ? { prefix: r2.prefix } : {}) }
+            : {}),
+        });
+      const wantsPostgres = docstoreMode === "postgres";
       const wantsMysql = docstoreMode === "mysql";
-      if ((wantsHyperdrive && !hyperdriveClient) || (wantsMysql && !mysqlClient)) {
+      if ((wantsPostgres && !postgresClient) || (wantsMysql && !mysqlClient)) {
         throw new Error(
           `docstore: "${docstoreMode}" 需要注入 client；请在自定义 Worker 入口用 ` +
             `createRuntime({ postgres: { createClient: (env) => new Client(...) } }) ` +
             `或 mysql: { createClient } 提供，并在该 app 安装 pg / mysql2。`,
         );
       }
-      const hyperdriveMode = wantsHyperdrive && hyperdriveClient !== undefined;
       const mysqlMode = wantsMysql && mysqlClient !== undefined;
-      this.hyperdriveMode = hyperdriveMode || mysqlMode;
+      this.externalSqlMode = wantsPostgres || mysqlMode;
+      // 只有 sqlite 是 CF 的默认后端；Postgres / MySQL 必须通过
+      // `docStore: pgStore()` / `mysqlStore()` 从配置传入。
+      const docStore =
+        options.docStore ??
+        (docstoreMode === undefined || docstoreMode === "sqlite"
+          ? sqliteStore()
+          : undefined);
 
       // Vectorize 优先使用 Worker binding；本地 cf dev 无法运行远程 binding
       // 时，可用 VULTRO_VECTORIZE_* + Cloudflare API token 走 HTTP 适配器。
@@ -413,25 +426,27 @@ export function createRuntime(options: VultroDOOptions) {
         schema: options.schema,
         modules: options.modules,
         components: options.components,
-        ...(directD1
-          ? {
-              storeFactory: (schema) => {
-                if (shardedD1) {
-                  const store = new ShardedAsyncDocumentStore(schema, d1Shards);
-                  (
-                    this as unknown as {
-                      d1Direct?: D1CachedDocumentStore | ShardedAsyncDocumentStore;
-                    }
-                  ).d1Direct = store;
+        ...(docStore
+          ? { docStore }
+          : directD1
+            ? {
+                storeFactory: (schema) => {
+                  if (shardedD1) {
+                    const store = new ShardedAsyncDocumentStore(schema, d1Shards);
+                    (
+                      this as unknown as {
+                        d1Direct?: AsyncCachedDocumentStore | ShardedAsyncDocumentStore;
+                      }
+                    ).d1Direct = store;
+                    return store as unknown as DocumentStore;
+                  }
+                  const store = new AsyncCachedDocumentStore(schema, d1Config!.database);
+                  (this as unknown as { d1Direct?: AsyncCachedDocumentStore }).d1Direct =
+                    store;
                   return store as unknown as DocumentStore;
-                }
-                const store = new D1CachedDocumentStore(schema, d1Config!.database);
-                (this as unknown as { d1Direct?: D1CachedDocumentStore }).d1Direct =
-                  store;
-                return store as unknown as DocumentStore;
-              },
-            }
-          : {}),
+                },
+              }
+            : {}),
         onCommit: (version) => {
           this.notifySync(version);
           // 快照模式才需要额外写穿；D1 直连模式已经由 store.flush() 落库。
@@ -441,17 +456,17 @@ export function createRuntime(options: VultroDOOptions) {
         deploymentUrl,
         // 相对存储 URL 需要带前缀；deploymentUrl 为 undefined 时由 core 拼接。
         prefix: options.prefix,
-        // `blobs` 优先（S3 / 自定义后端）；只配了 R2 时由 StorageService 转换。
-        blobs: options.blobs,
-        r2,
+        // R2 / S3 等 Storage 后端从 env 读取绑定与凭据。
+        env: env as unknown as Record<string, unknown>,
+        // 默认 DO SQLite / D1 + R2；自定义 blobs 在工厂内部优先。
+        storage: storageFactory,
         verifyToken,
         backend: directD1 ? "d1" : "sqlite",
         d1: directD1 ? (shardedD1 ? d1Shards[0] : d1Config!.database) : undefined,
         vectorize,
-        hyperdrive:
-          (docstoreMode === "hyperdrive" || docstoreMode === "postgres") &&
-          hyperdriveClient
-            ? { client: hyperdriveClient }
+        postgres:
+          docstoreMode === "postgres" && postgresClient
+            ? { client: postgresClient }
             : undefined,
         mysql:
           docstoreMode === "mysql" && mysqlClient ? { client: mysqlClient } : undefined,
@@ -518,7 +533,7 @@ export function createRuntime(options: VultroDOOptions) {
         },
       });
 
-      if (directD1 || hyperdriveMode || mysqlMode) {
+      if (directD1 || this.externalSqlMode || mysqlMode) {
         this.d1Mode = "document";
         const hydrate = () => this.hydrateFromD1();
         this.ready = this.state.blockConcurrencyWhile
@@ -600,7 +615,7 @@ export function createRuntime(options: VultroDOOptions) {
      * 避免旧快照回滚已经更新的本地事务。
      */
     private async hydrateFromD1(): Promise<void> {
-      if (this.d1Direct || this.hyperdriveMode) {
+      if (this.d1Direct || this.externalSqlMode) {
         try {
           await this.runtime.loadBackends();
         } catch (error) {

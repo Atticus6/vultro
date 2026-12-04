@@ -1,0 +1,26 @@
+{
+  "name": "@vultro/docstore-mysql",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MySQL document store backend for Vultro",
+  "exports": {
+    ".": "./src/index.ts",
+    "./driver": "./src/driver.ts",
+    "./mysql": "./src/mysql.ts",
+    "./runtime": "./src/runtime.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "bun check",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check"
+  },
+  "dependencies": {
+    "@vultro/core": "workspace:*",
+    "mysql2": "^3.26.1"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}

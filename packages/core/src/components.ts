@@ -1,4 +1,4 @@
-import { DocumentStore, ScopedDocumentStore } from "./database.ts";
+import { ScopedDocumentStore, type DocumentStore } from "./database.ts";
 import { readSchema, type SchemaInfo, type TableInfo } from "./schema.ts";
 import { Runtime, type RuntimeOptions } from "./runtime.ts";
 
@@ -150,9 +150,23 @@ export function createRuntimeGraph(options: RuntimeGraphOptions): Runtime {
   };
   addTables(plans);
 
-  const store = options.storeFactory
-    ? options.storeFactory(merged)
-    : new DocumentStore(options.sql, merged);
+  const store =
+    options.store ??
+    (options.storeFactory
+      ? options.storeFactory(merged)
+      : options.docStore
+        ? options.docStore.create(options.runtime ?? "node", {
+            schema: merged,
+            ...(options.sql ? { sql: options.sql } : {}),
+            ...(options.d1 ? { d1: options.d1 } : {}),
+            ...(options.postgres ? { postgres: options.postgres.client } : {}),
+            ...(options.mysql ? { mysql: options.mysql.client } : {}),
+          })
+        : (() => {
+            throw new Error(
+              "Runtime graph requires `store`, `storeFactory` or `docStore`",
+            );
+          })());
   store.initialize();
 
   const parent = new Runtime({ ...options, schema: appSchema, store });
@@ -190,8 +204,12 @@ export function createRuntimeGraph(options: RuntimeGraphOptions): Runtime {
       cloudUrl: options.cloudUrl,
       jwt: options.jwt,
       verifyToken: options.verifyToken,
+      // storage 工厂按 namespace 创建实例；组件会得到独立的元数据视图。
+      storage: options.storage,
+      docStore: options.docStore,
+      runtime: options.runtime,
+      env: options.env,
       blobs: options.blobs,
-      r2: options.r2,
       backend: options.backend,
       d1: options.d1,
       cloudflare: options.cloudflare,

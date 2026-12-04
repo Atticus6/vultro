@@ -106,7 +106,8 @@ WebSocket 升级依赖 `server.upgrade()`。写成 `fetch(req)` 会导致
 ### 选择后端
 
 ```ts
-import { createLocalBlobStore, createS3BlobStore } from "@vultro/runtime-bun";
+import { createLocalBlobStore } from "@vultro/storage-local";
+import { createS3BlobStore } from "@vultro/storage-s3";
 
 // 1. 不传 blobs：默认本地磁盘（内部调用 createLocalBlobStore）
 await createBunRuntime({ modules, dataDir: ".vultro" });

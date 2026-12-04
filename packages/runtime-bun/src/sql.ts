@@ -6,7 +6,7 @@
  * 为什么要适配成 D1 的接口形状，而不是新写一套存储：
  *
  * `@vultro/core` 已经有一条成熟的「异步 SQL 后端」路径
- * （`D1CachedDocumentStore` + `D1AsyncTransaction`）：它用内存 Map 做读写
+ * （`AsyncCachedDocumentStore` + `D1AsyncTransaction`）：它用内存 Map 做读写
  * 缓存、把提交异步落到 SQL，接口与同步 `DocumentStore` 完全一致。这条路径
  * 原本是为 Cloudflare D1 写的，但它只依赖 `prepare/bind/all/run` 这四个
  * 方法——`Bun.SQL` 完全能满足。
@@ -15,7 +15,7 @@
  * 事务、索引、查询构建器、schema 校验全部走同一份代码，两个运行时的行为
  * 不会漂移。
  *
- * 与 D1 的差异（这里必须转换，否则 `D1CachedDocumentStore` 会读到 undefined）：
+ * 与 D1 的差异（这里必须转换，否则 `AsyncCachedDocumentStore` 会读到 undefined）：
  *
  * - D1 的 `all()` 返回 `{ results: T[] }`，`Bun.SQL` 直接返回数组本身；
  * - D1 的 `first()` 返回首行或 `null`，`Bun.SQL` 没有对应方法；
@@ -57,7 +57,7 @@ export function createBunSqlDatabase(sql: BunSqlLike): D1DatabaseLike {
         async run(): Promise<unknown> {
           const result = await sql.unsafe(query, bound);
           // D1 的 run() 返回 `{ success, meta }`；这里给出等价结构，
-          // 便于 `D1CachedDocumentStore` 里少量读取 meta 的地方正常工作。
+          // 便于 `AsyncCachedDocumentStore` 里少量读取 meta 的地方正常工作。
           return { success: true, meta: metaOf(result) };
         },
       };

@@ -100,7 +100,7 @@ DO 会直接报错。
 
 ## 什么时候需要自定义入口
 
-- 使用 Hyperdrive / Postgres / MySQL，需要注入驱动；
+- 使用 Postgres / MySQL，需要注入驱动；
 - 需要 isolated 执行；
 - 需要把 Vultro 嵌进已有的 Worker，而不是使用生成的入口；
 - 需要自定义 RPC service 拓扑。

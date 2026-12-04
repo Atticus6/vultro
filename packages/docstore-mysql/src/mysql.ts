@@ -20,9 +20,13 @@
  *   降级成 VARCHAR（见 `fixMysqlTextKeys`）。
  */
 
-import type { D1DatabaseLike, D1PreparedStatementLike, D1ResultLike } from "./d1.ts";
-import { D1CachedDocumentStore } from "./d1.ts";
-import type { SchemaInfo } from "./schema.ts";
+import type {
+  D1DatabaseLike,
+  D1PreparedStatementLike,
+  D1ResultLike,
+} from "@vultro/core/d1";
+import { AsyncCachedDocumentStore } from "@vultro/core";
+import type { SchemaInfo } from "@vultro/core/schema-info";
 
 /** MySQL client 最小接口；兼容 mysql2/promise 的 tuple 返回。 */
 export interface MysqlClientLike {
@@ -264,7 +268,7 @@ class MysqlPreparedStatement implements D1PreparedStatementLike {
   }
 }
 
-/** 把 MySQL client 包装成 D1DatabaseLike，供 D1CachedDocumentStore 复用。 */
+/** 把 MySQL client 包装成 D1DatabaseLike，供 AsyncCachedDocumentStore 复用。 */
 export class MysqlD1Database implements D1DatabaseLike {
   /** 建表时记录 TEXT 列，供后续 CREATE INDEX 补前缀长度。 */
   private readonly textColumnsByTable: MysqlTextColumns = new Map();
@@ -321,6 +325,6 @@ export class MysqlD1Database implements D1DatabaseLike {
 export function createMysqlDocumentStore(
   schema: SchemaInfo,
   client: MysqlClientLike,
-): D1CachedDocumentStore {
-  return new D1CachedDocumentStore(schema, new MysqlD1Database(client));
+): AsyncCachedDocumentStore {
+  return new AsyncCachedDocumentStore(schema, new MysqlD1Database(client));
 }

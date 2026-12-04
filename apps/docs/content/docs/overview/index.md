@@ -22,11 +22,11 @@ Convex 的开发体验很好，但默认与它的托管服务绑定。Vultro 关
 
 ## 三个运行时
 
-| 运行时     | 平台外壳                 | 文档存储                            | 实时连接                  |
-| ---------- | ------------------------ | ----------------------------------- | ------------------------- |
-| Cloudflare | Worker + Durable Objects | DO SQLite / D1 / Hyperdrive / MySQL | `WebSocketPair` + Sync DO |
-| Bun        | `Bun.serve`              | `Bun.SQL` + SQLite 文件             | `server.upgrade`          |
-| Node       | `node:http` + `ws`       | `node:sqlite`                       | `ws` WebSocketServer      |
+| 运行时     | 平台外壳                 | 文档存储                | 实时连接                  |
+| ---------- | ------------------------ | ----------------------- | ------------------------- |
+| Cloudflare | Worker + Durable Objects | DO SQLite / D1 / MySQL  | `WebSocketPair` + Sync DO |
+| Bun        | `Bun.serve`              | `Bun.SQL` + SQLite 文件 | `server.upgrade`          |
+| Node       | `node:http` + `ws`       | `node:sqlite`           | `ws` WebSocketServer      |
 
 三条路径最终都调用 `packages/core` 的同一套代码。Cloudflare 版把写入串行化交给
 单个 Durable Object；Bun / Node 版用进程内 Mutex，单进程天然等价于一个 shard。

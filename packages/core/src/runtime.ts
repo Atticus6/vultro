@@ -1,5 +1,5 @@
 import {
-  DocumentStore,
+  type DocumentStore,
   FilterBuilder,
   QueryBuilder,
   Transaction,
@@ -56,16 +56,12 @@ import {
   D1CronService,
   D1SchedulerService,
   D1SnapshotPersistence,
-  D1StoragePersistence,
 } from "./d1-services.ts";
 import { ExecutionLogStore } from "./execution-logs.ts";
-import {
-  createHyperdriveDocumentStore,
-  type HyperdriveClientLike,
-} from "./hyperdrive.ts";
-import { createMysqlDocumentStore, type MysqlClientLike } from "./mysql.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { UsageLimitService } from "./usage-limits.ts";
+import type { PostgresClientLike, MysqlClientLike } from "./docstore.ts";
+import type { DocStoreBackend, DocStoreRuntime } from "./docstore.ts";
 
 /**
  * 官方 Convex 组件（workflow / workpool 等）会通过 `convex/server` 的
@@ -153,8 +149,13 @@ import {
   type CloudAccountConfig,
   type CloudflareDomainConfig,
 } from "./project.ts";
-import { StorageService } from "./storage.ts";
-import type { BlobStore, R2StorageOptions } from "./blob-store.ts";
+import {
+  D1StoragePersistence,
+  StorageService,
+  type BlobStore,
+  type Storage,
+  type StorageFactory,
+} from "./storage/index.ts";
 import { SnapshotService } from "./snapshots.ts";
 import { createSystemModules } from "./system.ts";
 import { captureConsole, formatClientLogLine, type CapturedLogLine } from "./logging.ts";
@@ -278,18 +279,38 @@ export interface RuntimeOptions {
   /** 顶层 app Runtime；组件 Runtime 通过它解析绝对函数句柄。 */
   root?: Runtime;
   /**
+   * 文件存储工厂（`@vultro/core/storage`）。
+   *
+   * 每个运行时包都会提供一个默认实现：Cloudflare 是 DO SQLite + R2，
+   * Bun / Node 是原生 SQLite + 本地文件夹。Runtime 按 namespace 调用它，
+   * 因此组件会拿到隔离的元数据视图。
+   *
+   * 未配置时退回下面的 `blobs` / `r2` 便捷参数（测试与嵌入式用法）。
+   */
+  storage?: StorageFactory;
+  /**
+   * Worker env / 进程环境；传给 Storage 后端解析 R2 / S3 绑定与凭据。
+   *
+   * 只应传递运行时可安全暴露给业务代码的绑定；不要把 admin token 等
+   * 凭据塞进来（Storage 本身只需要对象存储配置）。
+   */
+  env?: Record<string, unknown>;
+  /**
    * 文件字节后端（R2 / S3 / 本地磁盘）。
    *
-   * 未配置时字节只存在 DO SQLite 的 base64 副本里；配置后元数据仍留在
-   * SQLite / D1，字节双写到这里并优先从这里读。
+   * 仅在未提供 `storage` 时使用；未配置时字节只存在 DO SQLite 的 base64
+   * 副本里。配置后元数据仍留在 SQLite / D1，字节双写到这里并优先从这里读。
    */
   blobs?: BlobStore;
   /**
-   * R2 后端的便捷写法，等价于 `blobs: createR2BlobStore(options)`。
+   * 文档存储后端包选择器（`pgStore()` / `d1Store()` 等）。
    *
-   * 保留它是为了不破坏已有的 `runtime({ r2 })` 调用。
+   * 提供后由后端的 `create()` 构造 DocumentStore；未提供时按 `store` /
+   * `storeFactory` / SQL / D1 的既有规则选择。
    */
-  r2?: R2StorageOptions;
+  docStore?: DocStoreBackend;
+  /** 当前运行时；传给后端包的 `create(runtime, context)` 做环境区分。 */
+  runtime?: DocStoreRuntime;
   /**
    * 已初始化好的 DocumentStore。
    *
@@ -299,7 +320,7 @@ export interface RuntimeOptions {
   /**
    * 自定义 DocumentStore 工厂。
    *
-   * D1 直连模式用它把 schema 交给 `D1CachedDocumentStore`；普通模式不传，
+   * D1 直连模式用它把 schema 交给 `AsyncCachedDocumentStore`；普通模式不传，
    * Runtime 会创建默认的 DO SQLite DocumentStore。
    */
   storeFactory?: (schema: SchemaInfo) => DocumentStore;
@@ -310,11 +331,11 @@ export interface RuntimeOptions {
   backend?: "sqlite" | "d1";
   /** D1 直连模式使用的数据库绑定。 */
   d1?: D1DatabaseLike;
-  /** Hyperdrive / Postgres 文档存储；提供 client 后不再使用 DO SQLite 文档表。 */
-  hyperdrive?: {
-    client: HyperdriveClientLike;
+  /** Postgres 文档存储 client；由配置 / 自定义入口注入。 */
+  postgres?: {
+    client: PostgresClientLike;
   };
-  /** Hyperdrive / MySQL 文档存储。 */
+  /** MySQL / TiDB 文档存储 client；由配置 / 自定义入口注入。 */
   mysql?: {
     client: MysqlClientLike;
   };
@@ -538,7 +559,7 @@ export class Runtime {
   readonly schema: SchemaInfo;
   readonly registry: FunctionRegistry;
   /** 文件存储服务（`ctx.storage` 与 dashboard 文件页共用）。 */
-  readonly storage: StorageService;
+  readonly storage: Storage;
   /** 计划任务存储（`ctx.scheduler` 与 dashboard 计划任务页共用）。 */
   readonly scheduler: SchedulerService | D1SchedulerService;
   /** crons.ts 声明的周期任务。 */
@@ -619,26 +640,25 @@ export class Runtime {
       return runtimeHolder.runtime;
     });
     this.registry = new FunctionRegistry({ ...systemModules, ...options.modules });
+    const d1Backend = options.backend === "d1" && options.d1 ? options.d1 : undefined;
+    if (!options.store && !options.docStore) {
+      throw new Error(
+        "Runtime requires `store` or `docStore`: document store implementations are provided by @vultro/docstore-* packages",
+      );
+    }
     this.store =
       options.store ??
-      (options.hyperdrive
-        ? (createHyperdriveDocumentStore(
-            this.schema,
-            options.hyperdrive.client,
-          ) as unknown as DocumentStore)
-        : options.mysql
-          ? (createMysqlDocumentStore(
-              this.schema,
-              options.mysql.client,
-            ) as unknown as DocumentStore)
-          : new DocumentStore(options.sql, this.schema));
-    if (!options.store && !options.hyperdrive && !options.mysql) {
-      this.store.initialize();
-    }
+      options.docStore!.create(options.runtime ?? "node", {
+        schema: this.schema,
+        ...(options.sql ? { sql: options.sql } : {}),
+        ...(d1Backend ? { d1: d1Backend } : {}),
+        ...(options.postgres ? { postgres: options.postgres.client } : {}),
+        ...(options.mysql ? { mysql: options.mysql.client } : {}),
+      });
+    if (!options.store) this.store.initialize();
     this.asyncStore = (this.store as unknown as { isAsync?: boolean }).isAsync
       ? (this.store as unknown as D1AsyncStoreLike)
       : undefined;
-    const d1Backend = options.backend === "d1" && options.d1 ? options.d1 : undefined;
     // 执行日志持久化：SQLite 构造时同步恢复，D1 在 loadBackends() 异步恢复。
     this.executionLogStore = new ExecutionLogStore(
       options.sql,
@@ -648,20 +668,29 @@ export class Runtime {
     if (!d1Backend) {
       this.restoreExecutionLogs(this.executionLogStore.loadSync());
     }
-    this.storage = new StorageService(
-      options.sql,
-      {
-        deploymentUrl: options.deploymentUrl,
-        prefix: options.prefix,
-        namespace: options.namespace,
-        // `blobs` 优先；只传 `r2` 时由 StorageService 内部转成 R2 BlobStore。
-        blobs: options.blobs,
-        r2: options.r2,
-      },
-      d1Backend
-        ? new D1StoragePersistence(d1Backend, options.namespace ?? "")
-        : undefined,
-    );
+    // 运行时包会注入默认 StorageFactory；测试 / 嵌入式调用没有工厂时，
+    // 仍按旧参数现场组合一个（SQLite 元数据 + 可选 BlobStore）。
+    this.storage = options.storage
+      ? options.storage({
+          ...(options.sql ? { sql: options.sql } : {}),
+          ...(d1Backend ? { d1: d1Backend } : {}),
+          env: options.env ?? {},
+          namespace: options.namespace ?? "",
+          deploymentUrl: options.deploymentUrl,
+          prefix: options.prefix,
+        })
+      : new StorageService({
+          sql: options.sql,
+          ...(d1Backend
+            ? {
+                persistence: new D1StoragePersistence(d1Backend, options.namespace ?? ""),
+              }
+            : {}),
+          deploymentUrl: options.deploymentUrl,
+          prefix: options.prefix,
+          namespace: options.namespace,
+          blobs: options.blobs,
+        });
     this.scheduler = d1Backend
       ? new D1SchedulerService(d1Backend, options.namespace ?? "")
       : new SchedulerService(options.sql, options.namespace);
@@ -2020,7 +2049,7 @@ export class Runtime {
   }
 
   /** 等待 D1 文档 / scheduler / cron / storage / snapshot 写入完成。 */
-  private async flushBackends(): Promise<void> {
+  async flushBackends(): Promise<void> {
     await this.flushStore();
     await this.storage.flush();
     await this.snapshots.flush();

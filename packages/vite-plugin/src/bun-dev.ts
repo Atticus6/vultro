@@ -55,6 +55,24 @@ export function renderBunEntry(input: BunEntryInput): string {
       : 'import { createBunHandler, createBunRuntime } from "@vultro/runtime-bun";',
   ];
 
+  if (input.entryOptions?.storage) {
+    const storage = input.entryOptions.storage;
+    lines.push(
+      `import { ${storage.exportName} as __vultroStorage } from ${JSON.stringify(
+        storage.module,
+      )};`,
+    );
+  }
+  if (input.entryOptions?.docStore) {
+    const docStore = input.entryOptions.docStore;
+    lines.push(`import ${JSON.stringify(`${docStore.module}/runtime`)};`);
+    lines.push(
+      `import { ${docStore.exportName} as __vultroDocStore } from ${JSON.stringify(
+        docStore.module,
+      )};`,
+    );
+  }
+
   if (schemaPath) {
     const specifier = JSON.stringify(schemaPath);
     const source = readSchemaSource(schemaPath);
@@ -91,6 +109,20 @@ export function renderBunEntry(input: BunEntryInput): string {
   } else {
     // 构建产物不能把构建机路径烘焙进去；部署时用 VULTRO_DATA_DIR 覆盖。
     lines.push(`  dataDir: process.env.VULTRO_DATA_DIR ?? "./.vultro",`);
+  }
+  if (input.entryOptions?.storage) {
+    lines.push(
+      `  storage: __vultroStorage(${JSON.stringify(
+        input.entryOptions.storage.options ?? {},
+      )}),`,
+    );
+  }
+  if (input.entryOptions?.docStore) {
+    lines.push(
+      `  docStore: __vultroDocStore(${JSON.stringify(
+        input.entryOptions.docStore.options ?? {},
+      )}),`,
+    );
   }
   lines.push("});");
   lines.push("");

@@ -1,11 +1,12 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { BunRuntimeOptions } from "@vultro/runtime-bun";
-import { createLocalBlobStore } from "@vultro/runtime-bun/blob-store";
 import { createBunSqlDatabase } from "@vultro/runtime-bun/sql";
-import { MysqlD1Database, PostgresD1Database, type BlobStore } from "@vultro/core";
+import { sqliteStore } from "@vultro/docstore-sqlite";
+import "@vultro/docstore-sqlite/runtime";
 import { createSqliteRuntime, type SqliteRuntime } from "@vultro/core/sqlite-runtime";
 import { createNodeSql } from "./sql.ts";
+import { createNodeStorage } from "./storage.ts";
 
 /**
  * `@vultro/runtime-node` 的运行时组合。
@@ -15,8 +16,9 @@ import { createNodeSql } from "./sql.ts";
  * - HTTP / WebSocket 外壳在 `server.ts` 里用 `node:http` + `ws` 实现。
  *
  * 平台无关的装配在 `@vultro/core/sqlite-runtime`；这里只导入
- * `@vultro/runtime-bun` 的两个**纯适配模块**（SQL 形状转换、本地磁盘 BlobStore），
- * 不会把 `Bun.SQL` / `Bun.serve` 等 Bun 运行时实现带进 Node 产物。
+ * `@vultro/runtime-bun` 的 SQL 形状转换模块。文件存储默认值来自
+ * `@vultro/storage-local`（原生 SQLite + 本地文件夹），不再依赖 Bun 适配层，
+ * 不会把 `Bun.SQL` / `Bun.serve` 等实现带进 Node 产物。
  */
 export type NodeRuntime = SqliteRuntime;
 
@@ -42,15 +44,32 @@ export async function createNodeRuntime(
     throw new Error("database / postgres / mysql 只能选一个");
   }
 
+  // Storage 工厂只描述「字节放哪里」；SQL / 前缀 / deploymentUrl 由
+  // Runtime 通过 StorageContext 注入。
+  const docStore = options.docStore ?? sqliteStore();
+  const storage = createNodeStorage({
+    dataDir: options.dataDir,
+    ...(options.blobDir ? { blobDir: options.blobDir } : {}),
+    ...(options.blobs ? { blobs: options.blobs } : {}),
+  });
+
   if (options.mysql) {
+    const database = docStore.createDatabase?.("node", { mysql: options.mysql });
+    if (!database) {
+      throw new Error(
+        "mysql requires `docStore: mysqlStore()` from @vultro/docstore-mysql",
+      );
+    }
     return createSqliteRuntime({
-      database: new MysqlD1Database(options.mysql),
+      database,
       schema: options.schema,
       modules: options.modules,
       components: options.components,
       deploymentUrl: options.deploymentUrl,
       prefix: options.prefix,
-      blobs: resolveBlobs(options),
+      storage,
+      docStore,
+      runtime: "node",
       adminToken: options.adminToken,
       trustLocalhost: options.trustLocalhost,
       // MySQL client 由调用方管理，运行时不负责关闭。
@@ -58,14 +77,24 @@ export async function createNodeRuntime(
   }
 
   if (options.postgres) {
+    const database = docStore.createDatabase?.("node", {
+      postgres: options.postgres,
+    });
+    if (!database) {
+      throw new Error(
+        "postgres requires `docStore: pgStore()` from @vultro/docstore-postgres",
+      );
+    }
     return createSqliteRuntime({
-      database: new PostgresD1Database(options.postgres),
+      database,
       schema: options.schema,
       modules: options.modules,
       components: options.components,
       deploymentUrl: options.deploymentUrl,
       prefix: options.prefix,
-      blobs: resolveBlobs(options),
+      storage,
+      docStore,
+      runtime: "node",
       adminToken: options.adminToken,
       trustLocalhost: options.trustLocalhost,
       // pg client 由调用方管理，运行时不负责关闭。
@@ -84,23 +113,11 @@ export async function createNodeRuntime(
     components: options.components,
     deploymentUrl: options.deploymentUrl,
     prefix: options.prefix,
-    blobs: resolveBlobs(options),
+    storage,
+    docStore,
+    runtime: "node",
     adminToken: options.adminToken,
     trustLocalhost: options.trustLocalhost,
     closeDatabase: () => sql.close(),
   });
-}
-
-/**
- * 解析 Node 的文件字节后端。
- *
- * 与 Bun 版规则一致：`"none"` 关闭外部后端，实例原样使用，默认把字节
- * 写到 `<dataDir>/blobs`。这样同一份业务代码在两个运行时上的存储语义相同。
- */
-function resolveBlobs(options: NodeRuntimeOptions): BlobStore | undefined {
-  if (options.blobs === "none") return undefined;
-  if (options.blobs) return options.blobs;
-
-  const defaultRoot = join(options.dataDir ?? ".vultro", "blobs");
-  return createLocalBlobStore({ root: options.blobDir ?? defaultRoot });
 }

@@ -1,0 +1,22 @@
+{
+  "name": "@vultro/storage-r2",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare R2 file storage backend for Vultro",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "bun check",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check"
+  },
+  "dependencies": {
+    "@vultro/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}

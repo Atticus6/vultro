@@ -4,6 +4,8 @@ import { v } from "convex/values";
 import { createHttpApi, mutation, query } from "../src/index.ts";
 import { Runtime } from "../src/runtime.ts";
 import { createTestRuntime } from "./helpers.ts";
+import { sqliteStore } from "@vultro/docstore-sqlite";
+import "@vultro/docstore-sqlite/runtime";
 
 const schema = defineSchema({
   notes: defineTable({ text: v.string() }),
@@ -101,7 +103,7 @@ describe("自托管 usage limits", () => {
       await runtime.flushExecutionLogs();
 
       // 模拟 DO 重启：新 Runtime 从同一 SQLite 恢复执行日志和限额。
-      const restarted = new Runtime({ sql, schema, modules });
+      const restarted = new Runtime({ sql, schema, modules, docStore: sqliteStore() });
       // DO 启动时会 await loadBackends()；测试里显式模拟这一步。
       await restarted.loadBackends();
       await expect(

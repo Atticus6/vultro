@@ -18,15 +18,14 @@
   "dependencies": {
     "@vultro/runtime-bun": "workspace:*",
     "@vultro/core": "workspace:*",
+    "@vultro/docstore-sqlite": "workspace:*",
+    "@vultro/storage-local": "workspace:*",
     "ws": "^8.21.0"
   },
   "devDependencies": {
     "@types/bun": "latest",
     "@types/node": "^26.6.11",
-    "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.1",
-    "convex": "^1.49.0",
-    "mysql2": "^3.26.1",
-    "pg": "^8.23.1"
+    "convex": "^1.49.0"
   }
 }

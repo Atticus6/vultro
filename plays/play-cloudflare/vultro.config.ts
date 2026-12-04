@@ -1,4 +1,6 @@
 import { defineConfig } from "@vultro/core/config";
+import { sqliteStore } from "@vultro/docstore-sqlite";
+import { r2Storage } from "@vultro/storage-r2";
 import { ROUTE_PREFIX } from "@vultro/play-shared/src/route-prefix";
 
 /**
@@ -17,12 +19,15 @@ export default defineConfig({
   runtime: "cloudflare",
   prefix: ROUTE_PREFIX,
   cloudflare: {
-    // 显式声明文档存储类型：本示例用 DO SQLite，不需要 pg / mysql2 驱动。
-    // 只有把 docstore 改成 "postgres" / "mysql" 时才需要安装对应驱动。
-    docstore: "sqlite",
     // 可选：Cloudflare account id。写进生成的 wrangler `account_id`；
     // 不填时 `wrangler deploy` 会读取 CLOUDFLARE_ACCOUNT_ID 环境变量。
     accountId: "your-account-id",
+    // 每种后端都是独立包，按需 import：
+    // - 文件存储：@vultro/storage-r2 / -local / -s3
+    // - 文档存储：@vultro/docstore-sqlite / -d1 / -postgres / -mysql
+    // 不写时使用运行时默认值（CF: DO SQLite + R2，Bun/Node: SQLite + 文件夹）。
+    storage: r2Storage(),
+    docStore: sqliteStore(),
     worker: {
       name: "play",
       compatibilityDate: "2026-11-23",

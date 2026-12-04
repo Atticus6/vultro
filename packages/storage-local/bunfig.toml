@@ -1,0 +1,8 @@
+# 本包的 `bun fmt` 配置。
+#
+# `bunfig.toml` 按运行时当前目录解析，只在 `cd packages/storage && bun fmt`
+# 或 Turbo 在包目录内执行 `format` 任务时生效。统一入口见根目录
+# `bun run format`。
+[fmt]
+# 与 core / 其他运行时包保持 90 列，便于在包之间搬移代码。
+printWidth = 90

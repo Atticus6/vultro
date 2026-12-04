@@ -377,57 +377,7 @@ describe("vultro defineConfig", () => {
     }
   });
 
-  test("docstore: hyperdrive 生成 Hyperdrive 绑定与 docstore 变量", () => {
-    const root = createTempRoot();
-
-    const config = resolveVultroConfig({
-      root,
-      runtime: "cloudflare",
-      cloudflare: {
-        worker: { name: "play", compatibilityDate: "2026-11-23" },
-        docstore: "hyperdrive",
-        hyperdrive: true,
-      },
-    });
-
-    expect(config.wrangler?.hyperdrive).toEqual([
-      { binding: "HYPERDRIVE", id: "replace-with-hyperdrive-id" },
-    ]);
-    expect(config.wrangler?.vars).toMatchObject({
-      VULTRO_DOCSTORE: "hyperdrive",
-      VULTRO_HYPERDRIVE_BINDING: "HYPERDRIVE",
-    });
-    expect(readVultroConfigMetadata(config)?.entryOptions).toMatchObject({
-      docstore: "hyperdrive",
-    });
-  });
-
-  test("docstore: postgres 是 hyperdrive 的别名，支持自定义 binding", () => {
-    const root = createTempRoot();
-
-    const config = resolveVultroConfig({
-      root,
-      runtime: "cloudflare",
-      cloudflare: {
-        worker: { name: "play", compatibilityDate: "2026-11-23" },
-        docstore: "postgres",
-        postgres: { binding: "PG_HYPERDRIVE" },
-      },
-    });
-
-    expect(config.wrangler?.hyperdrive).toEqual([
-      { binding: "PG_HYPERDRIVE", id: "replace-with-hyperdrive-id" },
-    ]);
-    expect(config.wrangler?.vars).toMatchObject({
-      VULTRO_DOCSTORE: "hyperdrive",
-      VULTRO_HYPERDRIVE_BINDING: "PG_HYPERDRIVE",
-    });
-    // 连接串只写变量名，绝不写进 vars。
-    expect(JSON.stringify(config.wrangler?.vars)).not.toContain("mysql://");
-    expect(JSON.stringify(config.wrangler?.vars)).not.toContain("postgres://");
-  });
-
-  test("docstore: mysql 只声明 secret 变量名，不生成 Hyperdrive 绑定", () => {
+  test("docstore: mysql 只声明 secret 变量名", () => {
     const root = createTempRoot();
 
     const config = resolveVultroConfig({
@@ -440,7 +390,6 @@ describe("vultro defineConfig", () => {
       },
     });
 
-    expect(config.wrangler?.hyperdrive).toBeUndefined();
     expect(config.wrangler?.vars).toMatchObject({
       VULTRO_DOCSTORE: "mysql",
       VULTRO_MYSQL_URL_VAR: "VULTRO_MYSQL_URL",
@@ -458,40 +407,121 @@ describe("vultro defineConfig", () => {
       resolveVultroConfig({
         root,
         runtime: "cloudflare",
-        cloudflare: { worker, docstore: "postgres" },
+        cloudflare: { worker, docstore: "mysql" },
       } as unknown as VultroConfig),
-    ).toThrow(/需要同时配置 cloudflare\.hyperdrive 或 cloudflare\.postgres/);
+    ).toThrow(/需要 cloudflare\.mysql/);
+  });
 
+  test("storage / docStore 后端包选择器归一成入口选项", () => {
+    const root = createTempRoot();
+    const config = resolveVultroConfig({
+      root,
+      runtime: "cloudflare",
+      prefix: "/v1",
+      cloudflare: {
+        storage: {
+          name: "r2",
+          runtimes: ["cloudflare", "cloud"],
+          module: "@vultro/storage-r2",
+          exportName: "createR2Storage",
+          create: () => () => {
+            throw new Error("not used");
+          },
+        },
+        docStore: {
+          name: "sqlite",
+          runtimes: ["cloudflare", "cloud", "bun", "node"],
+          module: "@vultro/docstore-sqlite",
+          exportName: "sqliteStore",
+          create: () => {
+            throw new Error("not used");
+          },
+        },
+        worker: { name: "play", compatibilityDate: "2026-11-23" },
+      },
+    });
+
+    expect(readVultroConfigMetadata(config)).toMatchObject({
+      entryOptions: {
+        prefix: "/v1",
+        docstore: "sqlite",
+        storage: {
+          name: "r2",
+          runtimes: ["cloudflare", "cloud"],
+          module: "@vultro/storage-r2",
+          exportName: "createR2Storage",
+          create: () => () => {
+            throw new Error("not used");
+          },
+        },
+      },
+    });
+  });
+
+  test("docStore 与 docstore 不能同时配置", () => {
+    const root = createTempRoot();
     expect(() =>
       resolveVultroConfig({
         root,
         runtime: "cloudflare",
-        cloudflare: { worker, docstore: "mysql" },
-      } as unknown as VultroConfig),
-    ).toThrow(/需要 cloudflare\.hyperdrive 或 cloudflare\.mysql/);
+        cloudflare: {
+          docstore: "sqlite",
+          docStore: {
+            name: "sqlite",
+            runtimes: ["cloudflare", "cloud", "bun", "node"],
+            module: "@vultro/docstore-sqlite",
+            exportName: "sqliteStore",
+            create: () => {
+              throw new Error("not used");
+            },
+          },
+          worker: { name: "play", compatibilityDate: "2026-11-23" },
+        },
+      }),
+    ).toThrow(/不能同时配置/);
   });
 
-  test("docstore: mysql 可以走 Hyperdrive 绑定，不再需要 secret 变量", () => {
+  test("Cloudflare 拒绝 local 文件存储", () => {
     const root = createTempRoot();
+    expect(() =>
+      resolveVultroConfig({
+        root,
+        runtime: "cloudflare",
+        cloudflare: {
+          storage: {
+            name: "local",
+            runtimes: ["bun", "node"],
+            module: "@vultro/storage-local",
+            exportName: "createLocalStorage",
+            create: () => () => {
+              throw new Error("not used");
+            },
+          },
+          worker: { name: "play", compatibilityDate: "2026-11-23" },
+        },
+      }),
+    ).toThrow(/不支持 runtime "cloudflare"/);
+  });
 
-    const config = resolveVultroConfig({
-      root,
-      runtime: "cloudflare",
-      cloudflare: {
-        worker: { name: "play", compatibilityDate: "2026-11-23" },
-        docstore: "mysql",
-        hyperdrive: { binding: "MYSQL_HYPERDRIVE" },
-      },
-    });
-
-    expect(config.wrangler?.hyperdrive).toEqual([
-      { binding: "MYSQL_HYPERDRIVE", id: "replace-with-hyperdrive-id" },
-    ]);
-    expect(config.wrangler?.vars).toMatchObject({
-      VULTRO_DOCSTORE: "mysql",
-      VULTRO_HYPERDRIVE_BINDING: "MYSQL_HYPERDRIVE",
-    });
-    // 走 Hyperdrive 时不生成 secret 变量名。
-    expect(config.wrangler?.vars?.VULTRO_MYSQL_URL_VAR).toBeUndefined();
+  test("Cloudflare 拒绝仅 Bun / Node 可用的 S3 文件存储", () => {
+    const root = createTempRoot();
+    expect(() =>
+      resolveVultroConfig({
+        root,
+        runtime: "cloudflare",
+        cloudflare: {
+          storage: {
+            name: "s3",
+            runtimes: ["bun", "node"],
+            module: "@vultro/storage-s3",
+            exportName: "createS3Storage",
+            create: () => () => {
+              throw new Error("not used");
+            },
+          },
+          worker: { name: "play", compatibilityDate: "2026-11-23" },
+        },
+      }),
+    ).toThrow(/可用运行时：bun, node/);
   });
 });

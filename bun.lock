@@ -16,6 +16,7 @@
         "@vultro/core": "workspace:*",
         "@vultro/play-shared": "workspace:*",
         "@vultro/runtime-bun": "workspace:*",
+        "@vultro/storage-s3": "workspace:*",
         "@vultro/ui": "workspace:*",
         "convex": "^1.49.0",
         "react": "^19.3.1",
@@ -111,6 +112,49 @@
         "@types/bun": "latest",
       },
     },
+    "packages/docstore-d1": {
+      "name": "@vultro/docstore-d1",
+      "version": "0.0.0",
+      "dependencies": {
+        "@vultro/core": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "latest",
+      },
+    },
+    "packages/docstore-mysql": {
+      "name": "@vultro/docstore-mysql",
+      "version": "0.0.0",
+      "dependencies": {
+        "@vultro/core": "workspace:*",
+        "mysql2": "^3.26.1",
+      },
+      "devDependencies": {
+        "@types/bun": "latest",
+      },
+    },
+    "packages/docstore-postgres": {
+      "name": "@vultro/docstore-postgres",
+      "version": "0.0.0",
+      "dependencies": {
+        "@vultro/core": "workspace:*",
+        "pg": "^8.23.1",
+      },
+      "devDependencies": {
+        "@types/bun": "latest",
+        "@types/pg": "^8.23.1",
+      },
+    },
+    "packages/docstore-sqlite": {
+      "name": "@vultro/docstore-sqlite",
+      "version": "0.0.0",
+      "dependencies": {
+        "@vultro/core": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "latest",
+      },
+    },
     "packages/play-shared": {
       "name": "@vultro/play-shared",
       "version": "0.0.0",
@@ -146,6 +190,8 @@
       "version": "0.0.0",
       "dependencies": {
         "@vultro/core": "workspace:*",
+        "@vultro/docstore-sqlite": "workspace:*",
+        "@vultro/storage-local": "workspace:*",
         "convex": "^1.49.0",
       },
       "devDependencies": {
@@ -157,13 +203,13 @@
       "version": "0.0.0",
       "dependencies": {
         "@vultro/core": "workspace:*",
+        "@vultro/docstore-d1": "workspace:*",
+        "@vultro/docstore-sqlite": "workspace:*",
+        "@vultro/storage-r2": "workspace:*",
         "convex": "^1.49.0",
       },
       "devDependencies": {
         "@types/bun": "latest",
-        "@types/pg": "^8.23.1",
-        "mysql2": "^3.26.1",
-        "pg": "^8.23.1",
       },
     },
     "packages/runtime-cloud": {
@@ -192,17 +238,46 @@
       "version": "0.0.0",
       "dependencies": {
         "@vultro/core": "workspace:*",
+        "@vultro/docstore-sqlite": "workspace:*",
         "@vultro/runtime-bun": "workspace:*",
+        "@vultro/storage-local": "workspace:*",
         "ws": "^8.21.0",
       },
       "devDependencies": {
         "@types/bun": "latest",
         "@types/node": "^26.6.11",
-        "@types/pg": "^8.23.1",
         "@types/ws": "^8.18.1",
         "convex": "^1.49.0",
-        "mysql2": "^3.26.1",
-        "pg": "^8.23.1",
+      },
+    },
+    "packages/storage-local": {
+      "name": "@vultro/storage-local",
+      "version": "0.0.0",
+      "dependencies": {
+        "@vultro/core": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "latest",
+      },
+    },
+    "packages/storage-r2": {
+      "name": "@vultro/storage-r2",
+      "version": "0.0.0",
+      "dependencies": {
+        "@vultro/core": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "latest",
+      },
+    },
+    "packages/storage-s3": {
+      "name": "@vultro/storage-s3",
+      "version": "0.0.0",
+      "dependencies": {
+        "@vultro/core": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "latest",
       },
     },
     "packages/test": {
@@ -210,6 +285,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@vultro/core": "workspace:*",
+        "@vultro/docstore-sqlite": "workspace:*",
         "convex": "^1.49.0",
       },
       "devDependencies": {
@@ -299,8 +375,10 @@
       "name": "play-cloudflare",
       "dependencies": {
         "@vultro/core": "workspace:*",
+        "@vultro/docstore-sqlite": "workspace:*",
         "@vultro/play-shared": "workspace:*",
         "@vultro/runtime-cf": "workspace:*",
+        "@vultro/storage-r2": "workspace:*",
         "convex": "^1.49.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
@@ -913,6 +991,14 @@
 
     "@vultro/docs": ["@vultro/docs@workspace:apps/docs"],
 
+    "@vultro/docstore-d1": ["@vultro/docstore-d1@workspace:packages/docstore-d1"],
+
+    "@vultro/docstore-mysql": ["@vultro/docstore-mysql@workspace:packages/docstore-mysql"],
+
+    "@vultro/docstore-postgres": ["@vultro/docstore-postgres@workspace:packages/docstore-postgres"],
+
+    "@vultro/docstore-sqlite": ["@vultro/docstore-sqlite@workspace:packages/docstore-sqlite"],
+
     "@vultro/play-shared": ["@vultro/play-shared@workspace:packages/play-shared"],
 
     "@vultro/runtime-bun": ["@vultro/runtime-bun@workspace:packages/runtime-bun"],
@@ -922,6 +1008,12 @@
     "@vultro/runtime-cloud": ["@vultro/runtime-cloud@workspace:packages/runtime-cloud"],
 
     "@vultro/runtime-node": ["@vultro/runtime-node@workspace:packages/runtime-node"],
+
+    "@vultro/storage-local": ["@vultro/storage-local@workspace:packages/storage-local"],
+
+    "@vultro/storage-r2": ["@vultro/storage-r2@workspace:packages/storage-r2"],
+
+    "@vultro/storage-s3": ["@vultro/storage-s3@workspace:packages/storage-s3"],
 
     "@vultro/test": ["@vultro/test@workspace:packages/test"],
 

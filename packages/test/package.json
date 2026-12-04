@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@vultro/core": "workspace:*",
+    "@vultro/docstore-sqlite": "workspace:*",
     "convex": "^1.49.0"
   },
   "devDependencies": {

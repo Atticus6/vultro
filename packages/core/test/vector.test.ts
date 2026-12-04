@@ -3,15 +3,14 @@ import { describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "../src/index.ts";
-import {
-  D1CachedDocumentStore,
-  type D1DatabaseLike,
-  type D1PreparedStatementLike,
-} from "../src/d1.ts";
+import type { D1DatabaseLike, D1PreparedStatementLike } from "../src/d1.ts";
+import { AsyncCachedDocumentStore } from "../src/index.ts";
 import { Runtime } from "../src/runtime.ts";
 import { readSchema } from "../src/schema.ts";
 import { createTestRuntime } from "./helpers.ts";
 import type { VectorizeIndexLike } from "../src/vector.ts";
+import { sqliteStore } from "@vultro/docstore-sqlite";
+import "@vultro/docstore-sqlite/runtime";
 
 const schema = defineSchema({
   docs: defineTable({
@@ -203,6 +202,7 @@ describe("Convex 向量索引", () => {
       await seed(runtime);
       fake = createFakeVectorize();
       const restarted = new Runtime({
+        docStore: sqliteStore(),
         sql,
         schema,
         modules,
@@ -342,7 +342,7 @@ describe("Convex 向量索引", () => {
       );
       expect(Number(rows[0]?.n ?? 0)).toBeGreaterThan(0);
 
-      const restarted = new Runtime({ sql, schema, modules });
+      const restarted = new Runtime({ sql, schema, modules, docStore: sqliteStore() });
       await restarted.loadBackends();
       const after = (
         await restarted.runPublicQuery("docs:search", {
@@ -369,7 +369,7 @@ describe("Convex 向量索引", () => {
   test("D1 持久化向量条目并可在重新 load 后读取", async () => {
     const db = new Database(":memory:");
     const d1 = createFakeD1();
-    const store = new D1CachedDocumentStore(readSchema(schema), d1);
+    const store = new AsyncCachedDocumentStore(readSchema(schema), d1);
     await store.load();
 
     const tx = new (await import("../src/d1-query.ts")).D1AsyncTransaction(
@@ -394,7 +394,7 @@ describe("Convex 向量索引", () => {
     expect(entries).toHaveLength(2);
     expect(entries![0]!.vector).toHaveLength(3);
 
-    const restarted = new D1CachedDocumentStore(readSchema(schema), d1);
+    const restarted = new AsyncCachedDocumentStore(readSchema(schema), d1);
     await restarted.load();
     const table2 = restarted.getTable("docs");
     const index2 = table2.vectorIndexes!.get("by_embedding")!;

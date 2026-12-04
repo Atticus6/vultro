@@ -1,6 +1,6 @@
 import type { SqlExecutor } from "./sql.ts";
 import type { Runtime } from "./runtime.ts";
-import type { StorageSnapshotFile } from "./storage.ts";
+import type { StorageSnapshotFile } from "./storage/index.ts";
 
 /**
  * ============================================================================

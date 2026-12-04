@@ -15,6 +15,16 @@ Vultro 是一个 **Convex 兼容后端运行时**，内核与平台解耦，可�
 - CLI：`packages/cli`（`@vultro/cli`，提供 `codegen` 与 `check`）；
 - Vite 插件：`packages/vite-plugin`（`@vultro/vite-plugin`，`convex/` 变化时自动 codegen）；
 - UI 组件：`packages/ui`（`@vultro/ui`，shadcn + Tailwind v4）；
+- 文件存储接口：`packages/core/src/storage`（`@vultro/core/storage`）——
+  `Storage` 接口、元数据持久化与默认 `StorageService`；
+- 文件存储后端（每种一个包）：`packages/storage-r2`（Cloudflare R2）、
+  `packages/storage-local`（Bun / Node 本地文件夹）、`packages/storage-s3`
+  （S3 / MinIO）；
+- 文档存储接口：`packages/core/src/docstore.ts`（`@vultro/core/docstore`）；
+  后端每种一个包：`packages/docstore-sqlite` / `-d1` / `-postgres` /
+  `-mysql`。每个包的主入口是纯选择器（name / runtimes / module /
+  exportName），`./runtime` 子路径注册真正的 `create()` 实现；配置不匹配时
+  在启动 / 打包阶段直接报错；
 - 示例应用共享代码：`packages/play-shared`（`@vultro/play-shared`）——
   `convex/` 业务函数、React UI、Convex components、单元测试与 Playwright 用例；
 - 示例应用（Cloudflare）：`plays/play-cloudflare`——共享代码 + `@vultro/runtime-cf`；
@@ -40,28 +50,21 @@ Durable Object / Worker 专属类型。** 平台能力只能通过以下扩展�
 
 新增平台能力时优先扩展这些接口，而不是把平台代码写进 core。
 
-### Cloudflare 外部 SQL 文档存储
+### 外部 SQL 文档存储
 
-Cloudflare 运行时除默认的 DO SQLite / D1 外，还支持两类外部后端：
+Cloudflare 运行时默认只内置 DO SQLite / D1，**不再内置 Hyperdrive 绑定**。
+外部 Postgres / MySQL 通过 `vultro.config.ts` 的 `docStore` 选择后端包：
 
-**Hyperdrive 同时支持 Postgres 与 MySQL**，绑定只提供连接串，驱动由应用选择：
+```ts
+import { pgStore } from "@vultro/docstore-postgres";
+export default defineConfig({ cloudflare: { docStore: pgStore() } });
+```
 
-- **Postgres**：`cloudflare.docstore: "postgres"`（或 `"hyperdrive"`）并声明
-  `cloudflare.postgres` / `cloudflare.hyperdrive`，wrangler 生成 Hyperdrive 绑定，
-  自定义入口用 `pg` 创建 `HyperdriveClientLike`；
-- **MySQL / TiDB**：`cloudflare.docstore: "mysql"` 并声明
-  `cloudflare.hyperdrive`（推荐，同样由 Hyperdrive 提供连接串）或
-  `cloudflare.mysql`（连接串从 secret `VULTRO_MYSQL_URL` 读取，绝不能写进
-  wrangler vars 或代码），自定义入口用 `mysql2` 创建 `MysqlClientLike`。
-
-**驱动不放进 `@vultro/runtime-cf`**：`pg` / `mysql2` 只装在真正使用外部数据库的 app 里
-（目前是 `packages/runtime-cf` 的 devDependencies，供集成测试使用），由自定义 Worker
-入口通过 `createRuntime({ postgres: { createClient } })` /
-`mysql: { createClient }` 注入 client。这样 `plays/play-cloudflare` 的
-`docstore: "sqlite"` 部署不会引入无关驱动，也不会把 `node:process` 等 Node
-内建模块带进 Worker。配置了外部 docstore 却没注入 client 时 DO 会直接报错，
-不会静默回退到 SQLite。`postgres` 是 `hyperdrive` 的别名，两者都对应 core 的
-`HyperdriveClientLike`。
+驱动（`pg` / `mysql2`）只装在 `packages/docstore-postgres` /
+`packages/docstore-mysql`，由自定义 Worker 入口通过
+`createRuntime({ postgres: { createClient } })` / `mysql: { createClient }`
+注入 client。运行时包只依赖自己的默认后端（CF：`docstore-sqlite` + R2；
+Bun / Node：`docstore-sqlite` + 本地文件夹），不会引入无关驱动或 Node 内建模块。
 
 ### 本地持久化目录（统一 `.vultro/`）
 
@@ -83,7 +86,7 @@ gitignore / 清理 / 备份流程：
 跨运行时迁移走 [`DeploymentSnapshot`](/home/atticus/projects/vultro/packages/core/src/snapshots.ts)
 （`format: "vultro-snapshot"`、version 1 的运行时无关 JSON）：从一个运行时
 导出，在另一个运行时恢复；恢复走真实事务 + schema 校验。生产环境要真正的
-「同一份数据」则用外部 SQL（Hyperdrive / D1 / Postgres / MySQL）+ R2/S3，
+「同一份数据」则用外部 SQL（D1 / Postgres / MySQL）+ R2/S3，
 见上文「Cloudflare 外部 SQL 文档存储」。
 
 ### 绝对约束
@@ -116,6 +119,21 @@ packages/core/src              平台无关内核
 ├── components.ts      Convex components 组合与表命名空间
 ├── snapshots.ts       Deployment 快照导出 / 恢复
 └── ...                其余核心模块
+
+packages/core/src/storage             文件存储接口（ctx.storage）
+├── storage.ts         Storage 接口 + StorageService + SQLite 元数据
+├── d1-persistence.ts  D1 / 异步 SQL 元数据持久化
+├── factory.ts         StorageContext / StorageFactory / 后端选择器
+└── blob-store.ts      BlobStore 接口
+
+packages/storage-r2/src              R2 后端（Cloudflare）
+packages/storage-local/src           本地文件夹后端（Bun / Node）
+packages/storage-s3/src              S3 / MinIO 后端（Bun）
+packages/core/src/docstore.ts        文档存储后端接口（name + runtimes + create）
+packages/docstore-sqlite/src         SQLite DocumentStore 实现 + 选择器
+packages/docstore-d1/src             D1 缓存 / 分片实现 + 选择器
+packages/docstore-postgres/src       Postgres 适配与实现 + 选择器
+packages/docstore-mysql/src          MySQL 适配与实现 + 选择器
 
 packages/runtime-cf/src                Cloudflare 适配层
 ├── durable-objects.ts VultroDO / VultroSyncDO（薄适配 SyncEngine）
@@ -277,7 +295,7 @@ describe("messages", () => {
 ### Postgres 集成测试
 
 `packages/runtime-node` 与 `packages/runtime-bun` 各有一组真实 Postgres 测试，使用 `pg`
-连接 Neon / Hyperdrive。测试默认跳过；需要显式提供连接串：
+连接 Neon Postgres。测试默认跳过；需要显式提供连接串：
 
 ```bash
 VULTRO_TEST_POSTGRES_URL='postgresql://...' bun run test:postgres
@@ -298,8 +316,9 @@ VULTRO_TEST_MYSQL_URL='mysql://...' bun run test:mysql
 ```
 
 连接串只从环境变量读取，**不要写进代码、`.env` 或提交记录**。`pg` /
-`mysql2` 只作为 `packages/runtime-node` 的 devDependencies 存在，core 仅保留
-`HyperdriveClientLike` / `MysqlClientLike` 抽象接口，不依赖任何驱动。
+`mysql2` 只作为 `packages/docstore-postgres` / `packages/docstore-mysql` 的
+依赖存在，core 仅保留 `PostgresClientLike` / `MysqlClientLike` 抽象接口，
+不依赖任何驱动。
 每个测试创建独立 database，结束后 `DROP DATABASE`，不会污染连接串里的
 默认库。远端 TiDB 延迟较高，单测超时为 120s。
 

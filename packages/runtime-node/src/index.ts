@@ -18,3 +18,5 @@ export {
 } from "./runtime.ts";
 export { createNodeServer, type NodeServer, type NodeServerOptions } from "./server.ts";
 export { createNodeSql, type NodeSql } from "./sql.ts";
+// 默认 Storage：原生 SQLite 元数据 + 本地文件夹字节。
+export { createNodeStorage, type NodeStorageOptions } from "./storage.ts";

@@ -11,6 +11,8 @@ import {
 } from "../src/index.ts";
 import { Runtime } from "../src/runtime.ts";
 import { createTestRuntime } from "./helpers.ts";
+import { sqliteStore } from "@vultro/docstore-sqlite";
+import "@vultro/docstore-sqlite/runtime";
 
 const schema = defineSchema({
   messages: defineTable({
@@ -449,7 +451,7 @@ describe("Runtime 函数执行", () => {
     expect(before.map((entry) => entry.path)).toEqual(["messages:list", "messages:send"]);
 
     // 用同一个 SQLite 连接重建 Runtime，模拟 Durable Object 重启。
-    const restarted = new Runtime({ sql, schema, modules });
+    const restarted = new Runtime({ sql, schema, modules, docStore: sqliteStore() });
     const after = restarted.getAllExecutionLogs();
     expect(after).toHaveLength(2);
     expect(after.map((entry) => entry.path)).toEqual(before.map((entry) => entry.path));
@@ -460,7 +462,7 @@ describe("Runtime 函数执行", () => {
     ).toBe(1);
 
     restarted.clearExecutionLogs();
-    const cleared = new Runtime({ sql, schema, modules });
+    const cleared = new Runtime({ sql, schema, modules, docStore: sqliteStore() });
     expect(cleared.getAllExecutionLogs()).toHaveLength(0);
     db.close();
   });

@@ -3,7 +3,7 @@
  * 全异步 D1 查询路径
  * ============================================================================
  *
- * `D1CachedDocumentStore` 同时提供同步 mirror（dashboard 用）和异步方法；
+ * `AsyncCachedDocumentStore` 同时提供同步 mirror（dashboard 用）和异步方法；
  * 这里实现 D1 模式真正执行用户 query / mutation 的事务与 QueryBuilder：
  *
  * - 所有读取通过 `await store.scanAsync/getAsync` 直读 D1，不再依赖 mirror；

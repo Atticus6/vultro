@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "@vultro/core";
+import { mysqlStore } from "@vultro/docstore-mysql";
 import { createBunRuntime, type BunRuntime } from "../src/index.ts";
 import { createMysqlTestContext } from "./mysql";
 
@@ -69,6 +70,7 @@ describe("Bun runtime · MySQL", () => {
           schema,
           modules,
           mysql: mysql.client,
+          docStore: mysqlStore(),
           blobs: "none",
         });
 
@@ -95,6 +97,7 @@ describe("Bun runtime · MySQL", () => {
           schema,
           modules,
           mysql: mysql.client,
+          docStore: mysqlStore(),
           blobs: "none",
         });
         const after = (await restarted.runtime.runPublicQuery("notes:list", {}))

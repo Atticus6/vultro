@@ -29,7 +29,7 @@ bun run typecheck      # 全仓类型检查
 
 - 同一运行时内：备份 `dataDir` 或 Cloudflare 状态目录；
 - 跨运行时：使用 `DeploymentSnapshot`；
-- 生产环境：外部 SQL（D1 / Hyperdrive / Postgres / MySQL）+ R2 / S3。
+- 生产环境：外部 SQL（D1 / Postgres / MySQL）+ R2 / S3。
 
 继续阅读：
 

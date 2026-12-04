@@ -1,0 +1,3 @@
+# 本包的 `bun fmt` 配置（与 storage / core 保持 90 列）。
+[fmt]
+printWidth = 90

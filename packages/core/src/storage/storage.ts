@@ -1,10 +1,4 @@
-import type { SqlExecutor } from "./sql.ts";
-import {
-  createR2BlobStore,
-  type BlobStore,
-  type BlobStorePutOptions,
-  type R2StorageOptions,
-} from "./blob-store.ts";
+import type { BlobStore } from "./blob-store.ts";
 
 /**
  * ============================================================================
@@ -12,21 +6,35 @@ import {
  * ============================================================================
  *
  * Convex 的 `ctx.storage` 是「先拿上传地址，再上传文件，最后把 storageId 写进
- * 文档」的流程。这里用 Durable Object 的 SQLite 作为唯一的持久化后端：
+ * 文档」的流程。`@vultro/core/storage` 把它抽象成平台无关的 `Storage` 接口，并提供
+ * 一个默认实现 `StorageService`：
  *
- * - 元数据、文件内容都在同一个 SQLite 数据库里，DO 重启不会丢文件；
- * - 文件内容以 base64 文本保存，兼容 `SqlValue = string | number | null`
- *   的最小抽象（生产是 DO SQLite，测试是 bun:sqlite）；
+ * - **元数据**由 `StoragePersistence` 持久化：Cloudflare 是 DO SQLite / D1，
+ *   Bun / Node 是原生 SQLite 适配器；
+ * - **字节**由 `BlobStore` 持久化：Cloudflare 默认 R2，Bun / Node 默认本地
+ *   文件夹；未配置时回退到元数据表里的 base64 副本；
  * - 上传 token 单独一张表，一次性使用并带过期时间，避免任意人往 deployment
  *   里写文件；
  * - 下载 URL 默认返回相对路径 `/_storage/file/<id>`，同源前端可以直接放进
  *   `<img src>`；如果配置了 `deploymentUrl`，则返回绝对地址。
  *
- * 限制：
- * - 单文件默认 25MB（和 Convex 的文件大小限制同一量级）；
- * - 文件内容存在 DO SQLite 里，适合中小文件；大文件应换 R2（后续可以只替换
- *   StorageService 的字节读写实现，不动 ctx.storage 的接口）。
+ * 各运行时只需要在启动时传一个 `StorageFactory`（见 `factory.ts`），
+ * Runtime 会按 namespace 创建对应的 `Storage` 实例。
  */
+
+/**
+ * 存储层用到的最小同步 SQL 接口。
+ *
+ * 这里不直接依赖 `@vultro/core` 的 `SqlExecutor`，保证 storage 包可以独立
+ * 发布 / 复用；结构上二者完全兼容（DO SQLite、bun:sqlite、node:sqlite 都能
+ * 直接传入）。
+ */
+export type StorageSqlValue = string | number | null;
+
+export interface StorageSql {
+  exec<T = Record<string, unknown>>(sql: string, ...params: StorageSqlValue[]): T[];
+  transactionSync?<T>(fn: () => T): T;
+}
 
 /** 单个文件的大小上限（25MB）。 */
 export const MAX_STORAGE_BYTES = 25 * 1024 * 1024;
@@ -72,6 +80,20 @@ export interface StorageSnapshotFile {
 
 export interface StorageServiceOptions {
   /**
+   * 同步 SQL 执行器（DO SQLite / bun:sqlite / node:sqlite）。
+   *
+   * 与 `persistence` 二选一：普通运行时传 `sql`，由
+   * `SqlStoragePersistence` 直接读写元数据表；D1 等异步后端传
+   * `persistence`，`sql` 会被忽略。
+   */
+  sql?: StorageSql;
+  /**
+   * 自定义元数据持久化；D1 直连、内存镜像等异步后端使用。
+   *
+   * 未配置时要求提供 `sql`，否则无法保存文件元数据。
+   */
+  persistence?: StoragePersistence;
+  /**
    * deployment 的公开地址，例如 `https://play.example.workers.dev`。
    *
    * - 配置后 `getUrl` / `generateUploadUrl` 返回绝对地址；
@@ -95,13 +117,6 @@ export interface StorageServiceOptions {
    * 不同平台用不同实现：Cloudflare 传 R2，Bun 传本地磁盘或 S3。
    */
   blobs?: BlobStore;
-  /**
-   * R2 后端的便捷写法，等价于 `blobs: createR2BlobStore(options)`。
-   *
-   * 保留它是为了不破坏已有的 `runtime({ r2 })` 调用；新代码建议直接用
-   * `blobs`，这样 S3 / 本地磁盘走同一条路径。
-   */
-  r2?: R2StorageOptions;
 }
 
 export interface StorageRow {
@@ -145,9 +160,47 @@ export interface StoragePersistence {
   consumeUpload(token: string, now: number): { token: string; namespace: string } | null;
 }
 
+/**
+ * 文件存储的高层接口（`ctx.storage` 的完整能力）。
+ *
+ * Runtime 只依赖这个接口，因此 Cloudflare 的 DO SQLite + R2、Bun / Node 的
+ * 原生 SQLite + 本地文件夹，以及任何自定义实现都可以直接替换。
+ */
+export interface Storage {
+  /** 当前实例所属的组件命名空间；空字符串表示 app。 */
+  readonly namespace: string;
+  /** 是否配置了外部字节后端（保留旧 dashboard 字段名）。 */
+  readonly r2Enabled: boolean;
+  /** 当前字节后端类型（`r2` / `s3` / `local`）；未配置时是 `false`。 */
+  readonly blobstore: string | false;
+  load(): Promise<void>;
+  flush(): Promise<void>;
+  store(
+    value: Blob | ArrayBuffer | Uint8Array,
+    options?: { contentType?: string },
+  ): Promise<string>;
+  get(storageId: string): Promise<Uint8Array | null>;
+  getMetadata(storageId: string): FileMetadata | null;
+  delete(storageId: string): Promise<boolean>;
+  getUrl(storageId: string): string | null;
+  generateUploadUrl(): string;
+  consumeUploadToken(token: string): string | null;
+  handleUpload(request: Request, token: string): Promise<Response>;
+  handleUploadBody(request: Request): Promise<Response>;
+  handleDownload(storageId: string): Promise<Response>;
+  list(options?: StorageListOptions): StorageListResult;
+  exportAll(): StorageSnapshotFile[];
+  replaceAll(files: StorageSnapshotFile[]): Promise<void>;
+  count(): number;
+}
+
 /** 默认 SQLite 持久化实现，逻辑与旧版 StorageService 完全一致。 */
 export class SqlStoragePersistence implements StoragePersistence {
-  constructor(private readonly sql: SqlExecutor) {}
+  private readonly sql: StorageSql;
+
+  constructor(sql: StorageSql) {
+    this.sql = sql;
+  }
 
   initialize(): void {
     this.sql.exec(`
@@ -378,27 +431,27 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
  * Runtime 持有一个实例；HTTP 层（上传 / 下载）和 dashboard API 都复用它，
  * 保证「ctx.storage 写入的文件」和「Dashboard 里看到的文件」是同一份数据。
  */
-export class StorageService {
+export class StorageService implements Storage {
   private readonly deploymentUrl?: string;
   /** 相对 URL 使用的路由前缀（已去掉首尾斜杠）；空表示不添加。 */
   private readonly routePrefix?: string;
-  private readonly namespace: string;
+  /** 组件命名空间；空字符串表示 app。 */
+  readonly namespace: string;
   /** 字节后端；未配置时字节只存 SQLite 的 base64 副本。 */
   private readonly blobs?: BlobStore;
   private readonly persistence: StoragePersistence;
 
-  constructor(
-    sql: SqlExecutor,
-    options: StorageServiceOptions = {},
-    persistence?: StoragePersistence,
-  ) {
+  constructor(options: StorageServiceOptions = {}) {
     this.deploymentUrl = options.deploymentUrl?.replace(/\/+$/, "") || undefined;
     this.routePrefix = options.prefix?.trim().replace(/^\/+|\/+$/g, "") || undefined;
     this.namespace = options.namespace ?? "";
-    // `r2` 是 `blobs` 的便捷写法；两者都传时以 `blobs` 为准。
-    this.blobs =
-      options.blobs ?? (options.r2 ? createR2BlobStore(options.r2) : undefined);
-    this.persistence = persistence ?? new SqlStoragePersistence(sql);
+    this.blobs = options.blobs;
+    if (!options.persistence && !options.sql) {
+      throw new Error(
+        "StorageService requires `sql` or `persistence` to store file metadata",
+      );
+    }
+    this.persistence = options.persistence ?? new SqlStoragePersistence(options.sql!);
     this.persistence.initialize();
   }
 

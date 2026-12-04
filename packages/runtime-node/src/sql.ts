@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 /**
  * `node:sqlite` → `@vultro/runtime-bun` 的 `BunSqlLike` 适配器。
  *
- * 内核的异步存储路径（`D1CachedDocumentStore` + `D1AsyncTransaction`）只依赖
+ * 内核的异步存储路径（`AsyncCachedDocumentStore` + `D1AsyncTransaction`）只依赖
  * `unsafe(sql, params)` 这一个方法，所以 Node 运行时可以完全复用 Bun 适配层，
  * 只需要把底层驱动从 `Bun.SQL` 换成 Node 内置的 `node:sqlite`。
  */

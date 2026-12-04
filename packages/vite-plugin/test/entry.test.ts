@@ -97,6 +97,61 @@ describe("virtual:vultro/entry", () => {
     }
   });
 
+  test("storage 后端选择器生成 import 与 createRuntime 选项", () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+
+    const code = renderVirtualEntry({
+      rootDir,
+      convexDir: join(rootDir, "convex"),
+      entryOptions: {
+        prefix: "/v1",
+        storage: {
+          name: "s3",
+          runtimes: ["bun", "node"],
+          module: "@vultro/storage-s3",
+          exportName: "createS3Storage",
+          create: () => () => {
+            throw new Error("not used");
+          },
+          options: { bucket: "vultro-play" },
+        },
+      },
+    });
+
+    expect(code).toContain(
+      'import { createS3Storage as __vultroStorage } from "@vultro/storage-s3";',
+    );
+    expect(code).toContain('storage: __vultroStorage({"bucket":"vultro-play"})');
+  });
+
+  test("docStore 后端选择器生成 runtime import 与 createRuntime 选项", () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+
+    const code = renderVirtualEntry({
+      rootDir,
+      convexDir: join(rootDir, "convex"),
+      entryOptions: {
+        docStore: {
+          name: "sqlite",
+          runtimes: ["cloudflare", "cloud", "bun", "node"],
+          module: "@vultro/docstore-sqlite",
+          exportName: "sqliteStore",
+          create: () => {
+            throw new Error("not used");
+          },
+        },
+      },
+    });
+
+    expect(code).toContain('import "@vultro/docstore-sqlite/runtime";');
+    expect(code).toContain(
+      'import { sqliteStore as __vultroDocStore } from "@vultro/docstore-sqlite";',
+    );
+    expect(code).toContain("docStore: __vultroDocStore({})");
+  });
+
   test("frameworkEntry 生成组合默认导出：prefix 内走运行时，prefix 外走自定义入口", () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);

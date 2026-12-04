@@ -34,7 +34,7 @@ Vultro 的目标是 **Convex API 兼容**，不是某个第三方运行时的 AP
   一次 mutation 不在同一个事务里。单 shard 内仍然原子。
 - **向量搜索**：本地实现使用 cosine similarity，适合中小规模；大规模建议接
   Cloudflare Vectorize。
-- **外部 SQL**：Cloudflare 支持 Hyperdrive / Postgres / MySQL。真实 MySQL 连接
+- **外部 SQL**：Cloudflare 支持 Postgres / MySQL。真实 MySQL 连接
   需要自己的账号与驱动验证；仓库测试里使用 fake client 覆盖 SQL 方言。
 - **Worker Loader 托管模式**：这是第三方托管服务的专属能力，自托管不适用。
 - **isolated UDF**：需要额外的 `UDF_WORKER` / `DATA_SERVICE` service binding，

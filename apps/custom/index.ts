@@ -23,12 +23,12 @@
 import {
   createBunHandler,
   createBunRuntime,
-  createS3BlobStore,
   componentsManifestPath,
   loadComponentsFromManifest,
   type BlobStore,
 } from "@vultro/runtime-bun";
 // 前后端共用的 API 前缀；页面资源不跟随它（见 `route-prefix.ts`）。
+import { createS3BlobStore } from "@vultro/storage-s3";
 import { ROUTE_PREFIX } from "@vultro/play-shared/src/route-prefix";
 import index from "./index.html";
 import schema from "../../packages/play-shared/convex/schema";

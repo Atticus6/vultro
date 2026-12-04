@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { DocumentStore, QueryBuilder, Transaction } from "../src/database.ts";
+import { QueryBuilder, Transaction } from "../src/database.ts";
+import { DocumentStore } from "@vultro/docstore-sqlite/store";
 import { readSchema } from "../src/schema.ts";
 import { createTestRuntime } from "./helpers.ts";
 

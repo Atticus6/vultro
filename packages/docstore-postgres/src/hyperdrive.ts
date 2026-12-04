@@ -12,7 +12,7 @@
  * - `REAL` → `DOUBLE PRECISION`；
  * - `INSERT OR IGNORE/REPLACE` → `INSERT ... ON CONFLICT DO NOTHING`。
  *
- * 复用 `D1CachedDocumentStore` 的文档 / 搜索 / 向量索引逻辑，避免两套存储
+ * 复用 `AsyncCachedDocumentStore` 的文档 / 搜索 / 向量索引逻辑，避免两套存储
  * 语义分叉。应用只需提供 Hyperdrive client：
  *
  * ```ts
@@ -23,17 +23,21 @@
  * ```
  */
 
-import type { D1DatabaseLike, D1PreparedStatementLike, D1ResultLike } from "./d1.ts";
-import { D1CachedDocumentStore } from "./d1.ts";
-import type { SchemaInfo } from "./schema.ts";
+import type {
+  D1DatabaseLike,
+  D1PreparedStatementLike,
+  D1ResultLike,
+} from "@vultro/core/d1";
+import { AsyncCachedDocumentStore } from "@vultro/core";
+import type { SchemaInfo } from "@vultro/core/schema-info";
 
 /** Hyperdrive 背后的 SQL client 最小接口；`pg` / `postgres` 都可适配。 */
-export interface HyperdriveClientLike {
+export interface PostgresClientLike {
   query<T = Record<string, unknown>>(
     text: string,
     values?: unknown[],
   ): Promise<{ rows: T[]; rowCount?: number | null }>;
-  transaction?<T>(callback: (client: HyperdriveClientLike) => Promise<T>): Promise<T>;
+  transaction?<T>(callback: (client: PostgresClientLike) => Promise<T>): Promise<T>;
 }
 
 /** 把 D1/SQLite 风格 SQL 转成 Postgres 可执行 SQL。 */
@@ -120,9 +124,9 @@ class PostgresPreparedStatement implements D1PreparedStatementLike {
   }
 }
 
-/** 把 Hyperdrive client 包装成 D1DatabaseLike，供 D1CachedDocumentStore 复用。 */
+/** 把 Hyperdrive client 包装成 D1DatabaseLike，供 AsyncCachedDocumentStore 复用。 */
 export class PostgresD1Database implements D1DatabaseLike {
-  constructor(private readonly client: HyperdriveClientLike) {}
+  constructor(private readonly client: PostgresClientLike) {}
 
   prepare(sql: string): D1PreparedStatementLike {
     return new PostgresPreparedStatement(this, translatePostgresSql(sql));
@@ -138,7 +142,7 @@ export class PostgresD1Database implements D1DatabaseLike {
   }
 
   async batch(statements: D1PreparedStatementLike[]): Promise<unknown> {
-    const run = async (client: HyperdriveClientLike) => {
+    const run = async (client: PostgresClientLike) => {
       for (const statement of statements) {
         const { sql, params } = (statement as PostgresPreparedStatement).raw();
         await client.query(sql, params);
@@ -160,7 +164,7 @@ export class PostgresD1Database implements D1DatabaseLike {
 /** 创建 Hyperdrive/Postgres 文档存储。 */
 export function createHyperdriveDocumentStore(
   schema: SchemaInfo,
-  client: HyperdriveClientLike,
-): D1CachedDocumentStore {
-  return new D1CachedDocumentStore(schema, new PostgresD1Database(client));
+  client: PostgresClientLike,
+): AsyncCachedDocumentStore {
+  return new AsyncCachedDocumentStore(schema, new PostgresD1Database(client));
 }

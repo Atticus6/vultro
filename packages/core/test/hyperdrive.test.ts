@@ -1,3 +1,5 @@
+import { pgStore } from "@vultro/docstore-postgres";
+import "@vultro/docstore-postgres/runtime";
 import { describe, expect, test } from "bun:test";
 import { newDb } from "pg-mem";
 import { defineSchema, defineTable } from "convex/server";
@@ -6,8 +8,8 @@ import { D1AsyncQueryBuilder, D1AsyncTransaction } from "../src/d1-query.ts";
 import {
   createHyperdriveDocumentStore,
   translatePostgresSql,
-  type HyperdriveClientLike,
-} from "../src/hyperdrive.ts";
+  type PostgresClientLike,
+} from "@vultro/docstore-postgres/hyperdrive";
 import { readSchema } from "../src/schema.ts";
 import { mutation, query } from "../src/index.ts";
 import { Runtime } from "../src/runtime.ts";
@@ -32,7 +34,7 @@ const rawSchema = defineSchema({
 });
 
 /** 用 pg-mem 创建一个真实 Postgres SQL 语义的内存 client。 */
-async function createClient(): Promise<HyperdriveClientLike> {
+async function createClient(): Promise<PostgresClientLike> {
   const db = newDb({ noAstCoverageCheck: true });
   const adapter = db.adapters.createPg();
   const client = new adapter.Client();
@@ -158,10 +160,11 @@ describe("Hyperdrive / Postgres 文档存储", () => {
     };
     const client = await createClient();
     const runtime = new Runtime({
+      docStore: pgStore(),
       sql,
       schema: readSchema(rawSchema),
       modules,
-      hyperdrive: { client },
+      postgres: { client },
     });
     await runtime.loadBackends();
     await runtime.runPublicMutation("docs:add", {
@@ -173,10 +176,11 @@ describe("Hyperdrive / Postgres 文档存储", () => {
     expect(before).toHaveLength(1);
 
     const restarted = new Runtime({
+      docStore: pgStore(),
       sql,
       schema: readSchema(rawSchema),
       modules,
-      hyperdrive: { client },
+      postgres: { client },
     });
     await restarted.loadBackends();
     const after = (await restarted.runPublicQuery("docs:list", {})).result as unknown[];

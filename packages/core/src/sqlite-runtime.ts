@@ -2,13 +2,14 @@ import {
   SyncEngine,
   createHttpApi,
   createRuntimeGraph,
-  D1CachedDocumentStore,
   type BlobStore,
   type D1DatabaseLike,
-  type DocumentStore,
   type HttpApi,
   type Runtime,
+  type SchemaInfo,
+  type StorageFactory,
 } from "./index.ts";
+import type { DocStoreBackend, DocStoreRuntime } from "./docstore.ts";
 
 /**
  * ============================================================================
@@ -43,7 +44,21 @@ export interface SqliteRuntimeOptions {
   deploymentUrl?: string;
   /** API 路由前缀，例如 `"/v"`；空串表示不加前缀。 */
   prefix?: string;
-  /** 文件字节后端；由调用方根据 `dataDir` / 显式实例解析后传入。 */
+  /**
+   * 文件存储工厂；由运行时包提供默认值（原生 SQLite + 本地文件夹）。
+   *
+   * 传了 `storage` 后 `blobs` 会被忽略；保留它是为了测试 / 嵌入式调用。
+   */
+  storage?: StorageFactory;
+  /**
+   * 文档存储后端选择器（`pgStore()` / `mysqlStore()` 等）。
+   *
+   * 未提供时沿用默认的 D1 适配路径（原生 SQLite 文件）。
+   */
+  docStore?: DocStoreBackend;
+  /** 当前运行时；传给后端包的 `create(runtime, context)`。 */
+  runtime?: DocStoreRuntime;
+  /** 文件字节后端；仅在未传 `storage` 时使用。 */
   blobs?: BlobStore;
   /** 系统 UDF 的 admin token。 */
   adminToken?: string;
@@ -87,9 +102,11 @@ export async function createSqliteRuntime(
   const prefix = normalizePrefix(options.prefix ?? "");
   const deploymentUrl = withPrefix(options.deploymentUrl, prefix);
 
-  // 文档存储走 D1 那条「同步接口 + 异步持久化」的路径。
-  // 这与 CF 的 d1 直连模式完全相同，只是底层换成了本地 SQLite 文件。
-  let store: D1CachedDocumentStore | undefined;
+  if (!options.docStore) {
+    throw new Error(
+      "createSqliteRuntime requires a docStore backend (e.g. sqliteStore() from @vultro/docstore-sqlite)",
+    );
+  }
   const runtime = createRuntimeGraph({
     // `sql` 在异步后端下不会被 DocumentStore 使用，但 Runtime 的若干
     // 内部服务（execution logs / usage limits / project）仍然需要它。
@@ -98,15 +115,14 @@ export async function createSqliteRuntime(
     schema: options.schema,
     modules: options.modules,
     components: options.components as never,
-    storeFactory: (schema) => {
-      store = new D1CachedDocumentStore(schema, options.database);
-      return store as unknown as DocumentStore;
-    },
+    docStore: options.docStore,
+    runtime: options.runtime,
     backend: "d1",
     d1: options.database,
     deploymentUrl,
     // deploymentUrl 为空时，存储 URL 用相对前缀 `/v1/_storage/...`。
     prefix: prefix || undefined,
+    storage: options.storage,
     blobs: options.blobs,
   });
 
@@ -153,11 +169,11 @@ export async function createSqliteRuntime(
       return response;
     },
     async flush(): Promise<void> {
-      if (store) await store.flush();
+      await runtime.flushBackends();
       await runtime.flushExecutionLogs();
     },
     async close(): Promise<void> {
-      await store?.flush();
+      await runtime.flushBackends();
       await options.closeDatabase?.();
     },
   };

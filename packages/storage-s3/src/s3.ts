@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * S3 BlobStore（Bun 原生实现）
+ * S3 存储后端（`@vultro/storage-s3`，Bun 原生实现）
  * ============================================================================
  *
  * 直接使用 Bun 内置的 `Bun.S3Client`，不再手写 SigV4：
@@ -9,12 +9,26 @@
  * - 支持 AWS S3 以及 MinIO / Cloudflare R2 的 S3 网关等兼容服务；
  * - 零额外依赖（不需要 `@aws-sdk/*`）。
  *
- * 为什么放在 `@vultro/runtime-bun` 而不是 `@vultro/core`：`Bun.S3Client` 是 Bun
- * 专有的全局对象，Cloudflare Workers 里不存在。core 必须保持平台无关，
- * 所以平台专有的字节后端实现都放在各自的适配包里。
+ * 配置里可以写：
+ *
+ * ```ts
+ * import { s3Storage } from "@vultro/storage-s3";
+ * export default defineConfig({ storage: s3Storage() });
+ * ```
+ *
+ * 凭据通过 env（`S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`）读取，不写进
+ * 配置文件。`Bun.S3Client` 只存在于 Bun 进程；Cloudflare Worker 请使用
+ * `@vultro/storage-r2`。
  */
 
-import type { BlobStore, BlobStoreObject, BlobStorePutOptions } from "@vultro/core";
+import {
+  createStorageFromContext,
+  type BlobStore,
+  type BlobStoreObject,
+  type BlobStorePutOptions,
+  type StorageBackend,
+  type StorageFactory,
+} from "@vultro/core/storage";
 
 /**
  * `Bun.S3Client` 的最小结构化类型。
@@ -161,6 +175,92 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
           ? { contentType: stats.type }
           : {}),
       };
+    },
+  };
+}
+
+/** 创建 S3 Storage 工厂的选项；未提供的字段从 env 读取。 */
+export interface CreateS3StorageOptions {
+  bucket?: string;
+  region?: string;
+  endpoint?: string;
+  prefix?: string;
+  accessKeyId?: string;
+  secretAccessKey?: string;
+  sessionToken?: string;
+  /** 读取凭据的环境变量名；默认 `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`。 */
+  accessKeyEnv?: string;
+  secretKeyEnv?: string;
+}
+
+/** 从 StorageContext.env 或 Bun / Node 的 process.env 读取配置。 */
+function readEnv(
+  context: { env: Record<string, unknown> },
+  key: string,
+): string | undefined {
+  const value = context.env[key];
+  if (typeof value === "string" && value) return value;
+  const processEnv = (
+    globalThis as { process?: { env?: Record<string, string | undefined> } }
+  ).process?.env;
+  const fallback = processEnv?.[key];
+  return typeof fallback === "string" && fallback ? fallback : undefined;
+}
+
+/**
+ * 创建 S3 Storage 工厂。
+ *
+ * 配置优先取 `options`，其次取 `context.env`，最后取 `process.env`。缺少
+ * bucket / region / 凭据时直接抛错，避免把文件静默写进 SQLite 副本。
+ */
+export function createS3Storage(options: CreateS3StorageOptions = {}): StorageFactory {
+  return (context) => {
+    const bucket = options.bucket ?? readEnv(context, "S3_BUCKET");
+    const region = options.region ?? readEnv(context, "S3_REGION") ?? "us-east-1";
+    const accessKeyId =
+      options.accessKeyId ?? readEnv(context, options.accessKeyEnv ?? "S3_ACCESS_KEY_ID");
+    const secretAccessKey =
+      options.secretAccessKey ??
+      readEnv(context, options.secretKeyEnv ?? "S3_SECRET_ACCESS_KEY");
+    if (!bucket || !accessKeyId || !secretAccessKey) {
+      throw new Error(
+        "S3 storage requires bucket, accessKeyId and secretAccessKey " +
+          "(pass options or set S3_BUCKET / S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY)",
+      );
+    }
+    const blobs = createS3BlobStore({
+      bucket,
+      region,
+      accessKeyId,
+      secretAccessKey,
+      ...(options.endpoint ? { endpoint: options.endpoint } : {}),
+      ...(options.prefix ? { prefix: options.prefix } : {}),
+      ...(options.sessionToken ? { sessionToken: options.sessionToken } : {}),
+    });
+    return createStorageFromContext(context, blobs);
+  };
+}
+
+/** 配置层选择器：`storage: s3Storage()`。 */
+export function s3Storage(options: CreateS3StorageOptions = {}): StorageBackend {
+  return {
+    name: "s3",
+    runtimes: ["bun", "node"],
+    module: "@vultro/storage-s3",
+    exportName: "createS3Storage",
+    options: {
+      ...(options.bucket ? { bucket: options.bucket } : {}),
+      ...(options.region ? { region: options.region } : {}),
+      ...(options.endpoint ? { endpoint: options.endpoint } : {}),
+      ...(options.prefix ? { prefix: options.prefix } : {}),
+      ...(options.accessKeyEnv ? { accessKeyEnv: options.accessKeyEnv } : {}),
+      ...(options.secretKeyEnv ? { secretKeyEnv: options.secretKeyEnv } : {}),
+    },
+    create: (runtime) => {
+      if (runtime !== "bun" && runtime !== "node") {
+        throw new Error(`s3Storage only supports bun/node, got `);
+      }
+      return createS3Storage(options);
     },
   };
 }

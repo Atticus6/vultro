@@ -1,3 +1,5 @@
+import { mysqlStore } from "@vultro/docstore-mysql";
+import "@vultro/docstore-mysql/runtime";
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
@@ -7,7 +9,7 @@ import {
   createMysqlDocumentStore,
   translateMysqlSql,
   type MysqlClientLike,
-} from "../src/mysql.ts";
+} from "@vultro/docstore-mysql/mysql";
 import { readSchema } from "../src/schema.ts";
 import { mutation, query } from "../src/index.ts";
 import { Runtime } from "../src/runtime.ts";
@@ -165,6 +167,7 @@ describe("Hyperdrive / MySQL 适配", () => {
     };
     const client = createFakeMysql();
     const runtime = new Runtime({
+      docStore: mysqlStore(),
       sql,
       schema: readSchema(rawSchema),
       modules,
@@ -180,6 +183,7 @@ describe("Hyperdrive / MySQL 适配", () => {
     expect(before).toHaveLength(1);
 
     const restarted = new Runtime({
+      docStore: mysqlStore(),
       sql,
       schema: readSchema(rawSchema),
       modules,

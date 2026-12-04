@@ -49,7 +49,7 @@ cp -a .vultro/blobs backup/blobs
 生产环境希望多个实例共享数据时，可以把文档存储迁到：
 
 - Cloudflare D1 / 分片 D1；
-- Hyperdrive / Postgres；
+- Postgres；
 - MySQL / TiDB。
 
 步骤：

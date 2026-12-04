@@ -7,9 +7,18 @@
   "exports": {
     ".": "./src/index.ts",
     "./config": "./src/config.ts",
+    "./d1": "./src/d1.ts",
+    "./docstore": "./src/docstore.ts",
+    "./id-codec": "./src/id-codec.ts",
     "./schema": "./src/schema-values.ts",
+    "./schema-info": "./src/schema.ts",
+    "./search": "./src/search.ts",
+    "./sql": "./src/sql.ts",
     "./sqlite-runtime": "./src/sqlite-runtime.ts",
-    "./test": "./test/helpers.ts"
+    "./storage": "./src/storage/index.ts",
+    "./test": "./test/helpers.ts",
+    "./values": "./src/values.ts",
+    "./vector": "./src/vector.ts"
   },
   "scripts": {
     "test": "bun test",

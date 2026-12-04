@@ -56,7 +56,7 @@ export interface DefineWorkerOptions extends RuntimeOptions {
 
 export interface RequiredBinding {
   binding: string;
-  type: "durable_object" | "d1" | "r2" | "vectorize" | "service" | "hyperdrive" | "kv";
+  type: "durable_object" | "d1" | "r2" | "vectorize" | "service" | "kv";
   wranglerSection: string;
   className?: string;
 }
@@ -78,7 +78,6 @@ export interface WranglerFragment {
   r2_buckets?: Array<{ binding: string; bucket_name: string }>;
   vectorize?: Array<{ binding: string; index_name: string }>;
   services?: Array<{ binding: string; service: string; entrypoint: string }>;
-  hyperdrive?: Array<{ binding: string; id: string }>;
   kv_namespaces?: Array<{ binding: string; id: string }>;
 }
 
@@ -144,15 +143,6 @@ function requiredBindings(options: DefineWorkerOptions): RequiredBinding[] {
         wranglerSection: "d1_databases",
       });
     }
-  }
-  // Hyperdrive / Postgres 需要 Worker binding；MySQL 走 secret 里的连接串，
-  // 不需要 Hyperdrive 绑定，不要误报。
-  if (options.hyperdrive || options.postgres) {
-    bindings.push({
-      binding: "HYPERDRIVE",
-      type: "hyperdrive",
-      wranglerSection: "hyperdrive",
-    });
   }
   if (options.r2) {
     bindings.push({
@@ -256,12 +246,6 @@ function wranglerFragment(bindings: RequiredBinding[]): WranglerFragment {
               : binding.binding === "SYNC_TRANSPORT"
                 ? "SyncTransportRpc"
                 : "default",
-      });
-    } else if (binding.type === "hyperdrive") {
-      fragment.hyperdrive ??= [];
-      fragment.hyperdrive.push({
-        binding: binding.binding,
-        id: "replace-with-hyperdrive-id",
       });
     } else if (binding.type === "kv") {
       fragment.kv_namespaces ??= [];

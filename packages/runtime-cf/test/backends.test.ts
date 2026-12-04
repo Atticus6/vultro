@@ -8,9 +8,14 @@ import {
   query,
   type D1DatabaseLike,
   type D1PreparedStatementLike,
+} from "@vultro/core";
+import {
+  createR2BlobStore,
   type R2BucketLike,
   type R2ObjectBodyLike,
-} from "@vultro/core";
+} from "@vultro/storage-r2";
+import { d1Store } from "@vultro/docstore-d1";
+import "@vultro/docstore-d1/runtime";
 import { createRuntime } from "@vultro/runtime-cf";
 import { Runtime } from "@vultro/core";
 import { createSqlExecutorFromQueryable } from "@vultro/core";
@@ -157,6 +162,7 @@ describe("D1 执行日志持久化", () => {
       sql,
       schema,
       modules,
+      docStore: d1Store(),
       backend: "d1" as const,
       d1,
     };
@@ -188,7 +194,7 @@ describe("R2 文件内容后端", () => {
     const { runtime, db } = createTestRuntime({
       schema,
       modules,
-      r2: { bucket: fake.bucket, prefix: "play" },
+      blobs: createR2BlobStore({ bucket: fake.bucket, prefix: "play" }),
     });
     try {
       const storageId = await runtime.storage.store(
@@ -224,7 +230,7 @@ describe("R2 文件内容后端", () => {
     const { runtime, db } = createTestRuntime({
       schema,
       modules,
-      r2: { bucket: fake.bucket, prefix: "snapshot" },
+      blobs: createR2BlobStore({ bucket: fake.bucket, prefix: "snapshot" }),
     });
     try {
       const storageId = await runtime.storage.store(

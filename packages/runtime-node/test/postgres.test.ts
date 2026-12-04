@@ -3,6 +3,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "@vultro/core";
 import { createPostgresTestContext } from "./postgres";
+import { pgStore } from "@vultro/docstore-postgres";
 import { createNodeRuntime, type NodeRuntime } from "../src/index.ts";
 
 /**
@@ -69,6 +70,7 @@ describe("Node runtime · Postgres", () => {
           schema,
           modules,
           postgres: pg.client,
+          docStore: pgStore(),
           blobs: "none",
         });
 
@@ -95,6 +97,7 @@ describe("Node runtime · Postgres", () => {
           schema,
           modules,
           postgres: pg.client,
+          docStore: pgStore(),
           blobs: "none",
         });
         const after = (await restarted.runtime.runPublicQuery("notes:list", {}))

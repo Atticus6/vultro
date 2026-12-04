@@ -51,16 +51,21 @@ export {
   type BunSocketData,
 } from "./handler.ts";
 export { createBunSqlDatabase, type BunSqlLike } from "./sql.ts";
-// 本地磁盘字节后端。
+// 默认 Storage：原生 SQLite 元数据 + 本地文件夹字节。
+export { createBunStorage, type BunStorageOptions } from "./storage.ts";
+// 本地磁盘字节后端（实现已移到 `@vultro/storage-local`）。
 export {
   createLocalBlobStore,
   localBlobPath,
   type LocalBlobStoreOptions,
-} from "./blob-store.ts";
-// S3 字节后端基于 Bun 原生 `Bun.S3Client`（不依赖 AWS SDK）。
-export { createS3BlobStore, type S3BlobStoreOptions } from "./s3-blob-store.ts";
+} from "@vultro/storage-local";
 // 便于实现自定义后端时拿到接口类型。
-export type { BlobStore, BlobStoreObject, BlobStorePutOptions } from "@vultro/core";
+export type {
+  BlobStore,
+  BlobStoreObject,
+  BlobStorePutOptions,
+  StorageFactory,
+} from "@vultro/core/storage";
 
 // 注意：`isLocalHost(hostname)` 基于可伪造的 Host 头，只适合显示 / 日志；
 // 判断连接是否受信请用 `isLocalPeer(server, request)`。

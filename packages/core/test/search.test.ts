@@ -3,11 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "../src/index.ts";
-import {
-  D1CachedDocumentStore,
-  type D1DatabaseLike,
-  type D1PreparedStatementLike,
-} from "../src/d1.ts";
+import type { D1DatabaseLike, D1PreparedStatementLike } from "../src/d1.ts";
+import { AsyncCachedDocumentStore } from "../src/index.ts";
 import {
   D1AsyncQueryBuilder,
   D1AsyncTransaction,
@@ -18,6 +15,8 @@ import { readSchema } from "../src/schema.ts";
 import { createSqlExecutorFromQueryable } from "../src/sql.ts";
 import { currentUsageFromLogs } from "../src/usage-limits.ts";
 import { createTestRuntime } from "./helpers.ts";
+import { sqliteStore } from "@vultro/docstore-sqlite";
+import "@vultro/docstore-sqlite/runtime";
 
 const schema = defineSchema({
   messages: defineTable({
@@ -203,7 +202,7 @@ describe("Convex 全文搜索索引", () => {
       const before = (await runtime.runPublicQuery("messages:search", { term: "hello" }))
         .result as Array<{ body: string }>;
 
-      const restarted = new Runtime({ sql, schema, modules });
+      const restarted = new Runtime({ sql, schema, modules, docStore: sqliteStore() });
       await restarted.loadBackends();
       // 倒排 token 是持久化表，重建 Runtime 后仍然存在。
       expect(tokenCount()).toBeGreaterThan(0);
@@ -308,7 +307,7 @@ describe("Convex 全文搜索索引", () => {
   test("D1 异步 QueryBuilder 同样支持 withSearchIndex/search", async () => {
     const db = new Database(":memory:");
     const d1 = createFakeD1();
-    const store = new D1CachedDocumentStore(readSchema(schema), d1);
+    const store = new AsyncCachedDocumentStore(readSchema(schema), d1);
     await store.load();
     const asyncStore = store as unknown as D1AsyncStoreLike;
 
@@ -332,7 +331,7 @@ describe("Convex 全文搜索索引", () => {
       .prepare("SELECT COUNT(*) AS n FROM _vultro_search_tokens")
       .all<{ n: number }>();
     expect(Number(tokenCount.results?.[0]?.n ?? 0)).toBeGreaterThan(0);
-    const restarted = new D1CachedDocumentStore(readSchema(schema), d1);
+    const restarted = new AsyncCachedDocumentStore(readSchema(schema), d1);
     await restarted.load();
     const readAgain = new D1AsyncTransaction(
       restarted as unknown as D1AsyncStoreLike,

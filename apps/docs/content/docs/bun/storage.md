@@ -48,7 +48,7 @@ await createBunRuntime({
 ## 自定义目录
 
 ```ts
-import { createLocalBlobStore } from "@vultro/runtime-bun";
+import { createLocalBlobStore } from "@vultro/storage-local";
 
 await createBunRuntime({
   modules,
@@ -60,7 +60,7 @@ await createBunRuntime({
 ## S3 / MinIO
 
 ```ts
-import { createS3BlobStore } from "@vultro/runtime-bun";
+import { createS3BlobStore } from "@vultro/storage-s3";
 
 await createBunRuntime({
   modules,

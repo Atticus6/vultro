@@ -4,11 +4,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import {
-  createBunRuntime,
-  createLocalBlobStore,
-  createS3BlobStore,
-} from "../src/index.ts";
+import { createBunRuntime } from "../src/index.ts";
+import { createLocalBlobStore } from "@vultro/storage-local";
 
 /**
  * `createBunRuntime` 的 `blobs` 选项测试。
@@ -16,7 +13,7 @@ import {
  * 重点验证两件事：
  * 1. **默认就是 `local`**——不传 `blobs` 时字节写到数据库同级的 `blobs/`，
  *    而不是退回 SQLite base64；
- * 2. `createS3BlobStore` / `createLocalBlobStore` 返回的实例能被直接接受，
+ * 2. `createLocalBlobStore` 返回的实例能被直接接受，
  *    应用侧显式构造适配器，runtime 只负责接线。
  */
 
@@ -99,65 +96,6 @@ describe("blobs 选项", () => {
         "custom root",
       );
     } finally {
-      await runtime.close();
-    }
-  });
-
-  test("createS3BlobStore 返回的适配器可用", async () => {
-    const dir = tempDir();
-    // 适配器走 Bun 原生 `Bun.S3Client`，所以要替换这个构造函数而不是 fetch。
-    const written: string[] = [];
-    const originalS3 = (globalThis as { Bun?: { S3Client?: unknown } }).Bun?.S3Client;
-    class FakeS3Client {
-      async write(path: string): Promise<number> {
-        written.push(path);
-        return 1;
-      }
-      file(path: string) {
-        return {
-          async exists() {
-            return true;
-          },
-          async arrayBuffer() {
-            return new TextEncoder().encode("to s3").buffer;
-          },
-          type: "",
-        };
-      }
-      async delete(): Promise<void> {}
-      async stat() {
-        return { size: 5, type: "text/plain" };
-      }
-      async exists() {
-        return true;
-      }
-    }
-    (globalThis as { Bun: { S3Client?: unknown } }).Bun.S3Client = FakeS3Client;
-
-    const runtime = await createBunRuntime({
-      schema,
-      modules,
-      dataDir: dir,
-      blobs: createS3BlobStore({
-        bucket: "test-bucket",
-        region: "us-east-1",
-        accessKeyId: "AKIATEST",
-        secretAccessKey: "secret",
-        endpoint: "https://s3.example.com",
-        prefix: "app",
-      }),
-    });
-    try {
-      // 适配器类型应该是 s3，而不是默认的 local。
-      expect(runtime.runtime.storage.blobstore).toBe("s3");
-
-      const storageId = await runtime.runtime.storage.store(
-        new TextEncoder().encode("to s3"),
-      );
-      // prefix 生效，且没有误判成本地磁盘。
-      expect(written).toEqual([`app/objects/${storageId}`]);
-    } finally {
-      (globalThis as { Bun: { S3Client?: unknown } }).Bun.S3Client = originalS3;
       await runtime.close();
     }
   });

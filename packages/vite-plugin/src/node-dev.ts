@@ -51,6 +51,24 @@ export function renderNodeEntry(input: NodeEntryInput): string {
       : 'import { createNodeRuntime, createNodeServer } from "@vultro/runtime-node";',
   ];
 
+  if (input.entryOptions?.storage) {
+    const storage = input.entryOptions.storage;
+    lines.push(
+      `import { ${storage.exportName} as __vultroStorage } from ${JSON.stringify(
+        storage.module,
+      )};`,
+    );
+  }
+  if (input.entryOptions?.docStore) {
+    const docStore = input.entryOptions.docStore;
+    lines.push(`import ${JSON.stringify(`${docStore.module}/runtime`)};`);
+    lines.push(
+      `import { ${docStore.exportName} as __vultroDocStore } from ${JSON.stringify(
+        docStore.module,
+      )};`,
+    );
+  }
+
   if (schemaPath) {
     const specifier = JSON.stringify(schemaPath);
     const source = readSchemaSource(schemaPath);
@@ -86,6 +104,20 @@ export function renderNodeEntry(input: NodeEntryInput): string {
     lines.push(`  dataDir: ${JSON.stringify(input.node.dataDir)},`);
   } else {
     lines.push(`  dataDir: process.env.VULTRO_DATA_DIR ?? "./.vultro",`);
+  }
+  if (input.entryOptions?.storage) {
+    lines.push(
+      `  storage: __vultroStorage(${JSON.stringify(
+        input.entryOptions.storage.options ?? {},
+      )}),`,
+    );
+  }
+  if (input.entryOptions?.docStore) {
+    lines.push(
+      `  docStore: __vultroDocStore(${JSON.stringify(
+        input.entryOptions.docStore.options ?? {},
+      )}),`,
+    );
   }
   lines.push("});");
   lines.push("");

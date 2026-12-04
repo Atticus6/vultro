@@ -1,11 +1,13 @@
 import { Database } from "bun:sqlite";
+import { sqliteStore } from "@vultro/docstore-sqlite";
+import "@vultro/docstore-sqlite/runtime";
 import type { TokenVerifier } from "../src/auth.ts";
 import { createRuntimeGraph } from "../src/components.ts";
 import type { ComponentDefinitionInput } from "../src/components.ts";
 import { Runtime } from "../src/runtime.ts";
 import { createSqlExecutorFromQueryable } from "../src/sql.ts";
 import { setConsoleLogForwarding } from "../src/logging.ts";
-import type { BlobStore, R2StorageOptions } from "../src/blob-store.ts";
+import type { BlobStore } from "../src/storage/index.ts";
 import type { CloudAccountConfig, CloudflareDomainConfig } from "../src/project.ts";
 import type { VectorizeIndexLike } from "../src/vector.ts";
 
@@ -24,8 +26,7 @@ export function createTestRuntime(options: {
   modules: Record<string, unknown>;
   verifyToken?: TokenVerifier;
   components?: Record<string, ComponentDefinitionInput>;
-  r2?: R2StorageOptions;
-  /** 任意字节后端（S3 / 本地磁盘）；与 `r2` 二选一。 */
+  /** 任意字节后端（R2 / S3 / 本地磁盘）。 */
   blobs?: BlobStore;
   cloudflare?: CloudflareDomainConfig;
   cloudAccount?: CloudAccountConfig;
@@ -45,9 +46,9 @@ export function createTestRuntime(options: {
     schema: options.schema,
     modules: options.modules,
     components: options.components,
+    docStore: sqliteStore(),
     verifyToken: options.verifyToken,
     blobs: options.blobs,
-    r2: options.r2,
     prefix: options.prefix,
     cloudflare: options.cloudflare,
     cloudAccount: options.cloudAccount,

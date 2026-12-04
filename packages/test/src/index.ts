@@ -8,6 +8,8 @@ import {
   type RunResult,
   type QueryResult,
 } from "@vultro/core";
+import { sqliteStore } from "@vultro/docstore-sqlite";
+import "@vultro/docstore-sqlite/runtime";
 import { installBunWasmFetch } from "./bun-wasm.ts";
 
 /**
@@ -130,6 +132,7 @@ export function createTestBackend(options: CreateTestBackendOptions): TestBacken
     schema: extractSchema(options.modules, options.schema),
     modules: options.modules,
     components: options.components,
+    docStore: sqliteStore(),
     onCommit: options.onCommit,
   });
 

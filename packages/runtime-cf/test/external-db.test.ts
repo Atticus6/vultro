@@ -1,14 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { Client } from "pg";
-import mysql from "mysql2/promise";
+import { Client } from "@vultro/docstore-postgres/driver";
+import { pgStore } from "@vultro/docstore-postgres";
+import "@vultro/docstore-postgres/runtime";
+import mysql from "@vultro/docstore-mysql/driver";
+import { mysqlStore } from "@vultro/docstore-mysql";
+import "@vultro/docstore-mysql/runtime";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
   mutation,
   query,
-  type HyperdriveClientLike,
+  type PostgresClientLike,
   type MysqlClientLike,
 } from "@vultro/core";
 import { createRuntime } from "@vultro/runtime-cf";
@@ -116,7 +120,7 @@ async function createHyperdrivePgFixture(url: string) {
   await pg.query(`CREATE SCHEMA "${schemaName}"`);
   await pg.query(`SET search_path TO "${schemaName}"`);
 
-  const client: HyperdriveClientLike = {
+  const client: PostgresClientLike = {
     async query<T = Record<string, unknown>>(text: string, values?: unknown[]) {
       const result = await pg.query(text, values);
       return { rows: result.rows as T[], rowCount: result.rowCount };
@@ -125,7 +129,7 @@ async function createHyperdrivePgFixture(url: string) {
   return {
     client,
     async directRows() {
-      // D1CachedDocumentStore 把所有表统一写进 _vultro_documents，data 是 JSON。
+      // AsyncCachedDocumentStore 把所有表统一写进 _vultro_documents，data 是 JSON。
       const result = await pg.query<{ data: string }>(
         "SELECT data FROM _vultro_documents",
       );
@@ -191,7 +195,7 @@ async function createHyperdriveMysqlFixture(url: string) {
 const postgresUrl = process.env.VULTRO_TEST_POSTGRES_URL;
 const mysqlUrl = process.env.VULTRO_TEST_MYSQL_URL;
 
-describe("Cloudflare 运行时 · Hyperdrive 文档存储", () => {
+describe("Cloudflare 运行时 · Postgres / MySQL 文档存储", () => {
   test.skipIf(!postgresUrl)(
     "Hyperdrive pg（postgres 别名）：写入落库且新 DO 可恢复",
     async () => {
@@ -201,6 +205,7 @@ describe("Cloudflare 运行时 · Hyperdrive 文档存储", () => {
         modules,
         docstore: "postgres",
         postgres: { client: fixture.client },
+        docStore: pgStore(),
       });
       const state = createFakeDoState();
       const instance = new (runtime.VultroDO as any)(state, {});
@@ -237,34 +242,6 @@ describe("Cloudflare 运行时 · Hyperdrive 文档存储", () => {
     120_000,
   );
 
-  test.skipIf(!postgresUrl)(
-    "Hyperdrive pg（原生 hyperdrive 选项）：写入落库",
-    async () => {
-      const fixture = await createHyperdrivePgFixture(postgresUrl!);
-      const runtime = createRuntime({
-        schema,
-        modules,
-        docstore: "hyperdrive",
-        hyperdrive: { client: fixture.client },
-      });
-      const state = createFakeDoState();
-      const instance = new (runtime.VultroDO as any)(state, {});
-      try {
-        await state.flush();
-        const added = await fetchDo(instance, "mutation", "notes:add", {
-          text: "from hyperdrive option",
-        });
-        expect({ status: added.status, body: added.body }).toMatchObject({ status: 200 });
-        await state.flush();
-        expect(await fixture.directRows()).toEqual(["from hyperdrive option"]);
-      } finally {
-        await state.close();
-        await fixture.close();
-      }
-    },
-    120_000,
-  );
-
   test.skipIf(!mysqlUrl)(
     "Hyperdrive mysql：写入落库且新 DO 可恢复",
     async () => {
@@ -274,6 +251,7 @@ describe("Cloudflare 运行时 · Hyperdrive 文档存储", () => {
         modules,
         docstore: "mysql",
         mysql: { client: fixture.client },
+        docStore: mysqlStore(),
       });
       const state = createFakeDoState();
       const instance = new (runtime.VultroDO as any)(state, {});

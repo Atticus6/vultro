@@ -19,6 +19,8 @@
 
 // 组合入口：返回 VultroDO / VultroSyncDO / Worker
 export { createRuntime } from "./durable-objects.ts";
+// 默认 Storage：DO SQLite / D1 元数据 + R2 字节。
+export { createCloudflareStorage, type CloudflareStorageOptions } from "./storage.ts";
 export {
   defineWorker,
   type WorkerComposition,

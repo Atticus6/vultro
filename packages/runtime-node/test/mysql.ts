@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import mysql from "mysql2/promise";
+import mysql from "@vultro/docstore-mysql/driver";
 import type { MysqlClientLike } from "@vultro/core";
 
 /**

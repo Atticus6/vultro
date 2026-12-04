@@ -31,12 +31,28 @@ describe("bun dev", () => {
     const code = renderBunEntry({
       rootDir,
       convexDir: join(rootDir, "convex"),
-      entryOptions: { prefix: "/v1" },
+      entryOptions: {
+        prefix: "/v1",
+        storage: {
+          name: "s3",
+          runtimes: ["bun", "node"],
+          module: "@vultro/storage-s3",
+          exportName: "createS3Storage",
+          create: () => () => {
+            throw new Error("not used");
+          },
+          options: { bucket: "play" },
+        },
+      },
       bun: { port: 3000, hostname: "127.0.0.1", dataDir: join(rootDir, ".vultro") },
       mode: "dev",
     });
 
     expect(code).toContain('import { createBunRuntime } from "@vultro/runtime-bun";');
+    expect(code).toContain(
+      'import { createS3Storage as __vultroStorage } from "@vultro/storage-s3";',
+    );
+    expect(code).toContain('storage: __vultroStorage({"bucket":"play"})');
     expect(code).toContain(`from "${join(rootDir, "convex/schema.ts")}"`);
     expect(code).toContain(`from "${join(rootDir, "convex/messages.ts")}"`);
     expect(code).toContain('"messages": __module_0');

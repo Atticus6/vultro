@@ -67,7 +67,6 @@ packages/core/src
 ├── sync-protocol.ts   Convex 同步协议类型与 u64 编解码
 ├── sync-topology.ts   SyncDO 分片选择 / shard 命名 / 版本 fan-out 工具
 ├── http.ts            Convex HTTP API + 官方 dashboard 系统 UDF 路由
-├── storage.ts         ctx.storage 文件存储（SQLite / R2 + 一次性上传 URL）
 ├── scheduler.ts       ctx.scheduler 计划任务存储与状态流转
 ├── crons.ts           convex/crons.ts 周期任务与下一执行时间计算
 ├── components.ts      Convex components（独立 schema/表/函数命名空间）
@@ -76,6 +75,11 @@ packages/core/src
 ├── worker.ts          Worker 路由与静态资源兜底页
 └── index.ts           公共导出
 ```
+
+文件存储（`ctx.storage`）的接口与默认 `StorageService` 在
+`packages/core/src/storage`（`@vultro/core/storage`）；R2 / 本地文件夹 / S3
+后端分别在 `@vultro/storage-r2` / `@vultro/storage-local` / `@vultro/storage-s3`。
+每个后端声明 `name` 与可用 `runtimes`，配置不匹配时启动 / 打包阶段直接报错。
 
 ## 官方 Convex dashboard 兼容
 

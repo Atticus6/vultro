@@ -49,13 +49,47 @@ export default defineConfig({
 `name`、`compatibilityDate` 必填；`assets`、`placement`、`triggers`、`limits`、
 `observability` 等字段原样透传给 wrangler。`nodejs_compat` 会自动加上。
 
-### docstore
+### storage（文件存储）
+
+每种文件存储后端一个包，按需 import：
+
+```ts
+import { r2Storage } from "@vultro/storage-r2";
+// import { s3Storage } from "@vultro/storage-s3";
+
+cloudflare: {
+  storage: r2Storage(),
+  // ...
+}
+```
+
+省略时 CF 默认使用 R2（未绑定 R2 则回退 DO SQLite base64）；Bun / Node 默认
+使用 `<dataDir>/blobs`。`@vultro/storage-local` 依赖 `node:fs`，不能用于 Worker。
+
+### docStore（文档存储）
+
+每种文档存储后端一个包：
+
+```ts
+import { pgStore } from "@vultro/docstore-postgres";
+// import { d1Store } from "@vultro/docstore-d1";
+// import { sqliteStore } from "@vultro/docstore-sqlite";
+
+cloudflare: {
+  docStore: pgStore(),
+}
+```
+
+每个包的主入口只包含选择器（name / runtimes / 选项），真正的 `create()` 在
+`./runtime` 子路径；生成的入口会同时加载两者。`docStore` 与下面的 `docstore`
+字符串二选一。
+
+### docstore 字符串
 
 - `sqlite`（默认）：文档存在 Durable Object SQLite；
 - `d1`：文档直连 D1，需要 `d1`；
 - `sharded`：多 D1 shard，需要 `d1.shards > 0`；
-- `hyperdrive` / `postgres`：外部 Postgres，需要 `hyperdrive` 或 `postgres`；
-- `mysql`：外部 MySQL / TiDB，需要 `hyperdrive` 或 `mysql`。
+- `mysql`：外部 MySQL / TiDB，需要 `mysql` secret。
 
 详见[文档存储后端](/docs/cloudflare/docstore)。
 
@@ -76,18 +110,17 @@ d1: {
 
 `databaseId` 用于生成部署用 wrangler 配置；本地开发可以使用占位值。
 
-### hyperdrive / postgres / mysql
+### mysql
 
-只声明绑定名或 secret 变量名，**不写连接串**：
+只声明 secret 变量名，**不写连接串**：
 
 ```ts
-hyperdrive: { binding: "HYPERDRIVE" },
-// 或
-postgres: { binding: "HYPERDRIVE" },
 mysql: { urlVar: "VULTRO_MYSQL_URL" },
 ```
 
-连接串来自 Hyperdrive 绑定本身，或 `wrangler secret put VULTRO_MYSQL_URL`。
+连接串由 `wrangler secret put VULTRO_MYSQL_URL` 注入。外部 Postgres 不再内置
+Postgres 绑定：在 `vultro.config.ts` 使用 `docStore: pgStore()`，并在自定义
+Worker 入口注入 `pg` client。
 
 ### sync
 
