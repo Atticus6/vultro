@@ -73,6 +73,11 @@ test.describe("Todo List", () => {
     const input = page.getByRole("textbox", { name: "新建 todo" });
     await input.fill("任务 A");
     await input.press("Enter");
+    // 乐观更新期间复选框是 disabled，服务端确认后才会启用。等第一条
+    // mutation 完成再输入第二条，避免 Enter 落在 submitting=true 的窗口里。
+    await expect(
+      page.getByRole("checkbox", { name: "标记为已完成" }).first(),
+    ).toBeEnabled();
     await input.fill("任务 B");
     await input.press("Enter");
     await expect(page.getByText("2 条 todo")).toBeVisible();
