@@ -10,8 +10,8 @@
   },
   "scripts": {
     "test": "bun test",
-    "test:postgres": "bun test test/external-db.test.ts -t \"Hyperdrive pg\"",
-    "test:mysql": "bun test test/external-db.test.ts -t \"Hyperdrive mysql\"",
+    "test:postgres": "bun test test/external-db.test.ts -t \"Postgres\"",
+    "test:mysql": "bun test test/external-db.test.ts -t \"MySQL\"",
     "typecheck": "bun check",
     "format": "bun fmt",
     "format:check": "bun fmt --check"
