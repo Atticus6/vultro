@@ -23,7 +23,10 @@ Vultro 是一个 **Convex 兼容后端运行时**，内核与平台解耦，可�
 - 自定义 Bun 服务器示例：`apps/custom`——直接使用 `Bun.serve` 组合共享代码；
 - 自托管 Dashboard：`apps/dashboard-self-hosted`——TanStack Router 文件路由 +
   `@vultro/ui` 的纯 SPA，通过 HTTP / WebSocket 连接任意部署；不新增后端，
-  不绕过 `_system/frontend/*` 与 `/api/*` 的鉴权。
+  不绕过 `_system/frontend/*` 与 `/api/*` 的鉴权；
+- 项目文档站：`apps/docs`——Vite + React + TanStack Router 的 **SSG** 站点，
+  生成中文文档与首页；内容在 `content/docs/`，导航在 `content/nav.ts`，
+  不依赖 Fumadocs / Next.js，构建产物为纯静态 `dist/`。
 
 ### 分层原则
 
@@ -169,6 +172,20 @@ apps/dashboard-self-hosted/
 ├── src/components/            布局、登录、表格、确认框等
 ├── test/*.test.ts             URL / schema 解析 / 格式化等纯函数测试
 └── vite.config.ts             router 插件 + React + Tailwind（静态 SPA 构建）
+apps/docs/
+├── content/nav.ts             分区 / 分组 / 页面顺序（唯一导航来源）
+├── content/snippets.ts        首页代码示例
+├── content/docs/              中文 Markdown 文档（总览 / 核心 / CF / Bun / Node / 工具）
+├── scripts/content.ts         Markdown → HTML / TOC / 搜索索引
+├── scripts/prerender.ts       遍历路由生成 dist/**/index.html 与 404.html
+├── scripts/preview.ts         本地静态预览服务器
+├── src/components/            布局、侧边栏、搜索、主题、正文
+├── src/pages/                 首页 / 文档页 / 404
+├── src/router.tsx             TanStack Router 路由树
+├── src/entry-client.tsx       客户端入口
+├── src/entry-server.tsx       SSR 渲染入口（供 prerender 调用）
+├── src/generated/docs.json    构建期生成，勿手改
+└── vite.config.ts             React + Tailwind + 内容生成插件
 ```
 
 ## 中文注释规范
@@ -357,6 +374,11 @@ bun run format:check  # CI 用，只检查不写文件
    bun run codegen
    ```
    生成的 `packages/play-shared/convex/_generated/*` 必须一起提交，不要手改。
+   如果修改了 `apps/docs/content/` 或 `content/nav.ts`，同时运行：
+   ```bash
+   cd apps/docs && bun scripts/content.ts
+   ```
+   生成的 `apps/docs/src/generated/docs.json` 必须一起提交。
 2. **后端检查**：`bun run check:backend`
 3. **类型检查**：`bun run typecheck`
    （`bun check` 直接做全仓类型检查；Cloudflare 绑定类型由 Vite 插件在
@@ -371,6 +393,7 @@ bun run format:check  # CI 用，只检查不写文件
    cd apps/play-cloudflare && bun run build
    cd apps/play-bun && bun run build
    cd apps/play-node && bun run build
+   cd apps/docs && bun run build
    ```
 7. **E2E**：如果修改了 HTTP / WebSocket / 函数执行 / 官方 dashboard 兼容层：
    ```bash

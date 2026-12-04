@@ -41,6 +41,10 @@ jobs:
       - run: bun run codegen
       - run: git diff --exit-code -- packages/play-shared/convex/_generated
 
+      # 文档内容同样在构建期生成；改了 Markdown / nav.ts 后必须重新生成。
+      - run: cd apps/docs && bun scripts/content.ts
+      - run: git diff --exit-code -- apps/docs/src/generated/docs.json
+
       - run: bun run typecheck
       - run: bun run check:backend
       - run: bun run format:check
@@ -53,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [play-cloudflare, play-bun, play-node]
+        app: [play-cloudflare, play-bun, play-node, docs]
     steps:
       - uses: actions/checkout@v4
 

@@ -21,6 +21,8 @@ Cloudflare Durable Objects、Bun 或 Node 上。
 - 自定义 Bun.serve 示例：[`apps/custom`](./apps/custom)；
 - 自托管 Dashboard：[`apps/dashboard-self-hosted`](./apps/dashboard-self-hosted)
   （TanStack Router 文件路由 + `@vultro/ui`，连接任意部署）；
+- 项目文档站：[`apps/docs`](./apps/docs)（Vite + React + TanStack Router，
+  SSG 生成中文文档与首页）；
 - **0 依赖 `@concavejs/*`**。
 
 ## 快速开始
@@ -179,7 +181,19 @@ await t.close();
 
 - [核心架构与兼容性说明](./packages/core/README.md)
 - [CLI 使用说明](./packages/cli/README.md)
+- [项目文档站源码](./apps/docs)（可本地运行或静态部署）
 - [play 应用](./apps/play)
+
+项目文档站使用 Vite + React + TanStack Router 做 SSG，内容在
+`apps/docs/content/docs/`，按运行时分为总览、核心、Cloudflare、Bun、Node 与
+工具章节：
+
+```bash
+cd apps/docs
+bun run dev       # http://localhost:6791
+bun run build     # 输出 dist/
+bun run preview
+```
 
 
 ## 能力对照
