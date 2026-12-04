@@ -1,6 +1,6 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
-import { vultroCodegen } from "@vultro/vite-plugin";
+import { vultroCodegen, wasmModulePlugin } from "@vultro/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
@@ -162,6 +162,9 @@ export function createPlayViteConfig(options: PlayViteConfigOptions) {
     plugins: [
       // 监听共享的 convex/，文件变化后自动重跑 vultro codegen。
       vultroCodegen(),
+      // Convex Auth 的密码组件依赖 `password-hash-wasm`；Bun / Node 的 dev
+      // SSR 必须经过这里把 `.wasm` 变成可实例化的 `WebAssembly.Module`。
+      wasmModulePlugin(),
       dashboardDevCors(),
       react(),
       tailwindcss(),

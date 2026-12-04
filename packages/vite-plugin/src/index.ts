@@ -36,6 +36,7 @@ import {
 } from "./agent-status.ts";
 import { runCodegen, type CodegenFileStatus, type CodegenRunResult } from "./codegen.ts";
 import { CodegenQueue, shouldTriggerCodegen } from "./watch.ts";
+import { wasmModulePlugin } from "./wasm.ts";
 
 /**
  * `@vultro/vite-plugin`：在 `convex/` 源码变化时自动运行 `vultro codegen`。
@@ -438,7 +439,15 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
         // 转译，不能按 node_modules 直接外部化。
         return {
           build: { outDir: "dist/client", emptyOutDir: true },
-          ...(env.command === "serve" ? { ssr: { noExternal: [/^@vultro\//] } } : {}),
+          ...(env.command === "serve"
+            ? {
+                ssr: {
+                  // workspace 的 @vultro TS 源码 + 带 WASM 的 npm 包都要经过
+                  // Vite 转换；Node 不能直接 import `.wasm` 文件。
+                  noExternal: [/^@vultro\//, /password-hash-wasm/, /@convex-dev\/auth/],
+                },
+              }
+            : {}),
         };
       }
 
@@ -531,6 +540,8 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
         configFile: false,
         root: projectRoot,
         logLevel: config.logLevel,
+        // 嵌套构建不会继承主配置的插件；WASM 需要单独挂载。
+        plugins: [wasmModulePlugin()],
         // workspace 包是 TS 源码（@vultro/runtime-node、@vultro/core ...），
         // Node 不能直接 import；构建时强制打进 bundle。
         //
@@ -942,3 +953,4 @@ export default vultroCodegen;
 export { runCodegen } from "./codegen.ts";
 export type { CodegenFileStatus, CodegenRunResult } from "./codegen.ts";
 export { CodegenQueue, shouldTriggerCodegen } from "./watch.ts";
+export { wasmModulePlugin } from "./wasm.ts";

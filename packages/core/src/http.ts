@@ -135,6 +135,16 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
     exposeHeaders: ["content-type"],
   });
   app.use("*", corsMiddleware);
+
+  // deployment 的公开签名公钥。Convex Auth / 自建 JWT 客户端通过它验证
+  // `ctx.auth.signJwt()` 签发的 access token。路由会随 API 前缀一起挂载，
+  // 因此地址是 `<cloudUrl>/.well-known/jwks.json`。
+  app.get("/.well-known/jwks.json", async (c) => {
+    const jwks = await runtime.deploymentJwks();
+    return c.json(jwks, 200, {
+      "cache-control": "public, max-age=300",
+    });
+  });
   // 官方 dashboard 的 Deployment Settings / Integrations 平台 API。
   //
   // 这些接口既可能挂在 deployment 根路径（/create_usage_limit），也可能带

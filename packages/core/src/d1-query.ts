@@ -456,17 +456,21 @@ export class D1AsyncQueryBuilder {
     return (await this.execute())[0] ?? null;
   }
 
-  async unique(): Promise<Doc> {
+  /**
+   * 返回唯一一条结果。
+   *
+   * 与 Convex / SQLite 路径保持一致：0 条返回 null（不是抛错），
+   * 多条才说明索引 / 唯一约束被破坏。Convex Auth 等官方组件大量使用
+   * `.unique()` 做“查不到就创建”的判断，这里抛错会直接让注册失败。
+   */
+  async unique(): Promise<Doc | null> {
     const results = await this.execute();
-    if (results.length === 0) {
-      throw new Error(`unique() found no documents in table "${this.tableName}"`);
-    }
     if (results.length > 1) {
       throw new Error(
         `unique() found multiple documents (${results.length}) in table "${this.tableName}"`,
       );
     }
-    return results[0]!;
+    return results[0] ?? null;
   }
 
   async paginate(options: PaginationOptions): Promise<PaginationResult<Doc>> {

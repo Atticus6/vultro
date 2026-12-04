@@ -118,6 +118,22 @@ describe("Hyperdrive / Postgres 文档存储", () => {
     expect(await restarted.scanAsync(restarted.getTable("docs"))).toHaveLength(3);
   });
 
+  test("unique() 空结果返回 null（与 Convex / SQLite 路径一致）", async () => {
+    const client = await createClient();
+    const store = createHyperdriveDocumentStore(readSchema(rawSchema), client);
+    await store.load();
+    const read = new D1AsyncTransaction(
+      store as unknown as ConstructorParameters<typeof D1AsyncTransaction>[0],
+      store.nextCommitTs(),
+      true,
+    );
+
+    // Convex Auth 等官方组件大量使用 `.unique()` 做“查不到就创建”的判断；
+    // 空表必须返回 null，不能抛错。
+    const missing = await new D1AsyncQueryBuilder(read, "docs").unique();
+    expect(missing).toBeNull();
+  });
+
   test("Runtime 使用 Hyperdrive store 完成 mutation / query / restart", async () => {
     const sqlDb = new Database(":memory:");
     const sql = createSqlExecutorFromQueryable({

@@ -191,37 +191,58 @@ export function createJwksVerifier(options: JwksVerifierOptions): TokenVerifier 
       const subject = typeof payload.sub === "string" ? payload.sub : undefined;
       if (!subject) return null;
 
-      const customClaims: Record<string, unknown> = {};
-      for (const [name, value] of Object.entries(payload)) {
-        if (!STANDARD_CLAIMS.has(name)) customClaims[name] = value;
-      }
-
-      return {
-        subject,
-        issuer,
-        tokenIdentifier: `${issuer}|${subject}`,
-        ...stringClaim(payload, "name", "name"),
-        ...stringClaim(payload, "given_name", "givenName"),
-        ...stringClaim(payload, "family_name", "familyName"),
-        ...stringClaim(payload, "nickname", "nickname"),
-        ...stringClaim(payload, "preferred_username", "preferredUsername"),
-        ...stringClaim(payload, "profile", "profileUrl"),
-        ...stringClaim(payload, "picture", "pictureUrl"),
-        ...stringClaim(payload, "email", "email"),
-        ...booleanClaim(payload, "email_verified", "emailVerified"),
-        ...stringClaim(payload, "gender", "gender"),
-        ...stringClaim(payload, "birthdate", "birthday"),
-        ...stringClaim(payload, "zoneinfo", "timezone"),
-        ...stringClaim(payload, "locale", "language"),
-        ...stringClaim(payload, "phone_number", "phoneNumber"),
-        ...booleanClaim(payload, "phone_number_verified", "phoneNumberVerified"),
-        ...stringClaim(payload, "address", "address"),
-        ...stringClaim(payload, "updated_at", "updatedAt"),
-        ...(Object.keys(customClaims).length > 0 ? { customClaims } : {}),
-      };
+      return identityFromPayload(payload, issuer);
     } catch {
       return null;
     }
+  };
+}
+
+/**
+ * 把已验签的 JWT payload 映射成 Convex `UserIdentity`。
+ *
+ * 抽成独立函数是因为本地 deployment 签发器（`DeploymentJwtSigner`）和
+ * 外部 JWKS 验签器需要完全一致的 claim 映射，避免两套实现漂移。
+ *
+ * @param payload 已验签的 payload
+ * @param issuerFallback payload 没有 `iss` 时使用的 issuer
+ */
+export function identityFromPayload(
+  payload: Record<string, unknown>,
+  issuerFallback?: string,
+): UserIdentity | null {
+  const issuer = typeof payload.iss === "string" ? payload.iss : issuerFallback;
+  if (!issuer) return null;
+  const subject = typeof payload.sub === "string" ? payload.sub : undefined;
+  if (!subject) return null;
+
+  const customClaims: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(payload)) {
+    if (!STANDARD_CLAIMS.has(name)) customClaims[name] = value;
+  }
+
+  return {
+    subject,
+    issuer,
+    tokenIdentifier: `${issuer}|${subject}`,
+    ...stringClaim(payload, "name", "name"),
+    ...stringClaim(payload, "given_name", "givenName"),
+    ...stringClaim(payload, "family_name", "familyName"),
+    ...stringClaim(payload, "nickname", "nickname"),
+    ...stringClaim(payload, "preferred_username", "preferredUsername"),
+    ...stringClaim(payload, "profile", "profileUrl"),
+    ...stringClaim(payload, "picture", "pictureUrl"),
+    ...stringClaim(payload, "email", "email"),
+    ...booleanClaim(payload, "email_verified", "emailVerified"),
+    ...stringClaim(payload, "gender", "gender"),
+    ...stringClaim(payload, "birthdate", "birthday"),
+    ...stringClaim(payload, "zoneinfo", "timezone"),
+    ...stringClaim(payload, "locale", "language"),
+    ...stringClaim(payload, "phone_number", "phoneNumber"),
+    ...booleanClaim(payload, "phone_number_verified", "phoneNumberVerified"),
+    ...stringClaim(payload, "address", "address"),
+    ...stringClaim(payload, "updated_at", "updatedAt"),
+    ...(Object.keys(customClaims).length > 0 ? { customClaims } : {}),
   };
 }
 

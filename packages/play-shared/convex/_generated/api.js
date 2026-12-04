@@ -47,4 +47,7 @@ function createComponentApi(componentPath, pathParts = []) {
 export const components = {
   "counter": createComponentApi("counter"),
   "workflow": createComponentApi("workflow"),
+  "auth": createComponentApi("auth"),
+  "authPassword": createComponentApi("authPassword"),
+  "authUsername": createComponentApi("authUsername"),
 };

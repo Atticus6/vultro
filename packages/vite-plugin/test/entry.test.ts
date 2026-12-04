@@ -29,6 +29,12 @@ describe("virtual:vultro/entry", () => {
     writeStandardProject(rootDir);
     writeProjectFile(rootDir, "convex/messages.test.ts", "export const x = 1;\n");
     writeProjectFile(rootDir, "convex/convex.config.ts", "export default {};\n");
+    // auth.config.ts 只描述身份提供方，不能当函数模块加载。
+    writeProjectFile(
+      rootDir,
+      "convex/auth.config.ts",
+      'throw new Error("auth.config must not be loaded");\n',
+    );
     writeProjectFile(
       rootDir,
       "convex/_generated/components.ts",
@@ -80,7 +86,9 @@ describe("virtual:vultro/entry", () => {
   test("run_worker_first 按 API 前缀展开", () => {
     expect(workerFirstRoutes("/v1")).toContain("/v1/api/*");
     expect(workerFirstRoutes("/v1")).toContain("/v1/health");
+    expect(workerFirstRoutes("/v1")).toContain("/v1/.well-known/*");
     expect(workerFirstRoutes("")).toContain("/api/*");
+    expect(workerFirstRoutes("")).toContain("/.well-known/*");
     // 尾斜杠不加倍。
     expect(workerFirstRoutes("/")).toContain("/api/*");
   });

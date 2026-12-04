@@ -43,6 +43,23 @@ import * as __component_5_module_3 from "../../../../node_modules/.bun/@convex-d
 import * as __component_5_module_4 from "../../../../node_modules/.bun/@convex-dev+batch-worker@0.3.7+c45171688dbfa1b7/node_modules/@convex-dev/batch-worker/dist/component/loop";
 import * as __component_5_module_5 from "../../../../node_modules/.bun/@convex-dev+batch-worker@0.3.7+c45171688dbfa1b7/node_modules/@convex-dev/batch-worker/dist/component/monitor";
 import * as __component_5_module_6 from "../../../../node_modules/.bun/@convex-dev+batch-worker@0.3.7+c45171688dbfa1b7/node_modules/@convex-dev/batch-worker/dist/component/shared";
+import * as __component_5_schema from "../../node_modules/@convex-dev/auth/dist/component/schema";
+import * as __component_6_module_0 from "../../node_modules/@convex-dev/auth/dist/component/crypto";
+import * as __component_6_module_1 from "../../node_modules/@convex-dev/auth/dist/component/expiry";
+import * as __component_6_module_2 from "../../node_modules/@convex-dev/auth/dist/component/public";
+import * as __component_6_module_3 from "../../node_modules/@convex-dev/auth/dist/component/sessions";
+import * as __component_6_schema from "../../node_modules/@convex-dev/auth/dist/components/password/schema";
+import * as __component_7_module_0 from "../../node_modules/@convex-dev/auth/dist/components/password/commonPasswords";
+import * as __component_7_module_1 from "../../node_modules/@convex-dev/auth/dist/components/password/commonPasswords.generated";
+import * as __component_7_module_2 from "../../node_modules/@convex-dev/auth/dist/components/password/public";
+import * as __component_7_module_3 from "../../node_modules/@convex-dev/auth/dist/components/password/validation";
+import * as __component_7_schema from "../../../../node_modules/.bun/@convex-dev+rate-limiter@0.3.2+7ecfef7441d76e3c/node_modules/@convex-dev/rate-limiter/dist/component/schema";
+import * as __component_8_module_0 from "../../../../node_modules/.bun/@convex-dev+rate-limiter@0.3.2+7ecfef7441d76e3c/node_modules/@convex-dev/rate-limiter/dist/component/internal";
+import * as __component_8_module_1 from "../../../../node_modules/.bun/@convex-dev+rate-limiter@0.3.2+7ecfef7441d76e3c/node_modules/@convex-dev/rate-limiter/dist/component/lib";
+import * as __component_8_module_2 from "../../../../node_modules/.bun/@convex-dev+rate-limiter@0.3.2+7ecfef7441d76e3c/node_modules/@convex-dev/rate-limiter/dist/component/time";
+import * as __component_8_schema from "../../node_modules/@convex-dev/auth/dist/components/username/schema";
+import * as __component_9_module_0 from "../../node_modules/@convex-dev/auth/dist/components/username/public";
+import * as __component_9_module_1 from "../../node_modules/@convex-dev/auth/dist/components/username/validation";
 
 export const components = {
   "counter": {
@@ -70,5 +87,23 @@ export const components = {
         },
       },
     },
+  },
+  "auth": {
+    schema: __component_5_schema.default,
+    modules: { "crypto": __component_6_module_0, "expiry": __component_6_module_1, "public": __component_6_module_2, "sessions": __component_6_module_3 },
+  },
+  "authPassword": {
+    schema: __component_6_schema.default,
+    modules: { "commonPasswords": __component_7_module_0, "commonPasswords.generated": __component_7_module_1, "public": __component_7_module_2, "validation": __component_7_module_3 },
+    components: {
+      "rateLimiter": {
+        schema: __component_7_schema.default,
+        modules: { "internal": __component_8_module_0, "lib": __component_8_module_1, "time": __component_8_module_2 },
+      },
+    },
+  },
+  "authUsername": {
+    schema: __component_8_schema.default,
+    modules: { "public": __component_9_module_0, "validation": __component_9_module_1 },
   },
 };

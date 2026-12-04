@@ -7,6 +7,7 @@ import {
   type RunResult,
   type QueryResult,
 } from "@vultro/core";
+import { installBunWasmFetch } from "./bun-wasm.ts";
 
 /**
  * ============================================================================
@@ -113,6 +114,8 @@ export function normalizeTestIdentity(identity: TestIdentity = {}): TestIdentity
  * 因此测试之间不会互相污染。
  */
 export function createTestBackend(options: CreateTestBackendOptions): TestBackend {
+  // 让依赖 WASM 的 npm 包（Convex Auth 的密码组件）在 bun test 下也能加载。
+  installBunWasmFetch();
   if (!options || typeof options.modules !== "object" || options.modules === null) {
     throw new Error("createTestBackend requires a `modules` object");
   }
@@ -185,6 +188,7 @@ export const createTestRuntime = createTestBackend;
 
 /** 返回类型别名，方便在测试 helper 中标注。 */
 export type { RunResult, QueryResult };
+export { installBunWasmFetch };
 
 /**
  * 内存 SQLite 适配器。

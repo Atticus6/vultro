@@ -34,6 +34,8 @@ const VULTRO_WORKER_ROUTES = [
   "/_http",
   "/_http/*",
   "/_sync/*",
+  // Convex Auth / 自建 JWT 客户端通过它验证 access token。
+  "/.well-known/*",
   "/list_usage_limits",
   "/get_current_usage",
   "/create_usage_limit",
@@ -122,6 +124,8 @@ export function listConvexSourceFiles(convexDir: string): string[] {
       if (entry.name.endsWith(".d.ts")) continue;
       if (/\.(test|spec)\.[^.]+$/.test(entry.name)) continue;
       if (/^convex\.config\.[^.]+$/.test(entry.name)) continue;
+      // auth.config 只描述身份提供方，不参与运行时模块映射。
+      if (/^auth\.config\.[^.]+$/.test(entry.name)) continue;
 
       files.push(fullPath);
     }

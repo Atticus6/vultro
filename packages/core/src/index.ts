@@ -82,10 +82,20 @@ export {
 // 身份（ctx.auth）
 export {
   createJwksVerifier,
+  identityFromPayload,
   type JwksVerifierOptions,
   type TokenVerifier,
   type UserIdentity,
 } from "./auth.ts";
+// deployment 本地 JWT（ctx.auth.signJwt / JWKS）
+export {
+  DeploymentJwtSigner,
+  readDeploymentPrivateKey,
+  type JwksDocument,
+  type JwtClaims,
+  type SignJwtOptions,
+  type VerifiedJwt,
+} from "./jwt.ts";
 
 // 云团队 / 账单与自定义域名配置（平台适配层读取环境变量时使用）
 export type { CloudAccountConfig, CloudflareDomainConfig } from "./project.ts";

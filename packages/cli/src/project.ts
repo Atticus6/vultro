@@ -219,6 +219,10 @@ export function discoverSourceFiles(convexDir: string): string[] {
       // 应用 / 组件的 convex.config.ts 由 CLI 静态解析；直接 import 会触发
       // defineApp().use() 对构建期元数据的依赖。
       if (/^convex\.config\.[^.]+$/.test(entry.name)) continue;
+      // `auth.config.ts` 是 Convex 的身份提供方配置，不是函数模块；它不是
+      // Vultro 的运行时配置（Vultro 自动校验 deployment 自己签发的 token），
+      // 加载它反而会因为缺少 CONVEX_CLOUD_URL 等环境变量失败。
+      if (/^auth\.config\.[^.]+$/.test(entry.name)) continue;
       // 测试文件不是 Convex 模块，加载它们会引入 bun:test 等副作用。
       if (/\.(test|spec)\.[^.]+$/.test(entry.name)) continue;
 

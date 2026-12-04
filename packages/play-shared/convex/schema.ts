@@ -44,6 +44,12 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_createdAt", ["createdAt"]),
 
+  // Convex Auth 的用户表。
+  //
+  // username 由 authUsername 组件保存，这里只存应用自己的资料；示例不写
+  // 额外字段，但保留表让 `createUser` 返回真实的 `Id<"users">`。
+  users: defineTable({}),
+
   // 文件管理示例。
   //
   // `ctx.storage` 只存字节和系统元数据（size / sha256 / contentType），

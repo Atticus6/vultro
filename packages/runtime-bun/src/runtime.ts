@@ -45,6 +45,7 @@ import {
 } from "@vultro/core/sqlite-runtime";
 import { createBunSqlDatabase, type BunSqlLike } from "./sql.ts";
 import { createLocalBlobStore } from "./blob-store.ts";
+import { installBunWasmFetch } from "./wasm-fetch.ts";
 
 /** 一个 Bun WebSocket 连接需要的最小能力。 */
 export interface BunSocketLike {
@@ -206,6 +207,8 @@ export type BunRuntime = SqliteRuntime;
  * BlobStore 解析成 core 需要的接口。
  */
 export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunRuntime> {
+  // 兼容 `password-hash-wasm` 等直接 import `.wasm` 的包（Convex Auth 依赖）。
+  installBunWasmFetch();
   const documentBackends = [options.database, options.postgres, options.mysql].filter(
     (value) => value !== undefined,
   );

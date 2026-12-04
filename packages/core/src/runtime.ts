@@ -38,7 +38,12 @@ import {
   type RegisteredFunction,
 } from "./registry.ts";
 import type { SqlExecutor } from "./sql.ts";
-import { type TokenVerifier, type UserIdentity } from "./auth.ts";
+import { identityFromPayload, type TokenVerifier, type UserIdentity } from "./auth.ts";
+import {
+  DeploymentJwtSigner,
+  readDeploymentPrivateKey,
+  type JwksDocument,
+} from "./jwt.ts";
 import { CronService, type CronJob, type CronSpec } from "./crons.ts";
 import { SchedulerService, type ScheduledJob } from "./scheduler.ts";
 import type { D1DatabaseLike } from "./d1.ts";
@@ -333,10 +338,23 @@ export interface RuntimeOptions {
   /**
    * JWT 校验器（例如 `createJwksVerifier`）。
    *
-   * 未配置时 `ctx.auth.getUserIdentity()` 只会返回测试/调用方注入的身份，
-   * 不会信任任何 Authorization 头。
+   * 未配置时仍然可以校验本 deployment `ctx.auth.signJwt()` 签发的令牌；
+   * 这里配置的校验器用于外部身份提供方（Clerk / Auth0 / OIDC 等）。
    */
   verifyToken?: TokenVerifier;
+  /**
+   * deployment 的公开地址（含 API 前缀），例如 `https://example.com/v1`。
+   *
+   * `ctx.auth.signJwt()` 用它生成 `iss`，`/.well-known/jwks.json` 也挂在
+   * 同一个地址下。省略时依次尝试 `CONVEX_CLOUD_URL`、
+   * `VULTRO_DEPLOYMENT_URL`，最后退回 `http://localhost` + prefix。
+   */
+  cloudUrl?: string;
+  /** 本地 deployment JWT 签发器配置。 */
+  jwt?: {
+    /** 固定私钥 JWK；多实例部署时用于共享签名密钥。 */
+    privateKey?: JsonWebKey;
+  };
 }
 
 export interface RunResult<T = unknown> {
@@ -564,6 +582,12 @@ export class Runtime {
   private onCommit?: (version: number) => void;
   private readonly onSchedule?: (runAt: number) => void;
   private readonly verifyToken?: TokenVerifier;
+  /** 外部身份提供方的校验器；本地签发的 token 由 deploymentJwt 校验。 */
+  private readonly externalVerifyToken?: TokenVerifier;
+  /** deployment 的公开地址（含 API 前缀），作为本地 JWT 的 issuer。 */
+  private readonly cloudUrlValue: string;
+  private readonly jwtPrivateKey?: JsonWebKey;
+  private jwtSigner?: DeploymentJwtSigner;
   private readonly modules: Record<string, unknown>;
   /** D1 全异步查询路径；SQLite 模式为 undefined。 */
   private readonly asyncStore?: D1AsyncStoreLike;
@@ -667,7 +691,25 @@ export class Runtime {
       ((input, init) => globalThis.fetch(input as RequestInfo, init));
     this.onCommit = options.onCommit;
     this.onSchedule = options.onSchedule;
-    this.verifyToken = options.verifyToken;
+    this.cloudUrlValue = resolveCloudUrl(options);
+    this.jwtPrivateKey =
+      options.jwt?.privateKey ??
+      readDeploymentPrivateKey(readEnv("VULTRO_JWT_PRIVATE_KEY"));
+    this.externalVerifyToken = options.verifyToken;
+    // 本地签发的 access token 必须能被同一个 deployment 验签；外部
+    // provider（Clerk / OIDC）的校验器仍然优先，两者互不影响。
+    this.verifyToken = (token) => this.verifyAnyToken(token);
+    // 官方 Convex Auth 组件直接读 `process.env.CONVEX_CLOUD_URL` 校验
+    // token 的 issuer；顶层 Runtime 启动时把实际地址写进去。
+    if (!options.root) {
+      try {
+        if (typeof process !== "undefined" && process.env) {
+          process.env.CONVEX_CLOUD_URL = this.cloudUrlValue;
+        }
+      } catch {
+        // Workers 等环境可能不允许写 process.env；组件里仍可用显式配置。
+      }
+    }
     // D1 cron 表需要在 ready 阶段先 load，再把 crons.ts 声明同步进去。
     if (!d1Backend) this.syncCronSpecs(options.modules);
     this.collectHttpRouters(options.modules);
@@ -919,6 +961,30 @@ export class Runtime {
   /** 顶层 app Runtime；组件 runtime 通过它解析绝对函数句柄。 */
   get root(): Runtime {
     return this.parentRoot ?? this;
+  }
+
+  /** deployment 的公开地址（含 API 前缀）。 */
+  get cloudUrl(): string {
+    return this.cloudUrlValue;
+  }
+
+  /**
+   * 本地 deployment JWT 签发器。
+   *
+   * 组件 Runtime 也有 `ctx.auth.signJwt`，所有组件共用顶层 Runtime 的
+   * 密钥，这样客户端拿到的 token 在 app 与所有组件里都能验签。
+   */
+  get deploymentJwtSigner(): DeploymentJwtSigner {
+    if (this.parentRoot) return this.parentRoot.deploymentJwtSigner;
+    if (!this.jwtSigner) {
+      this.jwtSigner = new DeploymentJwtSigner(this.jwtPrivateKey);
+    }
+    return this.jwtSigner;
+  }
+
+  /** 当前 deployment 的公开 JWKS（用于 `/.well-known/jwks.json`）。 */
+  deploymentJwks(): Promise<JwksDocument> {
+    return this.deploymentJwtSigner.jwks();
   }
 
   /** 当前 namespace（app 为空）。 */
@@ -3765,7 +3831,47 @@ export class Runtime {
       // 生产 HTTP 路径目前不做 JWT 验签，默认返回 null；
       // 测试包 / 自定义调用方可以通过 RunOptions.identity 注入身份。
       getUserIdentity: async () => identity ?? null,
+      /**
+       * 用 deployment 自己的密钥签发短期 access token。
+       *
+       * Convex Auth v2 在 component mutation 里调用它；issuer 按调用方
+       * 是否位于组件里自动区分：app 是 deployment 地址，组件是
+       * `<cloudUrl>/components/<组件路径>`。
+       */
+      signJwt: async (input: {
+        claims: Record<string, unknown>;
+        expiresInSeconds: number;
+      }) => {
+        const issuer = this.namespace
+          ? `${this.root.cloudUrl}/components/${this.namespace.split(".").join("/")}`
+          : this.root.cloudUrl;
+        return await this.root.deploymentJwtSigner.signJwt({
+          claims: input.claims,
+          expiresInSeconds: input.expiresInSeconds,
+          issuer,
+        });
+      },
     };
+  }
+
+  /**
+   * 依次尝试外部 provider 与本地 deployment 校验器。
+   *
+   * 外部校验器失败（返回 null）不应阻止本地 token；两边都失败才是无效
+   * token，由 HTTP 层返回 401。
+   */
+  private async verifyAnyToken(token: string): Promise<UserIdentity | null> {
+    if (this.externalVerifyToken) {
+      try {
+        const external = await this.externalVerifyToken(token);
+        if (external) return external;
+      } catch {
+        // 继续尝试本地校验器。
+      }
+    }
+    const local = await this.deploymentJwtSigner.verify(token);
+    if (!local) return null;
+    return identityFromPayload(local.payload);
   }
 }
 
@@ -3802,6 +3908,38 @@ function emptyTransactionMetrics() {
 /** 把未知错误转成可读消息。 */
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** 安全读取环境变量；Workers / 测试环境可能没有 `process`。 */
+function readEnv(name: string): string | undefined {
+  try {
+    if (typeof process === "undefined" || !process.env) return undefined;
+    const value = process.env[name];
+    return typeof value === "string" && value.trim() !== "" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 决定 deployment 的公开地址。
+ *
+ * 优先级：显式 `cloudUrl` → `CONVEX_CLOUD_URL` → `VULTRO_DEPLOYMENT_URL`
+ * → `deploymentUrl` → `http://localhost`。除显式 `cloudUrl` 和
+ * `CONVEX_CLOUD_URL`（用户已经写全）外，其余来源都补上 API 前缀，
+ * 因为 Convex Auth 的 issuer / JWKS 必须和客户端实际访问的地址一致。
+ */
+function resolveCloudUrl(options: RuntimeOptions): string {
+  const explicit = options.cloudUrl ?? readEnv("CONVEX_CLOUD_URL");
+  if (explicit) return explicit.replace(/\/+$/, "");
+  const base = (
+    options.deploymentUrl ??
+    readEnv("VULTRO_DEPLOYMENT_URL") ??
+    "http://localhost"
+  ).replace(/\/+$/, "");
+  const prefix = (options.prefix ?? "").replace(/\/+$/, "");
+  if (!prefix || base.endsWith(prefix)) return base;
+  return `${base}${prefix}`;
 }
 
 /** 把 Custom Query 传来的过滤 clause 转成核心 FilterBuilder 表达式。 */

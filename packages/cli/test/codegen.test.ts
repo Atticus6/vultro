@@ -226,4 +226,21 @@ export const value = 1;
     );
     expect(readFileSync(apiPath, "utf8")).toBe(original);
   });
+
+  test("auth.config.ts 不会被当作函数模块加载", async () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+    writeProjectFile(
+      rootDir,
+      "convex/auth.config.ts",
+      'throw new Error("auth.config 不应在 codegen 时执行");\n',
+    );
+
+    const result = await generate(
+      testOptions(rootDir, { command: "codegen", typecheck: "disable" }),
+    );
+    expect(result.files.length).toBeGreaterThan(0);
+    const apiDts = readGenerated(rootDir, "api.d.ts");
+    expect(apiDts).not.toContain("auth.config");
+  });
 });
