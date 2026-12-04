@@ -9,7 +9,12 @@ import {
   type SchemaInfo,
   type StorageFactory,
 } from "./index.ts";
-import type { DocStoreBackend, DocStoreRuntime } from "./docstore.ts";
+import type {
+  DocStoreBackend,
+  DocStoreRuntime,
+  MysqlClientLike,
+  PostgresClientLike,
+} from "./docstore.ts";
 
 /**
  * ============================================================================
@@ -56,6 +61,10 @@ export interface SqliteRuntimeOptions {
    * 未提供时沿用默认的 D1 适配路径（原生 SQLite 文件）。
    */
   docStore?: DocStoreBackend;
+  /** Postgres client；外部 docstore 的后端 `create()` 需要。 */
+  postgres?: PostgresClientLike;
+  /** MySQL client；外部 docstore 的后端 `create()` 需要。 */
+  mysql?: MysqlClientLike;
   /** 当前运行时；传给后端包的 `create(runtime, context)`。 */
   runtime?: DocStoreRuntime;
   /** 文件字节后端；仅在未传 `storage` 时使用。 */
@@ -116,6 +125,8 @@ export async function createSqliteRuntime(
     modules: options.modules,
     components: options.components as never,
     docStore: options.docStore,
+    ...(options.postgres ? { postgres: { client: options.postgres } } : {}),
+    ...(options.mysql ? { mysql: { client: options.mysql } } : {}),
     runtime: options.runtime,
     backend: "d1",
     d1: options.database,
