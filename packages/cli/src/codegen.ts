@@ -1,7 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import type { CliOptions } from "./args.ts";
-import { renderGeneratedFiles, type GeneratedFile } from "./codegen-content.ts";
+import {
+  componentsManifestPath,
+  renderComponentsManifest,
+  renderGeneratedFiles,
+  type GeneratedFile,
+} from "./codegen-content.ts";
 import {
   findModulePathConflicts,
   findProjectDir,
@@ -91,6 +96,13 @@ export async function generate(
     staticDataModel: options.staticDataModel,
   });
   const files = writeGeneratedFiles(project.convexDir, generated);
+
+  // 组件 manifest 是构建期产物：写到 convex 项目根目录的隐藏目录
+  // `node_modules/.vultro/`，不进 `_generated/`（与 Convex 官方的生成文件
+  // 清单保持一致）。Vite 入口 / 自定义入口从这里读取。
+  const manifestPath = componentsManifestPath(project.convexDir);
+  mkdirSync(dirname(manifestPath), { recursive: true });
+  writeFileSync(manifestPath, renderComponentsManifest(project));
 
   if (!serverExisted) {
     const server = files.find((file) => file.fileName === "server.js");

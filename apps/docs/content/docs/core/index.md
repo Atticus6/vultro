@@ -41,7 +41,7 @@ const runtime = createRuntime({
 - `schema`：`convex/schema.ts` 的默认导出；
 - `modules`：函数模块映射，key 使用 `convex/` 下的相对路径；
 - `components`：由 codegen 生成的组件注册表，通常是
-  `convex/_generated/components.ts`。
+  隐藏目录 `node_modules/.vultro/components.manifest.json`，入口据此生成注册对象。
 
 Cloudflare 的 `defineConfig` / Vite 插件会在编译期注入虚拟入口，应用通常不需要
 手写 `createRuntime`。Bun / Node 示例也会通过生成的入口启动，只有在自定义入口

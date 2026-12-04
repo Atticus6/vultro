@@ -85,7 +85,12 @@ export interface ProjectComponent {
   schemaPath?: string;
   schemaExportName?: "default" | "schema";
   /** 组件的函数模块（不含 schema / _generated）。 */
-  modules: Array<{ name: string; filePath: string }>;
+  modules: Array<{
+    name: string;
+    filePath: string;
+    /** 函数导出元数据，用于生成带类型的组件引用树。 */
+    functions: FunctionExport[];
+  }>;
   /** 组件继续 mount 的子组件。 */
   children: ProjectComponent[];
 }
@@ -433,12 +438,37 @@ async function loadConfigRegistrations(
       schemaExportName = loaded.default !== undefined ? "default" : "schema";
     }
 
-    const modules = componentFiles
-      .filter((file) => file !== schemaPath)
-      .map((file) => ({
-        name: moduleName(componentConvexDir, file),
-        filePath: file,
-      }))
+    // 本地组件的函数模块可能 import "./_generated/server"（Convex 习惯）；
+    // 干净检出时该文件还不存在，先按需 bootstrap，避免 codegen 被卡住。
+    const needsServerBootstrap = componentFiles.some((file) => {
+      try {
+        // 兼容 `./_generated/server`、嵌套目录的 `../_generated/server`，
+        // 以及 `./_generated/api`（本地组件在干净检出时两者都可能缺失）。
+        return /["'](\.\.?\/)*_generated\/(server|api)/.test(
+          readFileSync(file, "utf8"),
+        );
+      } catch {
+        return false;
+      }
+    });
+    if (needsServerBootstrap) {
+      await ensureGeneratedServer(componentConvexDir, { api: true });
+    }
+
+    const modules = (
+      await Promise.all(
+        componentFiles
+          .filter((file) => file !== schemaPath)
+          .map(async (file) => {
+            const loaded = await importModule(file, rootDir);
+            return {
+              name: moduleName(componentConvexDir, file),
+              filePath: file,
+              functions: collectFunctions(loaded),
+            };
+          }),
+      )
+    )
       .filter((module) => module.name.length > 0)
       .sort((left, right) => left.name.localeCompare(right.name));
 
@@ -446,6 +476,17 @@ async function loadConfigRegistrations(
       ...stack,
       absoluteConfig,
     ]);
+
+    // 挂载名与组件模块同名会让生成的引用树互相覆盖（模块 vs 子组件），
+    // 与 findModulePathConflicts 的模块路径冲突一样提前报错。
+    const moduleRoots = new Set(modules.map((module) => module.name.split("/")[0]!));
+    for (const child of children) {
+      if (moduleRoots.has(child.name)) {
+        throw new ProjectError(
+          `组件挂载名 "${child.name}" 与组件模块 "${child.name}" 冲突，请重命名其中一个`,
+        );
+      }
+    }
 
     registrations.push({
       name,
@@ -847,8 +888,10 @@ function readFunctionMeta(value: unknown): Omit<FunctionExport, "name"> | undefi
 
   if (visibility !== "public" && visibility !== "internal") return undefined;
 
-  // handler 是函数对象的核心；缺少它的对象不是合法函数定义。
-  if (typeof record.handler !== "function") return undefined;
+  // Convex 官方 builder 的函数对象把 handler 放在 `_handler`，Vultro 的放在 `handler`。
+  if (typeof record.handler !== "function" && typeof record._handler !== "function") {
+    return undefined;
+  }
 
   return {
     kind,
@@ -872,15 +915,26 @@ function moduleName(convexDir: string, filePath: string): string {
  * `server.d.ts` / `api.d.ts` / `dataModel.d.ts` 仍由 codegen 后续正常生成，
  * 避免在类型层面提前写出一份不完整的声明。
  */
-async function ensureGeneratedServer(convexDir: string): Promise<void> {
+async function ensureGeneratedServer(
+  convexDir: string,
+  options: { api?: boolean } = {},
+): Promise<void> {
   const generatedDir = join(convexDir, "_generated");
   const serverJs = join(generatedDir, "server.js");
-  if (existsSync(serverJs)) return;
+  const apiJs = join(generatedDir, "api.js");
+  if (existsSync(serverJs) && (!options.api || existsSync(apiJs))) return;
 
-  const { renderServerJs } = await import("./codegen-content.ts");
+  const { renderServerJs, renderApiBootstrapJs } = await import("./codegen-content.ts");
   const { mkdirSync, writeFileSync } = await import("node:fs");
   mkdirSync(generatedDir, { recursive: true });
-  writeFileSync(serverJs, renderServerJs(), "utf8");
+  if (!existsSync(serverJs)) {
+    writeFileSync(serverJs, renderServerJs(), "utf8");
+  }
+  // 本地组件的函数模块还可能 import "./_generated/api"（例如通过
+  // components.x 引用兄弟组件）；codegen 会在生成阶段覆盖成完整版本。
+  if (options.api && !existsSync(apiJs)) {
+    writeFileSync(apiJs, renderApiBootstrapJs(), "utf8");
+  }
 }
 
 /** 读取文本文件；check 的静态扫描使用。 */

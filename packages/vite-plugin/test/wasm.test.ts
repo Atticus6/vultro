@@ -48,8 +48,10 @@ describe("vultro:wasm-module", () => {
     ).toBeNull();
   });
 
-  test("应用自己的 wasm 导入交给 Vite 原生处理", async () => {
-    expect(await resolveWasmModuleId("./add.wasm", "/tmp/src/entry.ts")).toBeNull();
+  test("应用自己的相对 wasm 导入同样被转换（default = WebAssembly.Module）", async () => {
+    expect(await resolveWasmModuleId("./add.wasm", "/tmp/src/entry.ts")).toBe(
+      "\0vultro-wasm:/tmp/src/add.wasm",
+    );
   });
 
   test("非 .wasm 模块不受影响", async () => {

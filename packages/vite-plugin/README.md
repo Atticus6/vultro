@@ -120,7 +120,7 @@ dist/play/wrangler.json
 运行方式），省略时才会读取文件。
 
 `vultro.config.ts` 的 `runtime` 不是 `"cloudflare"` 时（例如 `"bun"`），插件会
-移除自动挂载的 `@cloudflare/vite-plugin` 对象上的全部钩子，让它在本次 Vite
+移除 `@cloudflare/vite-plugin` 对象（自动挂载的和应用显式传入的 `cloudflare()` 都包括）上的全部钩子，让它在本次 Vite
 生命周期里失效：同一个 `vite.config.ts` 既能构建 Cloudflare Worker，也能在
 Bun 运行时下工作，不需要条件展开 Cloudflare 插件。
 
@@ -163,7 +163,7 @@ PORT=3000 VULTRO_DATA_DIR=.vultro bun dist/server/index.js
 
 Worker 入口不落盘：插件通过 `resolveId` / `load` 注入
 `virtual:vultro/entry`，内容来自对 `convex/` 的静态扫描（schema、所有函数
-模块、`_generated/components`）。`convex/_generated/` 因此保持 Convex 标准
+模块、组件 manifest 放在 `node_modules/.vultro/`）。`convex/_generated/` 因此保持 Convex 标准
 结构（api / dataModel / server / components），不会多出 `app.ts` / `worker.ts`。
 
 新增 / 删除 `convex/` 文件后，插件会重启一次 dev server，让 Worker 环境

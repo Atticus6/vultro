@@ -6,7 +6,7 @@
   "packageManager": "bun@1.4.5",
   "scripts": {
     "typecheck": "bun check",
-    "test": "bun test",
+    "test": "bun packages/cli/src/index.ts codegen packages/play-shared && bun test",
     "test:playwright": "bun run test:playwright:cloudflare && bun run test:playwright:bun && bun run test:playwright:node",
     "test:playwright:cloudflare": "cd apps/play-cloudflare && bun run test:playwright",
     "test:playwright:bun": "cd apps/play-bun && bun run test:playwright",

@@ -1,6 +1,11 @@
-import { join, relative, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import type { SchemaInfo, TableInfo } from "@vultro/core";
-import type { ConvexModule, ConvexProject, ProjectComponent } from "./project.ts";
+import type {
+  ConvexModule,
+  ConvexProject,
+  FunctionExport,
+  ProjectComponent,
+} from "./project.ts";
 
 /**
  * 生成 `convex/_generated/` 下的文件内容。
@@ -115,63 +120,199 @@ export type DatabaseWriter = GenericDatabaseWriter<DataModel>;
 `;
 }
 
-/** 生成 api.js：运行时使用官方 anyApi 代理。 */
+/** 组件引用路径。 */
+function componentReferencePath(component: ProjectComponent): string {
+  // 嵌套组件路径用 `.`：core 的 `Runtime.component()` 会按 `.` / `/` 逐段
+  // 查找子组件，而 `parseReferencePath()` 把第一段当作组件名。用点号可以让
+  // `components.workflow.workpool.complete` 这类引用直接落到子组件。
+  return `_reference/childComponent/${component.path}`;
+}
+
+/**
+ * 组件引用树节点。
+ *
+ * `leaf` 表示这个节点本身是一个可调用的函数引用（`makeComponentReference`），
+ * 同时还可以携带子节点——处理 `items.ts` 导出 `get`、`items/get.ts` 导出
+ * `list` 这种「函数名与模块路径冲突」的情况，两个访问路径都保留。
+ */
+interface ComponentRefNode {
+  /** 该节点对应的引用路径（叶子节点是完整的函数引用路径）。 */
+  path: string;
+  children: Map<string, ComponentRefNode>;
+  leaf?: { kind: FunctionExport["kind"]; referencePath: string };
+}
+
+/** 把一个函数模块的导出插入引用树。 */
+function insertModuleFunctions(
+  node: ComponentRefNode,
+  module: { name: string; functions: FunctionExport[] },
+): void {
+  let current = node;
+  let path = node.path;
+  for (const segment of module.name.split("/")) {
+    path = `${path}/${segment}`;
+    let next = current.children.get(segment);
+    if (!next) {
+      next = { path, children: new Map() };
+      current.children.set(segment, next);
+    }
+    current = next;
+  }
+  for (const fn of module.functions) {
+    // 组件引用树里不包含 httpAction：它不是可调用的 FunctionReference，
+    // 也不能通过 ctx.runQuery / runMutation 调用（HTTP 路由仍会注册）。
+    if (fn.kind === "httpAction") continue;
+    const referencePath = `${path}/${fn.name}`;
+    let leafNode = current.children.get(fn.name);
+    if (!leafNode) {
+      leafNode = { path: referencePath, children: new Map() };
+      current.children.set(fn.name, leafNode);
+    }
+    leafNode.leaf = { kind: fn.kind, referencePath };
+  }
+}
+
+/** 把组件（含递归子组件）的全部函数模块插入引用树。 */
+function insertComponentFunctions(
+  component: ProjectComponent,
+  parentNode: ComponentRefNode,
+): void {
+  let node = parentNode.children.get(component.name);
+  if (!node) {
+    // 嵌套组件的引用路径用 `.` 连接（见 componentReferencePath 的注释），
+    // 让 parseReferencePath() 的第一段正好是完整组件路径。
+    node = {
+      path: `${parentNode.path}.${component.name}`,
+      children: new Map(),
+    };
+    parentNode.children.set(component.name, node);
+  }
+  for (const module of component.modules) {
+    insertModuleFunctions(node, module);
+  }
+  for (const child of component.children) {
+    insertComponentFunctions(child, node);
+  }
+}
+
+/** 剪掉没有任何函数导出的空节点（模块可能只是 helper / 常量）。 */
+function pruneRefNode(node: ComponentRefNode): boolean {
+  for (const [name, child] of [...node.children.entries()]) {
+    if (pruneRefNode(child)) node.children.delete(name);
+  }
+  return node.children.size === 0 && !node.leaf;
+}
+
+/** 构建一个顶层组件的完整引用树。 */
+function buildComponentRefTree(component: ProjectComponent): ComponentRefNode {
+  const root: ComponentRefNode = {
+    path: componentReferencePath(component),
+    children: new Map(),
+  };
+  for (const module of component.modules) {
+    insertModuleFunctions(root, module);
+  }
+  for (const child of component.children) {
+    insertComponentFunctions(child, root);
+  }
+  pruneRefNode(root);
+  return root;
+}
+
+/** 渲染引用树的 JS 对象（makeComponentReference 节点）。 */
+function renderRefNodeJs(node: ComponentRefNode, pad: string): string {
+  const childPad = `${pad}  `;
+  const entries = [...node.children.entries()].map(
+    ([name, child]) =>
+      `${childPad}${JSON.stringify(name)}: ${renderRefNodeJs(child, childPad)}`,
+  );
+  if (!node.leaf) {
+    // 纯命名空间节点（组件根 / 中间模块目录）。
+    return `makeComponentReference(${JSON.stringify(node.path)}, {\n${entries.join(",\n")}\n${pad}})`;
+  }
+  if (entries.length === 0) {
+    return `makeComponentReference(${JSON.stringify(node.path)})`;
+  }
+  // 可调用函数同时带子节点：items.get 与 items.get.list 并存。
+  return `makeComponentReference(${JSON.stringify(node.path)}, {\n${entries.join(",\n")}\n${pad}})`;
+}
+
+/**
+ * bootstrap 用的最小 api.js：只提供 anyApi / componentsGeneric 代理。
+ *
+ * 仅在「本地组件模块 import 了 ./_generated/api，但干净检出还没有生成
+ * 文件」时写入，让模块 import 能成功；真正的 api.js（静态引用树 + 类型）
+ * 由 codegen 生成阶段覆盖。
+ */
+export function renderApiBootstrapJs(): string {
+  return `${GENERATED_HEADER}
+import { anyApi, componentsGeneric } from "convex/server";
+
+export const api = anyApi;
+export const internal = anyApi;
+export const components = componentsGeneric();
+`;
+}
+
+/** 生成 api.js：app 模块用 anyApi，组件用静态引用树。 */
 export function renderApiJs(components: ProjectComponent[] = []): string {
   const entries = components
-    .map(
-      (component) =>
-        `  ${JSON.stringify(component.name)}: createComponentApi(${JSON.stringify(
-          component.path,
-        )}),`,
-    )
+    .map((component) => {
+      const tree = buildComponentRefTree(component);
+      return `  ${JSON.stringify(component.name)}: ${renderRefNodeJs(tree, "  ")},`;
+    })
     .join("\n");
   return `${GENERATED_HEADER}
 import { anyApi } from "convex/server";
 
-/**
- * 运行时函数引用代理。
- *
- * anyApi 与 Convex 客户端的 getFunctionName() 完全兼容，因此
- * api.messages.send 可以直接传给 ConvexHttpClient / ConvexClient。
- */
+const toReferencePath = Symbol.for("toReferencePath");
+
+function makeComponentReference(referencePath, children) {
+  const node = {
+    ...children,
+    [toReferencePath]: referencePath,
+    [Symbol.toStringTag]: "FunctionReference",
+  };
+  // 静态树 + 动态兜底：codegen 之后的未知属性（例如刚新增的模块）也会
+  // 构造出正确的引用，与官方 componentsGeneric() 的行为一致。
+  return new Proxy(node, {
+    get(target, prop) {
+      // 只认自己的属性；继承属性（constructor 等）走动态兜底。
+      if (Object.hasOwn(target, prop)) return target[prop];
+      if (typeof prop === "string") {
+        return makeComponentReference(referencePath + "/" + prop);
+      }
+      return undefined;
+    },
+  });
+}
+
+/** 公开函数引用（anyApi 与 Convex 官方客户端的 getFunctionName() 兼容）。 */
 export const api = anyApi;
 export const internal = anyApi;
 
-/**
- * 组件函数引用代理。
- *
- * 复用 Convex 官方的 "toReferencePath" 约定：
- * components.workflow.workflow.create 会生成
- * "_reference/childComponent/workflow/workflow/create"，运行时据此把调用
- * 转发到对应组件的函数注册表。
- */
-function createComponentApi(componentPath, pathParts = []) {
-  return new Proxy(
-    {},
-    {
-      get(_, prop) {
-        if (typeof prop === "string") {
-          return createComponentApi(componentPath, [...pathParts, prop]);
-        }
-        if (prop === Symbol.for("toReferencePath")) {
-          return (
-            \`_reference/childComponent/\${componentPath}\` +
-            pathParts.map((part) => \`/\${part}\`).join("")
-          );
-        }
-        if (prop === Symbol.toStringTag) return "FunctionReference";
-        return undefined;
-      },
-    },
-  );
-}
-
+/** 组件函数引用树，形状与 Convex / @concavejs/cli codegen 一致。 */
 export const components = {
 ${entries}
 };
 `;
 }
 
+/** 渲染引用树的 TypeScript 类型。 */
+function renderRefNodeDts(node: ComponentRefNode, pad: string): string {
+  const childPad = `${pad}  `;
+  const entries = [...node.children.entries()].map(
+    ([name, child]) =>
+      `${childPad}${JSON.stringify(name)}: ${renderRefNodeDts(child, childPad)};`,
+  );
+  const objectType = entries.length === 0 ? "{}" : `{\n${entries.join("\n")}\n${pad}}`;
+  if (!node.leaf) return objectType;
+  const refType = `FunctionReference<${JSON.stringify(node.leaf.kind)}, "internal", any, any>`;
+  // 叶子函数同时带子节点：用交叉类型保留两个访问路径。
+  return entries.length === 0 ? refType : `${refType} & ${objectType}`;
+}
+
+/** 生成 api.d.ts 需要的模块变量名。 */
 /** 生成 api.d.ts 需要的模块变量名。 */
 interface ModuleImport {
   module: ConvexModule;
@@ -196,89 +337,75 @@ function moduleImports(modules: ConvexModule[]): ModuleImport[] {
 }
 
 /**
- * 生成 components.ts：把 `convex.config.ts` 中 mount 的组件转成运行时注册。
+ * 把 `convex.config.ts` 中 mount 的组件生成成 manifest。
  *
- * 运行时不需要 Convex 的构建期 metadata；这里直接 import 组件的 schema 和
- * 函数模块，导出 `createRuntime({ components })` 需要的对象。
+ * 参考 `@concavejs/cli`：组件清单是构建期产物，放在隐藏目录
+ * `node_modules/.vultro/` 里，不进 `convex/_generated/`。Vite 插件 / 自定义
+ * 入口读取这份 manifest，在编译期生成静态 import 并把注册对象传给
+ * `createRuntime({ components })`。
+ *
+ * 路径都相对 `_generated/`，因此 Bun 安装目录的稳定化逻辑继续有效。
  */
-export function renderComponentsTs(
-  components: ProjectComponent[],
-  convexDir: string,
-): string {
-  if (components.length === 0) {
-    return `${GENERATED_HEADER}
-/* vultro-codegen: components */
+/**
+ * 组件 manifest 的存放位置： convex 项目根目录的隐藏目录
+ * `node_modules/.vultro/`（与 wrangler 配置等构建期产物放在一起），
+ * 不进 `convex/_generated/`，保持与 Convex 官方一致的生成文件清单。
+ */
+export function componentsManifestPath(convexDir: string): string {
+  return resolve(
+    convexDir,
+    "..",
+    "node_modules",
+    ".vultro",
+    "components.manifest.json",
+  );
+}
 
-export const components = {};
-`;
+export function renderComponentsManifest(
+  project: Pick<ConvexProject, "components" | "convexDir">,
+): string {
+  const generatedDir = join(project.convexDir, "_generated");
+  const relativePath = (filePath: string): string =>
+    relative(generatedDir, filePath).split(sep).join("/");
+
+  interface ManifestEntry {
+    componentPath: string;
+    parentPath: string;
+    name: string;
+    schemaPath?: string;
+    schemaExportName: "default" | "schema";
+    modules: Array<{ name: string; filePath: string }>;
   }
 
-  const generatedDir = join(convexDir, "_generated");
-  const imports: string[] = [];
-  let importIndex = 0;
-  const importPath = (filePath: string): string => {
-    let relativePath = relative(generatedDir, filePath).split(sep).join("/");
-    relativePath = relativePath.replace(/\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/, "");
-    return relativePath.startsWith(".") ? relativePath : `./${relativePath}`;
+  const entries: ManifestEntry[] = [];
+  const visit = (component: ProjectComponent, parentPath: string): void => {
+    const componentPath = parentPath
+      ? `${parentPath}/${component.name}`
+      : component.name;
+    entries.push({
+      componentPath,
+      parentPath,
+      name: component.name,
+      schemaPath: component.schemaPath ? relativePath(component.schemaPath) : undefined,
+      schemaExportName: component.schemaExportName ?? "default",
+      modules: component.modules.map((module) => ({
+        name: module.name,
+        filePath: relativePath(module.filePath),
+      })),
+    });
+    for (const child of component.children) visit(child, componentPath);
   };
+  for (const component of project.components) visit(component, "");
 
-  /**
-   * 递归渲染一个组件条目。
-   *
-   * `depth` 控制缩进，`importIndex` 保证每个 schema / 模块的 import 变量名
-   * 唯一；嵌套组件通过 `components: { ... }` 继续递归。
-   */
-  const renderEntry = (component: ProjectComponent, depth: number): string => {
-    const pad = "  ".repeat(depth);
-    const schemaVar = `__component_${importIndex}_schema`;
-    importIndex += 1;
-    if (component.schemaPath) {
-      imports.push(
-        `import * as ${schemaVar} from ${JSON.stringify(importPath(component.schemaPath))};`,
-      );
-    } else {
-      imports.push(`const ${schemaVar}: undefined = undefined;`);
-    }
+  entries.sort((left, right) => {
+    const depth = (path: string) => path.split("/").length;
+    return (
+      depth(left.componentPath) - depth(right.componentPath) ||
+      left.componentPath.localeCompare(right.componentPath)
+    );
+  });
 
-    const moduleVars: string[] = [];
-    for (const module of component.modules) {
-      const moduleVar = `__component_${importIndex}_module_${moduleVars.length}`;
-      imports.push(
-        `import * as ${moduleVar} from ${JSON.stringify(importPath(module.filePath))};`,
-      );
-      moduleVars.push(`${JSON.stringify(module.name)}: ${moduleVar}`);
-    }
-
-    const schemaExpression = component.schemaPath
-      ? `${schemaVar}.${component.schemaExportName ?? "default"}`
-      : "undefined";
-    const lines = [
-      `${pad}${JSON.stringify(component.name)}: {`,
-      `${pad}  schema: ${schemaExpression},`,
-      `${pad}  modules: { ${moduleVars.join(", ")} },`,
-    ];
-    if (component.children.length > 0) {
-      lines.push(`${pad}  components: {`);
-      for (const child of component.children) {
-        lines.push(renderEntry(child, depth + 2));
-      }
-      lines.push(`${pad}  },`);
-    }
-    lines.push(`${pad}},`);
-    return lines.join("\n");
-  };
-
-  const entries = components.map((component) => renderEntry(component, 1));
-
-  return `${GENERATED_HEADER}
-/* vultro-codegen: components */
-
-${imports.join("\n")}
-
-export const components = {
-${entries.join("\n")}
-};
-`;
+  return `${JSON.stringify({ entries }, null, 2)}\n`;
 }
 
 /**
@@ -288,7 +415,26 @@ ${entries.join("\n")}
  * 推导参数和返回值；`--static-api` 模式生成显式的模块树，避免在大型项目里
  * 让 `ApiFromModules` 对全部模块做一次深层映射。
  */
-export function renderApiDts(modules: ConvexModule[], staticApi: boolean): string {
+/** 完整的 components 类型表达式（与 api.js 的静态引用树一致）。 */
+function renderComponentsDts(components: ProjectComponent[]): string {
+  if (components.length === 0) return "{}";
+  const entries = components
+    .map(
+      (component) =>
+        `  ${JSON.stringify(component.name)}: ${renderRefNodeDts(
+          buildComponentRefTree(component),
+          "  ",
+        )};`,
+    )
+    .join("\n");
+  return `{\n${entries}\n}`;
+}
+
+export function renderApiDts(
+  modules: ConvexModule[],
+  staticApi: boolean,
+  components: ProjectComponent[] = [],
+): string {
   const imports = moduleImports(modules);
   const importLines = imports
     .map(
@@ -326,7 +472,7 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: Record<string, any>;
+export declare const components: ${renderComponentsDts(components)};
 `;
   }
 
@@ -358,7 +504,7 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: Record<string, any>;
+export declare const components: ${renderComponentsDts(components)};
 `;
 }
 
@@ -697,7 +843,7 @@ export function renderGeneratedFiles(
     { fileName: "api.js", content: renderApiJs(project.components) },
     {
       fileName: "api.d.ts",
-      content: renderApiDts(project.modules, options.staticApi),
+      content: renderApiDts(project.modules, options.staticApi, project.components),
     },
     {
       fileName: "dataModel.d.ts",
@@ -706,10 +852,6 @@ export function renderGeneratedFiles(
         options.staticDataModel,
         project.schemaExportName ?? "default",
       ),
-    },
-    {
-      fileName: "components.ts",
-      content: renderComponentsTs(project.components, project.convexDir),
     },
   ];
 }

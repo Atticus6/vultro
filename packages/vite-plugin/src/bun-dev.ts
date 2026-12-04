@@ -5,6 +5,7 @@ import {
   listConvexSourceFiles,
   type EntryRuntimeOptions,
 } from "./entry.ts";
+import { renderComponentRegistration } from "./components.ts";
 
 /**
  * Bun 运行时的开发服务器支持。
@@ -52,9 +53,6 @@ export function renderBunEntry(input: BunEntryInput): string {
     input.mode === "dev"
       ? 'import { createBunRuntime } from "@vultro/runtime-bun";'
       : 'import { createBunHandler, createBunRuntime } from "@vultro/runtime-bun";',
-    `import { components } from ${JSON.stringify(
-      join(input.convexDir, "_generated", "components.ts"),
-    )};`,
   ];
 
   if (schemaPath) {
@@ -73,6 +71,7 @@ export function renderBunEntry(input: BunEntryInput): string {
     lines.push(`import * as __module_${index} from ${JSON.stringify(module.filePath)};`);
   });
 
+  lines.push("", ...renderComponentRegistration(input.rootDir, input.convexDir));
   lines.push("", ...convexCloudUrlSetupLines(input.entryOptions?.prefix));
   lines.push("const modules = {");
   modules.forEach((module, index) => {

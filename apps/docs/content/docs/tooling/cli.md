@@ -15,14 +15,14 @@ bun packages/cli/src/index.ts codegen packages/play-shared
 
 生成：
 
-| 文件                               | 作用                                                               |
-| ---------------------------------- | ------------------------------------------------------------------ |
-| `convex/_generated/server.js`      | 把 `query` / `mutation` / `action` 指向 `@vultro/core`             |
-| `convex/_generated/server.d.ts`    | 使用官方 `QueryBuilder` / `MutationBuilder` / `ActionBuilder` 类型 |
-| `convex/_generated/api.js`         | 运行时 `anyApi` 函数引用代理                                       |
-| `convex/_generated/api.d.ts`       | 根据 `convex/` 模块生成 `api` / `internal` 类型                    |
-| `convex/_generated/dataModel.d.ts` | 从 `convex/schema.ts` 生成 `DataModel` / `Doc` / `Id`              |
-| `convex/_generated/components.ts`  | 解析 `convex.config.ts` 的组件树                                   |
+| 文件                                            | 作用                                                                 |
+| ----------------------------------------------- | -------------------------------------------------------------------- |
+| `convex/_generated/server.js`                   | 把 `query` / `mutation` / `action` 指向 `@vultro/core`               |
+| `convex/_generated/server.d.ts`                 | 使用官方 `QueryBuilder` / `MutationBuilder` / `ActionBuilder` 类型   |
+| `convex/_generated/api.js`                      | 运行时 `anyApi` 函数引用代理                                         |
+| `convex/_generated/api.d.ts`                    | 根据 `convex/` 模块生成 `api` / `internal` 类型                      |
+| `convex/_generated/dataModel.d.ts`              | 从 `convex/schema.ts` 生成 `DataModel` / `Doc` / `Id`                |
+| `node_modules/.vultro/components.manifest.json` | 解析 `convex.config.ts` 的组件树（构建期产物；入口据此生成注册对象） |
 
 选项：
 

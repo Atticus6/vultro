@@ -151,12 +151,14 @@ const runtime = createRuntime({
 - Deployment 快照会包含每个组件的文件和计划任务数据。
 
 `vultro codegen` 会静态解析 `convex/convex.config.ts` 的 `defineApp()` /
-`app.use(component, { name })`，生成 `convex/_generated/components.ts`；
+`app.use(component, { name })`，把组件清单写到 `node_modules/.vultro/components.manifest.json`；
 Worker 只需要把生成的 `components` 传给 `createRuntime()`，不再手写组件注册：
 
 ```ts
-import { components } from "../convex/_generated/components";
+// Vite 入口会按 manifest 生成 components；自定义入口用：
+import { loadComponentsFromManifest } from "@vultro/runtime-bun";
 
+const components = await loadComponentsFromManifest("./convex");
 const runtime = createRuntime({ schema, modules, components });
 ```
 
@@ -172,7 +174,7 @@ counter.use(notes);
 export default counter;
 ```
 
-生成的 `components.ts` 会嵌套 `components: { notes: { ... } }`，运行时：
+manifest 记录组件路径与模块位置，Vite 入口（或自定义入口）生成嵌套的 `components: { notes: { ... } }` 注册对象，运行时：
 
 - `componentPath: "counter.notes"` 调用子组件函数；
 - 子组件表物理名为 `counter/notes/<table>`；
@@ -354,7 +356,7 @@ env: {
 | global-auto SyncCoordinator                                                             | ✅   | `VultroSyncCoordinatorDO` 汇总连接数，写入 `VULTRO_SYNC_SHARD_MAP` KV；Worker 优先读 KV map                                                                                                         |
 | 函数日志 / usage                                                                        | ✅   | 捕获 `console.log/info/warn/error/debug`，写入持久化执行日志与 `/api/app_metrics/stream_function_logs`；`/api/usage` 汇总调用次数、错误、耗时、读写文档，DO 重启后仍保留                            |
 | 官方 dashboard 兼容                                                                     | ✅   | 覆盖 Data / Functions / Schema / Files / Schedules / History / Logs；组件数据按 `componentId` 路由；Logs 页显示结构化日志行与 usageStats；包含 `/api/shapes2`、`stream_function_logs`、`/api/usage` |
-| 组件系统                                                                                | ✅   | `convex.config.ts` 自动发现 + 生成的 `components.ts`；独立表 / storage / scheduler 命名空间，共享事务与版本号                                                                                       |
+| 组件系统                                                                                | ✅   | `convex.config.ts` 自动发现 + 生成的组件 manifest / 入口注册；独立表 / storage / scheduler 命名空间，共享事务与版本号                                                                               |
 | 部署快照 / 回滚                                                                         | ✅   | `runtime.snapshots` 导出/恢复 app、components、文件存储；真实事务 + schema 校验；D1 写穿与冷启动恢复都基于它                                                                                        |
 | `ctx.auth.getUserIdentity`                                                              | ✅   | JWKS 验签（RS/ES/EdDSA），校验 exp/nbf/iss/aud；HTTP + WebSocket 都支持 Bearer JWT                                                                                                                  |
 | `ctx.scheduler`                                                                         | ✅   | `runAfter` / `runAt` / `cancel` + DO alarm；支持 `convex/crons.ts` 的 interval / hourly / daily / weekly / monthly / cron 表达式                                                                    |

@@ -24,12 +24,13 @@ import {
   createBunHandler,
   createBunRuntime,
   createS3BlobStore,
+  componentsManifestPath,
+  loadComponentsFromManifest,
   type BlobStore,
 } from "@vultro/runtime-bun";
 // 前后端共用的 API 前缀；页面资源不跟随它（见 `route-prefix.ts`）。
 import { ROUTE_PREFIX } from "@vultro/play-shared/src/route-prefix";
 import index from "./index.html";
-import { components } from "../../packages/play-shared/convex/_generated/components";
 import schema from "../../packages/play-shared/convex/schema";
 import * as crons from "../../packages/play-shared/convex/crons";
 import * as demo from "../../packages/play-shared/convex/demo";
@@ -54,10 +55,20 @@ import * as todos from "../../packages/play-shared/convex/todos";
  * 默认放在本应用下的 `.vultro/`，可通过 `VULTRO_DATA_DIR` 覆盖。
  * 整个目录已加入 `.gitignore`。
  */
+const components = await loadComponentsFromManifest(
+  `${import.meta.dir}/../../packages/play-shared/convex`,
+);
 const dataDir = process.env.VULTRO_DATA_DIR ?? `${import.meta.dir}/.vultro`;
 
 const port = Number(process.env.PORT ?? 3000);
 const hostname = process.env.HOST ?? "0.0.0.0";
+
+// Convex Auth 组件读取 CONVEX_CLOUD_URL 校验 token issuer；
+// 自定义入口不经过 Vite 插件，这里按与 Runtime 相同的优先级初始化：
+// VULTRO_DEPLOYMENT_URL > 本机地址，再拼接 API 前缀。
+const prefixPath = ROUTE_PREFIX.replace(/^\/+|\/+$/g, "");
+const cloudBase = process.env.VULTRO_DEPLOYMENT_URL ?? `http://localhost:${port}`;
+process.env.CONVEX_CLOUD_URL ??= `${cloudBase.replace(/\/+$/, "")}${prefixPath ? `/${prefixPath}` : ""}`;
 
 /**
  * 文件字节后端选择。

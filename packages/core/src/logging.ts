@@ -105,8 +105,14 @@ function installConsoleCapture(): void {
   for (const [method, level] of levels) {
     const original = (console[method] as (...args: unknown[]) => void).bind(console);
     (console as unknown as Record<string, unknown>)[method] = (...args: unknown[]) => {
+      // 静音只作用于「正在捕获 + 显式关闭转发」；capture 之外的输出永远可见。
+      if (sinks.length === 0) {
+        // 函数执行之外不做任何静音：测试框架 / 依赖库的诊断必须可见。
+        original(...args);
+        return;
+      }
+      // 捕获中：始终写入 sink；是否同时打印到终端由开关决定。
       if (forwardToConsole) original(...args);
-      if (sinks.length === 0) return;
       const line = makeLine(level, args);
       // 嵌套调用时写入所有活跃 sink，让外层调用也能看到子调用的日志。
       for (const sink of sinks) sink.push(line);

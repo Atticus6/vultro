@@ -65,3 +65,10 @@ export type { BlobStore, BlobStoreObject, BlobStorePutOptions } from "@vultro/co
 // 注意：`isLocalHost(hostname)` 基于可伪造的 Host 头，只适合显示 / 日志；
 // 判断连接是否受信请用 `isLocalPeer(server, request)`。
 export { isLocalHost, syncSocketDataToString } from "@vultro/core";
+
+// 从 manifest 加载组件注册（不经过 Vite 的 Bun 入口使用）。
+export {
+  componentsManifestPath,
+  loadComponentsFromManifest,
+  type ComponentManifestEntry,
+} from "./components.ts";

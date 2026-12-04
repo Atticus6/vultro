@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join, relative, sep } from "node:path";
+import { renderComponentRegistration } from "./components.ts";
 
 /**
  * Vite 编译期注入的 Worker 入口。
@@ -75,7 +76,10 @@ export interface EntryRuntimeOptions {
  * 互相覆盖彼此的 cloud URL。
  */
 export function convexCloudUrlSetupLines(prefix?: string): string[] {
-  const normalized = (prefix ?? "").replace(/\/+$/, "");
+  // 归一化成 `/v1` 形态：容忍 `v1`、`v1/`、`/v1/` 等写法，避免拼出
+  // `https://example.comv1` 这种缺斜杠的地址。
+  const trimmed = (prefix ?? "").trim().replace(/^\/+|\/+$/g, "");
+  const normalized = trimmed ? `/${trimmed}` : "";
   return [
     "// Convex Auth 组件用 CONVEX_CLOUD_URL 校验 access token 的 issuer。",
     'const __vultroCloudBase = (process.env.VULTRO_DEPLOYMENT_URL ?? "http://localhost").replace(/\\/+$/, "");',
@@ -218,12 +222,6 @@ export function renderVirtualEntry(input: VirtualEntryInput): string {
         : `import __schema from ${specifier};`,
     );
   }
-  lines.push(
-    `import { components } from ${JSON.stringify(
-      vitePath(input.rootDir, join(input.convexDir, "_generated", "components.ts")),
-    )};`,
-  );
-
   modules.forEach((module, index) => {
     lines.push(
       `import * as __module_${index} from ${JSON.stringify(
@@ -232,6 +230,7 @@ export function renderVirtualEntry(input: VirtualEntryInput): string {
     );
   });
 
+  lines.push("", ...renderComponentRegistration(input.rootDir, input.convexDir));
   lines.push("", ...convexCloudUrlSetupLines(input.entryOptions?.prefix));
   if (schemaPath) {
     lines.push("const schema = __schema;");

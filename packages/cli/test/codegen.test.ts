@@ -35,7 +35,6 @@ describe("vultro codegen", () => {
       "created",
       "created",
       "created",
-      "created",
     ]);
 
     const apiDts = readGenerated(rootDir, "api.d.ts");

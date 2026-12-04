@@ -70,9 +70,8 @@ describe("virtual:vultro/entry", () => {
     expect(code).toContain('import { createRuntime } from "@vultro/runtime-cf";');
     expect(code).toContain('import __schema from "/convex/schema.ts";');
     expect(code).toContain('import * as __module_0 from "/convex/messages.ts";');
-    expect(code).toContain(
-      'import { components } from "/convex/_generated/components.ts";',
-    );
+    // 组件不再由 _generated/components.ts 注册：入口从 manifest 生成静态注册。
+    expect(code).toContain("const components = {};");
     expect(code).toContain('"messages": __module_0');
     expect(code).toContain('prefix: "/v1"');
     expect(code).toContain('docstore: "d1"');

@@ -193,6 +193,11 @@ export const createTestRuntime = createTestBackend;
 /** 返回类型别名，方便在测试 helper 中标注。 */
 export type { RunResult, QueryResult };
 export { installBunWasmFetch };
+export {
+  componentsManifestPath,
+  loadComponentsFromManifest,
+  type ComponentManifestEntry,
+} from "./components.ts";
 
 /**
  * 内存 SQLite 适配器。

@@ -5,6 +5,7 @@ import {
   listConvexSourceFiles,
   type EntryRuntimeOptions,
 } from "./entry.ts";
+import { renderComponentRegistration } from "./components.ts";
 
 /**
  * Node 运行时的 dev / build 入口生成。
@@ -48,9 +49,6 @@ export function renderNodeEntry(input: NodeEntryInput): string {
     input.mode === "dev"
       ? 'import { createNodeRuntime } from "@vultro/runtime-node";'
       : 'import { createNodeRuntime, createNodeServer } from "@vultro/runtime-node";',
-    `import { components } from ${JSON.stringify(
-      join(input.convexDir, "_generated", "components.ts"),
-    )};`,
   ];
 
   if (schemaPath) {
@@ -69,6 +67,7 @@ export function renderNodeEntry(input: NodeEntryInput): string {
     lines.push(`import * as __module_${index} from ${JSON.stringify(module.filePath)};`);
   });
 
+  lines.push("", ...renderComponentRegistration(input.rootDir, input.convexDir));
   lines.push("", ...convexCloudUrlSetupLines(input.entryOptions?.prefix));
   lines.push("const modules = {");
   modules.forEach((module, index) => {

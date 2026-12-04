@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import {
   WorkflowManager,
   cancel,
@@ -27,15 +28,19 @@ import {
   internalQuery,
   resolveFunctionReference,
 } from "@vultro/core";
-import { createTestBackend, type TestBackend } from "@vultro/test";
+import {
+  componentsManifestPath,
+  createTestBackend,
+  loadComponentsFromManifest,
+  type TestBackend,
+} from "@vultro/test";
 import { components } from "../convex/_generated/api";
-import { components as runtimeComponents } from "../convex/_generated/components";
 
 /**
  * 官方 `@convex-dev/workflow` 组件的 API 测试。
  *
  * 测试使用真实的 workflow / workpool / batch-worker 组件模块（由 codegen
- * 落到 `_generated/components.ts`），不 mock 组件内部实现。workflow handler
+ * 落到 `node_modules/.vultro/components.manifest.json`），不 mock 组件内部实现。workflow handler
  * 是官方客户端生成的内部 mutation；测试通过一个轻量 ctx 适配器直接从
  * bun:test 调用客户端 API，再驱动 Vultro 的 scheduler 执行 workpool 循环。
  */
@@ -197,10 +202,13 @@ const moduleExports = {
   longSleep,
 };
 
-function setup() {
+async function setup() {
+  const runtimeComponents = await loadComponentsFromManifest(
+    join(import.meta.dir, "../convex"),
+  );
   return createTestBackend({
     modules: { "schema.ts": schema, "workflows.ts": moduleExports },
-    components: runtimeComponents,
+    components: runtimeComponents as never,
   });
 }
 
@@ -280,7 +288,7 @@ async function drive(
 
 describe("@convex-dev/workflow 组件 API", () => {
   test("defineWorkflow / start / getStatus：无 step 的 workflow 直接完成", async () => {
-    const t = setup();
+    const t = await setup();
     try {
       const ctx = createClientCtx(t);
       const workflowId = await workflow.start(ctx, workflowRef("workflows:noop"), {});
@@ -295,7 +303,7 @@ describe("@convex-dev/workflow 组件 API", () => {
   });
 
   test("runMutation / runQuery / runAction / withOptions / sleep 全部写入 journal", async () => {
-    const t = setup();
+    const t = await setup();
     try {
       const ctx = createClientCtx(t);
       const workflowId = await workflow.start(ctx, workflowRef("workflows:stepped"), {
@@ -333,7 +341,7 @@ describe("@convex-dev/workflow 组件 API", () => {
   });
 
   test("define({...}).handler(fn) 写法可用", async () => {
-    const t = setup();
+    const t = await setup();
     try {
       const ctx = createClientCtx(t);
       const workflowId = await workflow.start(
@@ -351,7 +359,7 @@ describe("@convex-dev/workflow 组件 API", () => {
   });
 
   test("startAsync 通过 scheduler 异步启动", async () => {
-    const t = setup();
+    const t = await setup();
     try {
       const ctx = createClientCtx(t);
       const workflowId = await start(
@@ -370,7 +378,7 @@ describe("@convex-dev/workflow 组件 API", () => {
   });
 
   test("awaitEvent + sendEvent（按名称）", async () => {
-    const t = setup();
+    const t = await setup();
     try {
       const ctx = createClientCtx(t);
       const workflowId = await workflow.start(ctx, workflowRef("workflows:approval"), {});
@@ -395,7 +403,7 @@ describe("@convex-dev/workflow 组件 API", () => {
   });
 
   test("sendEvent(error) 会让 workflow 失败", async () => {
-    const t = setup();
+    const t = await setup();
     try {
       const ctx = createClientCtx(t);
       const workflowId = await workflow.start(ctx, workflowRef("workflows:approval"), {});
@@ -415,7 +423,7 @@ describe("@convex-dev/workflow 组件 API", () => {
   });
 
   test("createEvent + sendEvent（按 id）", async () => {
-    const t = setup();
+    const t = await setup();
     try {
       const ctx = createClientCtx(t);
       const workflowId = await workflow.start(ctx, workflowRef("workflows:approval"), {});
@@ -441,7 +449,7 @@ describe("@convex-dev/workflow 组件 API", () => {
   });
 
   test("失败的 workflow 状态与 step 结果", async () => {
-    const t = setup();
+    const t = await setup();
     try {
       const ctx = createClientCtx(t);
       const workflowId = await workflow.start(ctx, workflowRef("workflows:failing"), {});
@@ -456,7 +464,7 @@ describe("@convex-dev/workflow 组件 API", () => {
   });
 
   test("restart 从指定 step 重放（startAsync）", async () => {
-    const t = setup();
+    const t = await setup();
     try {
       const ctx = createClientCtx(t);
       const workflowId = await workflow.start(ctx, workflowRef("workflows:stepped"), {
@@ -497,7 +505,7 @@ describe("@convex-dev/workflow 组件 API", () => {
   });
 
   test("cancel 取消仍在运行的 workflow", async () => {
-    const t = setup();
+    const t = await setup();
     try {
       const ctx = createClientCtx(t);
       const workflowId = await workflow.start(
@@ -515,7 +523,7 @@ describe("@convex-dev/workflow 组件 API", () => {
   });
 
   test("nested workflow / step.runWorkflow", async () => {
-    const t = setup();
+    const t = await setup();
     try {
       const ctx = createClientCtx(t);
       const workflowId = await workflow.start(ctx, workflowRef("workflows:nested"), {
@@ -531,7 +539,7 @@ describe("@convex-dev/workflow 组件 API", () => {
   });
 
   test("list / listByName / listSteps / cleanup", async () => {
-    const t = setup();
+    const t = await setup();
     try {
       const ctx = createClientCtx(t);
       const first = await workflow.start(ctx, workflowRef("workflows:noop"), {});
@@ -576,7 +584,7 @@ describe("@convex-dev/workflow 组件 API", () => {
   });
 
   test("onComplete 回调与 context", async () => {
-    const t = setup();
+    const t = await setup();
     try {
       const ctx = createClientCtx(t);
       const workflowId = await workflow.start(

@@ -1,6 +1,6 @@
 ---
 title: Convex Components
-description: 组件如何 mount、命名空间如何隔离，以及 codegen 如何生成 components.ts。
+description: 组件如何 mount、命名空间如何隔离，以及 codegen 如何生成组件 manifest。
 ---
 
 Convex components 把一组表、函数、文件和调度任务封装成可复用的模块。Vultro
@@ -51,13 +51,17 @@ app.use(workflow);
 `vultro codegen` 会静态解析 `.use(...)`（包括 npm 包内部的嵌套 mount），生成：
 
 ```text
-convex/_generated/components.ts
+node_modules/.vultro/components.manifest.json（构建期产物，不进 `_generated/`）
 ```
 
 运行时把它传给 `createRuntime`：
 
 ```ts
-import { components } from "../convex/_generated/components";
+// 自定义入口（不经过 Vite 插件）用 loadComponentsFromManifest 读取
+// node_modules/.vultro/components.manifest.json 并组装注册对象：
+import { componentsManifestPath, loadComponentsFromManifest } from "@vultro/runtime-bun";
+
+const components = await loadComponentsFromManifest(componentsManifestPath("./convex"));
 
 const runtime = createRuntime({ schema, modules, components });
 ```

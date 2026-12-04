@@ -47,11 +47,6 @@ export async function resolveWasmModuleId(
   resolver?: WasmResolver,
 ): Promise<string | null> {
   if (!source.endsWith(".wasm")) return null;
-  // 只转换 npm 依赖里的 `.wasm`：应用自己的 `./add.wasm` 等命名导出
-  // 交给 Vite 原生 wasm 支持处理，避免破坏其具名导出。
-  const isBareSpecifier = !source.startsWith(".") && !isAbsolute(source);
-  const isInsideDependency = importer?.includes("node_modules") ?? false;
-  if (!isBareSpecifier && !isInsideDependency) return null;
   const file = source.split("?")[0] ?? source;
   let absolute: string;
   if (resolver) {

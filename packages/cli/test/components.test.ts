@@ -95,7 +95,61 @@ export const list = query({
 }
 
 describe("convex.config.ts component discovery", () => {
-  test("生成 components.ts 运行时注册，且组件模块不进入 app api", async () => {
+  test("本地组件 import ../_generated/server 时自动 bootstrap", async () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+    writeProjectFile(
+      rootDir,
+      "components/counter/convex/admin/users.ts",
+      `import { internalQuery } from "../_generated/server";
+
+export const count = internalQuery({ handler: async () => 1 });
+`,
+    );
+    writeProjectFile(
+      rootDir,
+      "components/counter/convex/admin/tasks.ts",
+      `import { internalMutation } from "../_generated/server";
+
+export const run = internalMutation({ handler: async () => 1 });
+`,
+    );
+    writeProjectFile(
+      rootDir,
+      "components/counter/convex.config.ts",
+      `import { defineComponent } from "convex/server";
+export default defineComponent("counter");
+`,
+    );
+    writeProjectFile(
+      rootDir,
+      "convex/convex.config.ts",
+      `import { defineApp } from "convex/server";
+import counter from "../components/counter/convex.config";
+const app = defineApp();
+app.use(counter);
+export default app;
+`,
+    );
+
+    await generate(testOptions(rootDir, { command: "codegen", typecheck: "disable" }));
+
+    // 嵌套目录模块的 ../_generated/server 也能拿到 bootstrap。
+    expect(
+      readFileSync(
+        join(rootDir, "components/counter/convex/_generated/server.js"),
+        "utf8",
+      ),
+    ).toContain("@vultro/core");
+    expect(
+      readFileSync(
+        join(rootDir, "components/counter/convex/_generated/api.js"),
+        "utf8",
+      ),
+    ).toContain("componentsGeneric");
+  });
+
+  test("生成组件 manifest（隐藏目录），且组件模块不进入 app api", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeComponentProject(rootDir);
@@ -103,16 +157,25 @@ describe("convex.config.ts component discovery", () => {
     await generate(testOptions(rootDir, { command: "codegen", typecheck: "disable" }));
 
     const generated = readFileSync(
-      join(rootDir, "convex/_generated/components.ts"),
+      join(rootDir, "node_modules/.vultro/components.manifest.json"),
       "utf8",
     );
-    expect(generated).toContain('"counter": {');
-    expect(generated).toContain('"counter": __component_1_module_0');
+    expect(generated).toContain('"componentPath": "counter"');
+    expect(generated).toContain('"name": "counter"');
     expect(generated).toContain("components/counter/convex/schema");
     expect(generated).toContain("components/counter/convex/counter");
 
     const api = readFileSync(join(rootDir, "convex/_generated/api.d.ts"), "utf8");
-    expect(api).not.toContain('"counter"');
+    // 组件不能污染 app 的 ApiFromModules 树；components 类型树是单独导出的。
+    expect(api.slice(0, api.indexOf("export declare const components"))).not.toContain(
+      '"counter"',
+    );
+    expect(api).toContain('"counter": {');
+    expect(api).toContain('"add": FunctionReference<"mutation", "internal"');
+
+    const apiJs = readFileSync(join(rootDir, "convex/_generated/api.js"), "utf8");
+    expect(apiJs).toContain('const toReferencePath = Symbol.for("toReferencePath")');
+    expect(apiJs).toContain('"_reference/childComponent/counter/counter/add"');
   });
 
   test("支持 app.use(component, { name }) 别名", async () => {
@@ -122,11 +185,11 @@ describe("convex.config.ts component discovery", () => {
 
     await generate(testOptions(rootDir, { command: "codegen", typecheck: "disable" }));
     const generated = readFileSync(
-      join(rootDir, "convex/_generated/components.ts"),
+      join(rootDir, "node_modules/.vultro/components.manifest.json"),
       "utf8",
     );
-    expect(generated).toContain('"myCounter": {');
-    expect(generated).not.toContain('"counter": {');
+    expect(generated).toContain('"componentPath": "myCounter"');
+    expect(generated).not.toContain('"componentPath": "counter"');
   });
 
   test("配置里的 `.use` 没有对应 import 时明确报错", async () => {
@@ -156,16 +219,19 @@ describe("convex.config.ts nested components", () => {
     await generate(testOptions(rootDir, { command: "codegen", typecheck: "disable" }));
 
     const generated = readFileSync(
-      join(rootDir, "convex/_generated/components.ts"),
+      join(rootDir, "node_modules/.vultro/components.manifest.json"),
       "utf8",
     );
-    expect(generated).toContain('"counter": {');
-    expect(generated).toContain('"notes": {');
+    expect(generated).toContain('"componentPath": "counter"');
+    expect(generated).toContain('"componentPath": "counter/notes"');
     expect(generated).toContain("components/counter/components/notes/convex/schema");
-    expect(generated).toContain('"notes": __component_2_module_0');
+    expect(generated).toContain('"name": "notes"');
     // 嵌套组件的模块同样不能污染 app 的 API 树。
     const api = readFileSync(join(rootDir, "convex/_generated/api.d.ts"), "utf8");
-    expect(api).not.toContain('"notes"');
+    expect(api.slice(0, api.indexOf("export declare const components"))).not.toContain(
+      '"notes"',
+    );
+    expect(api).toContain('"notes": {');
   });
 
   test("循环 mount 会报出完整路径", async () => {
@@ -219,12 +285,12 @@ export const add = mutation({ args: {}, handler: async (ctx: any) => ctx.db.inse
 
     await generate(testOptions(rootDir, { command: "codegen", typecheck: "disable" }));
     const generated = readFileSync(
-      join(rootDir, "convex/_generated/components.ts"),
+      join(rootDir, "node_modules/.vultro/components.manifest.json"),
       "utf8",
     );
-    expect(generated).toContain('"counter": {');
-    expect(generated).toContain('"items": __component_1_module_0');
-    expect(generated).toContain("schema: undefined");
+    expect(generated).toContain('"componentPath": "counter"');
+    expect(generated).toContain('"name": "items"');
+    expect(generated).not.toContain('"schemaPath"');
   });
 
   test("顶层 name 不会被嵌套 args.name 覆盖", async () => {
@@ -244,11 +310,11 @@ export default app;
 
     await generate(testOptions(rootDir, { command: "codegen", typecheck: "disable" }));
     const generated = readFileSync(
-      join(rootDir, "convex/_generated/components.ts"),
+      join(rootDir, "node_modules/.vultro/components.manifest.json"),
       "utf8",
     );
-    expect(generated).toContain('"outer": {');
-    expect(generated).not.toContain('"inner": {');
+    expect(generated).toContain('"componentPath": "outer"');
+    expect(generated).not.toContain('"componentPath": "inner"');
   });
 
   test("注释和字符串里的 // 不会破坏组件扫描", async () => {
@@ -269,11 +335,11 @@ export default app;
 
     await generate(testOptions(rootDir, { command: "codegen", typecheck: "disable" }));
     const generated = readFileSync(
-      join(rootDir, "convex/_generated/components.ts"),
+      join(rootDir, "node_modules/.vultro/components.manifest.json"),
       "utf8",
     );
-    expect(generated).toContain('"counter": {');
-    expect(generated).not.toContain('"ghost": {');
+    expect(generated).toContain('"componentPath": "counter"');
+    expect(generated).not.toContain('"componentPath": "ghost"');
   });
 });
 
@@ -367,7 +433,7 @@ export default app;
 
     await generate(testOptions(rootDir, { command: "codegen", typecheck: "disable" }));
     const generated = readFileSync(
-      join(rootDir, "convex/_generated/components.ts"),
+      join(rootDir, "node_modules/.vultro/components.manifest.json"),
       "utf8",
     );
     expect(generated).toContain("node_modules/fake-component/dist/component/schema");

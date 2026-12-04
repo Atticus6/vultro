@@ -32,7 +32,7 @@ app.use(workflow);
 
 `vultro codegen` 会递归解析 npm 组件包（包括内部 mount 的
 `@convex-dev/workpool` / `@convex-dev/batch-worker`），把编译后的组件模块
-注册到 `convex/_generated/components.ts`。`test/workflow.test.ts` 使用真实的
+注册到 `node_modules/.vultro/components.manifest.json`。`test/workflow.test.ts` 使用真实的
 workflow / workpool 组件模块，覆盖官方客户端的 start、status、list、
 listSteps、sendEvent、createEvent、cancel、restart、cleanup、onComplete，
 以及 runQuery / runMutation / runAction / sleep / awaitEvent / runWorkflow
