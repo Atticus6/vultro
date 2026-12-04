@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Plugin, ResolvedConfig, ViteDevServer } from "vite";
-import { vultroCodegen } from "../src/index.ts";
+import { vultro } from "../src/index.ts";
 import {
   cleanupTempProjects,
   createTempProject,
@@ -110,7 +110,7 @@ describe("@vultro/vite-plugin", () => {
     const { config } = createFakeConfig(rootDir);
     let generatedCount = 0;
 
-    const plugin = vultroCodegen({
+    const plugin = vultro({
       debounceMs: 10,
       onGenerated: () => {
         generatedCount++;
@@ -193,7 +193,7 @@ export default config;
     const { config } = createFakeConfig(rootDir);
     let generatedCount = 0;
 
-    const plugin = vultroCodegen({
+    const plugin = vultro({
       debounceMs: 10,
       onGenerated: () => {
         generatedCount++;
@@ -229,7 +229,7 @@ export default config;
     };
     const { config } = createFakeConfig(rootDir);
 
-    const plugin = vultroCodegen({ config: configObject }) as unknown as {
+    const plugin = vultro({ config: configObject }) as unknown as {
       config: (
         userConfig: { root: string },
         env: { command: "serve"; mode: string },
@@ -274,7 +274,7 @@ export default config;
 `,
     );
 
-    const plugin = vultroCodegen() as unknown as {
+    const plugin = vultro() as unknown as {
       config: (
         userConfig: { root: string },
         env: { command: "serve"; mode: string },
@@ -316,7 +316,7 @@ export default config;
       },
     };
 
-    const plugin = vultroCodegen({ config: configObject }) as unknown as {
+    const plugin = vultro({ config: configObject }) as unknown as {
       config: (
         userConfig: { root: string; plugins: unknown[] },
         env: { command: "build"; mode: string },
@@ -359,7 +359,7 @@ export default config;
       },
     };
 
-    const plugin = vultroCodegen({ config: configObject }) as unknown as {
+    const plugin = vultro({ config: configObject }) as unknown as {
       config: (
         userConfig: { root: string; plugins: unknown[] },
         env: { command: "build"; mode: string },
@@ -382,7 +382,7 @@ export default config;
     const { config, logs } = createFakeConfig(rootDir);
     let generatedCount = 0;
 
-    const plugin = vultroCodegen({
+    const plugin = vultro({
       onGenerated: () => {
         generatedCount++;
       },
@@ -404,7 +404,7 @@ export default config;
     writeStandardProject(rootDir);
     const { config } = createFakeConfig(rootDir, "build");
 
-    const enabled = vultroCodegen({}) as unknown as {
+    const enabled = vultro({}) as unknown as {
       configResolved: (resolved: ResolvedConfig) => void;
       buildStart: () => Promise<void>;
     };
@@ -413,7 +413,7 @@ export default config;
     expect(readGenerated(rootDir, "api.d.ts")).toContain('"messages"');
 
     let called = false;
-    const disabled = vultroCodegen({
+    const disabled = vultro({
       build: false,
       onGenerated: () => {
         called = true;
@@ -436,7 +436,7 @@ export default config;
     const { config, logs } = createFakeConfig(rootDir);
     const errors: unknown[] = [];
 
-    const plugin = vultroCodegen({
+    const plugin = vultro({
       onError: (error) => errors.push(error),
     }) as unknown as {
       configResolved: (resolved: ResolvedConfig) => void;

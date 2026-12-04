@@ -100,6 +100,9 @@ export {
 // 云团队 / 账单与自定义域名配置（平台适配层读取环境变量时使用）
 export type { CloudAccountConfig, CloudflareDomainConfig } from "./project.ts";
 
+// 函数 console 日志捕获；测试默认不转发到真实 console（避免预期错误刷屏）。
+export { setConsoleLogForwarding, type CapturedLogLine } from "./logging.ts";
+
 // 文件存储 / 计划任务 / cron
 export {
   StorageService,

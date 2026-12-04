@@ -4,9 +4,15 @@ import { createRuntimeGraph } from "../src/components.ts";
 import type { ComponentDefinitionInput } from "../src/components.ts";
 import { Runtime } from "../src/runtime.ts";
 import { createSqlExecutorFromQueryable } from "../src/sql.ts";
+import { setConsoleLogForwarding } from "../src/logging.ts";
 import type { BlobStore, R2StorageOptions } from "../src/blob-store.ts";
 import type { CloudAccountConfig, CloudflareDomainConfig } from "../src/project.ts";
 import type { VectorizeIndexLike } from "../src/vector.ts";
+
+// 测试默认不把函数日志转发到真实 console：预期失败场景（workflow 重试、
+// Vectorize 降级等）会打印大量错误栈，断言仍然检查 logLines。需要调试时
+// 运行 `VULTRO_TEST_LOGS=1 bun test`。
+setConsoleLogForwarding(process.env.VULTRO_TEST_LOGS === "1");
 
 /**
  * 测试辅助：用内存 SQLite 模拟 Durable Object 的 SQLite 存储。

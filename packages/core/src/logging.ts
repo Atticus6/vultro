@@ -37,6 +37,18 @@ const MAX_MESSAGE_CHARS = 16_000;
 /** 当前激活的日志收集器；栈顶是最近一次函数执行。 */
 const sinks: CapturedLogLine[][] = [];
 let installed = false;
+/**
+ * 是否把捕获到的日志继续转发到真实 console。
+ *
+ * 测试默认关闭（日志仍然进入 `logLines`），避免预期失败场景的堆栈刷屏；
+ * 本地调试可设置 `VULTRO_TEST_LOGS=1` 重新打开。
+ */
+let forwardToConsole = true;
+
+/** 控制日志是否继续打印到真实 console（测试用）。 */
+export function setConsoleLogForwarding(enabled: boolean): void {
+  forwardToConsole = enabled;
+}
 
 function stringifyArg(value: unknown): string {
   if (typeof value === "string") return value;
@@ -93,7 +105,7 @@ function installConsoleCapture(): void {
   for (const [method, level] of levels) {
     const original = (console[method] as (...args: unknown[]) => void).bind(console);
     (console as unknown as Record<string, unknown>)[method] = (...args: unknown[]) => {
-      original(...args);
+      if (forwardToConsole) original(...args);
       if (sinks.length === 0) return;
       const line = makeLine(level, args);
       // 嵌套调用时写入所有活跃 sink，让外层调用也能看到子调用的日志。

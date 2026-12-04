@@ -9,11 +9,23 @@ description: 监听 convex/ 自动 codegen、注入虚拟入口、生成 wrangle
 
 ```ts
 // vite.config.ts
-import { vultroCodegen } from "@vultro/vite-plugin";
+import { vultro } from "@vultro/vite-plugin";
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  plugins: [vultroCodegen()],
+  plugins: [vultro()],
+});
+```
+
+Cloudflare 运行时还需要应用自己安装 `@cloudflare/vite-plugin`，并用 Vultro
+提供的默认选项（本地状态落在 `.vultro/state`）：
+
+```ts
+import { cloudflare } from "@cloudflare/vite-plugin";
+import { vultro } from "@vultro/vite-plugin";
+
+export default defineConfig({
+  plugins: [vultro(), cloudflare()],
 });
 ```
 

@@ -15,13 +15,13 @@ bun add -d @vultro/vite-plugin
 
 ```ts
 // vite.config.ts
-import { vultroCodegen } from "@vultro/vite-plugin";
+import { vultro } from "@vultro/vite-plugin";
 import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [
     // 放在前面：dev server 启动时先完成一次生成
-    vultroCodegen(),
+    vultro(),
     // ...其它插件
   ],
 });
@@ -76,13 +76,17 @@ export default defineConfig({
 `<root>/vultro.config.ts`（可用 `configFile` 改路径，传 `false` 关闭）：
 
 ```ts
-import { vultroCodegen } from "@vultro/vite-plugin";
 import { cloudflare } from "@cloudflare/vite-plugin";
+import { vultro } from "@vultro/vite-plugin";
 
 export default defineConfig({
-  plugins: [vultroCodegen(), cloudflare()],
+  plugins: [vultro(), cloudflare()],
 });
 ```
+
+`@cloudflare/vite-plugin` 由应用自己安装，直接 `cloudflare()` 即可。Vultro
+在 `configResolved` 阶段把该插件默认的 `.wrangler/state` 重定向到
+`.vultro/state`（Miniflare 会再拼 `v3`），三个运行时的本地数据目录因此统一。
 
 插件在 Vite `config` 钩子里完成三件事：
 
@@ -112,13 +116,13 @@ dist/play/wrangler.json
 .wrangler/deploy/config.json   # wrangler deploy 的指针
 ```
 
-`vultroCodegen({ config })` 仍然支持传入预先加载的配置对象（测试或特殊
+`vultro({ config })` 仍然支持传入预先加载的配置对象（测试或特殊
 运行方式），省略时才会读取文件。
 
 `vultro.config.ts` 的 `runtime` 不是 `"cloudflare"` 时（例如 `"bun"`），插件会
-移除 `@cloudflare/vite-plugin` 对象上的全部钩子，让它在本次 Vite 生命周期里
-失效：同一个 `vite.config.ts` 既能构建 Cloudflare Worker，也能在 Bun 运行时
-下工作，不需要条件展开 `cloudflare()`。
+移除自动挂载的 `@cloudflare/vite-plugin` 对象上的全部钩子，让它在本次 Vite
+生命周期里失效：同一个 `vite.config.ts` 既能构建 Cloudflare Worker，也能在
+Bun 运行时下工作，不需要条件展开 Cloudflare 插件。
 
 `runtime: "bun"` / `"node"` 的 dev 模式不会另起子进程，也不会创建 Unix
 socket：

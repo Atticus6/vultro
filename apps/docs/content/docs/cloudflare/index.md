@@ -35,8 +35,8 @@ bun run dev
 .vultro/state/v3/{do,d1,r2,kv,...}
 ```
 
-由 `@cloudflare/vite-plugin` 的 `persistState` 指定；不再使用
-`.wrangler/state`。
+由 `vultro()` 内部把 Cloudflare 插件默认的 `.wrangler/state` 重定向到
+`.vultro/state`；不再使用 `.wrangler/state` 存放数据。
 
 ## 配置
 

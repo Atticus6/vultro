@@ -4,6 +4,7 @@ import {
   createRuntimeGraph,
   getFunctionName,
   type ComponentDefinitionInput,
+  setConsoleLogForwarding,
   type RunResult,
   type QueryResult,
 } from "@vultro/core";
@@ -114,6 +115,9 @@ export function normalizeTestIdentity(identity: TestIdentity = {}): TestIdentity
  * 因此测试之间不会互相污染。
  */
 export function createTestBackend(options: CreateTestBackendOptions): TestBackend {
+  // 测试默认不转发函数日志：预期失败场景的堆栈会刷屏，logLines 仍然可用。
+  // 需要查看真实日志时运行 `VULTRO_TEST_LOGS=1 bun test`。
+  setConsoleLogForwarding(process.env.VULTRO_TEST_LOGS === "1");
   // 让依赖 WASM 的 npm 包（Convex Auth 的密码组件）在 bun test 下也能加载。
   installBunWasmFetch();
   if (!options || typeof options.modules !== "object" || options.modules === null) {

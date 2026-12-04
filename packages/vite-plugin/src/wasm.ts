@@ -21,7 +21,7 @@ import type { Plugin } from "vite";
  *
  * **只适用于 Node / Bun**：Cloudflare workerd 禁止 `new WebAssembly.Module`
  * （Wasm code generation disallowed by embedder），必须保留 wrangler 原生的
- * `.wasm` 导入。`vultroCodegen()` 会根据 `vultro.config.ts` 的 runtime 自动
+ * `.wasm` 导入。`vultro()` 会根据 `vultro.config.ts` 的 runtime 自动
  * 决定是否启用。
  */
 
@@ -62,7 +62,7 @@ export function loadWasmModuleCode(id: string): string | null {
  * 独立的 wasm 插件。
  *
  * 供 Bun / Node 的嵌套服务端构建（`viteBuild({ configFile: false })`）和
- * 自定义入口手动使用；常规应用不需要自己挂载，`vultroCodegen()` 会按
+ * 自定义入口手动使用；常规应用不需要自己挂载，`vultro()` 会按
  * runtime 自动启用。
  */
 export function wasmModulePlugin(): Plugin {

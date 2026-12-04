@@ -1,8 +1,10 @@
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -172,22 +174,58 @@ function readVultroConfigMetadata(config: unknown): VultroConfigMetadata | undef
 }
 
 /**
+ * 让 `@cloudflare/vite-plugin` 的默认持久化目录（`<root>/.wrangler/state`）
+ * 指向 Vultro 统一的 `<root>/.vultro/state`。
+ *
+ * 为什么用符号链接：该插件的 `persistState` 是创建插件时的选项，Vultro 不能
+ * 在不依赖 / 不包裹用户插件的前提下改它。Miniflare 实际写入的路径是
+ * `<root>/.wrangler/state/v3`，把 `.wrangler/state` 链接到 `.vultro/state`
+ * 后，数据就落在统一的 `.vultro/` 里，与 Bun / Node 的
+ * `.vultro/data.sqlite` + `.vultro/blobs` 共享同一套清理 / 备份流程。
+ *
+ * 已存在旧布局目录时会先把数据搬到 `.vultro/state`；如果两边都有数据则不
+ * 覆盖，避免破坏用户状态。
+ */
+function ensureCloudflareStateLink(root: string): void {
+  const legacy = join(root, ".wrangler", "state");
+  const vultroState = join(root, ".vultro", "state");
+  try {
+    const stat = lstatSync(legacy);
+    if (stat.isSymbolicLink()) return;
+    if (!existsSync(vultroState)) {
+      mkdirSync(dirname(vultroState), { recursive: true });
+      renameSync(legacy, vultroState);
+    } else {
+      return;
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  mkdirSync(vultroState, { recursive: true });
+  mkdirSync(dirname(legacy), { recursive: true });
+  symlinkSync(vultroState, legacy, process.platform === "win32" ? "junction" : "dir");
+}
+
+/**
  * 创建插件实例。
  *
  * 用法（`vite.config.ts`）：
  *
  * ```ts
- * import { vultroCodegen } from "@vultro/vite-plugin";
+ * import { vultro } from "@vultro/vite-plugin";
  *
  * export default defineConfig({
- *   plugins: [vultroCodegen(), react()],
+ *   plugins: [vultro(), react()],
  * });
  * ```
  *
  * 插件使用 `enforce: "pre"`，保证 dev server 启动时先完成一次生成，
  * 用户第一次请求页面时 `_generated/` 已经是最新的。
+ *
+ * 插件不只做 codegen：还会生成虚拟入口、按 `vultro.config.ts` 的 runtime
+ * 处理本地运行时和 WASM，因此对外统一叫 `vultro()`。
  */
-export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
+export function vultro(options: VultroPluginOptions = {}): Plugin {
   let config: ResolvedConfig;
   let projectRoot = "";
   let convexDir = "";
@@ -472,6 +510,13 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
         convexDir = options.convexDir
           ? resolve(projectRoot, options.convexDir)
           : join(projectRoot, "convex");
+      }
+
+      // Cloudflare dev 由用户自己调用 cloudflare()（默认 persistState），
+      // 这里把它的默认目录重定向到 .vultro/state。configResolved 早于所有
+      // configureServer 钩子，不依赖插件在 plugins 数组里的先后顺序。
+      if (vultroMetadata?.runtime === "cloudflare" && resolved.command === "serve") {
+        ensureCloudflareStateLink(resolved.root);
       }
     },
 
@@ -958,7 +1003,7 @@ function invalidateRuntimeModules(
   }
 }
 
-export default vultroCodegen;
+export default vultro;
 export { runCodegen } from "./codegen.ts";
 export type { CodegenFileStatus, CodegenRunResult } from "./codegen.ts";
 export { CodegenQueue, shouldTriggerCodegen } from "./watch.ts";
