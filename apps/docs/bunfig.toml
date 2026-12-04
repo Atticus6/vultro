@@ -1,0 +1,9 @@
+# 本包的 `bun fmt` 配置。`bunfig.toml` 按运行时当前目录解析，因此只在
+# `cd apps/docs && bun fmt`（或 Turbo 在包目录内执行）时生效。
+[fmt]
+# 与 apps/play-* / dashboard 保持一致的 90 列。
+printWidth = 90
+# 生成内容与构建产物不参与格式化：
+# - src/generated/docs.json 每次内容生成都会重写；
+# - dist / dist-server 是 SSG 产物。
+ignorePatterns = ["src/generated/**", "dist/**", "dist-server/**"]
