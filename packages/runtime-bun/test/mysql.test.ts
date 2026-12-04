@@ -3,6 +3,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "@vultro/core";
 import { mysqlStore } from "../../docstore-mysql/src/index.ts";
+import "../../docstore-mysql/src/runtime.ts";
 import { createBunRuntime, type BunRuntime } from "../src/index.ts";
 import { createMysqlTestContext } from "./mysql";
 

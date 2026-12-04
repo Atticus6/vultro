@@ -4,6 +4,7 @@ import { v } from "convex/values";
 import { mutation, query } from "@vultro/core";
 import { createPostgresTestContext } from "./postgres";
 import { pgStore } from "../../docstore-postgres/src/index.ts";
+import "../../docstore-postgres/src/runtime.ts";
 import { createNodeRuntime, type NodeRuntime } from "../src/index.ts";
 
 /**
