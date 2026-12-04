@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { generate } from "../src/codegen.ts";
+import { stabilizePackagePath } from "../src/project.ts";
 import {
   cleanupTempProjects,
   createTempProject,
@@ -273,5 +274,104 @@ export default app;
     );
     expect(generated).toContain('"counter": {');
     expect(generated).not.toContain('"ghost": {');
+  });
+});
+
+describe("Bun 安装目录路径归一化", () => {
+  /**
+   * Bun 把依赖放在 `node_modules/.bun/<包名>@<版本>+<哈希>/node_modules/`，
+   * `require.resolve` 返回的是这条真实路径。生成文件一旦记录版本 / 哈希，
+   * CI 重新安装依赖后 `git diff --exit-code` 就会失败（历史故障）。
+   * 这里用一个假的 `.bun` 目录 + 符号链接复现同样的布局。
+   */
+  function writeBunStylePackage(rootDir: string): {
+    stableRoot: string;
+    storePath: string;
+  } {
+    const storeRoot = "node_modules/.bun/fake-component@1.0.0+abc123/node_modules";
+    const storePath = join(rootDir, storeRoot, "fake-component");
+    writeProjectFile(
+      rootDir,
+      `${storeRoot}/fake-component/package.json`,
+      JSON.stringify(
+        {
+          name: "fake-component",
+          version: "1.0.0",
+          type: "module",
+          exports: { "./convex.config": "./dist/component/convex.config.js" },
+        },
+        null,
+        2,
+      ),
+    );
+    writeProjectFile(
+      rootDir,
+      `${storeRoot}/fake-component/dist/component/convex.config.js`,
+      `export default defineComponent("fake");\n`,
+    );
+    writeProjectFile(
+      rootDir,
+      `${storeRoot}/fake-component/dist/component/schema.js`,
+      `export default { tables: {} };\n`,
+    );
+    writeProjectFile(
+      rootDir,
+      `${storeRoot}/fake-component/dist/component/fake.js`,
+      `export const ping = 1;\n`,
+    );
+
+    const stableRoot = join(rootDir, "node_modules/fake-component");
+    mkdirSync(join(rootDir, "node_modules"), { recursive: true });
+    symlinkSync(
+      `./.bun/fake-component@1.0.0+abc123/node_modules/fake-component`,
+      stableRoot,
+      "dir",
+    );
+    return { stableRoot, storePath };
+  }
+
+  test("把 .bun 真实路径改写成稳定的符号链接路径", () => {
+    const rootDir = createTempProject();
+    const { stableRoot, storePath } = writeBunStylePackage(rootDir);
+
+    expect(
+      stabilizePackagePath(join(storePath, "dist/component/schema.js"), [rootDir]),
+    ).toBe(join(stableRoot, "dist/component/schema.js"));
+
+    // 非 .bun 路径原样返回，避免影响普通 npm / 工作区依赖。
+    const plain = join(rootDir, "components/counter/convex/schema.ts");
+    expect(stabilizePackagePath(plain, [rootDir])).toBe(plain);
+
+    // 找不到符号链接时退回真实路径，保证 codegen 不中断。
+    const orphan = join(
+      rootDir,
+      "node_modules/.bun/orphan@1.0.0+def456/node_modules/orphan/index.js",
+    );
+    expect(stabilizePackagePath(orphan, [rootDir])).toBe(orphan);
+  });
+
+  test("npm 组件的生成路径不包含 Bun 版本哈希", async () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+    writeBunStylePackage(rootDir);
+    writeProjectFile(
+      rootDir,
+      "convex/convex.config.ts",
+      `import { defineApp } from "convex/server";
+import fake from "fake-component/convex.config";
+const app = defineApp();
+app.use(fake);
+export default app;
+`,
+    );
+
+    await generate(testOptions(rootDir, { command: "codegen", typecheck: "disable" }));
+    const generated = readFileSync(
+      join(rootDir, "convex/_generated/components.ts"),
+      "utf8",
+    );
+    expect(generated).toContain("node_modules/fake-component/dist/component/schema");
+    expect(generated).not.toContain(".bun");
+    expect(generated).not.toContain("+abc123");
   });
 });

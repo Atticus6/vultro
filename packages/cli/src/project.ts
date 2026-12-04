@@ -447,12 +447,18 @@ async function loadConfigRegistrations(
       name,
       path,
       defaultName: definedName,
-      configPath: componentConfigPath,
+      // 生成文件里记录的是稳定路径：把 Bun `.bun/<版本>+<哈希>/` 换成
+      // `node_modules/<包名>/`，避免重新安装依赖就让 `git diff` 变化。
+      // 解析阶段仍使用真实路径，否则嵌套组件的依赖无法从符号链接目录找到。
+      configPath: stabilizePackagePath(componentConfigPath, [rootDir]),
       rootDir: componentRoot,
       convexDir: componentConvexDir,
-      schemaPath,
+      schemaPath: schemaPath ? stabilizePackagePath(schemaPath, [rootDir]) : undefined,
       schemaExportName,
-      modules,
+      modules: modules.map((module) => ({
+        ...module,
+        filePath: stabilizePackagePath(module.filePath, [rootDir]),
+      })),
       children,
     });
   }
@@ -636,11 +642,61 @@ function findComponentUses(
 }
 
 /**
+ * 把 Bun 安装器返回的真实路径还原成包管理器提供的稳定符号链接路径。
+ *
+ * Bun 把依赖放在 `node_modules/.bun/<包名>@<版本>+<内容哈希>/node_modules/`
+ * 下，`require.resolve` 默认返回这个真实路径。codegen 会把组件的
+ * schema / 函数模块路径写进已提交的 `_generated/components.ts`，一旦
+ * 路径里带上版本或内容哈希，重新安装依赖（例如 CI 上）就会让同样的源码
+ * 生成出不同的 import 路径，`git diff --exit-code` 随之失败。
+ *
+ * 因此这里按「包内相对路径」反查项目里的符号链接目录
+ * （`node_modules/<包名>/...`），输出只和包名、文件位置有关。
+ * 找不到对应符号链接时退回真实路径，保证 codegen 仍然可用。
+ *
+ * @param resolvedPath `require.resolve` 得到的绝对路径
+ * @param searchDirs 依次尝试的起始目录（项目根目录优先，其次组件所在目录）
+ */
+export function stabilizePackagePath(
+  resolvedPath: string,
+  searchDirs: string[],
+): string {
+  const bunMarker = `${sep}node_modules${sep}.bun${sep}`;
+  const markerIndex = resolvedPath.indexOf(bunMarker);
+  if (markerIndex === -1) return resolvedPath;
+
+  // `.bun` 之后形如 `<包名>@<版本>+<哈希>/node_modules/<包内路径>`；
+  // 取第二段 `node_modules/` 之后的部分，就是包内的相对路径。
+  const storeRelative = resolvedPath.slice(markerIndex + bunMarker.length);
+  const innerMarker = `${sep}node_modules${sep}`;
+  const innerIndex = storeRelative.indexOf(innerMarker);
+  if (innerIndex === -1) return resolvedPath;
+  const packageRelative = storeRelative.slice(innerIndex + innerMarker.length);
+
+  for (const startDir of searchDirs) {
+    let current = resolve(startDir);
+    for (;;) {
+      const candidate = join(current, "node_modules", packageRelative);
+      if (existsSync(candidate)) return candidate;
+      const parent = dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
+  }
+
+  return resolvedPath;
+}
+
+/**
  * 解析组件 import spec。
  *
  * - 相对路径：支持省略扩展名 / index（本地 `components/` 目录）；
  * - npm 包：通过 Node/Bun 的 `require.resolve` 解析 package exports，
  *   例如 `@convex-dev/workflow/convex.config`。
+ *
+ * npm 包解析结果保持真实路径（见 {@link stabilizePackagePath}），
+ * 因为嵌套组件需要在真实安装目录里继续解析自己的依赖；生成文件里的
+ * 路径会在注册组件时单独归一化。
  */
 function resolveComponentSpec(spec: string, baseDir: string): string | undefined {
   if (!spec.startsWith(".")) {
