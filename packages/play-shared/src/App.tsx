@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { Badge } from "@vultro/ui/components/badge";
 import { Button } from "@vultro/ui/components/button";
@@ -79,6 +79,18 @@ export default function App() {
   const [filter, setFilter] = useState<Filter>("all");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  /**
+   * e2e 用的水合完成标记。
+   *
+   * effect 只在客户端 commit 之后执行，此时表单的 onChange 等事件监听器
+   * 已经挂好；SSR 输出不含这个属性。E2E 用它判断「可以安全输入」，
+   * 比依赖框架内部的 `$_TSR.hydrated` 时机更可靠（后者属于 TanStack 的
+   * 实现细节，可能在 React 提交监听器之前就翻转）。
+   */
+  useEffect(() => {
+    document.documentElement.dataset.vultroHydrated = "true";
+  }, []);
 
   /**
    * 乐观更新：点击后立即改本地 query 结果，等服务端 Transition 回来后再

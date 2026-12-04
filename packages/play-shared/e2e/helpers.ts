@@ -45,9 +45,14 @@ export async function resetFiles(baseURL: string): Promise<void> {
  * 宿主的表单由 React 渲染出来，天然满足这个条件，所以等待是幂等的。
  *
  * 判定规则：
- * - 表单元素必须已经出现（两种宿主共同要求）；
- * - TanStack Start 在水合完成后会把 `$_TSR` 从 window 上删除，删除前
- *   必须等到 `$_TSR.hydrated === true`；SPA 宿主没有 `$_TSR`，直接通过。
+ * - 表单元素必须已经出现；
+ * - 应用在 `useEffect` 里写入 `data-vultro-hydrated="true"`；effect 只在
+ *   客户端 commit 后执行，说明 React 已经挂好表单的事件监听器。SPA 与
+ *   SSR 宿主渲染的是同一份 App，因此两端规则一致。
+ *
+ * 不再依赖 TanStack 的 `$_TSR.hydrated`：那是框架内部实现细节，不同
+ * 版本在成功水合后是否保留、何时翻转没有稳定保证；应用自己的 effect
+ * 标记更贴近「表单可以安全输入」这个真正要求。
  */
 export async function waitForAppReady(
   page: import("@playwright/test").Page,
@@ -57,7 +62,6 @@ export async function waitForAppReady(
       'input[aria-label="新建 todo"]',
     );
     if (!input) return false;
-    const tsr = (window as unknown as { $_TSR?: { hydrated?: boolean } }).$_TSR;
-    return !tsr || tsr.hydrated === true;
+    return document.documentElement.dataset.vultroHydrated === "true";
   });
 }

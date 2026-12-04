@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { resolveConvexAddress } from "../src/convex-client";
 import { ROUTE_PREFIX } from "../src/route-prefix";
 
@@ -9,6 +9,23 @@ import { ROUTE_PREFIX } from "../src/route-prefix";
  * 因此地址规则必须有确定行为，不能依赖 window。
  */
 describe("resolveConvexAddress", () => {
+  // 开发者本地可能设置 VITE_CONVEX_URL 指向真实 deployment；Bun 的
+  // `import.meta.env` 会读取 process.env，这些用例验证的是「没有环境
+  // 变量」时的默认拼接，必须临时清掉并在结束后恢复原值。
+  const originalViteConvexUrl = process.env.VITE_CONVEX_URL;
+
+  beforeEach(() => {
+    delete process.env.VITE_CONVEX_URL;
+  });
+
+  afterEach(() => {
+    if (originalViteConvexUrl === undefined) {
+      delete process.env.VITE_CONVEX_URL;
+    } else {
+      process.env.VITE_CONVEX_URL = originalViteConvexUrl;
+    }
+  });
+
   test("默认拼接 origin + ROUTE_PREFIX", () => {
     const address = resolveConvexAddress("https://play.example.com");
     expect(address).toBe(`https://play.example.com${ROUTE_PREFIX}`);

@@ -90,6 +90,11 @@ describe("virtual:vultro/entry", () => {
     expect(workerFirstRoutes("")).toContain("/.well-known/*");
     // 尾斜杠不加倍。
     expect(workerFirstRoutes("/")).toContain("/api/*");
+    // 缺前导斜杠 / 混合写法也归一化成 "/v1"，不能生成 "v1/api/*"。
+    for (const prefix of ["v1", "v1/", "/v1/"]) {
+      expect(workerFirstRoutes(prefix)).toContain("/v1/api/*");
+      expect(workerFirstRoutes(prefix)).not.toContain("v1/api/*");
+    }
   });
 
   test("frameworkEntry 生成组合默认导出：prefix 内走运行时，prefix 外走自定义入口", () => {
@@ -118,6 +123,38 @@ describe("virtual:vultro/entry", () => {
     expect(code).toContain("export const VultroDO = runtime.VultroDO;");
     // 不再直接导出 runtime.worker，而是组合对象。
     expect(code).not.toContain("export default runtime.worker;");
+  });
+
+  test("frameworkEntry 拒绝归一化后为空的 prefix", () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+    writeProjectFile(
+      rootDir,
+      "src/index.ts",
+      "export default { fetch() { return new Response('custom api'); } };\n",
+    );
+
+    // "/" 归一化后是空串：若继续生成，`/api/*` 会因为拼出 "//" 而漏给
+    // 自定义入口，这里在生成阶段直接报错。
+    for (const prefix of ["/", "///", "", "  "]) {
+      expect(() =>
+        renderVirtualEntry({
+          rootDir,
+          convexDir: join(rootDir, "convex"),
+          entryOptions: { prefix },
+          frameworkEntry: join(rootDir, "src/index.ts"),
+        }),
+      ).toThrow(/prefix/);
+    }
+
+    // 非空前缀的带斜杠写法仍然合法，生成的挂载点会归一化为 "/v1"。
+    const code = renderVirtualEntry({
+      rootDir,
+      convexDir: join(rootDir, "convex"),
+      entryOptions: { prefix: "/v1/" },
+      frameworkEntry: join(rootDir, "src/index.ts"),
+    });
+    expect(code).toContain('const __vultroRoutePrefix = "/v1";');
   });
 
   test("开发态 id 以 \\0 开头，避免被当成真实文件", () => {

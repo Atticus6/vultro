@@ -33,9 +33,9 @@ export default defineConfig({
     // 显式声明文档存储类型：本示例用 DO SQLite，不需要 pg / mysql2 驱动。
     // 只有把 docstore 改成 "postgres" / "mysql" 时才需要安装对应驱动。
     docstore: "sqlite",
-    // 可选：Cloudflare account id。写进生成的 wrangler `account_id`；
-    // 不填时 `wrangler deploy` 会读取 CLOUDFLARE_ACCOUNT_ID 环境变量。
-    accountId: "your-account-id",
+    // 不写 accountId：留空时 `wrangler deploy` 读取 CLOUDFLARE_ACCOUNT_ID，
+    // 避免把占位值写进生成配置（显式 account_id 优先于环境变量，会让部署
+    // 指向不存在的账号）。需要固定账号时再填真实值。
     worker: {
       name: "play",
       compatibilityDate: "2026-11-23",

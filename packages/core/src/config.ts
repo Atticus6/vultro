@@ -50,6 +50,19 @@ export interface ResolvedEntryOptions extends VultroEntryOptions {
   d1ShardCount?: number;
 }
 
+/**
+ * 把 API 前缀归一化成 `"/v1"` 形态；空串表示挂载在根。
+ *
+ * 配置允许用户写 `"v1"`、`"/v1"`、`"v1/"`、`"/v1/"` 等写法。归一化后
+ * 再传给生成入口 / wrangler `run_worker_first` / dev 代理，避免各消费方
+ * 自行处理斜杠时拼出 `v1/api/*`（缺前导斜杠，wrangler 不匹配）或
+ * `//api/*`（重复斜杠）这类无效路由。
+ */
+export function normalizeRoutePrefix(prefix?: string): string {
+  const trimmed = (prefix ?? "").trim().replace(/^\/+|\/+$/g, "");
+  return trimmed ? `/${trimmed}` : "";
+}
+
 /** D1 绑定配置。 */
 export interface VultroD1Options {
   name: string;
@@ -124,12 +137,14 @@ interface VultroCloudflareCommon {
    * 自定义 framework 入口（相对 root，例如 `"src/index.ts"`）。
    *
    * 配置后框架仍然生成并持有 Worker 主入口（导出 DO 类并组合默认导出）：
-   * `prefix` 下的请求交给 Vultro 运行时，其余请求转发给这个入口的
-   * default export（`{ fetch }`）。静态资源需要入口自行通过
-   * `env.ASSETS.fetch()` 提供（Worker 先于 Assets 接管所有请求）。
+   * `prefix` 下的请求通过精确的 `assets.run_worker_first` 路由优先交给
+   * Vultro 运行时，其余请求保持 assets-first——命中静态资源时由
+   * Cloudflare Assets 直接返回，只有未命中的请求才进入这个入口的
+   * default export（`{ fetch }`）。需要自行读取静态资源时可调用
+   * `env.ASSETS.fetch()`；注意已被 Assets 直接返回的请求无法被入口拦截。
    *
-   * **必须同时配置顶层 `prefix`**：框架用它划分 Vultro API 与自定义
-   * 入口的路由边界，没有前缀就无法无歧义地拆分路由。
+   * **必须同时配置非空顶层 `prefix`**：框架用它划分 Vultro API 与自定义
+   * 入口的路由边界，`"/"` 或空串无法无歧义地拆分路由。
    */
   frameworkEntry?: string;
 }
@@ -394,6 +409,9 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
   const runtime = options.runtime ?? "node";
   const rootDir = resolve(options.root ?? process.cwd());
   const convexDir = resolve(rootDir, options.convexDir ?? "convex");
+  // 统一在解析阶段归一化一次，后续所有消费方（生成入口、wrangler 路由、
+  // dev 代理）拿到的是同一个 `"/v1"` 形态。
+  const canonicalPrefix = normalizeRoutePrefix(options.prefix);
   const customEntry = options.entry;
   const generatedEntry = customEntry === undefined;
   const entrySpecifier =
@@ -441,9 +459,13 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
     // 请求交给 Vultro 运行时，其余交给自定义入口。没有前缀时无法无歧义
     // 地拆分路由（自定义 API 的路径与 Vultro 的 /api/* 可能冲突）。
     if ((cloudflare as { frameworkEntry?: string }).frameworkEntry) {
-      if (!options.prefix?.trim()) {
+      // 归一化后（见 canonicalPrefix）必须非空：运行时会把 `/v1`、`v1/`、
+      // `/v1/` 都视为同一挂载点，而 `/` 归一化后是空串。若允许 `/`，生成的
+      // 分发器会拼出 `//` 前缀，导致 `/api/*` 等 Vultro 路径全部落到自定义
+      // 入口。只有非空前缀才能无歧义地划分路由边界。
+      if (!canonicalPrefix) {
         throw new Error(
-          'cloudflare.frameworkEntry 需要同时配置顶层 prefix（例如 "/v1"）：框架用它划分 Vultro API 与自定义入口的路由边界。',
+          'cloudflare.frameworkEntry 需要同时配置非空顶层 prefix（例如 "/v1"）：框架用它划分 Vultro API 与自定义入口的路由边界，"/" 或空串会让 Vultro 路由无法匹配。',
         );
       }
       if (options.entry) {
@@ -455,7 +477,7 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
   }
   const entryOptions: ResolvedEntryOptions | undefined = generatedEntry
     ? {
-        ...(options.prefix ? { prefix: options.prefix } : {}),
+        ...(canonicalPrefix ? { prefix: canonicalPrefix } : {}),
         ...(cloudflare
           ? {
               docstore: cloudflare.docstore ?? "sqlite",

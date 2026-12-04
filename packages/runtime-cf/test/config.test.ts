@@ -313,6 +313,22 @@ describe("vultro defineConfig", () => {
       }),
     ).toThrow(/frameworkEntry/);
 
+    // "/" 和空白归一化后是空前缀，生成的分发器会拼出 "//"，
+    // 导致 Vultro 的 /api/* 全部漏给自定义入口，必须按归一化结果拒绝。
+    for (const prefix of ["/", "///", "  "]) {
+      expect(() =>
+        resolveVultroConfig({
+          root,
+          runtime: "cloudflare",
+          prefix,
+          cloudflare: {
+            frameworkEntry: "src/index.ts",
+            worker: { name: "play", compatibilityDate: "2026-11-23" },
+          },
+        }),
+      ).toThrow(/frameworkEntry/);
+    }
+
     // 与顶层 entry 冲突也直接报错：两者都会影响 Worker 主入口。
     expect(() =>
       resolveVultroConfig({
@@ -342,6 +358,23 @@ describe("vultro defineConfig", () => {
       entryOptions: { prefix: "/v1" },
       generatedEntry: true,
     });
+
+    // 非规范前缀在解析阶段统一成 "/v1"：下游 wrangler 路由 / 生成入口
+    // 都只处理这一种形态，避免 "v1/" 拼出缺少前导斜杠的路由。
+    for (const prefix of ["v1", "v1/", "/v1/"]) {
+      const normalized = resolveVultroConfig({
+        root,
+        runtime: "cloudflare",
+        prefix,
+        cloudflare: {
+          frameworkEntry: "src/index.ts",
+          worker: { name: "play", compatibilityDate: "2026-11-23" },
+        },
+      });
+      expect(readVultroConfigMetadata(normalized)).toMatchObject({
+        entryOptions: { prefix: "/v1" },
+      });
+    }
   });
 
   test("docstore: hyperdrive 生成 Hyperdrive 绑定与 docstore 变量", () => {

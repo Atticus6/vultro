@@ -53,7 +53,11 @@ const VULTRO_WORKER_ROUTES = [
 
 /** 按 API 前缀展开 Worker 路由（`/v1` → `/v1/api/*` ...）。 */
 export function workerFirstRoutes(prefix: string): string[] {
-  const normalized = prefix.replace(/\/+$/, "");
+  // 与核心配置的 `normalizeRoutePrefix` 保持同一规则：`v1`、`/v1/` 都先
+  // 归一化成 `/v1`，否则 wrangler 的 run_worker_first 会得到
+  // `v1/api/*`（缺前导斜杠，不匹配）这类无效模式。
+  const trimmed = prefix.trim().replace(/^\/+|\/+$/g, "");
+  const normalized = trimmed ? `/${trimmed}` : "";
   return VULTRO_WORKER_ROUTES.map((route) => `${normalized}${route}`);
 }
 
@@ -285,14 +289,24 @@ export const VultroSyncDO = runtime.VultroSyncDO;
   if (input.frameworkEntry) {
     // 组合默认导出：prefix 下的请求（Vultro API / 同步 / 系统接口）交给
     // 运行时 worker；其余请求交给自定义 framework 入口的 default export。
-    // prefix 在配置解析层是必填的，这里只做防御性归一化。
-    const routePrefix = `/${(input.entryOptions?.prefix ?? "").trim().replace(/^\/+|\/+$/g, "")}`;
+    // 配置解析层已经校验过 prefix 非空，这里再防御一次：`/` 归一化后是
+    // 空串，若直接拼成 `//`，`/api/*` 等路径会全部漏给自定义入口。
+    const normalizedPrefix = (input.entryOptions?.prefix ?? "")
+      .trim()
+      .replace(/^\/+|\/+$/g, "");
+    if (!normalizedPrefix) {
+      throw new Error(
+        'cloudflare.frameworkEntry 的 prefix 不能为空或 "/"：它必须是非空前缀（例如 "/v1"），否则无法划分 Vultro 与自定义入口的路由边界。',
+      );
+    }
+    const routePrefix = `/${normalizedPrefix}`;
     lines.push(`
 // cloudflare.frameworkEntry 组合模式：
 // - <prefix>/**  -> Vultro 运行时（API / 同步 / 系统接口）；
 // - 其余请求     -> 自定义入口的 default export.fetch。
-// 静态资源由自定义入口自行通过 env.ASSETS.fetch 提供（wrangler 已配置
-// run_worker_first: true，所有请求都先进入 Worker）。
+// 静态资源保持 assets-first：命中 Assets 的请求由 Cloudflare 直接返回，
+// 只有未命中的请求才进入自定义入口；需要读静态资源时调用 env.ASSETS.fetch。
+// （plugin 已按 prefix 注入 run_worker_first，Vultro API 优先进入 Worker。）
 // 注意：虚拟入口在 Cloudflare dev runner 里按纯 JS 解析，这里不能写
 // TypeScript 注解。
 const __vultroRoutePrefix = ${JSON.stringify(routePrefix)};
