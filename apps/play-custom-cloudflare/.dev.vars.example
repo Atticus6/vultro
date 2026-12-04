@@ -1,0 +1,12 @@
+# 本地开发用的环境变量模板。
+#
+# 用法：复制为同目录的 `.dev.vars`（已被 .gitignore 忽略，不会提交）。
+#   cp apps/play-cloudflare/.dev.vars.example apps/play-cloudflare/.dev.vars
+#
+# 本地开发无需任何变量：系统接口（_system/frontend/*、/api/usage 等）对
+# 来自本机的请求直接放行（vultro dev 会在 dev 模式自动注入
+# VULTRO_TRUST_LOCALHOST=true，生产构建不含它）。
+#
+# 生产环境用 VULTRO_ADMIN_TOKEN + `wrangler secret put`，函数 / dashboard
+# 请求需携带 Authorization: Convex <token>。
+# VULTRO_ADMIN_TOKEN=production-secret

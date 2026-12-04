@@ -110,6 +110,13 @@ export interface VirtualEntryInput {
   convexDir: string;
   /** `defineConfig` 里 `entry` 传给 `createRuntime` 的选项。 */
   entryOptions?: EntryRuntimeOptions;
+  /**
+   * `cloudflare.frameworkEntry` 的绝对路径。
+   *
+   * 存在时生成组合默认导出：`prefix` 下的请求交给 Vultro 运行时，
+   * 其余请求转发给这个入口的 default export（`{ fetch }`）。
+   */
+  frameworkEntry?: string;
 }
 
 /**
@@ -232,6 +239,13 @@ export function renderVirtualEntry(input: VirtualEntryInput): string {
 
   lines.push("", ...renderComponentRegistration(input.rootDir, input.convexDir));
   lines.push("", ...convexCloudUrlSetupLines(input.entryOptions?.prefix));
+  // frameworkEntry 组合模式：自定义入口与业务模块一起打进 Worker 产物，
+  // 运行时按 prefix 拆分路由（见下方默认导出）。
+  if (input.frameworkEntry) {
+    lines.push(
+      `import __vultroFramework from ${JSON.stringify(vitePath(input.rootDir, input.frameworkEntry))};`,
+    );
+  }
   if (schemaPath) {
     lines.push("const schema = __schema;");
   } else {
@@ -265,10 +279,48 @@ export function renderVirtualEntry(input: VirtualEntryInput): string {
 
 export const VultroDO = runtime.VultroDO;
 export const VultroSyncDO = runtime.VultroSyncDO;
-
-/** Worker 的 HTTP / WebSocket / 静态资源入口。 */
-export default runtime.worker;
 `);
+
+  /** Worker 的 HTTP / WebSocket / 静态资源入口。 */
+  if (input.frameworkEntry) {
+    // 组合默认导出：prefix 下的请求（Vultro API / 同步 / 系统接口）交给
+    // 运行时 worker；其余请求交给自定义 framework 入口的 default export。
+    // prefix 在配置解析层是必填的，这里只做防御性归一化。
+    const routePrefix = `/${(input.entryOptions?.prefix ?? "").trim().replace(/^\/+|\/+$/g, "")}`;
+    lines.push(`
+// cloudflare.frameworkEntry 组合模式：
+// - <prefix>/**  -> Vultro 运行时（API / 同步 / 系统接口）；
+// - 其余请求     -> 自定义入口的 default export.fetch。
+// 静态资源由自定义入口自行通过 env.ASSETS.fetch 提供（wrangler 已配置
+// run_worker_first: true，所有请求都先进入 Worker）。
+// 注意：虚拟入口在 Cloudflare dev runner 里按纯 JS 解析，这里不能写
+// TypeScript 注解。
+const __vultroRoutePrefix = ${JSON.stringify(routePrefix)};
+export default {
+  async fetch(request, env, ctx) {
+    const { pathname } = new URL(request.url);
+    if (
+      __vultroRoutePrefix &&
+      (pathname === __vultroRoutePrefix ||
+        pathname.startsWith(__vultroRoutePrefix + "/"))
+    ) {
+      return runtime.worker.fetch(request, env, ctx);
+    }
+    const handler = __vultroFramework?.fetch;
+    if (typeof handler !== "function") {
+      return new Response(
+        "cloudflare.frameworkEntry 的 default export 必须提供 fetch(request, env, ctx)",
+        { status: 500 },
+      );
+    }
+    return handler.call(__vultroFramework, request, env, ctx);
+  },
+};`);
+  } else {
+    lines.push(`
+/** Worker 的 HTTP / WebSocket / 静态资源入口。 */
+export default runtime.worker;`);
+  }
 
   return lines.join("\n");
 }

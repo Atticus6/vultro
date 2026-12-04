@@ -92,6 +92,34 @@ describe("virtual:vultro/entry", () => {
     expect(workerFirstRoutes("/")).toContain("/api/*");
   });
 
+  test("frameworkEntry 生成组合默认导出：prefix 内走运行时，prefix 外走自定义入口", () => {
+    const rootDir = createTempProject();
+    writeStandardProject(rootDir);
+    writeProjectFile(
+      rootDir,
+      "src/index.ts",
+      "export default { fetch() { return new Response('custom api'); } };\n",
+    );
+
+    const code = renderVirtualEntry({
+      rootDir,
+      convexDir: join(rootDir, "convex"),
+      entryOptions: { prefix: "/v1" },
+      frameworkEntry: join(rootDir, "src/index.ts"),
+    });
+
+    // 组合入口：导入自定义 framework 文件并按 prefix 拆分路由。
+    // 路径与业务模块一致，转成 Vite root 绝对形式（/src/index.ts）。
+    expect(code).toContain('import __vultroFramework from "/src/index.ts";');
+    expect(code).toContain('const __vultroRoutePrefix = "/v1";');
+    expect(code).toContain("runtime.worker.fetch(request");
+    expect(code).toContain("handler.call(__vultroFramework, request, env, ctx)");
+    // DO 导出不受影响：wrangler 绑定仍然有效。
+    expect(code).toContain("export const VultroDO = runtime.VultroDO;");
+    // 不再直接导出 runtime.worker，而是组合对象。
+    expect(code).not.toContain("export default runtime.worker;");
+  });
+
   test("开发态 id 以 \\0 开头，避免被当成真实文件", () => {
     expect(VIRTUAL_ENTRY_ID).toBe("virtual:vultro/entry");
     expect(RESOLVED_VIRTUAL_ENTRY_ID.startsWith("\0")).toBe(true);

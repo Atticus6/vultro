@@ -1,0 +1,6 @@
+/* TanStack Start 前端的最小样式；Tailwind / 主题变量可按需引入。 */
+body {
+  margin: 0;
+  color: #eef3f8;
+  background: #080a0d;
+}

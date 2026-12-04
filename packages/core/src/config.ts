@@ -120,6 +120,18 @@ interface VultroCloudflareCommon {
   env?: Record<string, string | number | boolean>;
   /** Vectorize 索引绑定；省略 / `false` 表示不声明。 */
   vectorize?: { index: string; binding?: string } | false;
+  /**
+   * 自定义 framework 入口（相对 root，例如 `"src/index.ts"`）。
+   *
+   * 配置后框架仍然生成并持有 Worker 主入口（导出 DO 类并组合默认导出）：
+   * `prefix` 下的请求交给 Vultro 运行时，其余请求转发给这个入口的
+   * default export（`{ fetch }`）。静态资源需要入口自行通过
+   * `env.ASSETS.fetch()` 提供（Worker 先于 Assets 接管所有请求）。
+   *
+   * **必须同时配置顶层 `prefix`**：框架用它划分 Vultro API 与自定义
+   * 入口的路由边界，没有前缀就无法无歧义地拆分路由。
+   */
+  frameworkEntry?: string;
 }
 
 /**
@@ -301,6 +313,13 @@ export interface VultroConfigMetadata {
   node?: ResolvedNodeConfig;
   /** `runtime: "cloud"` 时的解析结果（workerd 监听 / 存储 / 环境变量）。 */
   cloud?: ResolvedCloudConfig;
+  /**
+   * `cloudflare.frameworkEntry` 的解析结果（绝对路径）。
+   *
+   * 存在时框架生成的主入口会把它组合进来：`prefix` 下的请求交给
+   * Vultro 运行时，其余请求转发给这个入口的 default export。
+   */
+  frameworkEntry?: string;
 }
 
 /** 归一化后的配置（对应 Nitro 的 `NitroOptions`）。 */
@@ -418,6 +437,21 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
         'cloudflare.docstore: "mysql" 需要 cloudflare.hyperdrive 或 cloudflare.mysql。',
       );
     }
+    // frameworkEntry 组合模式必须用顶层 prefix 划分路由边界：prefix 下的
+    // 请求交给 Vultro 运行时，其余交给自定义入口。没有前缀时无法无歧义
+    // 地拆分路由（自定义 API 的路径与 Vultro 的 /api/* 可能冲突）。
+    if ((cloudflare as { frameworkEntry?: string }).frameworkEntry) {
+      if (!options.prefix?.trim()) {
+        throw new Error(
+          'cloudflare.frameworkEntry 需要同时配置顶层 prefix（例如 "/v1"）：框架用它划分 Vultro API 与自定义入口的路由边界。',
+        );
+      }
+      if (options.entry) {
+        throw new Error(
+          "cloudflare.frameworkEntry 与顶层 entry 不能同时配置：前者由框架组合入口，后者完全接管 Worker 主入口。",
+        );
+      }
+    }
   }
   const entryOptions: ResolvedEntryOptions | undefined = generatedEntry
     ? {
@@ -463,6 +497,11 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
     ...(resolved.bun ? { bun: resolved.bun } : {}),
     ...(resolved.node ? { node: resolved.node } : {}),
     ...(resolved.cloud ? { cloud: resolved.cloud } : {}),
+    // frameworkEntry 只在 cloudflare + 组合模式下存在；解析成绝对路径，
+    // vite 插件生成入口时按 root 相对引用。
+    ...(runtime === "cloudflare" && options.cloudflare?.frameworkEntry
+      ? { frameworkEntry: resolve(rootDir, options.cloudflare.frameworkEntry) }
+      : {}),
   };
   Object.defineProperty(resolved, VULTRO_CONFIG_METADATA_KEY, {
     value: metadata,

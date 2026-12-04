@@ -298,6 +298,52 @@ describe("vultro defineConfig", () => {
     });
   });
 
+  test("frameworkEntry 必须同时配置 prefix，并写入元数据", () => {
+    const root = createTempRoot();
+
+    // 缺少 prefix 直接报错：框架需要用它划分 Vultro 与自定义入口的路由边界。
+    expect(() =>
+      resolveVultroConfig({
+        root,
+        runtime: "cloudflare",
+        cloudflare: {
+          frameworkEntry: "src/index.ts",
+          worker: { name: "play", compatibilityDate: "2026-11-23" },
+        },
+      }),
+    ).toThrow(/frameworkEntry/);
+
+    // 与顶层 entry 冲突也直接报错：两者都会影响 Worker 主入口。
+    expect(() =>
+      resolveVultroConfig({
+        root,
+        runtime: "cloudflare",
+        prefix: "/v1",
+        entry: "./src/other.ts",
+        cloudflare: {
+          frameworkEntry: "src/index.ts",
+          worker: { name: "play", compatibilityDate: "2026-11-23" },
+        },
+      }),
+    ).toThrow(/entry/);
+
+    // 正常配置：元数据带绝对路径，入口选项包含 prefix。
+    const config = resolveVultroConfig({
+      root,
+      runtime: "cloudflare",
+      prefix: "/v1",
+      cloudflare: {
+        frameworkEntry: "src/index.ts",
+        worker: { name: "play", compatibilityDate: "2026-11-23" },
+      },
+    });
+    expect(readVultroConfigMetadata(config)).toMatchObject({
+      frameworkEntry: join(root, "src/index.ts"),
+      entryOptions: { prefix: "/v1" },
+      generatedEntry: true,
+    });
+  });
+
   test("docstore: hyperdrive 生成 Hyperdrive 绑定与 docstore 变量", () => {
     const root = createTempRoot();
 

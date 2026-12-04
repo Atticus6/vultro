@@ -1,0 +1,22 @@
+{
+	"compilerOptions": {
+		"target": "es2024",
+		"lib": ["es2024", "dom", "dom.iterable"],
+		"jsx": "react-jsx",
+		"module": "preserve",
+		"moduleResolution": "bundler",
+		// `vultro.config.ts` 通过 `@vultro/core/config` 的 `defineConfig` 获取
+		// 类型提示；该入口在配置加载阶段使用 Node 的 path/process，因此这里
+		// 需要 Node 全局类型。它不依赖任何运行时适配层（cf / bun / node）。
+		// Worker 代码仍以 Cloudflare Vite 插件生成的 `.cloudflare/types` 为准。
+		// vite/client 提供 *.css 副作用导入的模块声明（TS7 的 TS2882 严格检查）。
+		"types": ["node", "vite/client"],
+		"strict": true,
+		"noEmit": true,
+		"allowImportingTsExtensions": true,
+		"isolatedModules": true,
+		"verbatimModuleSyntax": true,
+		"skipLibCheck": true
+	},
+	"include": ["src", "vultro.config.ts", "playwright.config.ts"]
+}

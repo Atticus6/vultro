@@ -1,0 +1,43 @@
+{
+  "name": "play-custom-cloudflare",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vultro dev",
+    "build": "vite build",
+    "deploy": "vite build && wrangler deploy",
+    "typecheck": "bun check",
+    "codegen": "vultro codegen ../../packages/play-shared",
+    "check:backend": "vultro check ../../packages/play-shared",
+    "test:e2e": "bun ../../packages/play-shared/scripts/e2e.ts",
+    "test:playwright": "playwright test",
+    "test:playwright:headed": "playwright test --headed",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.70.2",
+    "@playwright/test": "^1.65.2",
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "@vultro/cli": "workspace:*",
+    "@vultro/vite-plugin": "workspace:*",
+    "tailwindcss": "^4.1.0",
+    "vite": "^8.4.0",
+    "wrangler": "^4.170.0",
+    "@vultro/play-shared": "workspace:*"
+  },
+  "dependencies": {
+    "@tanstack/react-router": "^1.170.46",
+    "@tanstack/react-start": "^1.170.0",
+    "@vultro/core": "workspace:*",
+    "@vultro/runtime-cf": "workspace:*",
+    "convex": "^1.49.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

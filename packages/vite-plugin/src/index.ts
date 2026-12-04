@@ -179,7 +179,15 @@ interface VultroConfigMetadata {
   generatedEntry: boolean;
   bun?: { port: number; hostname: string; dataDir: string };
   node?: { port: number; hostname: string; dataDir: string };
+  /** Cloud（workerd）运行时的解析结果。 */
   cloud?: CloudRuntimeConfig;
+  /**
+   * `cloudflare.frameworkEntry` 的解析结果（绝对路径）。
+   *
+   * 存在时生成的虚拟入口会组合这个文件：prefix 下的请求交给 Vultro
+   * 运行时，其余请求转发给它的 default export。
+   */
+  frameworkEntry?: string;
 }
 
 /** 读取配置对象上的 Vultro 元数据；非 Vultro 配置返回 undefined。 */
@@ -709,6 +717,7 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         rootDir: projectRoot,
         convexDir,
         entryOptions: vultroMetadata.entryOptions,
+        frameworkEntry: vultroMetadata.frameworkEntry,
       });
     },
 
@@ -1134,13 +1143,20 @@ function injectWranglerConfig(
 
   wrangler.assets = {
     ...assets,
+    // frameworkEntry 组合模式：用户自定义 API 的路径不可枚举，必须让
+    // **所有**请求先进入 Worker（prefix → Vultro，其余 → 自定义入口）；
+    // 静态资源由自定义入口自行通过 env.ASSETS.fetch 提供。
     // 插件路由优先保留，应用显式配置的额外路径追加在后面。
-    run_worker_first: [
-      ...new Set([
-        ...workerFirstRoutes(metadata.entryOptions?.prefix ?? ""),
-        ...existing,
-      ]),
-    ],
+    ...(metadata.frameworkEntry
+      ? { run_worker_first: true as const }
+      : {
+          run_worker_first: [
+            ...new Set([
+              ...workerFirstRoutes(metadata.entryOptions?.prefix ?? ""),
+              ...existing,
+            ]),
+          ],
+        }),
   };
 
   const directory = join(rootDir, "node_modules", ".vultro");
