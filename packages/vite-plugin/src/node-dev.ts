@@ -5,7 +5,7 @@ import { listConvexSourceFiles, type EntryRuntimeOptions } from "./entry.ts";
 /**
  * Node 运行时的 dev / build 入口生成。
  *
- * 与 Bun 的差别只在运行时包：Node 用 `@vultro/node`（`node:sqlite` +
+ * 与 Bun 的差别只在运行时包：Node 用 `@vultro/runtime-node`（`node:sqlite` +
  * `node:http` + `ws`）。dev 入口导出 runtime，由 Vite 的 middleware 直接
  * 调用；build 入口仍然是独立 TCP 服务器。
  */
@@ -42,8 +42,8 @@ export function renderNodeEntry(input: NodeEntryInput): string {
     "",
     input.mode === "dev" ? "" : 'import { fileURLToPath } from "node:url";',
     input.mode === "dev"
-      ? 'import { createNodeRuntime } from "@vultro/node";'
-      : 'import { createNodeRuntime, createNodeServer } from "@vultro/node";',
+      ? 'import { createNodeRuntime } from "@vultro/runtime-node";'
+      : 'import { createNodeRuntime, createNodeServer } from "@vultro/runtime-node";',
     `import { components } from ${JSON.stringify(
       join(input.convexDir, "_generated", "components.ts"),
     )};`,

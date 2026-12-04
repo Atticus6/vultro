@@ -10,7 +10,7 @@ description: defineWorker 返回的 Durable Object / RPC entrypoints，以及把
 
 ```ts
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { defineWorker } from "@vultro/cf";
+import { defineWorker } from "@vultro/runtime-cf";
 
 const composition = defineWorker({
   schema,
@@ -78,7 +78,7 @@ entrypoint = "DataService"
 ## 自定义外部 SQL
 
 外部 Postgres / MySQL 的驱动由应用注入，避免把 `pg` / `mysql2` 打进
-`@vultro/cf`：
+`@vultro/runtime-cf`：
 
 ```ts
 import { Client } from "pg";

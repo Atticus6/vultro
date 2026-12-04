@@ -3,7 +3,7 @@
 `@vultro/play-shared` 的 Cloudflare 运行时 app。
 
 - 业务函数与 React UI：`packages/play-shared`
-- 运行时：`@vultro/cf`（Durable Objects + Worker + R2）
+- 运行时：`@vultro/runtime-cf`（Durable Objects + Worker + R2）
 - dev server：Vite + `@cloudflare/vite-plugin`，`vultro dev`
 
 ```bash

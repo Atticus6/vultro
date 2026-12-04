@@ -154,7 +154,7 @@ export {
   type RuntimeOptions,
   type RunResult,
   type QueryResult,
-  // 平台适配层（`@vultro/cf` / `@vultro/bun`）需要的扩展点类型：
+  // 平台适配层（`@vultro/runtime-cf` / `@vultro/runtime-bun`）需要的扩展点类型：
   // 远程存储 / 调度器代理（isolated 执行时通过 RPC 代理到事务器）。
   type RemoteStorageLike,
   type RemoteSchedulerLike,
@@ -186,7 +186,7 @@ export {
   type SqlValue,
 } from "./sql.ts";
 
-// 同步引擎（平台无关；`@vultro/cf` 与 `@vultro/bun` 共用同一份协议实现）
+// 同步引擎（平台无关；`@vultro/runtime-cf` 与 `@vultro/runtime-bun` 共用同一份协议实现）
 export {
   SyncEngine,
   isLocalHost,

@@ -3,7 +3,7 @@
 `@vultro/play-shared` 的 Node 运行时 app。
 
 - 业务函数与 React UI：`packages/play-shared`
-- 运行时：`@vultro/node`（`node:http` + `node:sqlite` + `ws`）
+- 运行时：`@vultro/runtime-node`（`node:http` + `node:sqlite` + `ws`）
 - dev server：Vite 前端 + Node runtime（in-process middleware，同一端口）
 
 ```bash

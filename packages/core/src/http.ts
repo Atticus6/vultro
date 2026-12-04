@@ -87,7 +87,7 @@ export interface HttpApiOptions {
 /**
  * 单次请求的平台上下文。
  *
- * 由适配层（`@vultro/cf` / `@vultro/bun`）填写，内核不自己推断。
+ * 由适配层（`@vultro/runtime-cf` / `@vultro/runtime-bun`）填写，内核不自己推断。
  */
 export interface HttpRequestContext {
   /**

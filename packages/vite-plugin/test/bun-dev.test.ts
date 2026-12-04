@@ -36,7 +36,7 @@ describe("bun dev", () => {
       mode: "dev",
     });
 
-    expect(code).toContain('import { createBunRuntime } from "@vultro/bun";');
+    expect(code).toContain('import { createBunRuntime } from "@vultro/runtime-bun";');
     expect(code).toContain(`from "${join(rootDir, "convex/schema.ts")}"`);
     expect(code).toContain(`from "${join(rootDir, "convex/messages.ts")}"`);
     expect(code).toContain('"messages": __module_0');

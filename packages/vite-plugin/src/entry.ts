@@ -185,7 +185,7 @@ export function renderVirtualEntry(input: VirtualEntryInput): string {
     " * 业务模块清单来自 convex/ 的静态扫描，_generated/ 保持 Convex 标准结构。",
     " */",
     "",
-    'import { createRuntime } from "@vultro/cf";',
+    'import { createRuntime } from "@vultro/runtime-cf";',
   ];
 
   if (schemaPath) {

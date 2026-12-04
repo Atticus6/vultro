@@ -531,7 +531,7 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
         configFile: false,
         root: projectRoot,
         logLevel: config.logLevel,
-        // workspace 包是 TS 源码（@vultro/node、@vultro/core ...），
+        // workspace 包是 TS 源码（@vultro/runtime-node、@vultro/core ...），
         // Node 不能直接 import；构建时强制打进 bundle。
         //
         // 运行时只执行已经构建好的项目模块，不再需要动态代码执行沙箱。

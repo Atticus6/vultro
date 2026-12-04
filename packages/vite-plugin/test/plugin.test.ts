@@ -165,7 +165,7 @@ export const list = query({
     writeStandardProject(rootDir);
     const markerPath = join(rootDir, "config-loaded.txt");
 
-    // 模拟 `@vultro/cf/config` 的 defineConfig：默认导出普通配置对象，
+    // 模拟 `@vultro/runtime-cf/config` 的 defineConfig：默认导出普通配置对象，
     // 元数据挂在不可枚举的 `__vultro` 上。标记文件用来证明插件确实执行了它。
     writeProjectFile(
       rootDir,

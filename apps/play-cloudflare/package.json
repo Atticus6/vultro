@@ -31,7 +31,7 @@
     "wrangler": "^4.170.0"
   },
   "dependencies": {
-    "@vultro/cf": "workspace:*",
+    "@vultro/runtime-cf": "workspace:*",
     "@vultro/core": "workspace:*",
     "@vultro/play-shared": "workspace:*",
     "convex": "^1.49.0",

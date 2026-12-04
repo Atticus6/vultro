@@ -15,7 +15,7 @@ Vultro 的分层目标只有一句话：**平台能力通过接口注入，而�
 │  事务 · 查询 · 索引 · schema · 同步协议       │
 │  HTTP API · Dashboard 兼容层 · 组件 · 调度    │
 ├───────────────┬──────────────┬───────────────┤
-│ packages/cf   │ packages/bun │ packages/node │
+│ packages/runtime-cf   │ packages/runtime-bun │ packages/runtime-node │
 │ DO + Worker   │ Bun.serve    │ node:http+ws  │
 └───────────────┴──────────────┴───────────────┘
 ```

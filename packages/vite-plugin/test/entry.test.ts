@@ -61,7 +61,7 @@ describe("virtual:vultro/entry", () => {
       entryOptions: { prefix: "/v1", docstore: "d1" },
     });
 
-    expect(code).toContain('import { createRuntime } from "@vultro/cf";');
+    expect(code).toContain('import { createRuntime } from "@vultro/runtime-cf";');
     expect(code).toContain('import __schema from "/convex/schema.ts";');
     expect(code).toContain('import * as __module_0 from "/convex/messages.ts";');
     expect(code).toContain(

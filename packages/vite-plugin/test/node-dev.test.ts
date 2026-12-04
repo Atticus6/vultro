@@ -31,7 +31,7 @@ describe("node dev", () => {
       mode: "dev",
     });
 
-    expect(code).toContain('import { createNodeRuntime } from "@vultro/node";');
+    expect(code).toContain('import { createNodeRuntime } from "@vultro/runtime-node";');
     expect(code).toContain(`from "${join(rootDir, "convex/schema.ts")}"`);
     expect(code).toContain(`from "${join(rootDir, "convex/messages.ts")}"`);
     expect(code).toContain('"messages": __module_0');
@@ -77,7 +77,7 @@ describe("node dev", () => {
     });
 
     expect(code).toContain(
-      'import { createNodeRuntime, createNodeServer } from "@vultro/node";',
+      'import { createNodeRuntime, createNodeServer } from "@vultro/runtime-node";',
     );
     expect(code).toContain(
       'const staticDir = fileURLToPath(new URL("../client", import.meta.url));',

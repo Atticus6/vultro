@@ -30,7 +30,7 @@ apps/play-bun/.vultro/
 ## 手动组合
 
 ```ts
-import { createBunHandler, createBunRuntime } from "@vultro/bun";
+import { createBunHandler, createBunRuntime } from "@vultro/runtime-bun";
 import index from "./index.html";
 
 const runtime = await createBunRuntime({

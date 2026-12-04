@@ -134,7 +134,7 @@ async function handleNodeRequest(
   });
 }
 
-/** Node 请求 → Web 标准 Request；与 packages/node 的处理保持一致。 */
+/** Node 请求 → Web 标准 Request；与 packages/runtime-node 的处理保持一致。 */
 function toFetchRequest(request: IncomingMessage, prefix: string): Request | null {
   const url = new URL(
     request.url ?? "/",
@@ -164,7 +164,7 @@ function toFetchRequest(request: IncomingMessage, prefix: string): Request | nul
   return new Request(url, init);
 }
 
-/** 与 packages/node 相同：转发头 / 非本机地址都视为外部请求。 */
+/** 与 packages/runtime-node 相同：转发头 / 非本机地址都视为外部请求。 */
 function isLocalRequest(request: IncomingMessage): boolean {
   if (
     request.headers["x-forwarded-for"] ||

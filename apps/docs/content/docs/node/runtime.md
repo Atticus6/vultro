@@ -33,7 +33,7 @@ const runtime = await createNodeRuntime({
 | `adminToken`         | 系统接口 admin token                     |
 | `trustLocalhost`     | 是否信任本机请求                         |
 
-Node 版复用 `@vultro/bun` 的两个纯适配模块（SQL 形状转换、本地 BlobStore），
+Node 版复用 `@vultro/runtime-bun` 的两个纯适配模块（SQL 形状转换、本地 BlobStore），
 不会把 `Bun.SQL` / `Bun.serve` 带进产物。
 
 ## createNodeServer
@@ -68,7 +68,7 @@ const runtime = await createNodeRuntime({
 });
 ```
 
-`pg` / `mysql2` 只作为 `packages/node` 的 devDependencies 与真实 app 的依赖，
+`pg` / `mysql2` 只作为 `packages/runtime-node` 的 devDependencies 与真实 app 的依赖，
 core 只保留 `HyperdriveClientLike` / `MysqlClientLike` 抽象接口。
 
 ## 事务与同步

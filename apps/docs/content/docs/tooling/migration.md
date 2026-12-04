@@ -60,7 +60,7 @@ cp -a .vultro/blobs backup/blobs
 4. 验证索引、搜索、向量与调度任务；
 5. 切换流量。
 
-外部 docstore 的驱动由应用注入，`pg` / `mysql2` 不放进 `@vultro/cf`。
+外部 docstore 的驱动由应用注入，`pg` / `mysql2` 不放进 `@vultro/runtime-cf`。
 
 ## 迁移检查清单
 

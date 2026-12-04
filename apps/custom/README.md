@@ -1,7 +1,7 @@
 # custom
 
 自定义 `Bun.serve` 示例：复用 `@vultro/play-shared` 的同一份 `convex/` 业务
-代码和 React UI，但不用 Vite 插件，而是直接组合 `@vultro/bun` 的
+代码和 React UI，但不用 Vite 插件，而是直接组合 `@vultro/runtime-bun` 的
 `createBunRuntime` + `createBunHandler`。
 
 它和 `apps/play-bun` 的区别：

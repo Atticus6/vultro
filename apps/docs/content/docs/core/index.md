@@ -49,13 +49,13 @@ Cloudflare 的 `defineConfig` / Vite 插件会在编译期注入虚拟入口，�
 
 ## 模块边界
 
-| 目录            | 放什么                                                           |
-| --------------- | ---------------------------------------------------------------- |
-| `packages/core` | 事务、查询、同步、HTTP、dashboard 兼容、组件、快照               |
-| `packages/cf`   | Durable Object 类、Worker 路由、RPC entrypoints、Cloudflare 绑定 |
-| `packages/bun`  | `Bun.serve` handler、`Bun.SQL` 适配、本地 / S3 BlobStore         |
-| `packages/node` | `node:http` + `ws` 服务器、`node:sqlite` 适配                    |
-| `apps/*`        | 组合与业务函数，不放可复用的运行时逻辑                           |
+| 目录                    | 放什么                                                           |
+| ----------------------- | ---------------------------------------------------------------- |
+| `packages/core`         | 事务、查询、同步、HTTP、dashboard 兼容、组件、快照               |
+| `packages/runtime-cf`   | Durable Object 类、Worker 路由、RPC entrypoints、Cloudflare 绑定 |
+| `packages/runtime-bun`  | `Bun.serve` handler、`Bun.SQL` 适配、本地 / S3 BlobStore         |
+| `packages/runtime-node` | `node:http` + `ws` 服务器、`node:sqlite` 适配                    |
+| `apps/*`                | 组合与业务函数，不放可复用的运行时逻辑                           |
 
 新增平台能力时，优先扩展 core 的 `SqlExecutor` / `D1DatabaseLike` /
 `SyncEngine` 扩展点，而不是把平台代码写进 core。

@@ -80,7 +80,7 @@ Bun / Node 的本地布局：
 ## S3
 
 ```ts
-import { createS3BlobStore } from "@vultro/bun";
+import { createS3BlobStore } from "@vultro/runtime-bun";
 
 const blobs = createS3BlobStore({
   bucket: "my-bucket",

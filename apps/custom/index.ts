@@ -4,7 +4,7 @@
  * ============================================================================
  *
  * 复用 `@vultro/play-shared` 的 `convex/` 业务代码和 React 前端，但不用
- * Vite 插件，而是直接组合 `@vultro/bun` 的 `createBunRuntime` +
+ * Vite 插件，而是直接组合 `@vultro/runtime-bun` 的 `createBunRuntime` +
  * `createBunHandler`。
  *
  * 与 `apps/play-bun` 的区别：
@@ -12,7 +12,7 @@
  * - `apps/custom`：Bun 内置 HTML 打包器 + `Bun.serve`，展示完全自定义的
  *   服务器编排方式。
  *
- * 路由编排放在这里而不是库里：`@vultro/bun` 只提供 handler（API + WebSocket），
+ * 路由编排放在这里而不是库里：`@vultro/runtime-bun` 只提供 handler（API + WebSocket），
  * 前端页面怎么挂由应用决定。这里用 Bun 内置的 HTML 打包器
  * （`import index from "./index.html"`）——它会按需编译 TSX / CSS 并注入
  * 开发期热更新脚本，因此不需要先跑一次 Vite 构建。
@@ -25,7 +25,7 @@ import {
   createBunRuntime,
   createS3BlobStore,
   type BlobStore,
-} from "@vultro/bun";
+} from "@vultro/runtime-bun";
 // 前后端共用的 API 前缀；页面资源不跟随它（见 `route-prefix.ts`）。
 import { ROUTE_PREFIX } from "@vultro/play-shared/src/route-prefix";
 import index from "./index.html";

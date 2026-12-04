@@ -1,0 +1,32 @@
+{
+  "name": "@vultro/runtime-node",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Node runtime adapter for @vultro/core (node:sqlite + node:http + ws)",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "test:postgres": "bun test test/postgres.test.ts",
+    "test:mysql": "bun test test/mysql.test.ts",
+    "typecheck": "bun check",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check"
+  },
+  "dependencies": {
+    "@vultro/runtime-bun": "workspace:*",
+    "@vultro/core": "workspace:*",
+    "ws": "^8.21.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.1",
+    "convex": "^1.49.0",
+    "mysql2": "^3.26.1",
+    "pg": "^8.23.1"
+  }
+}

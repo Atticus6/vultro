@@ -1,0 +1,67 @@
+/**
+ * ============================================================================
+ * @vultro/runtime-bun
+ * ============================================================================
+ *
+ * `@vultro/core` 的 Bun 运行时适配层：`Bun.serve` + `Bun.SQL`（SQLite 文件）。
+ *
+ * 典型用法（handler 由库提供，`Bun.serve` 由应用自己启动）：
+ *
+ * ```ts
+ * import { createBunRuntime, createBunHandler } from "@vultro/runtime-bun";
+ * import index from "./index.html";
+ *
+ * const runtime = await createBunRuntime({
+ *   schema,
+ *   modules: { messages },
+ *   dataDir: ".vultro",
+ * });
+ *
+ * const handler = createBunHandler(runtime);
+ *
+ * Bun.serve({
+ *   port: 3000,
+ *   // 前端页面：Bun 内置打包器会按需编译 HTML 引用的 TSX / CSS。
+ *   routes: { "/": index },
+ *   // 必须传 server：WebSocket 升级要用 server.upgrade()。
+ *   fetch(req, server) {
+ *     return handler.fetch(req, server);
+ *   },
+ *   websocket: handler.websocket,
+ * });
+ * ```
+ *
+ * 为什么库只给 handler 不给 server：路由编排（前端怎么挂、要不要额外路由）
+ * 属于应用层决定；`Bun.HTMLBundle` 也只能作为 `routes` 的值使用，无法塞进
+ * `Response`，所以 `Bun.serve` 必须在应用侧调用。
+ */
+
+export {
+  createBunRuntime,
+  attachBunSocket,
+  type BunRuntime,
+  type BunRuntimeOptions,
+  type BunSocketLike,
+} from "./runtime.ts";
+export {
+  createBunHandler,
+  isLocalPeer,
+  type BunHandler,
+  type BunHandlerOptions,
+  type BunSocketData,
+} from "./handler.ts";
+export { createBunSqlDatabase, type BunSqlLike } from "./sql.ts";
+// 本地磁盘字节后端。
+export {
+  createLocalBlobStore,
+  localBlobPath,
+  type LocalBlobStoreOptions,
+} from "./blob-store.ts";
+// S3 字节后端基于 Bun 原生 `Bun.S3Client`（不依赖 AWS SDK）。
+export { createS3BlobStore, type S3BlobStoreOptions } from "./s3-blob-store.ts";
+// 便于实现自定义后端时拿到接口类型。
+export type { BlobStore, BlobStoreObject, BlobStorePutOptions } from "@vultro/core";
+
+// 注意：`isLocalHost(hostname)` 基于可伪造的 Host 头，只适合显示 / 日志；
+// 判断连接是否受信请用 `isLocalPeer(server, request)`。
+export { isLocalHost, syncSocketDataToString } from "@vultro/core";

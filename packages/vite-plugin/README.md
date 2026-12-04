@@ -140,8 +140,8 @@ dist/server/index.js  Bun / Node 服务端（API + dist/client 静态托管）
 dist/server/assets/   服务端拆分 chunk
 ```
 
-- `runtime: "bun"` → `@vultro/bun`（`Bun.serve` + `Bun.SQL`）；
-- `runtime: "node"` → `@vultro/node`（`node:http` + `node:sqlite` + `ws`）；
+- `runtime: "bun"` → `@vultro/runtime-bun`（`Bun.serve` + `Bun.SQL`）；
+- `runtime: "node"` → `@vultro/runtime-node`（`node:http` + `node:sqlite` + `ws`）；
 - 服务端只包含当前运行时的适配层：Node 不会打包 `Bun.SQL` / `Bun.serve`，
   Bun 也不会打包 `node:sqlite` / `ws`；
 - Custom Query 只执行已经 codegen / 构建好的 query，不在运行时执行任意

@@ -1,0 +1,9 @@
+# 本包的 `bun fmt` 配置。
+#
+# `bunfig.toml` 按运行时当前目录解析，只在 `cd packages/runtime-cf && bun fmt`
+# 或 Turbo 在包目录内执行 `format` 任务时生效。统一入口见根目录
+# `bun run format`。
+[fmt]
+# 与 `packages/core` 保持一致：本包代码大多是从 core 迁出的，行宽统一后
+# 迁移 diff 更干净。
+printWidth = 90

@@ -1,0 +1,6 @@
+# 本包的 `bun fmt` 配置。
+#
+# `bunfig.toml` 按运行时当前目录解析，只在 `cd packages/runtime-node && bun fmt`
+# 或 Turbo 在包目录内执行 `format` 任务时生效。
+[fmt]
+printWidth = 90

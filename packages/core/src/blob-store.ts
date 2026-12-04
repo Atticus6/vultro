@@ -20,7 +20,7 @@
  * 的通用约定，Cloudflare 侧直接复用）。依赖具体运行时 API 的实现放在各自
  * 的适配包里：
  *
- * - `@vultro/bun`：`createLocalBlobStore`（本地磁盘）、`createS3BlobStore`
+ * - `@vultro/runtime-bun`：`createLocalBlobStore`（本地磁盘）、`createS3BlobStore`
  *   （基于 Bun 原生 `Bun.S3Client`）；
  * - 其他平台按同样的接口自行实现。
  */

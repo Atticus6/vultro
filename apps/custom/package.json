@@ -11,7 +11,7 @@
     "format:check": "bun fmt --check"
   },
   "dependencies": {
-    "@vultro/bun": "workspace:*",
+    "@vultro/runtime-bun": "workspace:*",
     "@vultro/core": "workspace:*",
     "@vultro/play-shared": "workspace:*",
     "@vultro/ui": "workspace:*",

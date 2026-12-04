@@ -46,8 +46,8 @@ export function renderBunEntry(input: BunEntryInput): string {
     " */",
     "",
     input.mode === "dev"
-      ? 'import { createBunRuntime } from "@vultro/bun";'
-      : 'import { createBunHandler, createBunRuntime } from "@vultro/bun";',
+      ? 'import { createBunRuntime } from "@vultro/runtime-bun";'
+      : 'import { createBunHandler, createBunRuntime } from "@vultro/runtime-bun";',
     `import { components } from ${JSON.stringify(
       join(input.convexDir, "_generated", "components.ts"),
     )};`,

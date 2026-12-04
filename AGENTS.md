@@ -8,18 +8,18 @@ Vultro 是一个 **Convex 兼容后端运行时**，内核与平台解耦，可�
 
 - 核心运行时：`packages/core`（`@vultro/core`）——**平台无关**，包含事务、
   查询引擎、索引、同步协议、HTTP API、官方 dashboard 兼容层；
-- Cloudflare 适配层：`packages/cf`（`@vultro/cf`）——Durable Objects + Worker；
-- Bun 适配层：`packages/bun`（`@vultro/bun`）——`Bun.serve` + `Bun.SQL`（SQLite 文件）；
-- Node 适配层：`packages/node`（`@vultro/node`）——`node:http` + `node:sqlite` + `ws`；
+- Cloudflare 适配层：`packages/runtime-cf`（`@vultro/runtime-cf`）——Durable Objects + Worker；
+- Bun 适配层：`packages/runtime-bun`（`@vultro/runtime-bun`）——`Bun.serve` + `Bun.SQL`（SQLite 文件）；
+- Node 适配层：`packages/runtime-node`（`@vultro/runtime-node`）——`node:http` + `node:sqlite` + `ws`；
 - 测试工具包：`packages/test`（`@vultro/test`）；
 - CLI：`packages/cli`（`@vultro/cli`，提供 `codegen` 与 `check`）；
 - Vite 插件：`packages/vite-plugin`（`@vultro/vite-plugin`，`convex/` 变化时自动 codegen）；
 - UI 组件：`packages/ui`（`@vultro/ui`，shadcn + Tailwind v4）；
 - 示例应用共享代码：`packages/play-shared`（`@vultro/play-shared`）——
   `convex/` 业务函数、React UI、Convex components、单元测试与 Playwright 用例；
-- 示例应用（Cloudflare）：`apps/play-cloudflare`——共享代码 + `@vultro/cf`；
-- 示例应用（Bun）：`apps/play-bun`——共享代码 + `@vultro/bun`；
-- 示例应用（Node）：`apps/play-node`——共享代码 + `@vultro/node`；
+- 示例应用（Cloudflare）：`apps/play-cloudflare`——共享代码 + `@vultro/runtime-cf`；
+- 示例应用（Bun）：`apps/play-bun`——共享代码 + `@vultro/runtime-bun`；
+- 示例应用（Node）：`apps/play-node`——共享代码 + `@vultro/runtime-node`；
 - 自定义 Bun 服务器示例：`apps/custom`——直接使用 `Bun.serve` 组合共享代码；
 - 自托管 Dashboard：`apps/dashboard-self-hosted`——TanStack Router 文件路由 +
   `@vultro/ui` 的纯 SPA，通过 HTTP / WebSocket 连接任意部署；不新增后端，
@@ -54,8 +54,8 @@ Cloudflare 运行时除默认的 DO SQLite / D1 外，还支持两类外部后�
   `cloudflare.mysql`（连接串从 secret `VULTRO_MYSQL_URL` 读取，绝不能写进
   wrangler vars 或代码），自定义入口用 `mysql2` 创建 `MysqlClientLike`。
 
-**驱动不放进 `@vultro/cf`**：`pg` / `mysql2` 只装在真正使用外部数据库的 app 里
-（目前是 `packages/cf` 的 devDependencies，供集成测试使用），由自定义 Worker
+**驱动不放进 `@vultro/runtime-cf`**：`pg` / `mysql2` 只装在真正使用外部数据库的 app 里
+（目前是 `packages/runtime-cf` 的 devDependencies，供集成测试使用），由自定义 Worker
 入口通过 `createRuntime({ postgres: { createClient } })` /
 `mysql: { createClient }` 注入 client。这样 `apps/play-cloudflare` 的
 `docstore: "sqlite"` 部署不会引入无关驱动，也不会把 `node:process` 等 Node
@@ -96,8 +96,8 @@ gitignore / 清理 / 备份流程：
    `convex/_generated/*` 等官方路径；不要为了内部实现重命名应用代码。
 3. **核心逻辑放在 `packages/core`，平台代码放在适配层。**
    事务、查询引擎、索引、同步协议、HTTP API、官方 dashboard 兼容层都属于 core；
-   Durable Object / Worker / RPC 属于 `packages/cf`，`Bun.serve` / `Bun.SQL`
-   属于 `packages/bun`；示例应用只负责组合和业务函数。
+   Durable Object / Worker / RPC 属于 `packages/runtime-cf`，`Bun.serve` / `Bun.SQL`
+   属于 `packages/runtime-bun`；示例应用只负责组合和业务函数。
 4. **不要提交凭据。**
    `VULTRO_ADMIN_TOKEN`、Cloudflare token、`.dev.vars`、`.env*` 不得出现在提交中。
 
@@ -117,7 +117,7 @@ packages/core/src              平台无关内核
 ├── snapshots.ts       Deployment 快照导出 / 恢复
 └── ...                其余核心模块
 
-packages/cf/src                Cloudflare 适配层
+packages/runtime-cf/src                Cloudflare 适配层
 ├── durable-objects.ts VultroDO / VultroSyncDO（薄适配 SyncEngine）
 ├── worker.ts          Worker 路由
 ├── define.ts          defineWorker 组合入口
@@ -125,7 +125,7 @@ packages/cf/src                Cloudflare 适配层
 ├── rpc.ts             RPC entrypoint 工厂
 └── isolated.ts        isolated UDF 执行
 
-packages/bun/src               Bun 适配层
+packages/runtime-bun/src               Bun 适配层
 ├── runtime.ts         createBunRuntime（Bun.SQL + SyncEngine）
 ├── handler.ts         createBunHandler（API + WebSocket handler）
 └── sql.ts             Bun.SQL → D1DatabaseLike 适配器
@@ -276,7 +276,7 @@ describe("messages", () => {
 
 ### Postgres 集成测试
 
-`packages/node` 与 `packages/bun` 各有一组真实 Postgres 测试，使用 `pg`
+`packages/runtime-node` 与 `packages/runtime-bun` 各有一组真实 Postgres 测试，使用 `pg`
 连接 Neon / Hyperdrive。测试默认跳过；需要显式提供连接串：
 
 ```bash
@@ -289,7 +289,7 @@ VULTRO_TEST_POSTGRES_URL='postgresql://...' bun run test:postgres
 
 ### MySQL / TiDB 集成测试
 
-`packages/node` 与 `packages/bun` 各有一组真实 MySQL 测试。Node 没有内置
+`packages/runtime-node` 与 `packages/runtime-bun` 各有一组真实 MySQL 测试。Node 没有内置
 SQL 客户端，测试用 `mysql2` 连接；Bun 1.4 起用内置 `SQL` 原生连接 MySQL /
 TiDB，不需要 `mysql2`。测试默认跳过；需要显式提供连接串：
 
@@ -298,7 +298,7 @@ VULTRO_TEST_MYSQL_URL='mysql://...' bun run test:mysql
 ```
 
 连接串只从环境变量读取，**不要写进代码、`.env` 或提交记录**。`pg` /
-`mysql2` 只作为 `packages/node` 的 devDependencies 存在，core 仅保留
+`mysql2` 只作为 `packages/runtime-node` 的 devDependencies 存在，core 仅保留
 `HyperdriveClientLike` / `MysqlClientLike` 抽象接口，不依赖任何驱动。
 每个测试创建独立 database，结束后 `DROP DATABASE`，不会污染连接串里的
 默认库。远端 TiDB 延迟较高，单测超时为 120s。

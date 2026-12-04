@@ -66,7 +66,7 @@ Postgres 时需要自定义 Worker 入口并注入 client：
 
 ```ts
 import { Client } from "pg";
-import { createRuntime } from "@vultro/cf";
+import { createRuntime } from "@vultro/runtime-cf";
 
 const runtime = createRuntime({
   schema,
@@ -79,7 +79,7 @@ const runtime = createRuntime({
 });
 ```
 
-`pg` 只装在真正使用的 app 里，不放进 `@vultro/cf`。
+`pg` 只装在真正使用的 app 里，不放进 `@vultro/runtime-cf`。
 
 ## MySQL / TiDB
 

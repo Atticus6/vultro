@@ -26,7 +26,7 @@
   },
   "dependencies": {
     "@vultro/core": "workspace:*",
-    "@vultro/node": "workspace:*",
+    "@vultro/runtime-node": "workspace:*",
     "@vultro/play-shared": "workspace:*",
     "convex": "^1.49.0",
     "react": "^19.3.1",

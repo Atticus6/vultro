@@ -1,0 +1,29 @@
+{
+  "name": "@vultro/runtime-cf",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Workers / Durable Objects adapter for the @vultro/core runtime",
+  "exports": {
+    ".": "./src/index.ts",
+    "./config": "./src/config.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "test:postgres": "bun test test/external-db.test.ts -t \"Hyperdrive pg\"",
+    "test:mysql": "bun test test/external-db.test.ts -t \"Hyperdrive mysql\"",
+    "typecheck": "bun check",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check"
+  },
+  "dependencies": {
+    "@vultro/core": "workspace:*",
+    "convex": "^1.49.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/pg": "^8.23.1",
+    "mysql2": "^3.26.1",
+    "pg": "^8.23.1"
+  }
+}

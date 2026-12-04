@@ -22,7 +22,7 @@ bun run dev
 ## 手动组合
 
 ```ts
-import { createNodeRuntime, createNodeServer } from "@vultro/node";
+import { createNodeRuntime, createNodeServer } from "@vultro/runtime-node";
 import { join } from "node:path";
 
 const runtime = await createNodeRuntime({
