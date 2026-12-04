@@ -7,6 +7,8 @@
   "exports": {
     "./src/App": "./src/App.tsx",
     "./src/client": "./src/client.tsx",
+    "./src/convex-client": "./src/convex-client.tsx",
+    "./src/styles.css": "./src/styles.css",
     "./src/route-prefix": "./src/route-prefix.ts",
     "./vite": "./src/vite-config.ts",
     "./package.json": "./package.json"

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { resetFiles } from "./helpers";
+import { resetFiles, waitForAppReady } from "./helpers";
 
 /**
  * 文件管理页端到端测试。
@@ -20,6 +20,7 @@ test.describe("文件管理", () => {
 
   test("上传、编辑、替换和删除", async ({ page }) => {
     await page.goto("/");
+    await waitForAppReady(page);
     await page.getByRole("tab", { name: "文件" }).click();
     await expect(page.getByText("还没有文件，先上传一个试试。")).toBeVisible();
 
@@ -70,6 +71,7 @@ test.describe("文件管理", () => {
 
   test("自定义标题 / 描述并清空全部文件", async ({ page }) => {
     await page.goto("/");
+    await waitForAppReady(page);
     await page.getByRole("tab", { name: "文件" }).click();
 
     // 上传前填写标题和描述，验证 create 表单字段会写进 files 表。

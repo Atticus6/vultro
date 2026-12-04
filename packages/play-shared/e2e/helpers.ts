@@ -36,3 +36,28 @@ export async function resetFiles(baseURL: string): Promise<void> {
   const client = createClient(baseURL);
   await client.mutation(api.files.clear, {});
 }
+
+/**
+ * 等待前端应用完成客户端水合，之后再模拟键盘输入。
+ *
+ * 为什么需要：SSR 宿主（TanStack Start）的表单在 HTML 里就存在，React
+ * 水合完成之前按 Enter / 点击不会触发任何事件（监听器还没挂上）；SPA
+ * 宿主的表单由 React 渲染出来，天然满足这个条件，所以等待是幂等的。
+ *
+ * 判定规则：
+ * - 表单元素必须已经出现（两种宿主共同要求）；
+ * - TanStack Start 在水合完成后会把 `$_TSR` 从 window 上删除，删除前
+ *   必须等到 `$_TSR.hydrated === true`；SPA 宿主没有 `$_TSR`，直接通过。
+ */
+export async function waitForAppReady(
+  page: import("@playwright/test").Page,
+): Promise<void> {
+  await page.waitForFunction(() => {
+    const input = document.querySelector<HTMLInputElement>(
+      'input[aria-label="新建 todo"]',
+    );
+    if (!input) return false;
+    const tsr = (window as unknown as { $_TSR?: { hydrated?: boolean } }).$_TSR;
+    return !tsr || tsr.hydrated === true;
+  });
+}

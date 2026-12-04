@@ -4,12 +4,11 @@ import { defineConfig, devices } from "@playwright/test";
  * Cloudflare 运行时 app 的 Playwright 配置。
  *
  * - `webServer` 启动 `vultro dev`（Vite + Cloudflare 插件 + Durable Object）；
- * - 测试文件在 `packages/play-shared/e2e`，三个运行时 app 共用同一组用例；
+ * - 两个 project：`shared` 跑共享的 Todo E2E（packages/play-shared/e2e），
+ *   `composition` 跑本 app 特有的 frameworkEntry 组合路由测试（./e2e）；
  * - 端口 8791 是本 app 专用，避免和其它运行时 app 复用错误服务。
  */
 export default defineConfig({
-  testDir: "../../packages/play-shared/e2e",
-  testMatch: "**/*.e2e.ts",
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
@@ -32,7 +31,15 @@ export default defineConfig({
   },
   projects: [
     {
-      name: "custom-cloudflare",
+      name: "shared",
+      testDir: "../../packages/play-shared/e2e",
+      testMatch: "**/*.e2e.ts",
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "composition",
+      testDir: "./e2e",
+      testMatch: "**/*.e2e.ts",
       use: { ...devices["Desktop Chrome"] },
     },
   ],

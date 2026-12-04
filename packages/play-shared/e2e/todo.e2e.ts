@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { resetTodos } from "./helpers";
+import { resetTodos, waitForAppReady } from "./helpers";
 
 /**
  * Todo List 页面端到端测试。
@@ -19,6 +19,7 @@ test.describe("Todo List", () => {
 
   test("新增、完成、过滤和删除", async ({ page }) => {
     await page.goto("/");
+    await waitForAppReady(page);
 
     // 页面基本结构
     await expect(page.getByRole("heading", { name: /把今天要做的事/ })).toBeVisible();
@@ -55,6 +56,7 @@ test.describe("Todo List", () => {
 
   test("空输入和纯空格不能提交", async ({ page }) => {
     await page.goto("/");
+    await waitForAppReady(page);
 
     const addButton = page.getByRole("button", { name: "添加", exact: true });
     await expect(addButton).toBeDisabled();
@@ -66,6 +68,7 @@ test.describe("Todo List", () => {
 
   test("清除已完成只删除完成项", async ({ page }) => {
     await page.goto("/");
+    await waitForAppReady(page);
 
     const input = page.getByRole("textbox", { name: "新建 todo" });
     await input.fill("任务 A");
@@ -89,6 +92,9 @@ test.describe("Todo List", () => {
 
     await pageA.goto("/");
     await pageB.goto("/");
+    // SSR 宿主里表单提前出现，必须等两个页面都完成水合再输入。
+    await waitForAppReady(pageA);
+    await waitForAppReady(pageB);
     await expect(pageB.getByRole("textbox", { name: "新建 todo" })).toBeVisible();
 
     await pageA.getByRole("textbox", { name: "新建 todo" }).fill("跨页面同步");

@@ -248,6 +248,49 @@ export default config;
     void config;
   });
 
+  test("frameworkEntry 模式下关闭 SPA 回退，静态资源走 assets-first", async () => {
+    const rootDir = createTempProject();
+    const wrangler = {
+      name: "play",
+      assets: {
+        html_handling: "auto-trailing-slash",
+        // 用户可能沿用 SPA app 的配置；frameworkEntry 模式必须覆盖。
+        not_found_handling: "single-page-application",
+      } as Record<string, unknown>,
+    };
+    const configObject = {
+      wrangler,
+      __vultro: {
+        rootDir,
+        convexDir: join(rootDir, "convex"),
+        entryPath: "virtual:vultro/entry",
+        entryOptions: { prefix: "/v1" },
+        generatedEntry: true,
+        frameworkEntry: join(rootDir, "src/server.ts"),
+      },
+    };
+    const { config } = createFakeConfig(rootDir);
+
+    const plugin = vultro({ config: configObject }) as unknown as {
+      config: (
+        userConfig: { root: string },
+        env: { command: "serve"; mode: string },
+      ) => Promise<unknown>;
+    };
+
+    await plugin.config({ root: rootDir }, { command: "serve", mode: "development" });
+
+    // SPA 回退会把自定义入口的页面路由吞成 index.html，必须改为 none：
+    // 未命中静态文件的请求落到 Worker，由 frameworkEntry 按 prefix 拆分。
+    expect(wrangler.assets.not_found_handling).toBe("none");
+    // Vultro 的前缀路由仍然保持 worker-first。
+    expect(wrangler.assets.run_worker_first).toContain("/v1/api/*");
+    expect(wrangler.assets.run_worker_first).toContain("/v1/health");
+    // 不应使用「所有请求先进 Worker」的模式——静态资源保持 assets-first。
+    expect(wrangler.assets.run_worker_first).not.toBe(true);
+    void config;
+  });
+
   test("config 钩子直接读取 vultro.config.ts，不依赖 vite.config import", async () => {
     const rootDir = createTempProject();
     writeProjectFile(
