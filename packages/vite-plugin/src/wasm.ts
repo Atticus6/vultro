@@ -19,34 +19,61 @@ import type { Plugin } from "vite";
  * export default new WebAssembly.Module(bytes);
  * ```
  *
- * 这样 Vite 构建出的 Node / Bun / Cloudflare 产物都能直接实例化，不依赖
- * 运行时的文件系统或 `fetch(file://)`。
+ * **只适用于 Node / Bun**：Cloudflare workerd 禁止 `new WebAssembly.Module`
+ * （Wasm code generation disallowed by embedder），必须保留 wrangler 原生的
+ * `.wasm` 导入。`vultroCodegen()` 会根据 `vultro.config.ts` 的 runtime 自动
+ * 决定是否启用。
+ */
+
+/** 虚拟模块 id 前缀；带上文件绝对路径保证每个 wasm 独立。 */
+export const WASM_MODULE_PREFIX = "\0vultro-wasm:";
+
+/**
+ * 把 `.wasm` 解析请求映射到虚拟模块 id。
  *
- * 注意：它也会被 Bun / Node 的**嵌套服务端构建**单独引用，因为那次
- * `viteBuild({ configFile: false })` 不会继承主配置里的插件。
+ * 返回 null 表示不是 wasm 导入；绝对路径 / 相对路径都会归一化，方便
+ * `import "./x.wasm"` 和 `import "/abs/x.wasm"` 走同一条路径。
+ */
+export function resolveWasmModuleId(
+  source: string,
+  importer: string | undefined,
+): string | null {
+  if (!source.endsWith(".wasm")) return null;
+  const file = source.split("?")[0] ?? source;
+  const absolute =
+    isAbsolute(file) || !importer ? file : resolve(dirname(importer), file);
+  return `${WASM_MODULE_PREFIX}${absolute}`;
+}
+
+/** 生成内嵌 wasm 的 ESM 源码；不是 wasm 虚拟模块时返回 null。 */
+export function loadWasmModuleCode(id: string): string | null {
+  if (!id.startsWith(WASM_MODULE_PREFIX)) return null;
+  const file = id.slice(WASM_MODULE_PREFIX.length);
+  const base64 = readFileSync(file).toString("base64");
+  return [
+    "// 由 @vultro/vite-plugin 生成：内嵌 WASM，避免运行时依赖 fetch(file://)。",
+    `const bytes = Uint8Array.from(atob(${JSON.stringify(base64)}), (char) => char.charCodeAt(0));`,
+    "export default new WebAssembly.Module(bytes);",
+    "",
+  ].join("\n");
+}
+
+/**
+ * 独立的 wasm 插件。
+ *
+ * 供 Bun / Node 的嵌套服务端构建（`viteBuild({ configFile: false })`）和
+ * 自定义入口手动使用；常规应用不需要自己挂载，`vultroCodegen()` 会按
+ * runtime 自动启用。
  */
 export function wasmModulePlugin(): Plugin {
-  const prefix = "\0vultro-wasm:";
   return {
     name: "vultro:wasm-module",
     enforce: "pre",
     resolveId(source, importer) {
-      if (!source.endsWith(".wasm")) return null;
-      const file = source.split("?")[0] ?? source;
-      const absolute =
-        isAbsolute(file) || !importer ? file : resolve(dirname(importer), file);
-      return `${prefix}${absolute}`;
+      return resolveWasmModuleId(source, importer);
     },
     load(id) {
-      if (!id.startsWith(prefix)) return null;
-      const file = id.slice(prefix.length);
-      const base64 = readFileSync(file).toString("base64");
-      return [
-        "// 由 @vultro/vite-plugin 生成：内嵌 WASM，避免运行时依赖 fetch(file://)。",
-        `const bytes = Uint8Array.from(atob(${JSON.stringify(base64)}), (char) => char.charCodeAt(0));`,
-        "export default new WebAssembly.Module(bytes);",
-        "",
-      ].join("\n");
+      return loadWasmModuleCode(id);
     },
   };
 }

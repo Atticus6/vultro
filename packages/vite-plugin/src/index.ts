@@ -36,7 +36,7 @@ import {
 } from "./agent-status.ts";
 import { runCodegen, type CodegenFileStatus, type CodegenRunResult } from "./codegen.ts";
 import { CodegenQueue, shouldTriggerCodegen } from "./watch.ts";
-import { wasmModulePlugin } from "./wasm.ts";
+import { wasmModulePlugin, loadWasmModuleCode, resolveWasmModuleId } from "./wasm.ts";
 
 /**
  * `@vultro/vite-plugin`：在 `convex/` 源码变化时自动运行 `vultro codegen`。
@@ -475,7 +475,14 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
       }
     },
 
-    resolveId(source) {
+    resolveId(source, importer) {
+      // Bun / Node 无法直接 import `.wasm`，统一转成内嵌的 WebAssembly.Module。
+      // Cloudflare 的 workerd 禁止动态编译，必须保留原生 `.wasm` 导入，
+      // 因此这里按 `vultro.config.ts` 的 runtime 自动切换。
+      if (vultroMetadata?.runtime === "bun" || vultroMetadata?.runtime === "node") {
+        const wasmId = resolveWasmModuleId(source, importer);
+        if (wasmId) return wasmId;
+      }
       if (!vultroMetadata?.generatedEntry) return null;
       if (source === VIRTUAL_ENTRY_ID || source === vultroMetadata.entryPath) {
         return RESOLVED_VIRTUAL_ENTRY_ID;
@@ -484,6 +491,8 @@ export function vultroCodegen(options: VultroPluginOptions = {}): Plugin {
     },
 
     load(id) {
+      const wasmCode = loadWasmModuleCode(id);
+      if (wasmCode !== null) return wasmCode;
       if (id !== RESOLVED_VIRTUAL_ENTRY_ID) return null;
       if (!vultroMetadata?.generatedEntry) return null;
       return renderVirtualEntry({
