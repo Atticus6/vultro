@@ -6,4 +6,4 @@ import { createPlayViteConfig } from "@vultro/play-shared/vite";
  * 共享配置在 `@vultro/play-shared/vite`；端口 8788 只用于本 app，
  * 避免和 Cloudflare / Node app 的 Playwright 服务互相复用。
  */
-export default createPlayViteConfig({ port: 8788 });
+export default createPlayViteConfig({ runtime: "bun", port: 8788 });

@@ -64,6 +64,17 @@ describe("Worker 路由前缀", () => {
     expect(seen).toEqual(["/health"]);
   });
 
+  test("JWKS 公钥路径转发给 DO（Convex Auth 验签）", async () => {
+    const { seen, namespace } = createCapturingNamespace();
+    const worker = createRuntimeWorker(1, [], {}, "/v");
+    const response = await worker.fetch(
+      new Request("https://example.com/v/.well-known/jwks.json"),
+      env(namespace),
+    );
+    expect(response.status).toBe(200);
+    expect(seen).toEqual(["/.well-known/jwks.json"]);
+  });
+
   test("不在前缀下的请求返回 404，不会漏到 DO", async () => {
     const { seen, namespace } = createCapturingNamespace();
     const worker = createRuntimeWorker(1, [], {}, "/v");

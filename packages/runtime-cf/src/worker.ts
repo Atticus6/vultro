@@ -131,6 +131,8 @@ export function createRuntimeWorker(
         url.pathname.startsWith("/_storage/") ||
         url.pathname.startsWith("/_http/") ||
         url.pathname === "/_http" ||
+        // deployment 签发的 JWT 公钥（Convex Auth 客户端 / 其他实例验签用）。
+        url.pathname.startsWith("/.well-known/") ||
         isSettingsApiPath(url.pathname) ||
         url.pathname === "/health"
       ) {

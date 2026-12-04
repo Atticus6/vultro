@@ -136,6 +136,15 @@ export interface PlayViteConfigOptions {
   /** 当前应用的 Vite dev server 端口；三个运行时各用一个端口，避免测试互相复用。 */
   port: number;
   /**
+   * 当前 app 使用的运行时。
+   *
+   * 用于决定是否启用 WASM 内嵌插件：Bun / Node 无法直接 import `.wasm`，
+   * 需要 `wasmModulePlugin()` 转成 `WebAssembly.Module`；Cloudflare 的
+   * workerd 反而禁止 `new WebAssembly.Module(bytes)`（Wasm code generation
+   * disallowed by embedder），必须保留 wrangler 原生的 `.wasm` 导入。
+   */
+  runtime: "cloudflare" | "bun" | "node";
+  /**
    * Cloudflare 本地持久化目录（相对 app 根目录），默认 `.vultro/state`。
    *
    * Miniflare 会在该目录下再追加版本号 `v3`，所以默认落到
@@ -164,7 +173,8 @@ export function createPlayViteConfig(options: PlayViteConfigOptions) {
       vultroCodegen(),
       // Convex Auth 的密码组件依赖 `password-hash-wasm`；Bun / Node 的 dev
       // SSR 必须经过这里把 `.wasm` 变成可实例化的 `WebAssembly.Module`。
-      wasmModulePlugin(),
+      // Cloudflare 反而要保留原生 `.wasm` 导入（workerd 禁止动态编译）。
+      ...(options.runtime === "cloudflare" ? [] : [wasmModulePlugin()]),
       dashboardDevCors(),
       react(),
       tailwindcss(),

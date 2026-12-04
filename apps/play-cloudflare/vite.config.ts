@@ -7,4 +7,4 @@ import { createPlayViteConfig } from "@vultro/play-shared/vite";
  * 本 app 的 dev server 端口。运行时由 `vultro.config.ts` 的
  * `runtime: "cloudflare"` 决定。
  */
-export default createPlayViteConfig({ port: 8787 });
+export default createPlayViteConfig({ runtime: "cloudflare", port: 8787 });
