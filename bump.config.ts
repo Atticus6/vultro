@@ -14,7 +14,12 @@ import { defineConfig } from "bumpp";
  */
 export default defineConfig({
   recursive: true,
-  commit: "chore: release v{version}",
+  // `all: true` 让 release commit 一并包含 `execute` 更新的 `bun.lock`；
+  // bumpp 默认只提交它修改的 package.json，lockfile 会留在暂存区。
+  commit: {
+    message: "chore: release v{version}",
+    all: true,
+  },
   tag: "v{version}",
   push: true,
   execute: "bun run release:lock",
