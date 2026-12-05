@@ -1,6 +1,6 @@
 {
   "name": "@vultro/runtime-cloud",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "type": "module",
   "description": "Self-hosted cloud runtime adapter for @vultro/core built on top of cloudflare/workerd",
   "exports": {

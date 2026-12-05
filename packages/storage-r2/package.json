@@ -1,6 +1,6 @@
 {
   "name": "@vultro/storage-r2",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "type": "module",
   "description": "Cloudflare R2 file storage backend for Vultro",
   "exports": {

@@ -1,6 +1,6 @@
 {
   "name": "@vultro/runtime-bun",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "type": "module",
   "description": "Bun runtime adapter for @vultro/core (Bun.serve + Bun.SQL SQLite)",
   "exports": {

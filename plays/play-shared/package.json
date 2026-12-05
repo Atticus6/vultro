@@ -1,6 +1,6 @@
 {
   "name": "@vultro/play-shared",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "type": "module",
   "description": "Shared Convex functions and React UI for the play runtime examples",
