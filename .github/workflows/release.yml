@@ -47,6 +47,10 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # bun publish 读取 NPM_CONFIG_TOKEN；同时设置 NODE_AUTH_TOKEN 兼容 npm CLI。
+      NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -78,9 +82,12 @@ jobs:
             fi
           done
 
+      - name: Check npm token
+        run: |
+          if [ -z "${NPM_CONFIG_TOKEN:-}" ]; then
+            echo "::error::请在 GitHub 仓库配置 NPM_TOKEN secret（npm Automation Token）"
+            exit 1
+          fi
+
       - name: Publish packages
         run: bun run release:publish
-        env:
-          # bun publish 读取 NPM_CONFIG_TOKEN；同时设置 NODE_AUTH_TOKEN 兼容 npm CLI。
-          NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
