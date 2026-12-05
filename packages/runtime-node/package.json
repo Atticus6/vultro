@@ -1,6 +1,6 @@
 {
   "name": "@vultro/runtime-node",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "type": "module",
   "description": "Node runtime adapter for @vultro/core (node:sqlite + node:http + ws)",
   "exports": {

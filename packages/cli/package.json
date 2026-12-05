@@ -1,6 +1,6 @@
 {
   "name": "@vultro/cli",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "type": "module",
   "description": "Vultro CLI: codegen and project checks for @vultro/core apps",
   "bin": {

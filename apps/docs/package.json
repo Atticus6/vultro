@@ -1,7 +1,7 @@
 {
   "name": "@vultro/docs",
   "private": true,
-  "version": "0.0.3",
+  "version": "0.0.4",
   "type": "module",
   "description": "Vultro 项目文档站：Vite + React + TanStack Router 静态生成（SSG）",
   "scripts": {
