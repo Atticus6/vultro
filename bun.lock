@@ -191,6 +191,7 @@
       "devDependencies": {
         "@types/bun": "catalog:",
         "@types/node": "catalog:",
+        "@vultro/core": "workspace:*",
         "convex": "catalog:",
         "vite": "catalog:",
       },
@@ -292,6 +293,7 @@
       "devDependencies": {
         "@types/bun": "catalog:",
         "@types/ws": "catalog:",
+        "convex": "catalog:",
         "vite": "catalog:",
       },
       "peerDependencies": {
