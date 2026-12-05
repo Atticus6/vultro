@@ -187,6 +187,28 @@ interface VultroDOOptions {
 const TRANSACTOR_INSTANCE_NAME = "global";
 
 /**
+ * createRuntime 返回的 Durable Object 构造函数契约。
+ *
+ * 匿名 class 的私有字段不能出现在 `.d.ts` 中（TS4094）；对外只需要
+ * `fetch`，因此用显式接口描述构造签名与公开方法。
+ */
+export interface VultroDurableObjectClass {
+  new (
+    state: DurableObjectStateLike,
+    env: RuntimeEnv,
+  ): {
+    fetch(request: Request): Promise<Response>;
+  };
+}
+
+/** createRuntime 的返回结构：两个 DO 类与默认 Worker handler。 */
+export interface VultroRuntime {
+  VultroDO: VultroDurableObjectClass;
+  VultroSyncDO: VultroDurableObjectClass;
+  worker: ReturnType<typeof createRuntimeWorker>;
+}
+
+/**
  * 创建一个完整的 Cloudflare 运行时组合。
  *
  * 返回值可以直接用于 Worker 入口：
@@ -197,7 +219,7 @@ const TRANSACTOR_INSTANCE_NAME = "global";
  * export default runtime.worker;
  * ```
  */
-export function createRuntime(options: VultroDOOptions) {
+export function createRuntime(options: VultroDOOptions): VultroRuntime {
   /**
    * 事务 Durable Object。
    *

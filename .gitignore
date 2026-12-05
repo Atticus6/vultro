@@ -38,3 +38,6 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 
 # Cloudflare Wrangler state
 .wrangler/
+
+# npm 发布临时目录（scripts/publish.ts 生成）
+.release/

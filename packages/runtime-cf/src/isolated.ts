@@ -172,8 +172,31 @@ export interface IsolatedUdfExecutorOptions {
   workerEntrypointBase?: RpcEntrypointBase;
 }
 
+/**
+ * IsolatedUdfExecutor 对外的公开契约。
+ *
+ * 工厂返回匿名 class；显式声明公开方法，避免声明生成阶段把私有字段带进
+ * `.d.ts`（TS4094），同时固定发布包只暴露执行入口。
+ */
+export interface IsolatedUdfExecutorInstance {
+  /** 自定义 WorkerEntrypoint 基类可能暴露的字段。 */
+  ctx?: unknown;
+  env?: unknown;
+  query(path: string, argsJson?: string, identityJson?: string): Promise<unknown>;
+  mutation(path: string, argsJson?: string, identityJson?: string): Promise<unknown>;
+  action(path: string, argsJson?: string, identityJson?: string): Promise<unknown>;
+  execute(
+    kind: "query" | "mutation" | "action",
+    path: string,
+    argsJson?: string,
+    identityJson?: string,
+  ): Promise<unknown>;
+}
+
 /** 在 isolated Worker entrypoint 中执行 query / mutation / action。 */
-export function createIsolatedUdfExecutor(options: IsolatedUdfExecutorOptions) {
+export function createIsolatedUdfExecutor(
+  options: IsolatedUdfExecutorOptions,
+): new (ctx: unknown, env: RuntimeEnv) => IsolatedUdfExecutorInstance {
   const dataServiceBinding = options.dataServiceBinding ?? "DATA_SERVICE";
   const base = (options.workerEntrypointBase ?? PlainRpcEntrypoint) as unknown as new (
     ctx: unknown,

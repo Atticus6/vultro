@@ -104,8 +104,79 @@ function dataRequestBody(
   };
 }
 
+/**
+ * DataService RPC entrypoint 对外的公开契约。
+ *
+ * 工厂返回的是匿名 class，直接推导返回类型会把 `private` 字段带进 `.d.ts`，
+ * TypeScript 会报 TS4094（无法为含私有成员的匿名类型生成声明）。这里显式
+ * 声明公开方法，既解决声明生成，也让发布包的类型只暴露稳定接口。
+ */
+export interface DataServiceRpcInstance {
+  /** 自定义 WorkerEntrypoint 基类可能暴露的字段。 */
+  ctx?: unknown;
+  env?: unknown;
+  query(path: string, argsJson?: string, identityJson?: string): Promise<unknown>;
+  mutation(path: string, argsJson?: string, identityJson?: string): Promise<unknown>;
+  action(path: string, argsJson?: string, identityJson?: string): Promise<unknown>;
+  storeGet(table: string, id: string): Promise<unknown>;
+  storeScan(table: string): Promise<unknown>;
+  storeCommit(writes: unknown[], timestamp: number): Promise<unknown>;
+  storeSearch(
+    table: string,
+    index: string,
+    tokens: string[],
+    filters: Array<{ field: string; valueJson: string }>,
+  ): Promise<unknown>;
+  storeVector(table: string, index: string): Promise<unknown>;
+  storeNextCommit(): Promise<unknown>;
+  storageStore(data: string, contentType?: string): Promise<unknown>;
+  storageGet(storageId: string): Promise<unknown>;
+  storageGetMetadata(storageId: string): Promise<unknown>;
+  storageGetUrl(storageId: string): Promise<unknown>;
+  storageDelete(storageId: string): Promise<unknown>;
+  storageGenerateUploadUrl(): Promise<unknown>;
+  schedulerRunAt(
+    runAt: number,
+    path: string,
+    argsJson: string,
+    kind: "mutation" | "action",
+    id?: string,
+  ): Promise<unknown>;
+  schedulerCancel(id: string): Promise<unknown>;
+  runQuery(path: string, argsJson?: string, identityJson?: string): Promise<unknown>;
+  runMutation(path: string, argsJson?: string, identityJson?: string): Promise<unknown>;
+  runAction(path: string, argsJson?: string, identityJson?: string): Promise<unknown>;
+}
+
+/** UdfExecutorRpc 对外的公开契约（见 `DataServiceRpcInstance` 的声明说明）。 */
+export interface UdfExecutorRpcInstance {
+  /** 自定义 WorkerEntrypoint 基类可能暴露的字段。 */
+  ctx?: unknown;
+  env?: unknown;
+  query(path: string, argsJson?: string, identityJson?: string): Promise<unknown>;
+  mutation(path: string, argsJson?: string, identityJson?: string): Promise<unknown>;
+  action(path: string, argsJson?: string, identityJson?: string): Promise<unknown>;
+  execute(
+    kind: "query" | "mutation" | "action",
+    path: string,
+    argsJson?: string,
+    identityJson?: string,
+  ): Promise<unknown>;
+}
+
+/** SyncTransportRpc 对外的公开契约（见 `DataServiceRpcInstance` 的声明说明）。 */
+export interface SyncTransportRpcInstance {
+  /** 自定义 WorkerEntrypoint 基类可能暴露的字段。 */
+  ctx?: unknown;
+  env?: unknown;
+  notify(version: number, shard?: number): Promise<unknown>;
+  broadcast(version: number): Promise<unknown>;
+}
+
 /** 创建 DataService RPC entrypoint。 */
-export function createDataServiceRpc(options: RpcEntrypointOptions = {}) {
+export function createDataServiceRpc(
+  options: RpcEntrypointOptions = {},
+): new (ctx: unknown, env: RuntimeEnv) => DataServiceRpcInstance {
   const base = (options.workerEntrypointBase ?? PlainRpcEntrypoint) as unknown as new (
     ctx: unknown,
     env: RuntimeEnv,
@@ -324,7 +395,9 @@ export function createDataServiceRpc(options: RpcEntrypointOptions = {}) {
 }
 
 /** 创建 UdfExecutorRpc RPC entrypoint。 */
-export function createUdfExecutorRpc(options: RpcEntrypointOptions = {}) {
+export function createUdfExecutorRpc(
+  options: RpcEntrypointOptions = {},
+): new (ctx: unknown, env: RuntimeEnv) => UdfExecutorRpcInstance {
   const base = (options.workerEntrypointBase ?? PlainRpcEntrypoint) as unknown as new (
     ctx: unknown,
     env: RuntimeEnv,
@@ -381,7 +454,9 @@ export function createUdfExecutorRpc(options: RpcEntrypointOptions = {}) {
 }
 
 /** 创建 SyncTransportRpc RPC entrypoint。 */
-export function createSyncTransportRpc(options: RpcEntrypointOptions = {}) {
+export function createSyncTransportRpc(
+  options: RpcEntrypointOptions = {},
+): new (ctx: unknown, env: RuntimeEnv) => SyncTransportRpcInstance {
   const base = (options.workerEntrypointBase ?? PlainRpcEntrypoint) as unknown as new (
     ctx: unknown,
     env: RuntimeEnv,

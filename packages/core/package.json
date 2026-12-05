@@ -23,7 +23,8 @@
     "test": "bun test",
     "typecheck": "bun check",
     "format": "bun fmt",
-    "format:check": "bun fmt --check"
+    "format:check": "bun fmt --check",
+    "build": "bun ../../scripts/build-package.ts"
   },
   "dependencies": {
     "convex": "catalog:",
@@ -33,6 +34,10 @@
     "@types/bun": "catalog:",
     "pg-mem": "^3.0.14"
   },
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "publishConfig": {
     "access": "public"
   }

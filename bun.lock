@@ -8,6 +8,8 @@
         "@types/bun": "catalog:",
         "bumpp": "^12.3.0",
         "turbo": "^2.11.13",
+        "typescript": "catalog:",
+        "vite": "catalog:",
       },
     },
     "apps/custom": {

@@ -35,13 +35,17 @@
     "release:minor": "bumpp --release minor",
     "release:major": "bumpp --release major",
     "release:lock": "bun install --lockfile-only && git add bun.lock",
-    "release:publish": "bun publish -r --access public",
+    "build:packages": "turbo run build --filter=./packages/*",
+    "release:publish": "bun run build:packages && bun scripts/publish.ts",
+    "release:publish:dry": "bun run build:packages && bun scripts/publish.ts --dry-run",
     "grap": "turbo devtools"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
     "bumpp": "^12.3.0",
-    "turbo": "^2.11.13"
+    "turbo": "^2.11.13",
+    "typescript": "catalog:",
+    "vite": "catalog:"
   },
   "workspaces": [
     "packages/*",

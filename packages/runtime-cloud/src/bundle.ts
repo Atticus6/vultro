@@ -1,6 +1,15 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 import type { WorkerdModuleSpec } from "./capnp.ts";
@@ -132,12 +141,18 @@ export async function bundleCloudWorker(
   mkdirSync(outDir, { recursive: true });
 
   const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  // 即使包自己的 `node_modules` 不存在也要保留这个解析锚点：Bun 的 hoisted
+  // 安装会把 workspace 依赖链接到仓库根 `node_modules`，从包目录向上查找
+  // 即可命中。之前只在目录存在时才加入，导致干净安装（CI）下入口位于
+  // /tmp 时无法解析 `@vultro/core`。
   const fallbackNodeModules = join(packageRoot, "node_modules");
-  const workerEntryAbs = fileURLToPath(new URL("./worker.ts", import.meta.url));
-  const nodePaths = [
-    ...(options.nodePaths ?? []),
-    ...(existsSync(fallbackNodeModules) ? [fallbackNodeModules] : []),
-  ];
+  // 不能写 `new URL("./worker.ts", import.meta.url)`：Vite/Rolldown 会把这种
+  // 字面量当作静态资产，把源码 `worker.ts` 原样复制进 dist/assets。这里按
+  // 当前模块的扩展名动态推导：源码阶段得到 worker.ts，发布产物阶段得到
+  // 同目录的 worker.js。
+  const moduleFile = fileURLToPath(import.meta.url);
+  const workerEntryAbs = join(dirname(moduleFile), `worker${extname(moduleFile)}`);
+  const nodePaths = [...(options.nodePaths ?? []), fallbackNodeModules];
 
   const entryFileName = options.entryFileName ?? "worker.mjs";
   // .wasm 资产固定输出在输出根目录；入口 chunk 可能位于子目录

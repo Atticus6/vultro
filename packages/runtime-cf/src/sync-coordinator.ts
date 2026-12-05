@@ -51,8 +51,15 @@ export interface SyncCoordinatorOptions {
   kvBinding?: string;
 }
 
+/** SyncCoordinatorDO 对外的公开契约（只暴露 fetch）。 */
+export interface SyncCoordinatorInstance {
+  fetch(request: Request): Promise<Response>;
+}
+
 /** 创建 SyncCoordinatorDO 类；测试可传入 fake state / env。 */
-export function createSyncCoordinatorDO(options: SyncCoordinatorOptions = {}) {
+export function createSyncCoordinatorDO(
+  options: SyncCoordinatorOptions = {},
+): new (state: DurableObjectStateLike, env: RuntimeEnv) => SyncCoordinatorInstance {
   const instance = options.instance ?? "global";
   const kvBinding = options.kvBinding ?? "VULTRO_SYNC_SHARD_MAP";
 

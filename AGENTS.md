@@ -543,16 +543,30 @@ bun run release:major   # 0.1.0 -> 1.0.0
 tag（`v*`）会触发 `.github/workflows/release.yml`：
 
 1. 测试 job：`bun install --frozen-lockfile` → typecheck → test → build；
-2. 发布 job：校验 tag 与 `packages/*` 版本一致，然后
-   `bun run release:publish`（`bun publish -r --access public`）。
+2. 发布 job：校验 tag 与 `packages/*` 版本一致，然后运行
+   `bun run release:publish`。
+
+`packages/*` 的发布产物必须是 JavaScript，不能直接发布 `src/*.ts`：
+
+- 每个包的 `build` 脚本调用 `scripts/build-package.ts`：Vite（Rolldown）用
+  `preserveModules` 把 `src/` 转译成同目录结构的 `dist/*.js`，所有裸模块
+  保持 external；随后 `tsc --emitDeclarationOnly` 生成 `.d.ts`，再由
+  `scripts/fix-dts.ts` 把声明里的 `.ts` 相对导入改成 `.js`。
+- `scripts/publish.ts` 会生成 `.release/<包名>/`，其中只包含 `dist/`、
+  README 和改写后的 `package.json`（`exports` / `bin` 指向 `dist`，
+  `workspace:*`、`catalog:` 解析成具体版本），然后按依赖顺序执行
+  `bun publish`。registry 上已存在的版本会跳过，方便失败重跑。
+- 本地检查发布内容：`bun run release:publish:dry`（只构建、打包和 dry-run，
+  不上传）。
 
 发布前需要在 GitHub 仓库配置：
 
-- secret `NPM_TOKEN`：有 `@vultro` scope 发布权限的 npm Automation Token；
+- secret `NPM_TOKEN`：有 `@vultro` scope 发布权限的 npm Granular Access Token
+  或 Automation Token；
 - 可选 `TURBO_TOKEN` secret / `TURBO_TEAM` variable：复用远程缓存。
 
 `packages/*` 是 npm 发布包，`apps/*` 与 `plays/*` 保持 `private: true`。
-`bun publish -r` 会自动跳过 private 包。
+`.release/` 是发布临时目录，已在 `.gitignore` 中排除。
 
 ## 官方 Dashboard 兼容约定
 

@@ -10,7 +10,8 @@
     "test": "bun test",
     "typecheck": "bun check",
     "format": "bun fmt",
-    "format:check": "bun fmt --check"
+    "format:check": "bun fmt --check",
+    "build": "bun ../../scripts/build-package.ts"
   },
   "dependencies": {
     "@vultro/cli": "workspace:*",
@@ -26,6 +27,10 @@
     "@types/ws": "catalog:",
     "vite": "catalog:"
   },
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "publishConfig": {
     "access": "public"
   }

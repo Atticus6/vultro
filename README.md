@@ -176,8 +176,11 @@ Vercel Remote Cache（`TURBO_TOKEN` secret + `TURBO_TEAM` variable）。
 bun run release:minor   # bumpp 更新版本、提交、打 tag 并 push
 ```
 
-tag 会触发 GitHub Actions：测试通过后把 `packages/*` 发布到 npm。需要在仓库
-配置 `NPM_TOKEN` secret。
+tag 会触发 GitHub Actions：测试通过后把 `packages/*` 发布到 npm。发布前会
+用 Vite（Rolldown）把每个包构建成 `dist/*.js`，并用 tsc 生成 `.d.ts`；
+`scripts/publish.ts` 只把构建产物、README 和改写后的 `package.json` 放进
+`.release/` 再发布。本地可用 `bun run release:publish:dry` 检查发布内容。
+需要在仓库配置 `NPM_TOKEN` secret。
 
 后端测试使用 [`@vultro/test`](./packages/test) 的 `createTestBackend()`：
 直接运行真实 Runtime 与内存 SQLite，不启动 server。
