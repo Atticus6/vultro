@@ -1,6 +1,6 @@
 {
   "name": "@vultro/storage-s3",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "type": "module",
   "description": "S3-compatible file storage backend for Vultro (Bun S3Client)",
   "exports": {

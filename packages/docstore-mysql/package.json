@@ -1,6 +1,6 @@
 {
   "name": "@vultro/docstore-mysql",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "type": "module",
   "description": "MySQL document store backend for Vultro",
   "exports": {

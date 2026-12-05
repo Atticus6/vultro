@@ -1,6 +1,6 @@
 {
   "name": "@vultro/docstore-d1",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "type": "module",
   "description": "D1 document store backend for Vultro",
   "exports": {
