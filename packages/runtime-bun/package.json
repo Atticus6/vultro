@@ -21,10 +21,10 @@
   "dependencies": {
     "@vultro/core": "workspace:*",
     "@vultro/docstore-sqlite": "workspace:*",
-    "@vultro/storage-local": "workspace:*",
-    "convex": "^1.49.0"
+    "@vultro/storage-local": "workspace:*"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "latest",
+    "convex": "^1.49.0"
   }
 }

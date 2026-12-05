@@ -23,7 +23,6 @@
     "@vitejs/plugin-react": "^6.3.0",
     "@vultro/cli": "workspace:*",
     "@vultro/vite-plugin": "workspace:*",
-    "tailwindcss": "^4.1.0",
     "vite": "^8.4.0",
     "wrangler": "^4.170.0"
   },

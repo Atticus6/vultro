@@ -31,6 +31,7 @@
     "hono": "^4.13.23"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "latest",
+    "pg-mem": "^3.0.14"
   }
 }

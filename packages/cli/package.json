@@ -21,7 +21,6 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@vultro/core": "workspace:*",
-    "convex": "^1.49.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

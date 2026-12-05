@@ -16,9 +16,7 @@
     "format:check": "bun fmt --check"
   },
   "dependencies": {
-    "@vultro/core": "workspace:*",
     "@vultro/runtime-cf": "workspace:*",
-    "convex": "^1.49.0",
     "workerd": "1.20261129.1"
   },
   "peerDependencies": {
@@ -32,6 +30,7 @@
   "devDependencies": {
     "@types/bun": "latest",
     "@types/node": "^26.6.11",
+    "convex": "^1.49.0",
     "vite": "^8.4.0"
   }
 }
