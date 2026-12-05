@@ -1,6 +1,6 @@
 {
   "name": "@vultro/runtime-cf",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "type": "module",
   "description": "Cloudflare Workers / Durable Objects adapter for the @vultro/core runtime",
   "exports": {

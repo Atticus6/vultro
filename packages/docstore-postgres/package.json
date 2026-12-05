@@ -1,6 +1,6 @@
 {
   "name": "@vultro/docstore-postgres",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "type": "module",
   "description": "Postgres document store backend for Vultro",
   "exports": {
