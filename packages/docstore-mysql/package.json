@@ -20,6 +20,6 @@
     "mysql2": "^3.26.1"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "catalog:"
   }
 }

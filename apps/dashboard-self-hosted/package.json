@@ -15,23 +15,23 @@
   "dependencies": {
     "@codemirror/lang-javascript": "^6.2.5",
     "@codemirror/lang-json": "^6.0.2",
-    "@tanstack/react-router": "^1.170.46",
+    "@tanstack/react-router": "catalog:",
     "@uiw/react-codemirror": "^4.25.14",
     "@vultro/ui": "workspace:*",
     "@xyflow/react": "~12.3.0",
-    "convex": "^1.51.0",
-    "lucide-react": "^1.85.0",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "recharts": "3.8.0"
+    "convex": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "recharts": "catalog:"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.1.0",
+    "@tailwindcss/vite": "catalog:",
     "@tanstack/router-plugin": "^1.170.0",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "typescript": "^5.9.2",
-    "vite": "^8.4.0"
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
   }
 }

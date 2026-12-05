@@ -20,12 +20,12 @@
     "@vultro/core": "workspace:*",
     "@vultro/docstore-sqlite": "workspace:*",
     "@vultro/storage-local": "workspace:*",
-    "ws": "^8.21.0"
+    "ws": "catalog:"
   },
   "devDependencies": {
-    "@types/bun": "latest",
-    "@types/node": "^26.6.11",
-    "@types/ws": "^8.18.1",
-    "convex": "^1.49.0"
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:",
+    "@types/ws": "catalog:",
+    "convex": "catalog:"
   }
 }

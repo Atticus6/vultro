@@ -23,7 +23,7 @@
     "@vultro/storage-r2": "workspace:*"
   },
   "devDependencies": {
-    "@types/bun": "latest",
-    "convex": "^1.49.0"
+    "@types/bun": "catalog:",
+    "convex": "catalog:"
   }
 }

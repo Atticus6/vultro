@@ -14,17 +14,17 @@
     "format:check": "bun fmt --check"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
-    "@types/node": "^26.6.11",
+    "@playwright/test": "catalog:",
+    "@types/node": "catalog:",
     "@vultro/cli": "workspace:*",
-    "vite": "^8.4.0"
+    "vite": "catalog:"
   },
   "dependencies": {
     "@vultro/runtime-bun": "workspace:*",
     "@vultro/core": "workspace:*",
     "@vultro/play-shared": "workspace:*",
-    "convex": "^1.49.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "convex": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
   }
 }

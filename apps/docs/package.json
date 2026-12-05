@@ -18,23 +18,23 @@
     "content": "bun scripts/content.ts"
   },
   "dependencies": {
-    "@tanstack/react-router": "^1.170.46",
+    "@tanstack/react-router": "catalog:",
     "@vultro/ui": "workspace:*",
-    "lucide-react": "^1.87.0",
-    "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "lucide-react": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.5",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
+    "@tailwindcss/vite": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
     "github-slugger": "^2.0.0",
     "gray-matter": "^4.0.3",
     "marked": "^18.4.0",
     "marked-highlight": "^2.2.4",
     "shiki": "^4.6.0",
-    "typescript": "^5.9.2",
-    "vite": "^8.4.1"
+    "typescript": "catalog:",
+    "vite": "catalog:"
   }
 }

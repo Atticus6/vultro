@@ -389,6 +389,42 @@ bun run format:check  # CI 用，顺序相同，只检查不写文件
 `plays/play-shared/convex/_generated/**` 是 codegen 产物，由 `ignorePatterns` 排除，
 不要手动格式化。
 
+## 依赖版本管理（catalog）
+
+多个包共享的第三方依赖版本统一写在根 [package.json](/Users/atticus/projects/vultro/package.json) 的
+`catalog` 中，包内只写 `"catalog:"`：
+
+```json
+{
+  "catalog": {
+    "react": "^19.3.1",
+    "vite": "^8.4.1",
+    "convex": "^1.51.0"
+  }
+}
+```
+
+包内：
+
+```json
+{
+  "dependencies": {
+    "react": "catalog:"
+  }
+}
+```
+
+约定：
+
+- 只有 **两个及以上** 包使用的依赖才放进 `catalog`；单包依赖保留显式版本。
+- `workspace:*` 是本仓库包引用，不放进 `catalog`。
+- `peerDependencies` 表达的是兼容范围（例如 `vite: "^7.0.0 || ^8.0.0"`），
+  不要改成 `catalog:`。
+- 新增共享依赖：先加到根 `catalog`，再把各包版本改成 `"catalog:"`，最后
+  运行 `bun install`。
+- 升级共享依赖：只改根 `catalog` 并运行 `bun install`，不要逐个包改版本。
+- `bun.lock` 必须提交；CI 使用 `bun install --frozen-lockfile`。
+
 ## Turborepo 编排
 
 根目录的批量命令统一委托给 Turbo（`turbo.json` 是任务图的唯一来源）：
