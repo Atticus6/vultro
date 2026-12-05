@@ -25,7 +25,7 @@ Vultro 是一个 **Convex 兼容后端运行时**，内核与平台解耦，可�
   `-mysql`。每个包的主入口是纯选择器（name / runtimes / module /
   exportName），`./runtime` 子路径注册真正的 `create()` 实现；配置不匹配时
   在启动 / 打包阶段直接报错；
-- 示例应用共享代码：`packages/play-shared`（`@vultro/play-shared`）——
+- 示例应用共享代码：`plays/play-shared`（`@vultro/play-shared`）——
   `convex/` 业务函数、React UI、Convex components、单元测试与 Playwright 用例；
 - 示例应用（Cloudflare）：`plays/play-cloudflare`——共享代码 + `@vultro/runtime-cf`；
 - 示例应用（Bun）：`plays/play-bun`——共享代码 + `@vultro/runtime-bun`；
@@ -173,14 +173,14 @@ packages/ui
 └── src/styles          Tailwind v4 + shadcn 主题变量
 
 packages/core/test/*.test.ts   核心单元测试
-packages/play-shared/
+plays/play-shared/
 ├── convex/*.ts               共享业务函数 / schema / components
 ├── convex/_generated/*       由 `bun run codegen` 生成，不要手改
 ├── src/*.tsx                 共享 React 前端
 ├── test/*.test.ts            共享业务函数单元测试
-├── e2e/*.e2e.ts              三个运行时共用的 Playwright 用例
+├── e2e/*.e2e.ts              各运行时共用的 Playwright 用例
 ├── scripts/e2e.ts            官方 Convex 客户端 E2E
-└── src/vite-config.ts        三个 app 共用的 Vite 配置工厂
+└── src/vite-config.ts        各 app 共用的 Vite 配置工厂
 plays/play-cloudflare/         Cloudflare 运行时 app（vultro.config.ts + Vite）
 plays/play-bun/                Bun 运行时 app
 plays/play-node/               Node 运行时 app
@@ -230,7 +230,7 @@ apps/docs/
 - 核心：`packages/core/test/*.test.ts`
 - 测试包：`packages/test/test/*.test.ts`
 - CLI：`packages/cli/test/*.test.ts`
-- 业务函数 / 前端 helper：`packages/play-shared/test/*.test.ts`（如需要）
+- 业务函数 / 前端 helper：`plays/play-shared/test/*.test.ts`（如需要）
 - 自托管 Dashboard 的纯函数：`apps/dashboard-self-hosted/test/*.test.ts`
 
 ### 后端测试必须使用 `@vultro/test`
@@ -331,15 +331,15 @@ VULTRO_TEST_MYSQL_URL='mysql://...' bun run test:mysql
 ```bash
 # Cloudflare
 cd plays/play-cloudflare && bun run dev
-VULTRO_URL=http://localhost:8787 bun ../../packages/play-shared/scripts/e2e.ts
+VULTRO_URL=http://localhost:8787 bun ../play-shared/scripts/e2e.ts
 
 # Bun
 cd plays/play-bun && bun run dev
-VULTRO_URL=http://localhost:8788 bun ../../packages/play-shared/scripts/e2e.ts
+VULTRO_URL=http://localhost:8788 bun ../play-shared/scripts/e2e.ts
 
 # Node
 cd plays/play-node && bun run dev
-VULTRO_URL=http://localhost:8789 bun ../../packages/play-shared/scripts/e2e.ts
+VULTRO_URL=http://localhost:8789 bun ../play-shared/scripts/e2e.ts
 ```
 
 Playwright 页面测试也按运行时分开跑（端口 8787 / 8788 / 8789）：
@@ -371,7 +371,7 @@ GitHub Actions 的 `e2e` job 会按 cloudflare / bun / node 矩阵自动跑完�
 | `packages/test` | 100 | |
 | `packages/ui` | 80 + `semi = false` | shadcn 风格：不写分号，CSS 用 4 空格 |
 | `plays/play-cloudflare` / `plays/play-bun` / `plays/play-node` / `apps/custom` | 90 | `vultro.config.ts` / `tsconfig.json` 保留 tab |
-| `packages/play-shared` | 90 | `convex/_generated/**` 不格式化 |
+| `plays/play-shared` | 90 | `convex/_generated/**` 不格式化 |
 | `apps/dashboard-self-hosted` | 90 | `src/routeTree.gen.ts` 由 TanStack Router 生成，不格式化 |
 
 关键点：**`bunfig.toml` 按运行时当前目录解析，不按文件所在目录**。
@@ -383,7 +383,7 @@ bun run format        # 通过 Turbo 进入每个包执行 bun fmt
 bun run format:check  # CI 用，只检查不写文件
 ```
 
-`packages/play-shared/convex/_generated/**` 是 codegen 产物，由 `ignorePatterns` 排除，
+`plays/play-shared/convex/_generated/**` 是 codegen 产物，由 `ignorePatterns` 排除，
 不要手动格式化。
 
 ## 修改后的验证流程
@@ -394,7 +394,7 @@ bun run format:check  # CI 用，只检查不写文件
    ```bash
    bun run codegen
    ```
-   生成的 `packages/play-shared/convex/_generated/*` 必须一起提交，不要手改。
+   生成的 `plays/play-shared/convex/_generated/*` 必须一起提交，不要手改。
    如果修改了 `apps/docs/content/` 或 `content/nav.ts`，同时运行：
    ```bash
    cd apps/docs && bun scripts/content.ts
@@ -420,15 +420,15 @@ bun run format:check  # CI 用，只检查不写文件
    ```bash
    # Cloudflare（本地 dev 自动放行系统接口，无需 .dev.vars）
    cd plays/play-cloudflare && bun run dev
-   VULTRO_URL=http://localhost:8787 bun ../../packages/play-shared/scripts/e2e.ts
+   VULTRO_URL=http://localhost:8787 bun ../play-shared/scripts/e2e.ts
 
    # Bun
    cd plays/play-bun && bun run dev
-   VULTRO_URL=http://localhost:8788 bun ../../packages/play-shared/scripts/e2e.ts
+   VULTRO_URL=http://localhost:8788 bun ../play-shared/scripts/e2e.ts
 
    # Node
    cd plays/play-node && bun run dev
-   VULTRO_URL=http://localhost:8789 bun ../../packages/play-shared/scripts/e2e.ts
+   VULTRO_URL=http://localhost:8789 bun ../play-shared/scripts/e2e.ts
    ```
 
 顺序不可颠倒。任何一步失败都要先修复，再重新从失败的那一步跑完整流程。

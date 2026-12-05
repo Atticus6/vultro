@@ -2,7 +2,7 @@
 
 `@vultro/play-shared` 的 Bun 运行时 app。
 
-- 业务函数与 React UI：`packages/play-shared`
+- 业务函数与 React UI：`plays/play-shared`
 - 运行时：`@vultro/runtime-bun`（`Bun.serve` + `Bun.SQL`）
 - dev server：Vite 前端 + Bun runtime（in-process middleware，同一端口）
 

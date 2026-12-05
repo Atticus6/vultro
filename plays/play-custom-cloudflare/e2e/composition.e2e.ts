@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { resetTodos, waitForAppReady } from "../../../packages/play-shared/e2e/helpers";
+import { resetTodos, waitForAppReady } from "../../play-shared/e2e/helpers";
 
 /**
  * frameworkEntry 组合模式的端到端测试。

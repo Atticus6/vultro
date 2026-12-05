@@ -1,15 +1,15 @@
 # @vultro/play-shared
 
-三个 play 运行时示例共享的业务代码：
+各个 play 示例共享的业务代码：
 
 ```text
 convex/           Convex 函数、schema、components 与 _generated
 src/              React UI（App / FilesPage / client / route-prefix / styles）
 components/       Convex component 示例（counter）
 test/             业务函数单元测试（bun:test + @vultro/test）
-e2e/              Playwright 页面测试（三个 app 共用）
+e2e/              Playwright 页面测试（各 app 共用）
 scripts/          官方 Convex 客户端 E2E 脚本
-src/vite-config.ts 三个 app 共用的 Vite 配置工厂
+src/vite-config.ts 各 app 共用的 Vite 配置工厂
 ```
 
 ## 运行时 app
@@ -18,7 +18,7 @@ src/vite-config.ts 三个 app 共用的 Vite 配置工厂
 - `plays/play-bun`：`http://localhost:8788`
 - `plays/play-node`：`http://localhost:8789`
 
-三个 app 的 `vultro.config.ts` 都把 `convexDir` 指向本包的 `convex/`，并由
+各个 app 的 `vultro.config.ts` 都把 `convexDir` 指向本包的 `convex/`，并由
 `@vultro/vite-plugin` 在编译期注入虚拟入口。
 
 ## Workflow 组件

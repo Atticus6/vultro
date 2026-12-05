@@ -5,7 +5,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 /**
- * play 三个运行时 app 共用的 Vite 配置工厂。
+ * play 各运行时 app 共用的 Vite 配置工厂。
  *
  * Vite 同时构建两个环境：
  * - 浏览器端：index.html -> src/main.tsx -> 共享的 `src/client.tsx`；
@@ -19,12 +19,12 @@ import { defineConfig } from "vite";
 
 /** `createPlayViteConfig` 的选项。 */
 export interface PlayViteConfigOptions {
-  /** 当前应用的 Vite dev server 端口；三个运行时各用一个端口，避免测试互相复用。 */
+  /** 当前应用的 Vite dev server 端口；各运行时各用一个端口，避免测试互相复用。 */
   port: number;
 }
 
 /**
- * 三个 play 运行时 app 共用的 Vite 配置。
+ * 各 play 运行时 app 共用的 Vite 配置。
  *
  * 配置本身只关心「前端 + Vultro 插件」；具体跑哪个运行时由各自的
  * `vultro.config.ts` 决定，Cloudflare 本地持久化目录也由

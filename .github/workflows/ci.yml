@@ -39,7 +39,7 @@ jobs:
 
       # 生成文件必须和源码一致；不一致说明有人改了 convex/ 但忘记 codegen。
       - run: bun run codegen
-      - run: git diff --exit-code -- packages/play-shared/convex/_generated
+      - run: git diff --exit-code -- plays/play-shared/convex/_generated
 
       # 文档内容同样在构建期生成；改了 Markdown / nav.ts 后必须重新生成。
       - run: cd apps/docs && bun scripts/content.ts

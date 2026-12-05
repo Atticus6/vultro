@@ -2,7 +2,7 @@
 
 `@vultro/play-shared` 的 Cloudflare 运行时 app。
 
-- 业务函数与 React UI：`packages/play-shared`
+- 业务函数与 React UI：`plays/play-shared`
 - 运行时：`@vultro/runtime-cf`（Durable Objects + Worker + R2）
 - dev server：Vite + `@cloudflare/vite-plugin`，`vultro dev`
 
@@ -19,4 +19,4 @@ bun run deploy              # vite build && wrangler deploy
 bunx playwright install chromium
 ```
 
-Dashboard / E2E 的 admin 说明见 `packages/play-shared/README.md`。
+Dashboard / E2E 的 admin 说明见 `plays/play-shared/README.md`。

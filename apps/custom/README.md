@@ -49,7 +49,7 @@ plugins = ["bun-plugin-tailwind"]
 
 ```bash
 cd apps/custom
-VULTRO_BUN_URL=http://localhost:3000 bun ../../packages/play-shared/scripts/e2e-bun.ts
+VULTRO_BUN_URL=http://localhost:3000 bun ../../plays/play-shared/scripts/e2e-bun.ts
 ```
 
 覆盖 HTTP mutation / query、WebSocket 实时订阅、错误格式。

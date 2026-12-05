@@ -8,14 +8,14 @@ import { ROUTE_PREFIX } from "@vultro/play-shared/src/route-prefix";
  * play · Cloudflare 运行时
  * ============================================================================
  *
- * 业务函数和 React UI 都在 `packages/play-shared`；这个 app 只负责
+ * 业务函数和 React UI 都在 `plays/play-shared`；这个 app 只负责
  * Cloudflare 的部署结构（Worker 名、DO / R2 / 同步绑定）。
  *
  * `convexDir` 指向共享包里的 `convex/`。Vite 插件会把它解析成绝对路径，
  * 生成虚拟入口时直接 import 共享模块；codegen 也会在共享包目录里运行。
  */
 export default defineConfig({
-  convexDir: "../../packages/play-shared/convex",
+  convexDir: "../play-shared/convex",
   runtime: "cloudflare",
   prefix: ROUTE_PREFIX,
   cloudflare: {

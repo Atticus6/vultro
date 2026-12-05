@@ -14,7 +14,7 @@ Cloudflare Durable Objects、Bun 或 Node 上。
 - CLI：[`packages/cli`](./packages/cli)（`@vultro/cli`，生成 `convex/_generated/` 并做项目检查）；
 - Vite 插件：[`packages/vite-plugin`](./packages/vite-plugin)（`@vultro/vite-plugin`，`convex/` 变化时自动 codegen）；
 - UI 组件：[`packages/ui`](./packages/ui)（`@vultro/ui`，shadcn + Tailwind v4）；
-- 示例应用共享代码：[`packages/play-shared`](./packages/play-shared)（`convex/` + React UI + Playwright 用例）；
+- 示例应用共享代码：[`plays/play-shared`](./plays/play-shared)（`convex/` + React UI + Playwright 用例）；
 - 示例应用（Cloudflare）：[`plays/play-cloudflare`](./plays/play-cloudflare)；
 - 示例应用（Bun）：[`plays/play-bun`](./plays/play-bun)；
 - 示例应用（Node）：[`plays/play-node`](./plays/play-node)；
@@ -72,7 +72,7 @@ Convex 标准结构。
 
 核心还实现了 `ctx.storage`（文件存储，可选 R2 内容后端）、D1 直连文档存储 / deployment 快照写穿与冷启动恢复、usage limits 持久化与 enforce、动态 createTable、`ctx.scheduler`（runAfter / runAt /
 cancel + Durable Object alarm）、`convex/crons.ts` 周期任务和
-`convex/http.ts` HTTP actions、JWT 身份校验（`ctx.auth`）和 Convex components（`convex.config.ts` 自动发现，支持嵌套 `parent.child` 组件，组件拥有独立的表 / 文件 / 计划任务命名空间）；文档变更历史和 Deployment 快照（创建 / 下载 / 恢复 / 导入）通过核心 API 提供；同步层支持 `VULTRO_SYNC_SHARDS` 分片与 `VULTRO_SYNC_REGIONS` 区域亲和（DO locationHint），提交版本会 fan-out 到所有 shard；官方 Convex 自托管 dashboard 的 Data / Functions / Schema / Files / Schedules / History / Logs 页可以直接连接 Vultro（通过 `_system/frontend/*`、`/api/shapes2` 与 `/api/app_metrics/*` 兼容层，组件数据可按 `componentId` 浏览和编辑；Logs 页会显示 `console.*` 结构化日志与 usageStats，`/api/usage` 提供调用统计）。`packages/play-shared/convex/demo.ts` / `http.ts` / `crons.ts` 有可直接运行的示例。
+`convex/http.ts` HTTP actions、JWT 身份校验（`ctx.auth`）和 Convex components（`convex.config.ts` 自动发现，支持嵌套 `parent.child` 组件，组件拥有独立的表 / 文件 / 计划任务命名空间）；文档变更历史和 Deployment 快照（创建 / 下载 / 恢复 / 导入）通过核心 API 提供；同步层支持 `VULTRO_SYNC_SHARDS` 分片与 `VULTRO_SYNC_REGIONS` 区域亲和（DO locationHint），提交版本会 fan-out 到所有 shard；官方 Convex 自托管 dashboard 的 Data / Functions / Schema / Files / Schedules / History / Logs 页可以直接连接 Vultro（通过 `_system/frontend/*`、`/api/shapes2` 与 `/api/app_metrics/*` 兼容层，组件数据可按 `componentId` 浏览和编辑；Logs 页会显示 `console.*` 结构化日志与 usageStats，`/api/usage` 提供调用统计）。`plays/play-shared/convex/demo.ts` / `http.ts` / `crons.ts` 有可直接运行的示例。
 
 Dashboard 有两种用法：
 
@@ -106,7 +106,7 @@ bun run test:e2e   # 需要先启动 bun run dev
 `@vultro/cli` 参考 `@concavejs/cli` 的 `codegen` / `check` 工作流，但完全独立实现：
 
 ```bash
-bun run codegen        # 生成 packages/play-shared/convex/_generated/
+bun run codegen        # 生成 plays/play-shared/convex/_generated/
 bun run check:backend  # 校验 schema、函数模块、生成文件与 TypeScript
 ```
 
@@ -148,7 +148,7 @@ vultro check --fix
 import { Button } from "@vultro/ui/components/button";
 ```
 
-`packages/play-shared/src/client.tsx` 会先加载 `@vultro/ui/globals.css`，再加载应用
+`plays/play-shared/src/client.tsx` 会先加载 `@vultro/ui/globals.css`，再加载应用
 自己的深色样式，因此 shadcn 的主题变量和 play 的视觉风格可以共存。
 
 新增组件：

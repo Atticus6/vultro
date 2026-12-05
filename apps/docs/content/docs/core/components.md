@@ -88,5 +88,5 @@ HTTP / WebSocket 请求携带 `componentPath: "counter"` 即可调用组件函�
 ## 测试
 
 `@vultro/test` 的 `createTestBackend` 接受 `components` 选项，可以直接运行组件
-函数。示例见 `packages/play-shared/test/workflow.test.ts`，它使用真实的
+函数。示例见 `plays/play-shared/test/workflow.test.ts`，它使用真实的
 workflow / workpool 组件模块覆盖 start、status、listSteps、事件与取消等流程。

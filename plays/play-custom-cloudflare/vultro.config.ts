@@ -6,7 +6,7 @@ import { ROUTE_PREFIX } from "@vultro/play-shared/src/route-prefix";
  * play · Cloudflare 运行时（frameworkEntry 组合模式）
  * ============================================================================
  *
- * 业务函数和 React UI 都在 `packages/play-shared`；这个 app 演示
+ * 业务函数和 React UI 都在 `plays/play-shared`；这个 app 演示
  * `cloudflare.frameworkEntry`：框架生成的 Worker 主入口把 `prefix` 下的
  * 请求交给 Vultro 运行时，其余请求转发给 `src/index.ts` 的 default export
  * （自定义 API）。
@@ -18,7 +18,7 @@ import { ROUTE_PREFIX } from "@vultro/play-shared/src/route-prefix";
  * 生成虚拟入口时直接 import 共享模块；codegen 也会在共享包目录里运行。
  */
 export default defineConfig({
-  convexDir: "../../packages/play-shared/convex",
+  convexDir: "../play-shared/convex",
   runtime: "cloudflare",
   prefix: ROUTE_PREFIX,
   cloudflare: {

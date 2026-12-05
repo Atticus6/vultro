@@ -6,7 +6,7 @@ import { defineConfig, devices } from "@playwright/test";
  * `webServer` 启动 `vultro dev`：Vite 前端 + 本地 workerd 进程。
  */
 export default defineConfig({
-  testDir: "../../packages/play-shared/e2e",
+  testDir: "../play-shared/e2e",
   testMatch: "**/*.e2e.ts",
   fullyParallel: false,
   workers: 1,

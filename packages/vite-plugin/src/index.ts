@@ -368,8 +368,8 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
 
   /** 执行一次生成，并按结果打印日志 / 让模块图失效。 */
   const runOnce = async (reason: CodegenReason): Promise<void> => {
-    // `convex/` 不一定在 app 根目录下：play 的三个运行时 app 把业务代码
-    // 放在 `packages/play-shared/convex`，通过 `vultro.config.ts` 的
+    // `convex/` 不一定在 app 根目录下：play 的各运行时 app 把业务代码
+    // 放在 `plays/play-shared/convex`，通过 `vultro.config.ts` 的
     // `convexDir` 指向它。CLI 的 codegen 以「包含 convex/ 的项目目录」
     // 为输入，因此这里用 convexDir 的父目录，而不是 Vite 的 projectRoot。
     const codegenRoot = dirname(convexDir);
@@ -683,7 +683,7 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         // `config` 钩子已经通过 `applyVultroConfig()` 读到了
         // `vultro.config.ts` 的元数据。这里不能再用默认的
         // `<projectRoot>/convex` 覆盖它——拆分后的 play app 把 `convex/`
-        // 放在 `packages/play-shared`，`convexDir` 是配置里的绝对路径。
+        // 放在 `plays/play-shared`，`convexDir` 是配置里的绝对路径。
         applyMetadata(vultroMetadata);
       } else {
         convexDir = options.convexDir
@@ -1081,7 +1081,7 @@ function readRuntimeOverride(): "cloudflare" | "bun" | "node" | "cloud" | undefi
  * 解析 dev server 的对外地址（agent/status.json 的 `backendUrl`）。
  *
  * Bun / Node 的运行时直接挂在 Vite dev server 的 middleware 上，Cloudflare
- * 的 workerd 也由 Vite 托管。因此三个运行时的后端地址都是 dev server
+ * 的 workerd 也由 Vite 托管。因此各运行时的后端地址都是 dev server
  * 本身，API 路径是 `<backendUrl><prefix>/...`。
  */
 function resolveDevServerUrl(devServer: ViteDevServer): string {

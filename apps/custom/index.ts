@@ -31,15 +31,15 @@ import {
 import { createS3BlobStore } from "@vultro/storage-s3";
 import { ROUTE_PREFIX } from "@vultro/play-shared/src/route-prefix";
 import index from "./index.html";
-import schema from "../../packages/play-shared/convex/schema";
-import * as crons from "../../packages/play-shared/convex/crons";
-import * as demo from "../../packages/play-shared/convex/demo";
-import * as documents from "../../packages/play-shared/convex/documents";
-import * as e2e from "../../packages/play-shared/convex/e2e";
-import * as files from "../../packages/play-shared/convex/files";
-import * as http from "../../packages/play-shared/convex/http";
-import * as messages from "../../packages/play-shared/convex/messages";
-import * as todos from "../../packages/play-shared/convex/todos";
+import schema from "../../plays/play-shared/convex/schema";
+import * as crons from "../../plays/play-shared/convex/crons";
+import * as demo from "../../plays/play-shared/convex/demo";
+import * as documents from "../../plays/play-shared/convex/documents";
+import * as e2e from "../../plays/play-shared/convex/e2e";
+import * as files from "../../plays/play-shared/convex/files";
+import * as http from "../../plays/play-shared/convex/http";
+import * as messages from "../../plays/play-shared/convex/messages";
+import * as todos from "../../plays/play-shared/convex/todos";
 
 /**
  * 数据目录。
@@ -56,7 +56,7 @@ import * as todos from "../../packages/play-shared/convex/todos";
  * 整个目录已加入 `.gitignore`。
  */
 const components = await loadComponentsFromManifest(
-  `${import.meta.dir}/../../packages/play-shared/convex`,
+  `${import.meta.dir}/../../plays/play-shared/convex`,
 );
 const dataDir = process.env.VULTRO_DATA_DIR ?? `${import.meta.dir}/.vultro`;
 

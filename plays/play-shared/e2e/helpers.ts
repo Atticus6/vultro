@@ -8,7 +8,7 @@ import { api } from "../convex/_generated/api";
  * 通过公开的 Convex HTTP API 清空数据，保证断言不依赖上一个测试的残留。
  * 这里刻意不使用 internal 函数：测试进程和普通客户端一样，只走公开 API。
  *
- * 三个运行时 app 使用不同端口（8787 / 8788 / 8789），所以 baseURL 由
+ * 各运行时 app 使用不同端口（8787 / 8788 / 8789 / 8790），所以 baseURL 由
  * 每个测试从 Playwright 的 `baseURL` fixture 传进来，而不是写死。
  */
 

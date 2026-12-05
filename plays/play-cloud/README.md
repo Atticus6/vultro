@@ -2,7 +2,7 @@
 
 `@vultro/play-shared` 的 Cloud（`workerd`）运行时 app。
 
-- 业务函数与 React UI：`packages/play-shared`
+- 业务函数与 React UI：`plays/play-shared`
 - 运行时：`@vultro/runtime-cloud`（极简 `workerd` `.capnp` + Vite 编排）
 - dev server：Vite 前端 + 本地 `workerd` 进程（同一端口 `8790`）
 

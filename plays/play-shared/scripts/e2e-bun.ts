@@ -13,7 +13,7 @@
  *
  * ```bash
  * cd apps/custom && bun index.ts
- * VULTRO_BUN_URL=http://localhost:3000 bun ../../packages/play-shared/scripts/e2e-bun.ts
+ * VULTRO_BUN_URL=http://localhost:3000 bun ../../plays/play-shared/scripts/e2e-bun.ts
  * ```
  *
  * 端口用 `VULTRO_BUN_URL` 覆盖。

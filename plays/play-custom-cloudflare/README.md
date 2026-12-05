@@ -2,7 +2,7 @@
 
 `@vultro/play-shared` 的 Cloudflare 运行时 app，演示 **`cloudflare.frameworkEntry` 组合模式**：自定义入口（TanStack Start）与 Vultro 运行时共存于同一个 Worker。
 
-- 业务函数与 React UI：`packages/play-shared`
+- 业务函数与 React UI：`plays/play-shared`
 - 运行时：`@vultro/runtime-cf`（Durable Objects + Worker + R2）
 - 自定义入口：`src/server.ts` —— **一个文件同时是两个框架的入口**：
   - TanStack Start 自动检测它作为自定义 server entry
@@ -28,4 +28,4 @@ bun run deploy              # vite build && wrangler deploy
 bunx playwright install chromium
 ```
 
-Dashboard / E2E 的 admin 说明见 `packages/play-shared/README.md`。
+Dashboard / E2E 的 admin 说明见 `plays/play-shared/README.md`。

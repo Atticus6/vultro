@@ -10,7 +10,7 @@ description: vultro codegen / check / dev / build 的用法、生成文件与 CI
 ```bash
 bun run codegen
 # 等价于
-bun packages/cli/src/index.ts codegen packages/play-shared
+bun packages/cli/src/index.ts codegen plays/play-shared
 ```
 
 生成：
@@ -82,7 +82,7 @@ CLI 会把选择写入 `VULTRO_RUNTIME`，Vite 插件读取后覆盖配置里的
 
 ```bash
 bun run codegen
-git diff --exit-code -- packages/play-shared/convex/_generated
+git diff --exit-code -- plays/play-shared/convex/_generated
 bun run check:backend --json --strict
 ```
 

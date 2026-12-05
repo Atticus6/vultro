@@ -10,7 +10,7 @@
  *
  * 运行方式：
  *   cd plays/play-cloudflare && bun run dev
- *   VULTRO_URL=http://localhost:8787 bun ../../packages/play-shared/scripts/e2e.ts
+ *   VULTRO_URL=http://localhost:8787 bun ../play-shared/scripts/e2e.ts
  */
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
 import { api, internal } from "../convex/_generated/api.js";
