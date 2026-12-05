@@ -12,7 +12,7 @@ Vultro 是一个 **Convex 兼容后端运行时**，内核与平台解耦，可�
 - Bun 适配层：`packages/runtime-bun`（`@vultro/runtime-bun`）——`Bun.serve` + `Bun.SQL`（SQLite 文件）；
 - Node 适配层：`packages/runtime-node`（`@vultro/runtime-node`）——`node:http` + `node:sqlite` + `ws`；
 - 测试工具包：`packages/test`（`@vultro/test`）；
-- CLI：`packages/cli`（`@vultro/cli`，提供 `codegen` 与 `check`）；
+- CLI：`packages/cli`（`@vultro/cli`，提供 `create` / `init` / `codegen` / `check` 等命令）；
 - Vite 插件：`packages/vite-plugin`（`@vultro/vite-plugin`，`convex/` 变化时自动 codegen）；
 - UI 组件：`packages/ui`（`@vultro/ui`，shadcn + Tailwind v4）；
 - 文件存储接口：`packages/core/src/storage`（`@vultro/core/storage`）——
@@ -155,7 +155,7 @@ packages/test
 └── test/*.test.ts     测试包自身的测试
 
 packages/cli
-├── src/index.ts       vultro 命令入口（codegen / check）
+├── src/index.ts       vultro 命令入口（create / init / codegen / check / dev / build）
 ├── src/codegen.ts     生成 convex/_generated/
 ├── src/check.ts       项目、schema、生成文件与兼容性检查
 └── test/*.test.ts     CLI 测试（临时项目目录）

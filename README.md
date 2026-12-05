@@ -11,7 +11,7 @@ Cloudflare Durable Objects、Bun 或 Node 上。
 - Bun 适配层：[`packages/runtime-bun`](./packages/runtime-bun)（`@vultro/runtime-bun`）——`Bun.serve` + `Bun.SQL`；
 - Node 适配层：[`packages/runtime-node`](./packages/runtime-node)（`@vultro/runtime-node`）——`node:http` + `node:sqlite` + `ws`；
 - 测试工具包：[`packages/test`](./packages/test)（`@vultro/test`，`bun:test` 内存后端）；
-- CLI：[`packages/cli`](./packages/cli)（`@vultro/cli`，生成 `convex/_generated/` 并做项目检查）；
+- CLI：[`packages/cli`](./packages/cli)（`@vultro/cli`，创建 / 初始化项目、生成 `convex/_generated/` 并做项目检查）；
 - Vite 插件：[`packages/vite-plugin`](./packages/vite-plugin)（`@vultro/vite-plugin`，`convex/` 变化时自动 codegen）；
 - UI 组件：[`packages/ui`](./packages/ui)（`@vultro/ui`，shadcn + Tailwind v4）；
 - 示例应用共享代码：[`plays/play-shared`](./plays/play-shared)（`convex/` + React UI + Playwright 用例）；
@@ -26,6 +26,30 @@ Cloudflare Durable Objects、Bun 或 Node 上。
 - **0 依赖 `@concavejs/*`**。
 
 ## 快速开始
+
+从零创建一个新项目（默认 Node 运行时、minimal 模板）：
+
+```bash
+bunx @vultro/cli create my-app --install
+cd my-app
+bun run dev
+```
+
+带 React Todo 页面与完整 CRUD 示例：
+
+```bash
+bunx @vultro/cli create my-app --template todo --runtime bun --install
+```
+
+给已有 Convex / Vite 项目补 Vultro 后端：
+
+```bash
+bunx @vultro/cli init --runtime node
+```
+
+`init` 会保留已有 `convex/` 函数和脚本，只补 `vultro.config.ts`、
+`vite.config.ts`（缺失时）、依赖、`tsconfig.json`（缺失时）与 `.gitignore`。
+详见 [CLI 文档](./apps/docs/content/docs/tooling/cli.md)。
 
 ```bash
 bun install

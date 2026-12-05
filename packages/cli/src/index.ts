@@ -1,22 +1,17 @@
 #!/usr/bin/env bun
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs, UsageError, type Command } from "./args.ts";
 import { runCheck } from "./check.ts";
 import { runVite } from "./run.ts";
 import { mcpOptionsFromCli, runMcp } from "./mcp.ts";
 import { runCodegen } from "./codegen.ts";
+import { runCreateCommand, runInitCommand } from "./scaffold.ts";
+import { readVersion } from "./version.ts";
 
 /**
  * Vultro CLI 入口。
  *
- * 只做三件事：
- * 1. 解析参数；
- * 2. 分发到 codegen / check；
- * 3. 把 UsageError 转成退出码 2，其它错误转成退出码 1。
- *
- * 具体逻辑都在 `codegen.ts` / `check.ts`，方便单元测试直接调用。
+ * 负责解析参数并分发到 create / init / codegen / check / dev / build / mcp；
+ * 具体逻辑都在各自模块里，方便单元测试直接调用。
  */
 
 async function main(argv: string[]): Promise<number> {
@@ -44,31 +39,12 @@ async function main(argv: string[]): Promise<number> {
 
   if (options.command === "codegen") return runCodegen(options);
   if (options.command === "check") return runCheck(options);
+  if (options.command === "create") return runCreateCommand(options);
+  if (options.command === "init") return runInitCommand(options);
   if (options.command === "mcp")
     return runMcp(mcpOptionsFromCli(options), readVersion());
   if (options.command === "dev") return runVite("dev", options);
   return runVite("build", options);
-}
-
-/** 从 package.json 读取版本号，避免硬编码后忘记同步。 */
-function readVersion(): string {
-  try {
-    // 不要写成 `new URL("../package.json", import.meta.url)`：Vite 会把这种
-    // 模式内联成 data URL，版本号会被固化进构建产物；Turbo 缓存按源码而非
-    // package.json version 命中时，发布出来的 CLI 会显示旧版本。这里用路径
-    // 拼接，运行时从同目录的 package.json 读取（src/ 与 dist/ 都适用）。
-    const packageJsonPath = join(
-      dirname(fileURLToPath(import.meta.url)),
-      "..",
-      "package.json",
-    );
-    const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as {
-      version?: string;
-    };
-    return packageJson.version ?? "0.0.0";
-  } catch {
-    return "0.0.0";
-  }
 }
 
 /** 打印帮助。 */
@@ -122,6 +98,48 @@ dist/client 与 dist/server；cloudflare 时产出 Worker 与静态资源。
     return;
   }
 
+  if (command === "create") {
+    console.log(`用法：vultro create [目录] [选项]
+
+创建一个新的 Vultro 项目。目录为空或不存在时写入模板；非空目录默认拒绝，
+可用 --force 覆盖生成的配置文件（不会删除未知文件）。
+
+选项：
+  --template <name>     minimal | todo（默认 minimal）
+  --runtime <name>      node | bun | cloudflare（默认 node）
+  --package-manager <pm> bun | npm | pnpm | yarn（默认自动检测）
+  --install             创建后立即安装依赖并运行 codegen
+  --force               允许写入非空目录，并覆盖生成的配置文件
+  -h, --help            显示帮助
+
+示例：
+  vultro create my-app
+  vultro create my-app --template todo --runtime bun --install
+  vultro create . --runtime cloudflare --force`);
+    return;
+  }
+
+  if (command === "init") {
+    console.log(`用法：vultro init [目录] [选项]
+
+给已有项目添加 Vultro 后端文件：vultro.config.ts、vite.config.ts（缺失时）、
+convex/ 起步函数、package.json 依赖与脚本、tsconfig.json（缺失时）和
+.gitignore 条目。已有的 convex/ 函数不会被覆盖。
+
+选项：
+  --runtime <name>      node | bun | cloudflare（默认 node）
+  --package-manager <pm> bun | npm | pnpm | yarn（默认自动检测）
+  --no-install          只写文件，不安装依赖
+  --force               覆盖带生成标记的 vultro.config.ts / vite.config.ts
+  -h, --help            显示帮助
+
+示例：
+  vultro init
+  vultro init --runtime bun
+  vultro init ../existing-app --runtime cloudflare --no-install`);
+    return;
+  }
+
   if (command === "check") {
     console.log(`用法：vultro check [目录] [选项]
 
@@ -171,12 +189,17 @@ dist/client 与 dist/server；cloudflare 时产出 Worker 与静态资源。
 用法：vultro <command> [目录] [选项]
 
 命令：
+  create    创建新的 Vultro 项目
+  init      给已有项目添加 Vultro 后端
   codegen   生成 convex/_generated 下的 API / DataModel / 函数构建器类型
   check     校验项目结构、schema、生成文件、兼容性告警与 TypeScript 类型
   dev       在项目根目录启动 Vite dev server
   build     执行 vite build（按 runtime 生成客户端 / 服务端产物）
 
 常用示例：
+  vultro create my-app
+  vultro create my-app --template todo --runtime bun --install
+  vultro init --runtime node
   vultro codegen
   vultro codegen --static-api --static-data-model
   vultro check
@@ -186,7 +209,7 @@ dist/client 与 dist/server；cloudflare 时产出 Worker 与静态资源。
   vultro dev --bun
   vultro build --cf
 
-运行 vultro codegen --help 或 vultro check --help 查看命令选项。`);
+运行 vultro create --help 或 vultro init --help 查看命令选项。`);
 }
 
 const exitCode = await main(process.argv.slice(2));

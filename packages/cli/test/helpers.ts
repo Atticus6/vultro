@@ -14,12 +14,18 @@ const TMP_ROOT = join(import.meta.dir, "../.tmp");
 
 const created: string[] = [];
 
+/** 创建一个空的临时目录（由 cleanupTempProjects 统一清理）。 */
+export function createTempDir(): string {
+  mkdirSync(TMP_ROOT, { recursive: true });
+  const directory = mkdtempSync(join(TMP_ROOT, "dir-"));
+  created.push(directory);
+  return directory;
+}
+
 /** 创建一个空的临时项目目录（已包含 convex/）。 */
 export function createTempProject(): string {
-  mkdirSync(TMP_ROOT, { recursive: true });
-  const directory = mkdtempSync(join(TMP_ROOT, "project-"));
+  const directory = createTempDir();
   mkdirSync(join(directory, "convex"), { recursive: true });
-  created.push(directory);
   return directory;
 }
 

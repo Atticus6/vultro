@@ -72,6 +72,13 @@ await build({
   root: packageDir,
   publicDir: false,
   logLevel: "warn",
+  // Vite 默认把 `process.env` 替换成 `{}`（浏览器构建的安全默认值）。
+  // 这些包发布后运行在 Node / Bun / workerd，必须保留真实环境变量；
+  // 否则 `spawn(..., { env: { ...process.env } })` 会变成空对象，
+  // `process.env.VULTRO_*` 也会全部读不到。
+  define: {
+    "process.env": "process.env",
+  },
   build: {
     outDir: "dist",
     emptyOutDir: true,

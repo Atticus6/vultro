@@ -2,7 +2,7 @@
  * 极简 CLI 参数解析。
  *
  * 这里刻意不引入 commander / yargs：
- * - Vultro CLI 只有 `codegen` 和 `check` 两个命令；
+ * - Vultro CLI 的命令和选项都很少；
  * - 依赖越少，`vultro` 启动越快；
  * - 参数错误时我们希望能输出项目自己的中文提示，而不是框架默认文案。
  *
@@ -16,7 +16,24 @@
 
 /** 当前 CLI 支持的命令。 */
 export type Command =
-  "codegen" | "check" | "dev" | "build" | "mcp" | "help" | "version";
+  | "create"
+  | "init"
+  | "codegen"
+  | "check"
+  | "dev"
+  | "build"
+  | "mcp"
+  | "help"
+  | "version";
+
+/** `create` 支持的项目模板。 */
+export type ScaffoldTemplate = "minimal" | "todo";
+
+/** `create` / `init` 支持的运行时。 */
+export type ScaffoldRuntime = "node" | "bun" | "cloudflare";
+
+/** `create` / `init` 支持的包管理器。 */
+export type PackageManager = "bun" | "npm" | "pnpm" | "yarn";
 
 /** codegen 的 TypeScript 检查策略，与 Concave 的 `--typecheck` 保持一致。 */
 export type TypecheckMode = "enable" | "try" | "disable";
@@ -61,6 +78,19 @@ export interface CliOptions {
   mcpAllowInternal?: boolean;
   /** `vultro mcp`：函数路径白名单（glob / 前缀）。 */
   mcpAllow?: string[];
+  /** `create` 的模板；`init` 忽略。 */
+  template?: ScaffoldTemplate;
+  /**
+   * 是否在 create / init 后安装依赖。
+   *
+   * 未显式传入时：`create` 默认不安装，`init` 默认安装。用
+   * `--install` / `--no-install` 覆盖。
+   */
+  install?: boolean;
+  /** `create` / `init`：允许覆盖生成的配置文件。 */
+  force: boolean;
+  /** `create` / `init`：包管理器；缺省时自动检测。 */
+  packageManager?: PackageManager;
 }
 
 /** 参数错误；入口层会把它转成中文提示和退出码 2。 */
@@ -77,6 +107,7 @@ export function defaultOptions(): CliOptions {
     json: false,
     fix: false,
     strict: false,
+    force: false,
     passthrough: [],
   };
 }
@@ -149,6 +180,44 @@ export function parseArgs(argv: string[]): CliOptions {
       case "--fix":
         options.fix = parseBoolean(name, inlineValue, true);
         break;
+      case "--force":
+        options.force = parseBoolean(name, inlineValue, true);
+        break;
+      case "--install":
+        options.install = parseBoolean(name, inlineValue, true);
+        break;
+      case "--no-install":
+        options.install = !parseBoolean(name, inlineValue, true);
+        break;
+      case "--template": {
+        const value = inlineValue ?? argv[++index];
+        if (value !== "minimal" && value !== "todo") {
+          throw new UsageError("--template 只能是 minimal 或 todo");
+        }
+        options.template = value;
+        break;
+      }
+      case "--runtime": {
+        const value = inlineValue ?? argv[++index];
+        if (value !== "node" && value !== "bun" && value !== "cloudflare") {
+          throw new UsageError("--runtime 只能是 node、bun 或 cloudflare");
+        }
+        options.runtime = value;
+        break;
+      }
+      case "--package-manager": {
+        const value = inlineValue ?? argv[++index];
+        if (
+          value !== "bun" &&
+          value !== "npm" &&
+          value !== "pnpm" &&
+          value !== "yarn"
+        ) {
+          throw new UsageError("--package-manager 只能是 bun、npm、pnpm 或 yarn");
+        }
+        options.packageManager = value;
+        break;
+      }
       case "--strict":
         options.strict = parseBoolean(name, inlineValue, true);
         break;
@@ -256,6 +325,8 @@ export function parseArgs(argv: string[]): CliOptions {
 /** 把字符串转成命令枚举。 */
 function parseCommand(value: string): Command {
   if (
+    value === "create" ||
+    value === "init" ||
     value === "codegen" ||
     value === "check" ||
     value === "dev" ||
@@ -265,7 +336,7 @@ function parseCommand(value: string): Command {
     return value;
   }
   throw new UsageError(
-    `未知命令：${value}（可用命令：codegen、check、dev、build、mcp）`,
+    `未知命令：${value}（可用命令：create、init、codegen、check、dev、build、mcp）`,
   );
 }
 
