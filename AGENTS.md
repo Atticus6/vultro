@@ -536,9 +536,10 @@ bun run release:minor   # 0.1.0 -> 0.2.0
 bun run release:major   # 0.1.0 -> 1.0.0
 ```
 
-`bump.config.ts` 开启了 `recursive`：根和所有 workspace 的 `version` 会一起
-提升，`execute` 会运行 `bun install --lockfile-only` 并暂存 `bun.lock`，然后
-提交 `chore: release vX.Y.Z`、创建同版本 tag 并 push。
+`bump.config.ts` 开启了 `recursive` 与 `all`：根和所有 workspace 的
+`version` 会一起提升，`execute` 会运行 `bun install --lockfile-only` 更新
+`bun.lock`，`all: true` 让 release commit 把 lockfile 一起提交；随后提交
+`chore: release vX.Y.Z`、创建同版本 tag 并 push。
 
 tag（`v*`）会触发 `.github/workflows/release.yml`：
 
