@@ -6,11 +6,8 @@
   },
   "tasks": {
     "codegen": {
-      "description": "生成 convex/_generated 与组件清单（@vultro/play-shared 独占）",
-      "outputs": [
-        "convex/_generated/**",
-        "node_modules/.vultro/components.manifest.json"
-      ]
+      "description": "生成 convex/_generated 与组件清单（@vultro/play-shared 独占；组件清单含本机路径，不缓存）",
+      "cache": false
     },
     "check:backend": {
       "description": "校验项目结构、schema、生成文件与 TypeScript",

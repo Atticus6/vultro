@@ -420,11 +420,11 @@ bun run format:check  # CI 用，顺序相同，只检查不写文件
    `@vultro/play-shared` 定义。play app 不再单独 `vultro codegen`，避免 5 个
    app 并发写同一批文件；`typecheck` / `test` / `build` 通过 `^codegen`
    和同包 `codegen` 等待它完成。
-4. **缓存策略**：codegen 有明确产物（`convex/_generated/**` 与组件清单），
-   可以缓存；format / 浏览器测试 / 真实数据库测试不缓存（`cache: false`）；
-   纯单元测试、typecheck、build 可缓存。需要环境变量时写进任务 `env` /
-   `passThroughEnv`，Turbo 默认是 strict 模式。根级任务用 `//#task` 注册，
-   例如 `//#format:root`。
+4. **缓存策略**：codegen 不缓存（`components.manifest.json` 含本机绝对路径，
+   跨机器恢复会失效）；format / 浏览器测试 / 真实数据库测试同样不缓存
+   （`cache: false`）；纯单元测试、typecheck、build 可缓存。需要环境变量时
+   写进任务 `env` / `passThroughEnv`，Turbo 默认是 strict 模式。根级任务用
+   `//#task` 注册，例如 `//#format:root`。
 5. **产物目录**：build 的 `outputs` 统一在 `turbo.json` 维护
    （`dist/**`、`dist-server/**`、`.output/**`）；新增产物目录时同步更新，
    否则缓存命中会缺文件。
