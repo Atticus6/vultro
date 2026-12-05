@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs, UsageError, type Command } from "./args.ts";
 import { runCheck } from "./check.ts";
 import { runVite } from "./run.ts";
@@ -51,9 +53,18 @@ async function main(argv: string[]): Promise<number> {
 /** 从 package.json 读取版本号，避免硬编码后忘记同步。 */
 function readVersion(): string {
   try {
-    const packageJson = JSON.parse(
-      readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-    ) as { version?: string };
+    // 不要写成 `new URL("../package.json", import.meta.url)`：Vite 会把这种
+    // 模式内联成 data URL，版本号会被固化进构建产物；Turbo 缓存按源码而非
+    // package.json version 命中时，发布出来的 CLI 会显示旧版本。这里用路径
+    // 拼接，运行时从同目录的 package.json 读取（src/ 与 dist/ 都适用）。
+    const packageJsonPath = join(
+      dirname(fileURLToPath(import.meta.url)),
+      "..",
+      "package.json",
+    );
+    const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as {
+      version?: string;
+    };
     return packageJson.version ?? "0.0.0";
   } catch {
     return "0.0.0";
