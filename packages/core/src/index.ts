@@ -146,7 +146,13 @@ export {
   type CronJob,
   type CronSchedule,
   type CronSpec,
+  type CronStore,
 } from "./crons.ts";
+export {
+  type SchedulerDriver,
+  type SchedulerDriverContext,
+  type SchedulerDriverFactory,
+} from "./scheduler-driver.ts";
 
 // Convex components（显式 schema + modules 注册）
 export {

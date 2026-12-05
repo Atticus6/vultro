@@ -15,6 +15,7 @@ import type {
   MysqlClientLike,
   PostgresClientLike,
 } from "./docstore.ts";
+import type { SchedulerDriver, SchedulerDriverFactory } from "./scheduler-driver.ts";
 
 /**
  * ============================================================================
@@ -75,6 +76,15 @@ export interface SqliteRuntimeOptions {
   trustLocalhost?: boolean;
   /** 关闭底层数据库连接；由适配层提供（`Bun.SQL` / `node:sqlite`）。 */
   closeDatabase?: () => Promise<void>;
+  /**
+   * 平台定时任务驱动器；由运行时包提供。
+   *
+   * - Bun / Node：`createTimeoutSchedulerDriver`（`setTimeout`）；
+   * - Cloudflare / Cloud：DO alarm 驱动；
+   * - 省略：只同步 cron / 写入 scheduled job，不自动到点执行（测试 /
+   *   嵌入式场景可以手动调用 `runDueScheduledJobs()`）。
+   */
+  scheduler?: SchedulerDriverFactory;
 }
 
 /** 运行时组合结果。 */
@@ -116,6 +126,9 @@ export async function createSqliteRuntime(
       "createSqliteRuntime requires a docStore backend (e.g. sqliteStore() from @vultro/docstore-sqlite)",
     );
   }
+  // 驱动器在 Runtime 构造完成后才能创建（它要回调 runDue），但构造期间
+  // 的 onSchedule 也需要一个稳定的转发目标，因此先用闭包捕获变量。
+  let schedulerDriver: SchedulerDriver | undefined;
   const runtime = createRuntimeGraph({
     // `sql` 在异步后端下不会被 DocumentStore 使用，但 Runtime 的若干
     // 内部服务（execution logs / usage limits / project）仍然需要它。
@@ -135,10 +148,23 @@ export async function createSqliteRuntime(
     prefix: prefix || undefined,
     storage: options.storage,
     blobs: options.blobs,
+    // scheduled job / cron 有新时间时交给平台驱动器；没有驱动器时保持
+    // 旧行为（只落库，不自动唤醒）。
+    onSchedule: (runAt) => {
+      void schedulerDriver?.schedule(runAt);
+    },
   });
 
   // D1 后端的所有内存缓存都要从数据库恢复一次。
   await runtime.loadBackends();
+
+  if (options.scheduler) {
+    schedulerDriver = options.scheduler({
+      nextRun: () => runtime.nextScheduledRun(),
+      runDue: () => runtime.runDueScheduledJobs(),
+    });
+    await schedulerDriver.start();
+  }
 
   const http = createHttpApi(runtime, { adminToken: options.adminToken });
 
@@ -184,6 +210,9 @@ export async function createSqliteRuntime(
       await runtime.flushExecutionLogs();
     },
     async close(): Promise<void> {
+      // 先停掉驱动器，避免关闭数据库后还有定时器触发。
+      await schedulerDriver?.dispose?.();
+      schedulerDriver = undefined;
       await runtime.flushBackends();
       await options.closeDatabase?.();
     },

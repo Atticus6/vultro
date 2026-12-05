@@ -18,5 +18,7 @@ export {
 } from "./runtime.ts";
 export { createNodeServer, type NodeServer, type NodeServerOptions } from "./server.ts";
 export { createNodeSql, type NodeSql } from "./sql.ts";
+// 默认定时任务驱动器：与 Bun 共用的进程内 setTimeout 实现。
+export { createTimeoutSchedulerDriver } from "@vultro/runtime-bun/scheduler";
 // 默认 Storage：原生 SQLite 元数据 + 本地文件夹字节。
 export { createNodeStorage, type NodeStorageOptions } from "./storage.ts";

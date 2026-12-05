@@ -4,6 +4,7 @@ import type { BunRuntimeOptions } from "@vultro/runtime-bun";
 import { createBunSqlDatabase } from "@vultro/runtime-bun/sql";
 import { sqliteStore } from "@vultro/docstore-sqlite";
 import "@vultro/docstore-sqlite/runtime";
+import { createTimeoutSchedulerDriver } from "@vultro/runtime-bun/scheduler";
 import { createSqliteRuntime, type SqliteRuntime } from "@vultro/core/sqlite-runtime";
 import { createNodeSql } from "./sql.ts";
 import { createNodeStorage } from "./storage.ts";
@@ -70,6 +71,7 @@ export async function createNodeRuntime(
       storage,
       docStore,
       ...(options.mysql ? { mysql: options.mysql } : {}),
+      scheduler: createTimeoutSchedulerDriver,
       runtime: "node",
       adminToken: options.adminToken,
       trustLocalhost: options.trustLocalhost,
@@ -96,6 +98,7 @@ export async function createNodeRuntime(
       storage,
       docStore,
       ...(options.postgres ? { postgres: options.postgres } : {}),
+      scheduler: createTimeoutSchedulerDriver,
       runtime: "node",
       adminToken: options.adminToken,
       trustLocalhost: options.trustLocalhost,
@@ -117,6 +120,7 @@ export async function createNodeRuntime(
     prefix: options.prefix,
     storage,
     docStore,
+    scheduler: createTimeoutSchedulerDriver,
     runtime: "node",
     adminToken: options.adminToken,
     trustLocalhost: options.trustLocalhost,

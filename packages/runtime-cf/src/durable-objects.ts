@@ -6,7 +6,7 @@ import type {
   DurableObjectStateLike,
   RuntimeEnv,
 } from "./platform.ts";
-import type { RuntimeOptions } from "@vultro/core";
+import type { RuntimeOptions, SchedulerDriver } from "@vultro/core";
 import { Runtime } from "@vultro/core";
 import { HttpVectorizeIndex, type VectorizeIndexLike } from "@vultro/core";
 import { createRuntimeGraph, type ComponentDefinitionInput } from "@vultro/core";
@@ -44,6 +44,7 @@ import type { BlobStore, StorageFactory } from "@vultro/core/storage";
 import type { DocStoreBackend } from "@vultro/core/docstore";
 import type { R2BucketLike, R2StorageOptions } from "@vultro/storage-r2";
 import { createCloudflareStorage } from "./storage.ts";
+import { createAlarmSchedulerDriver } from "./scheduler.ts";
 import {
   D1DeploymentStore,
   type D1DatabaseLike,
@@ -205,6 +206,7 @@ export function createRuntime(options: VultroDOOptions) {
    */
   class VultroDO {
     private readonly runtime: Runtime;
+    private readonly scheduler: SchedulerDriver;
     private readonly http: HttpApi;
     private readonly state: DurableObjectStateLike;
     private readonly env: RuntimeEnv;
@@ -421,6 +423,9 @@ export function createRuntime(options: VultroDOOptions) {
               }
             : undefined);
 
+      // 驱动器要在 Runtime 之后创建（它回调 runDueScheduledJobs），但构造
+      // 期间的 onSchedule 也要有稳定的转发目标，所以先用闭包捕获变量。
+      let alarmScheduler: SchedulerDriver | undefined;
       this.runtime = createRuntimeGraph({
         sql,
         schema: options.schema,
@@ -452,7 +457,9 @@ export function createRuntime(options: VultroDOOptions) {
           // 快照模式才需要额外写穿；D1 直连模式已经由 store.flush() 落库。
           if (!directD1) this.scheduleD1Persist();
         },
-        onSchedule: (runAt) => this.scheduleAlarm(runAt),
+        onSchedule: (runAt) => {
+          void alarmScheduler?.schedule(runAt);
+        },
         deploymentUrl,
         // 相对存储 URL 需要带前缀；deploymentUrl 为 undefined 时由 core 拼接。
         prefix: options.prefix,
@@ -533,6 +540,16 @@ export function createRuntime(options: VultroDOOptions) {
         },
       });
 
+      alarmScheduler = createAlarmSchedulerDriver(
+        {
+          nextRun: () => this.runtime.nextScheduledRun(),
+          runDue: () => this.runtime.runDueScheduledJobs(),
+        },
+        this.state.storage,
+        { waitUntil: (promise) => this.state.waitUntil?.(promise) },
+      );
+      this.scheduler = alarmScheduler;
+
       if (directD1 || this.externalSqlMode || mysqlMode) {
         this.d1Mode = "document";
         const hydrate = () => this.hydrateFromD1();
@@ -563,8 +580,17 @@ export function createRuntime(options: VultroDOOptions) {
           : hydrateSqlite();
       }
 
-      // DO 可能在有 pending 任务的情况下被唤醒/重启：构造完成后恢复 alarm。
-      this.scheduleAlarm(this.runtime.nextScheduledRun() ?? undefined);
+      // DO 可能在有 pending 任务的情况下被唤醒/重启：数据恢复完成后从
+      // `_vultro_crons` / `_vultro_scheduled_jobs` 重新设置 alarm。
+      // D1 直连模式要等 `ready` 里的 loadBackends 完成，否则可能漏掉
+      // D1 中已有、但还没进入内存的 pending 任务。
+      void this.ready
+        .then(() => {
+          this.scheduler.start();
+        })
+        .catch((error) => {
+          console.error("[vultro] failed to restore scheduler alarm:", error);
+        });
 
       // 系统 UDF（`_system/frontend/*`）的 admin token。
       // 设置 `VULTRO_ADMIN_TOKEN` 后，只有携带
@@ -605,9 +631,10 @@ export function createRuntime(options: VultroDOOptions) {
      */
     async alarm(): Promise<void> {
       await this.ready;
-      const { nextRunAt } = await this.runtime.runDueScheduledJobs();
+      // fire() 内部执行 runDueScheduledJobs；执行完 Runtime 会通过
+      // onSchedule 回调 schedule()，设置下一次 alarm。
+      await this.scheduler.fire();
       await this.runtime.flushExecutionLogs();
-      if (nextRunAt !== null) await this.setAlarmAt(nextRunAt);
     }
 
     /**
@@ -700,29 +727,6 @@ export function createRuntime(options: VultroDOOptions) {
           summary: this.d1Summary,
         },
       };
-    }
-
-    /** 设置 alarm；未提供 runAt 时什么都不做。 */
-    private scheduleAlarm(runAt: number | undefined): void {
-      if (runAt === undefined) return;
-      const promise = this.setAlarmAt(runAt);
-      this.state.waitUntil?.(promise);
-    }
-
-    private async setAlarmAt(runAt: number): Promise<void> {
-      const storage = this.state.storage;
-      if (!storage.setAlarm) return;
-      try {
-        // 已经有一个更早的 alarm 时不要把它推迟。
-        if (storage.getAlarm) {
-          const existing = await storage.getAlarm.call(storage);
-          if (existing !== null && existing <= runAt) return;
-        }
-        await storage.setAlarm.call(storage, Math.max(runAt, Date.now()));
-      } catch (error) {
-        // alarm 设置失败不应该影响 mutation 本身；下次 DO 启动会再次恢复。
-        console.error("Failed to schedule VultroDO alarm:", error);
-      }
     }
 
     /**

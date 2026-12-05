@@ -31,7 +31,7 @@ import type {
   ScheduledJobListOptions,
   ScheduledJobListResult,
 } from "./scheduler.ts";
-import { computeNextRun, type CronJob, type CronSpec } from "./crons.ts";
+import { computeNextRun, type CronJob, type CronSpec, type CronStore } from "./crons.ts";
 import type { SnapshotPersistence, SnapshotSummary } from "./snapshots.ts";
 function jsonParse<T>(value: string, fallback: T): T {
   try {
@@ -326,8 +326,8 @@ interface CronRow {
   last_error: string | null;
 }
 
-/** D1 cron 存储；公开 API 与 CronService 一致。 */
-export class D1CronService {
+/** D1 异步 `CronStore` 实现；公开 API 与 CronService 一致。 */
+export class D1CronService implements CronStore {
   private readonly crons = new Map<string, CronJob>();
   private readonly queue: D1WriteQueue;
 

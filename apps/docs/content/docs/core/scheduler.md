@@ -26,11 +26,43 @@ export const sendLater = mutation({
 
 ## 执行方式
 
-| 运行时     | 触发器       |
-| ---------- | ------------ |
-| Cloudflare | DO `alarm`   |
-| Bun        | `setTimeout` |
-| Node       | `setTimeout` |
+| 运行时     | 驱动器                                            | 持久性                 |
+| ---------- | ------------------------------------------------- | ---------------------- |
+| Cloudflare | `@vultro/runtime-cf` 的 DO alarm 驱动器           | DO 重启后 alarm 保留   |
+| Cloud      | 同一套 `VultroDO` + DO alarm（workerd）           | DO 重启后 alarm 保留   |
+| Bun        | `@vultro/runtime-bun` 的 `setTimeout` 驱动器      | 进程重启后按数据库恢复 |
+| Node       | 复用 `@vultro/runtime-bun` 的 `setTimeout` 驱动器 | 进程重启后按数据库恢复 |
+
+`@vultro/core` 只负责把任务写入 `_vultro_scheduled_jobs` / `_vultro_crons`
+并计算下一次执行时间；「到点唤醒进程」由 `SchedulerDriver` 接口负责：
+
+```ts
+interface SchedulerDriver {
+  start(): void | Promise<void>;
+  schedule(runAt: number): void | Promise<void>;
+  fire(): Promise<void>;
+  dispose?(): void | Promise<void>;
+}
+```
+
+运行时包根据自己的平台实现它：
+
+- `@vultro/runtime-cf`：`createAlarmSchedulerDriver`，`storage.setAlarm()`，
+  由 DO `alarm()` 调用 `fire()`；
+- `@vultro/runtime-bun`：`createTimeoutSchedulerDriver`，`setTimeout()`，
+  到点调用 `fire()`；Node 运行时复用同一份实现；
+- 测试 / 嵌入式：不传驱动器时只手动调用 `runDueScheduledJobs()`。
+
+`start()` 会在运行时启动时从数据库恢复下一个待执行时间，因此进程重启后
+pending 任务不会丢；`schedule()` 只允许提前，不会把已经排好的更早时间推迟。
+
+存储侧也有统一接口 `CronStore`：
+
+- `CronService`：同步 SQLite（DO SQLite / 本地 SQLite）；
+- `D1CronService`：D1 异步后端。
+
+两者都提供 `sync` / `list` / `listDue` / `finish` / `nextRun`，异步实现额外
+提供 `load` / `flush`。
 
 到点后由 Runtime 在内部执行对应的 mutation / action。任务状态包括
 `pending`、`running`、`success`、`error`、`cancelled`，官方 dashboard 的

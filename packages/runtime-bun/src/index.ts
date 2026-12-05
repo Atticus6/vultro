@@ -51,6 +51,8 @@ export {
   type BunSocketData,
 } from "./handler.ts";
 export { createBunSqlDatabase, type BunSqlLike } from "./sql.ts";
+// 默认定时任务驱动器：进程内 setTimeout（Node 运行时复用）。
+export { createTimeoutSchedulerDriver } from "./scheduler.ts";
 // 默认 Storage：原生 SQLite 元数据 + 本地文件夹字节。
 export { createBunStorage, type BunStorageOptions } from "./storage.ts";
 // 本地磁盘字节后端（实现已移到 `@vultro/storage-local`）。

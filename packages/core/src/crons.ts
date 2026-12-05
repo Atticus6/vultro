@@ -6,7 +6,8 @@ import type { SqlExecutor } from "./sql.ts";
  * ============================================================================
  *
  * Convex 用 `convex/crons.ts` 的 `cronJobs()` 声明周期任务。这里把
- * `Crons` 对象里的声明同步到 `_vultro_crons` 表，并在 DO alarm 到点时执行。
+ * `Crons` 对象里的声明同步到 `_vultro_crons` 表，并由平台的
+ * `SchedulerDriver`（Cloudflare: DO alarm，Bun / Node: setTimeout）到点执行。
  *
  * 支持的 schedule 与官方一致：
  * - `interval`：每 N 秒 / 分钟 / 小时；
@@ -83,7 +84,25 @@ function rowToCron(row: CronRow): CronJob {
 }
 
 /** Cron 任务持久化与下一次执行时间计算。 */
-export class CronService {
+export interface CronStore {
+  /**
+   * 同步 `crons.ts` 声明。
+   *
+   * `now` 只在测试 / 迁移时显式传入；生产使用当前时间。
+   */
+  sync(specs: CronSpec[], now?: number): void;
+  list(): CronJob[];
+  listDue(now: number, limit?: number): CronJob[];
+  finish(job: CronJob, now?: number, error?: string): number;
+  nextRun(): number | null;
+  /** 异步后端（D1）从数据库恢复记录；同步实现没有这个方法。 */
+  load?(): Promise<void>;
+  /** 异步后端把排队写入刷到数据库；同步实现没有这个方法。 */
+  flush?(): Promise<void>;
+}
+
+/** 同步 SQLite 的 `CronStore` 实现（DO SQLite / 本地 SQLite）。 */
+export class CronService implements CronStore {
   private readonly namespace: string;
 
   constructor(

@@ -44,7 +44,7 @@ import {
   readDeploymentPrivateKey,
   type JwksDocument,
 } from "./jwt.ts";
-import { CronService, type CronJob, type CronSpec } from "./crons.ts";
+import { CronService, type CronJob, type CronSpec, type CronStore } from "./crons.ts";
 import { SchedulerService, type ScheduledJob } from "./scheduler.ts";
 import type { D1DatabaseLike } from "./d1.ts";
 import {
@@ -256,8 +256,8 @@ export interface RuntimeOptions {
   /**
    * 最近一个计划任务的执行时间（Unix ms）。
    *
-   * Durable Object 用它在 `setAlarm` 上设置定时器；测试可以忽略，
-   * 直接调用 `runDueScheduledJobs()`。
+   * 平台适配层通过 `SchedulerDriver` 把它接到 DO alarm / setTimeout；
+   * 测试可以忽略，直接调用 `runDueScheduledJobs()`。
    */
   onSchedule?: (runAt: number) => void;
   /**
@@ -563,7 +563,7 @@ export class Runtime {
   /** 计划任务存储（`ctx.scheduler` 与 dashboard 计划任务页共用）。 */
   readonly scheduler: SchedulerService | D1SchedulerService;
   /** crons.ts 声明的周期任务。 */
-  readonly crons: CronService | D1CronService;
+  readonly crons: CronStore;
   /** Deployment 快照 / 恢复。 */
   readonly snapshots: SnapshotService;
   /** 自托管 usage limits；D1 / SQLite 自动选择。 */
@@ -806,7 +806,9 @@ export class Runtime {
         }
       }
     }
-    if (specs.length > 0) this.crons.sync(specs);
+    // 即使 specs 为空也要 sync：代码里删掉 crons.ts 或删掉最后一个 cron 时，
+    // 数据库里的旧记录必须一起清理，否则会继续执行已经删除的任务。
+    this.crons.sync(specs);
   }
 
   /** 共享的事务锁，组件 Runtime 需要复用。 */
@@ -2034,14 +2036,14 @@ export class Runtime {
     await this.storage.load();
     await this.snapshots.load();
     await (this.scheduler as unknown as { load?: () => Promise<void> }).load?.();
-    await (this.crons as unknown as { load?: () => Promise<void> }).load?.();
+    await this.crons.load?.();
     await this.usageLimits.load();
     await this.project.load();
     this.restoreExecutionLogs(await this.executionLogStore.load());
     await this.syncVectorizeAll();
-    if (this.store && (this as unknown as { crons: { load?: unknown } }).crons.load) {
+    if (this.crons.load) {
       this.syncCronSpecs(this.modules);
-      await (this.crons as unknown as { flush?: () => Promise<void> }).flush?.();
+      await this.crons.flush?.();
     }
     for (const component of this.components.values()) {
       await component.loadBackends();
@@ -2054,7 +2056,7 @@ export class Runtime {
     await this.storage.flush();
     await this.snapshots.flush();
     await (this.scheduler as unknown as { flush?: () => Promise<void> }).flush?.();
-    await (this.crons as unknown as { flush?: () => Promise<void> }).flush?.();
+    await this.crons.flush?.();
     await this.usageLimits.flush();
     await this.project.flush();
     await this.executionLogStore.flush();

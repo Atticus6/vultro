@@ -114,6 +114,7 @@ packages/core/src              平台无关内核
 ├── http.ts            Convex HTTP API + dashboard 路由
 ├── storage.ts         ctx.storage 文件存储
 ├── scheduler.ts       ctx.scheduler 计划任务
+├── scheduler-driver.ts 定时任务平台驱动器接口（DO alarm / setTimeout）
 ├── crons.ts           convex/crons.ts 周期任务
 ├── system.ts          官方 dashboard 的 _system/frontend/* 兼容层
 ├── components.ts      Convex components 组合与表命名空间
@@ -146,6 +147,7 @@ packages/runtime-cf/src                Cloudflare 适配层
 packages/runtime-bun/src               Bun 适配层
 ├── runtime.ts         createBunRuntime（Bun.SQL + SyncEngine）
 ├── handler.ts         createBunHandler（API + WebSocket handler）
+├── scheduler.ts       进程内 setTimeout 定时任务驱动器（Node 复用）
 └── sql.ts             Bun.SQL → D1DatabaseLike 适配器
 
 packages/test

@@ -37,7 +37,8 @@ const randomUUID: () => string =
  * - 失败的任务保留错误信息，dashboard 可以查看和重试。
  *
  * 当前支持 mutation / action；query 不能调度（和 Convex 一致）。cron 任务
- * 需要 `crons.ts` 的解析与同步，属于下一层能力，这里先保证按时间调度可用。
+ * 由 `crons.ts` 的 `CronService` 维护，与这里共用 `runDueScheduledJobs()`
+ * 和平台的 `SchedulerDriver`。
  */
 
 /** 可以调度的函数类型。 */

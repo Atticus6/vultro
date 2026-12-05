@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./blob-store": "./src/blob-store.ts",
+    "./scheduler": "./src/scheduler.ts",
     "./sql": "./src/sql.ts"
   },
   "scripts": {

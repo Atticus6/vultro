@@ -13,7 +13,7 @@
  * | 存储       | DO SQLite / D1          | `Bun.SQL` + SQLite 文件    |
  * | 事务串行化 | 单 DO 实例              | 进程内 Mutex（单进程）     |
  * | WebSocket  | `WebSocketPair`         | `server.upgrade`           |
- * | 定时任务   | DO `alarm`              | `setTimeout`               |
+ * | 定时任务   | DO `alarm`              | `setTimeout`（SchedulerDriver） |
  * | 同步引擎   | `SyncEngine`（core）    | 同一个 `SyncEngine`        |
  *
  * 因为同步协议、事务、查询引擎都在 core 里，这里只做三件事：
@@ -42,6 +42,7 @@ import { sqliteStore } from "@vultro/docstore-sqlite";
 import "@vultro/docstore-sqlite/runtime";
 import { createSqliteRuntime, type SqliteRuntime } from "@vultro/core/sqlite-runtime";
 import { createBunSqlDatabase, type BunSqlLike } from "./sql.ts";
+import { createTimeoutSchedulerDriver } from "./scheduler.ts";
 import { createBunStorage } from "./storage.ts";
 import { installBunWasmFetch } from "./wasm-fetch.ts";
 
@@ -252,6 +253,7 @@ export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunR
       storage,
       docStore,
       mysql: options.mysql,
+      scheduler: createTimeoutSchedulerDriver,
       runtime: "bun",
       adminToken: options.adminToken,
       trustLocalhost: options.trustLocalhost,
@@ -278,6 +280,7 @@ export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunR
       storage,
       docStore,
       postgres: options.postgres,
+      scheduler: createTimeoutSchedulerDriver,
       runtime: "bun",
       adminToken: options.adminToken,
       trustLocalhost: options.trustLocalhost,
@@ -295,6 +298,7 @@ export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunR
     prefix: options.prefix,
     storage,
     docStore: docStore,
+    scheduler: createTimeoutSchedulerDriver,
     runtime: "bun",
     adminToken: options.adminToken,
     trustLocalhost: options.trustLocalhost,
