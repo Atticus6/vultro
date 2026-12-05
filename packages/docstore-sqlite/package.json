@@ -10,7 +10,6 @@
     "./store": "./src/store.ts"
   },
   "scripts": {
-    "test": "bun test",
     "typecheck": "bun check",
     "format": "bun fmt",
     "format:check": "bun fmt --check"

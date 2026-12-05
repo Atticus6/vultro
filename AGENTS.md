@@ -342,12 +342,15 @@ cd plays/play-node && bun run dev
 VULTRO_URL=http://localhost:8789 bun ../play-shared/scripts/e2e.ts
 ```
 
-Playwright 页面测试也按运行时分开跑（端口 8787 / 8788 / 8789）：
+Playwright 页面测试由 Turbo 串行跑所有 play app（Cloudflare / custom 8787，
+Bun 8788，Node 8789，Cloud 8790）：
 
 ```bash
 bun run test:playwright:cloudflare
 bun run test:playwright:bun
 bun run test:playwright:node
+bun run test:playwright:cloud
+bun run test:playwright:custom-cloudflare
 # 或一次跑完
 bun run test:playwright
 ```
@@ -370,7 +373,7 @@ GitHub Actions 的 `e2e` job 会按 cloudflare / bun / node 矩阵自动跑完�
 | `packages/cli` | 88 | |
 | `packages/test` | 100 | |
 | `packages/ui` | 80 + `semi = false` | shadcn 风格：不写分号，CSS 用 4 空格 |
-| `plays/play-cloudflare` / `plays/play-bun` / `plays/play-node` / `apps/custom` | 90 | `vultro.config.ts` / `tsconfig.json` 保留 tab |
+| `plays/play-*` / `apps/custom` | 90 | `vultro.config.ts` / `tsconfig.json` 保留 tab |
 | `plays/play-shared` | 90 | `convex/_generated/**` 不格式化 |
 | `apps/dashboard-self-hosted` | 90 | `src/routeTree.gen.ts` 由 TanStack Router 生成，不格式化 |
 
@@ -379,12 +382,54 @@ GitHub Actions 的 `e2e` job 会按 cloudflare / bun / node 矩阵自动跑完�
 `bun fmt` 会忽略所有子包配置。这就是用 Turborepo 统一入口的原因。
 
 ```bash
-bun run format        # 通过 Turbo 进入每个包执行 bun fmt
-bun run format:check  # CI 用，只检查不写文件
+bun run format        # //#format:root 先格式化根文件，再进入每个包执行 bun fmt
+bun run format:check  # CI 用，顺序相同，只检查不写文件
 ```
 
 `plays/play-shared/convex/_generated/**` 是 codegen 产物，由 `ignorePatterns` 排除，
 不要手动格式化。
+
+## Turborepo 编排
+
+根目录的批量命令统一委托给 Turbo（`turbo.json` 是任务图的唯一来源）：
+
+| 根命令                       | Turbo 任务                     | 说明 |
+| ---------------------------- | ------------------------------ | ---- |
+| `bun run content`            | `content`                      | 生成 `apps/docs/src/generated/docs.json` |
+| `bun run codegen`            | `codegen`                      | 只有 `@vultro/play-shared` 定义，避免多个 app 并发写同一批生成文件 |
+| `bun run check:backend`      | `check:backend`                | 依赖 `codegen` |
+| `bun run typecheck`          | `typecheck`                    | 依赖 `^typecheck` / `^codegen` / 同包 `codegen` |
+| `bun run test`               | `test`                         | 同上；`bun test` 是原生测试命令，不经过任务图 |
+| `bun run build`              | `build`                        | 所有带 `build` 脚本的包；产物写入 Turbo 缓存 |
+| `bun run test:playwright`    | `test:playwright`              | 串行跑所有 play app，`cache: false` |
+| `bun run test:postgres`      | `test:postgres`                | 需要 `VULTRO_TEST_POSTGRES_URL` |
+| `bun run test:mysql`         | `test:mysql`                   | 需要 `VULTRO_TEST_MYSQL_URL` |
+| `bun run format`             | `format` + `//#format:root`    | 先格式化根文件，再按各包配置格式化 |
+| `bun run format:check`       | `format:check` + `//#format:check:root` | 只检查，不写文件 |
+
+约定：
+
+1. **根脚本只做委托**：根 `package.json` 中新增批量命令时写成
+   `turbo run <task> ...`，不要在根脚本里直接跑 `bun check` / `bun test` /
+   `tsc`。单包执行使用 `turbo run <task> --filter=<package>`。
+2. **新任务同时登记三处**：
+   - 在 `turbo.json` 的 `tasks` 里声明 `dependsOn` / `outputs` / `cache` / `env`；
+   - 在需要执行它的包 `package.json` 里加同名脚本；
+   - 在根 `package.json` 里加 `turbo run <task>`（或 `--filter`）入口。
+3. **codegen 只有一个 owner**：`codegen` / `check:backend` 只在
+   `@vultro/play-shared` 定义。play app 不再单独 `vultro codegen`，避免 5 个
+   app 并发写同一批文件；`typecheck` / `test` / `build` 通过 `^codegen`
+   和同包 `codegen` 等待它完成。
+4. **缓存策略**：codegen 有明确产物（`convex/_generated/**` 与组件清单），
+   可以缓存；format / 浏览器测试 / 真实数据库测试不缓存（`cache: false`）；
+   纯单元测试、typecheck、build 可缓存。需要环境变量时写进任务 `env` /
+   `passThroughEnv`，Turbo 默认是 strict 模式。根级任务用 `//#task` 注册，
+   例如 `//#format:root`。
+5. **产物目录**：build 的 `outputs` 统一在 `turbo.json` 维护
+   （`dist/**`、`dist-server/**`、`.output/**`）；新增产物目录时同步更新，
+   否则缓存命中会缺文件。
+6. **CI 命令与本地一致**：CI 使用 `bun run typecheck` / `bun run test` /
+   `bun run build`（或对应 Turbo filter），不要直接调用底层工具绕过任务图。
 
 ## 修改后的验证流程
 
@@ -397,24 +442,20 @@ bun run format:check  # CI 用，只检查不写文件
    生成的 `plays/play-shared/convex/_generated/*` 必须一起提交，不要手改。
    如果修改了 `apps/docs/content/` 或 `content/nav.ts`，同时运行：
    ```bash
-   cd apps/docs && bun scripts/content.ts
+   bun run content
    ```
    生成的 `apps/docs/src/generated/docs.json` 必须一起提交。
 2. **后端检查**：`bun run check:backend`
 3. **类型检查**：`bun run typecheck`
-   （`bun check` 直接做全仓类型检查；Cloudflare 绑定类型由 Vite 插件在
-   dev / build 时生成到 `.cloudflare/types`，不影响 `bun check`）。
-   也可以按包并行跑：`bunx turbo run typecheck`。
-4. **单元测试**：`bun test`
-   （按包并行：`bunx turbo run test`，结果与根 `bun test` 等价）。
+   （Turbo 会逐包执行 `bun check`；Cloudflare 绑定类型由 Vite 插件在
+   dev / build 时生成到 `.cloudflare/types`，不影响包内 `bun check`）。
+   单包检查：`bunx turbo run typecheck --filter=<package>`。
+4. **单元测试**：`bun run test`（按包并行；`bun test` 只跑原生测试，不经过任务图）。
 5. **格式化**：如果改了源码，跑 `bun run format`，并在提交前确认
    `bun run format:check` 通过。
 6. **构建**：如果修改了前端 / Worker 组合 / 配置：
    ```bash
-   cd plays/play-cloudflare && bun run build
-   cd plays/play-bun && bun run build
-   cd plays/play-node && bun run build
-   cd apps/docs && bun run build
+   bun run build   # 所有 app / Worker / 文档；或 turbo run build --filter=<package>
    ```
 7. **E2E**：如果修改了 HTTP / WebSocket / 函数执行 / 官方 dashboard 兼容层：
    ```bash
@@ -453,7 +494,7 @@ Vultro 不自带 dashboard 页面；唯一的 dashboard 是 Convex 官方的
 ## 提交约定
 
 - 提交信息使用清晰的前缀：`feat:` / `fix:` / `docs:` / `test:` / `refactor:`；
-- 提交前确认 `bun test` 与 `bun run typecheck` 通过；
+- 提交前确认 `bun run test` 与 `bun run typecheck` 通过；
 - 不要把 `node_modules`、`.cloudflare`、`.wrangler`、`.dev.vars`、构建产物提交；
 - 一次提交聚焦一个主题，避免把无关格式化混进功能提交。
 

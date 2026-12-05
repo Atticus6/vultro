@@ -42,13 +42,13 @@ jobs:
       - run: git diff --exit-code -- plays/play-shared/convex/_generated
 
       # 文档内容同样在构建期生成；改了 Markdown / nav.ts 后必须重新生成。
-      - run: cd apps/docs && bun scripts/content.ts
+      - run: bun run content
       - run: git diff --exit-code -- apps/docs/src/generated/docs.json
 
       - run: bun run typecheck
       - run: bun run check:backend
       - run: bun run format:check
-      - run: bun test
+      - run: bun run test
 
   build:
     name: Build ${{ matrix.app }}
@@ -59,13 +59,17 @@ jobs:
       matrix:
         include:
           - app: play-cloudflare
-            dir: plays/play-cloudflare
+            filter: play-cloudflare
           - app: play-bun
-            dir: plays/play-bun
+            filter: play-bun
           - app: play-node
-            dir: plays/play-node
+            filter: play-node
+          - app: play-cloud
+            filter: play-cloud
+          - app: play-custom-cloudflare
+            filter: play-custom-cloudflare
           - app: docs
-            dir: apps/docs
+            filter: "@vultro/docs"
     steps:
       - uses: actions/checkout@v4
 
@@ -80,10 +84,10 @@ jobs:
           restore-keys: ${{ runner.os }}-bun-
 
       - run: bun install --frozen-lockfile
-      - run: cd ${{ matrix.dir }} && bun run build
+      - run: bunx turbo run build --filter="${{ matrix.filter }}"
 
   playwright:
-    name: Playwright (cloudflare / bun / node)
+    name: Playwright (all play apps)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

@@ -110,12 +110,12 @@ bun run codegen        # 生成 plays/play-shared/convex/_generated/
 bun run check:backend  # 校验 schema、函数模块、生成文件与 TypeScript
 ```
 
-在 `plays/play-cloudflare` 内也可以直接使用包脚本：
+`codegen` / `check:backend` 只由 `@vultro/play-shared` 拥有，所有 play app
+共享同一份生成结果。需要单包任务时使用 Turbo filter：
 
 ```bash
-cd plays/play-cloudflare
-bun run codegen
-bun run check:backend
+bunx turbo run codegen --filter=@vultro/play-shared
+bunx turbo run typecheck --filter=play-cloudflare
 ```
 
 `codegen` 会扫描 `convex/` 下的模块，生成 `api.d.ts`、`api.js`、`dataModel.d.ts`、
@@ -160,9 +160,13 @@ bunx --bun shadcn@latest add card input checkbox badge separator -c packages/ui
 ## 测试
 
 ```bash
-bun test              # packages/core + packages/test + packages/cli 的 bun:test 单元测试
-bun run typecheck     # 全仓 TypeScript 检查
+bun run test          # 通过 Turbo 跑各包的 bun:test 单元测试
+bun run typecheck     # 通过 Turbo 跑各包的 tsc
+bun run build         # 通过 Turbo 构建所有 app / Worker / 文档
 ```
+
+批量命令由 Turbo 编排（`turbo.json`）；单包任务使用
+`bunx turbo run <task> --filter=<package>`。
 
 后端测试使用 [`@vultro/test`](./packages/test) 的 `createTestBackend()`：
 直接运行真实 Runtime 与内存 SQLite，不启动 server。

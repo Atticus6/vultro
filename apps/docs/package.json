@@ -14,7 +14,8 @@
     "typecheck": "bun check",
     "test": "bun test",
     "format": "bun fmt",
-    "format:check": "bun fmt --check"
+    "format:check": "bun fmt --check",
+    "content": "bun scripts/content.ts"
   },
   "dependencies": {
     "@tanstack/react-router": "^1.170.46",

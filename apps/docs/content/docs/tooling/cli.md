@@ -9,7 +9,8 @@ description: vultro codegen / check / dev / build 的用法、生成文件与 CI
 
 ```bash
 bun run codegen
-# 等价于
+# 根命令由 Turbo 编排，只在 @vultro/play-shared 执行；
+# 底层等价命令：
 bun packages/cli/src/index.ts codegen plays/play-shared
 ```
 
@@ -83,7 +84,7 @@ CLI 会把选择写入 `VULTRO_RUNTIME`，Vite 插件读取后覆盖配置里的
 ```bash
 bun run codegen
 git diff --exit-code -- plays/play-shared/convex/_generated
-bun run check:backend --json --strict
+bun run check:backend
 ```
 
 生成文件必须与源码一致；不一致说明有人改了 `convex/` 但忘记 codegen。

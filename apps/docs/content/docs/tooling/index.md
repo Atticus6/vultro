@@ -18,8 +18,8 @@ Vultro 的开发体验由几个独立工具组成：
 bun install
 bun run codegen        # 生成 convex/_generated/
 bun run check:backend  # schema / 模块 / 生成文件检查
-bun test               # 单元测试
-bun run typecheck      # 全仓类型检查
+bun run test           # 通过 Turbo 跑各包单元测试
+bun run typecheck      # 通过 Turbo 跑各包 tsc
 ```
 
 开发时也可以交给 Vite 插件：`convex/` 下文件变化后自动 codegen，不需要另开

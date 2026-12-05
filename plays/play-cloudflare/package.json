@@ -7,14 +7,11 @@
     "build": "vite build",
     "deploy": "vite build && wrangler deploy",
     "typecheck": "bun check",
-    "codegen": "vultro codegen ../play-shared",
-    "check:backend": "vultro check ../play-shared",
     "test:e2e": "bun ../play-shared/scripts/e2e.ts",
     "test:playwright": "playwright test",
     "test:playwright:headed": "playwright test --headed",
     "format": "bun fmt",
-    "format:check": "bun fmt --check",
-    "test": "bun test"
+    "format:check": "bun fmt --check"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.70.2",
