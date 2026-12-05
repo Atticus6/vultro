@@ -166,7 +166,8 @@ bun run build         # 通过 Turbo 构建所有 app / Worker / 文档
 ```
 
 批量命令由 Turbo 编排（`turbo.json`）；单包任务使用
-`bunx turbo run <task> --filter=<package>`。
+`bunx turbo run <task> --filter=<package>`。CI 与本地共享 Vercel Remote Cache
+（`TURBO_TOKEN` secret + `TURBO_TEAM` variable）。
 
 后端测试使用 [`@vultro/test`](./packages/test) 的 `createTestBackend()`：
 直接运行真实 Runtime 与内存 SQLite，不启动 server。

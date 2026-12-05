@@ -431,6 +431,22 @@ bun run format:check  # CI 用，顺序相同，只检查不写文件
 6. **CI 命令与本地一致**：CI 使用 `bun run typecheck` / `bun run test` /
    `bun run build`（或对应 Turbo filter），不要直接调用底层工具绕过任务图。
 
+### 远程缓存（Vercel）
+
+本仓库使用 Vercel Remote Cache：
+
+- 本地：`bunx turbo login` + `bunx turbo link`，或者使用已写入的
+  `.turbo/config.json`（team 信息）与 `~/.turbo/config.json`（登录 token）。
+  `.turbo/` 已在 `.gitignore` 中，不要提交。
+- CI：GitHub Actions 需要 `TURBO_TOKEN` secret（Vercel Access Token）和
+  `TURBO_TEAM` variable（team slug，例如 `atticus6s-projects`）；
+  `.github/workflows/ci.yml` 顶层 `env` 已经注入这两个值。
+- `cache: false` 的任务（Playwright / E2E / 真实数据库 / format）不会上传；
+  其余任务自动读写远程缓存。首次可用
+  `bunx turbo run <task> --force` 填充，之后跨本地与 CI 复用。
+- 修改 `turbo.json` 的任务 `outputs` / `inputs` / `env` 会影响缓存键；新增
+  产物目录时必须同步更新，否则远程恢复可能缺文件。
+
 ## 修改后的验证流程
 
 每次修改完代码都必须按顺序跑完，全部通过才算完成：

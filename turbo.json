@@ -1,6 +1,9 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
   "globalPassThroughEnv": ["CI"],
+  "remoteCache": {
+    "enabled": true
+  },
   "tasks": {
     "codegen": {
       "description": "生成 convex/_generated 与组件清单（@vultro/play-shared 独占）",

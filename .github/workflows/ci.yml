@@ -16,6 +16,9 @@ permissions:
 env:
   CI: true
   BUN_VERSION: 1.4.5
+  # Turborepo remote cache（Vercel）。未配置 secrets / variables 时自动退回本地缓存。
+  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+  TURBO_TEAM: ${{ vars.TURBO_TEAM }}
 
 jobs:
   check:
