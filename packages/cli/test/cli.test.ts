@@ -15,10 +15,15 @@ afterEach(() => {
 
 const ENTRY = join(import.meta.dir, "../src/index.ts");
 
-function runCli(args: string[], cwd: string = process.cwd()) {
+function runCli(
+  args: string[],
+  cwd: string = process.cwd(),
+  env: NodeJS.ProcessEnv = process.env,
+) {
   return spawnSync(process.execPath, [ENTRY, ...args], {
     cwd,
     encoding: "utf8",
+    env,
   });
 }
 
@@ -27,6 +32,34 @@ describe("vultro CLI 入口", () => {
     const result = runCli(["--version"]);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("@vultro/cli");
+  });
+
+  test("默认英文，--lang zh 切换中文", () => {
+    const env = { ...process.env };
+    delete env.VULTRO_LANG;
+    const english = runCli(["--help"], process.cwd(), env);
+    expect(english.status).toBe(0);
+    expect(english.stdout).toContain("Usage: vultro");
+    expect(english.stdout).toContain("Commands:");
+
+    const chinese = runCli(["--lang", "zh", "--help"], process.cwd(), {
+      ...env,
+      VULTRO_LANG: "en",
+    });
+    expect(chinese.status).toBe(0);
+    expect(chinese.stdout).toContain("用法：vultro");
+    expect(chinese.stdout).toContain("命令：");
+  });
+
+  test("create 在无 VULTRO_LANG 时默认英文", () => {
+    const parent = createTempDir();
+    const app = join(parent, "english-app");
+    const env = { ...process.env };
+    delete env.VULTRO_LANG;
+    const result = runCli(["create", app, "--no-install"], process.cwd(), env);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Created project");
+    expect(result.stdout).toContain("Next steps:");
   });
 
   test("未知命令返回退出码 2", () => {

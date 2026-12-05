@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { localize } from "./i18n.ts";
 
 /**
  * 调用项目自己的 TypeScript 编译器做类型检查。
@@ -89,7 +90,10 @@ export function runTypecheck(projectDir: string): TypecheckResult {
     return {
       ok: true,
       skipped: true,
-      detail: "项目根目录没有 tsconfig.json，跳过类型检查",
+      detail: localize(
+        "No tsconfig.json in the project root; skipping typecheck",
+        "项目根目录没有 tsconfig.json，跳过类型检查",
+      ),
       diagnostics: [],
     };
   }
@@ -105,7 +109,10 @@ export function runTypecheck(projectDir: string): TypecheckResult {
     return {
       ok: false,
       skipped: false,
-      detail: `无法启动类型检查（${label}）：${result.error.message}`,
+      detail: localize(
+        `Failed to start typecheck (${label}): ${result.error.message}`,
+        `无法启动类型检查（${label}）：${result.error.message}`,
+      ),
       diagnostics: [],
     };
   }
@@ -120,14 +127,17 @@ export function runTypecheck(projectDir: string): TypecheckResult {
     // tsc 成功时通常没有输出；bun check 会输出 "No type errors"。
     const summary =
       diagnostics.find((line) => line.includes("No type errors")) ??
-      `类型检查通过（${label}）`;
+      localize(`Typecheck passed (${label})`, `类型检查通过（${label}）`);
     return { ok: true, skipped: false, detail: summary, diagnostics: [] };
   }
 
   return {
     ok: false,
     skipped: false,
-    detail: `类型检查失败（${label}，退出码 ${result.status ?? "unknown"}）`,
+    detail: localize(
+      `Typecheck failed (${label}, exit code ${result.status ?? "unknown"})`,
+      `类型检查失败（${label}，退出码 ${result.status ?? "unknown"}）`,
+    ),
     // 只保留前 40 行，避免 CI 日志被一个错误刷屏；完整输出用户可以自行查看。
     diagnostics: diagnostics.slice(0, 40),
   };

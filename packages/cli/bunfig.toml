@@ -6,3 +6,7 @@
 [fmt]
 # 88 列：CLI 里有较多 `option: "..."` 与错误信息字符串，88 列改动最小。
 printWidth = 88
+
+[test]
+# 统一测试语言；默认英文行为在 cli.test.ts 里单独覆盖。
+preload = ["./test/setup.ts"]

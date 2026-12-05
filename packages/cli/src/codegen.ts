@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { CliOptions } from "./args.ts";
+import { localize } from "./i18n.ts";
 import {
   componentsManifestPath,
   renderComponentsManifest,
@@ -62,7 +63,10 @@ export async function generate(
   if (project.moduleErrors.length > 0) {
     throw new ProjectError(
       [
-        "以下模块加载失败，无法生成完整的 api：",
+        localize(
+          "The following modules failed to load; cannot generate a complete api:",
+          "以下模块加载失败，无法生成完整的 api：",
+        ),
         ...project.moduleErrors.map(
           (error) => `  - ${error.relativePath}: ${error.message}`,
         ),
@@ -72,22 +76,32 @@ export async function generate(
 
   if (!project.schemaPath) {
     throw new ProjectError(
-      "没有找到 convex/schema.ts。Vultro 运行时需要 schema 才能分配表号和索引。",
+      localize(
+        "convex/schema.ts was not found. The Vultro runtime needs a schema to assign table numbers and indexes.",
+        "没有找到 convex/schema.ts。Vultro 运行时需要 schema 才能分配表号和索引。",
+      ),
     );
   }
 
   if (project.schema.tables.size === 0) {
     throw new ProjectError(
-      "convex/schema.ts 没有定义任何表。请先使用 defineSchema({ ... }) 声明表。",
+      localize(
+        "convex/schema.ts does not define any tables. Declare tables with defineSchema({ ... }).",
+        "convex/schema.ts 没有定义任何表。请先使用 defineSchema({ ... }) 声明表。",
+      ),
     );
   }
 
   const conflicts = findModulePathConflicts(project.modules);
   if (conflicts.length > 0) {
     throw new ProjectError(
-      ["模块路径冲突，无法生成 api：", ...conflicts.map((line) => `  - ${line}`)].join(
-        "\n",
-      ),
+      [
+        localize(
+          "Module path conflicts prevent api generation:",
+          "模块路径冲突，无法生成 api：",
+        ),
+        ...conflicts.map((line) => `  - ${line}`),
+      ].join("\n"),
     );
   }
 
@@ -169,7 +183,10 @@ export async function runCodegen(options: CliOptions): Promise<number> {
       );
     } else {
       console.error(
-        `✗ codegen 失败：${error instanceof Error ? error.message : String(error)}`,
+        localize(
+          `✗ codegen failed: ${error instanceof Error ? error.message : String(error)}`,
+          `✗ codegen 失败：${error instanceof Error ? error.message : String(error)}`,
+        ),
       );
     }
     return 1;
@@ -213,12 +230,17 @@ export async function runCodegen(options: CliOptions): Promise<number> {
     }
 
     if (changed.length === 0) {
-      console.log("✓ 生成文件已是最新");
+      console.log(localize("✓ Generated files are up to date", "✓ 生成文件已是最新"));
     } else {
       console.log(
-        `✓ 生成完成：${result.files.length} 个文件（${created} 新建，${updated} 更新，${
-          result.files.length - created - updated
-        } 未变）`,
+        localize(
+          `✓ Generated ${result.files.length} files (${created} created, ${updated} updated, ${
+            result.files.length - created - updated
+          } unchanged)`,
+          `✓ 生成完成：${result.files.length} 个文件（${created} 新建，${updated} 更新，${
+            result.files.length - created - updated
+          } 未变）`,
+        ),
       );
     }
 
@@ -238,24 +260,36 @@ export function printTypecheck(
   mode: "enable" | "try" | "disable",
 ): void {
   if (result.skipped) {
-    console.log(`- 类型检查：${result.detail}`);
+    console.log(
+      localize(`- Typecheck: ${result.detail}`, `- 类型检查：${result.detail}`),
+    );
     return;
   }
 
   if (result.ok) {
-    console.log(`✓ 类型检查：${result.detail}`);
+    console.log(
+      localize(`✓ Typecheck: ${result.detail}`, `✓ 类型检查：${result.detail}`),
+    );
     return;
   }
 
   const prefix = mode === "enable" ? "✗" : "!";
-  const suffix = mode === "enable" ? "" : "（try 模式不阻断）";
-  console.log(`${prefix} 类型检查失败${suffix}`);
+  const suffix =
+    mode === "enable"
+      ? ""
+      : localize(" (try mode does not block)", "（try 模式不阻断）");
+  console.log(
+    localize(`${prefix} Typecheck failed${suffix}`, `${prefix} 类型检查失败${suffix}`),
+  );
   for (const line of result.diagnostics.slice(0, 12)) {
     console.log(`  ${line}`);
   }
   if (result.diagnostics.length > 12) {
     console.log(
-      `  ... 还有 ${result.diagnostics.length - 12} 行，请直接运行项目类型检查（tsc / bun check）`,
+      localize(
+        `  ... ${result.diagnostics.length - 12} more lines; run the project typecheck directly (tsc / bun check)`,
+        `  ... 还有 ${result.diagnostics.length - 12} 行，请直接运行项目类型检查（tsc / bun check）`,
+      ),
     );
   }
 }

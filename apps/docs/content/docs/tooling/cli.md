@@ -5,6 +5,19 @@ description: vultro codegen / check / dev / build 的用法、生成文件与 CI
 
 `@vultro/cli` 提供项目命令，不依赖任何 `@concavejs/*` 包。
 
+## 语言
+
+CLI 默认输出英文，支持英文 / 中文：
+
+```bash
+vultro --lang zh check      # 本次使用中文
+VULTRO_LANG=zh vultro check # 当前 shell / CI 使用中文
+vultro --lang en check      # 显式英文
+```
+
+`--lang` 优先级高于 `VULTRO_LANG`；两者都未设置时回退英文。帮助文本、
+create/init 输出、codegen/check 结果和 MCP 工具描述都会跟随语言切换。
+
 ## create
 
 ```bash

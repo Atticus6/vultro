@@ -221,6 +221,15 @@ apps/docs/
 - 修改逻辑时同步更新相关注释，禁止留下过时、误导性的说明。
 - 临时调试代码（`console.log` 等）用完立即删除，不要以注释形式残留。
 
+## CLI 国际化与 README 语言
+
+- CLI 的所有用户可见文案统一通过 `packages/cli/src/i18n.ts` 的
+  `localize("English", "中文")` 输出，默认英文；`--lang en|zh` 或
+  `VULTRO_LANG` 切换。不要直接拼接只含中文的提示。
+- 新增 / 修改命令时同步更新 `packages/cli/src/help.ts` 的中英文帮助。
+- 根 README 只维护两种语言：`README.md`（英文，默认）与
+  `README.zh-CN.md`（中文），两者互相链接；不要新增其他语言版本。
+
 ## 测试规范（bun:test）
 
 统一使用 `bun:test`，**不要引入 vitest / jest / @concavejs/test**。

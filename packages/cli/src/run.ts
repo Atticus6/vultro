@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { CliOptions } from "./args.ts";
+import { localize } from "./i18n.ts";
 
 /**
  * `vultro dev` / `vultro build` 的实现。
@@ -133,7 +134,10 @@ export function runVite(mode: "dev" | "build", options: CliOptions): Promise<num
     child.on("error", (error) => {
       reject(
         new Error(
-          `无法启动 Vite（${label}）：${error.message}。请确认已安装 vite，或设置 VULTRO_BUN 改用 Bun。`,
+          localize(
+            `Failed to start Vite (${label}): ${error.message}. Make sure vite is installed, or set VULTRO_BUN to use Bun.`,
+            `无法启动 Vite（${label}）：${error.message}。请确认已安装 vite，或设置 VULTRO_BUN 改用 Bun。`,
+          ),
         ),
       );
     });

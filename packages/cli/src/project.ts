@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
+import { localize } from "./i18n.ts";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readSchema, type AnyValidator, type SchemaInfo } from "@vultro/core";
@@ -197,7 +198,10 @@ export function findProjectDir(start = process.cwd()): string {
   }
 
   throw new ProjectError(
-    `没有找到 convex/ 目录（从 ${resolve(start)} 开始向上查找）。请先创建 Convex 项目结构。`,
+    localize(
+      `Could not find a convex/ directory (searched upward from ${resolve(start)}). Create a Convex project first.`,
+      `没有找到 convex/ 目录（从 ${resolve(start)} 开始向上查找）。请先创建 Convex 项目结构。`,
+    ),
   );
 }
 
@@ -369,7 +373,9 @@ async function loadConfigRegistrations(
     const chain = [...stack, absoluteConfig]
       .map((path) => relative(rootDir, path).split(sep).join("/"))
       .join(" -> ");
-    throw new ProjectError(`组件循环 mount：${chain}`);
+    throw new ProjectError(
+      localize(`Circular component mount: ${chain}`, `组件循环 mount：${chain}`),
+    );
   }
   const source = readFileSync(configPath, "utf8");
 
@@ -387,12 +393,20 @@ async function loadConfigRegistrations(
     const spec = imports.get(identifier);
     if (!spec) {
       throw new ProjectError(
-        `${relative(rootDir, configPath)} 使用了 ${identifier}，但没有找到对应的 import`,
+        localize(
+          `${relative(rootDir, configPath)} uses ${identifier} but has no matching import`,
+          `${relative(rootDir, configPath)} 使用了 ${identifier}，但没有找到对应的 import`,
+        ),
       );
     }
     const componentConfigPath = resolveComponentSpec(spec, dirname(configPath));
     if (!componentConfigPath) {
-      throw new ProjectError(`无法解析组件 "${spec}"；请检查包名或相对路径是否正确`);
+      throw new ProjectError(
+        localize(
+          `Cannot resolve component "${spec}"; check the package name or relative path`,
+          `无法解析组件 "${spec}"；请检查包名或相对路径是否正确`,
+        ),
+      );
     }
     const componentRoot = dirname(componentConfigPath);
     // 本地组件的目录约定是 `<root>/convex/`；npm 包通常把编译产物直接
@@ -407,7 +421,10 @@ async function loadConfigRegistrations(
         : componentRoot;
     if (!existsSync(componentConvexDir)) {
       throw new ProjectError(
-        `组件 ${spec} 缺少 convex/ 目录：${relative(rootDir, componentConvexDir)}`,
+        localize(
+          `Component ${spec} is missing its convex/ directory: ${relative(rootDir, componentConvexDir)}`,
+          `组件 ${spec} 缺少 convex/ 目录：${relative(rootDir, componentConvexDir)}`,
+        ),
       );
     }
 
@@ -419,11 +436,16 @@ async function loadConfigRegistrations(
     const name = topLevelComponentName(use.options) ?? definedName;
     if (name.includes(".") || name.includes("/")) {
       throw new ProjectError(
-        `组件挂载名 "${name}" 不能包含 "." 或 "/"；嵌套组件请使用组件自己的 convex.config.ts`,
+        localize(
+          `Component mount name "${name}" cannot contain "." or "/"; use the component's own convex.config.ts for nested components`,
+          `组件挂载名 "${name}" 不能包含 "." 或 "/"；嵌套组件请使用组件自己的 convex.config.ts`,
+        ),
       );
     }
     if (seen.has(name)) {
-      throw new ProjectError(`组件挂载名重复：${name}`);
+      throw new ProjectError(
+        localize(`Duplicate component mount name: ${name}`, `组件挂载名重复：${name}`),
+      );
     }
     seen.add(name);
     const path = prefix ? `${prefix}.${name}` : name;
@@ -483,7 +505,10 @@ async function loadConfigRegistrations(
     for (const child of children) {
       if (moduleRoots.has(child.name)) {
         throw new ProjectError(
-          `组件挂载名 "${child.name}" 与组件模块 "${child.name}" 冲突，请重命名其中一个`,
+          localize(
+            `Component mount name "${child.name}" conflicts with a component module of the same name; rename one of them`,
+            `组件挂载名 "${child.name}" 与组件模块 "${child.name}" 冲突，请重命名其中一个`,
+          ),
         );
       }
     }
@@ -788,7 +813,10 @@ export function findModulePathConflicts(modules: ConvexModule[]): string[] {
       const prefix = segments.slice(0, index).join("/");
       if (names.has(prefix)) {
         conflicts.push(
-          `${module.relativePath} 与 ${prefix} 冲突：同一路径不能既是模块又是目录`,
+          localize(
+            `${module.relativePath} conflicts with ${prefix}: a path cannot be both a module and a directory`,
+            `${module.relativePath} 与 ${prefix} 冲突：同一路径不能既是模块又是目录`,
+          ),
         );
       }
     }
@@ -824,7 +852,10 @@ async function importModule(
     return (await import(pathToFileURL(filePath).href)) as Record<string, unknown>;
   } catch (error) {
     throw new ProjectError(
-      `加载模块 ${displayPath} 失败：${error instanceof Error ? error.message : String(error)}`,
+      localize(
+        `Failed to load module ${displayPath}: ${error instanceof Error ? error.message : String(error)}`,
+        `加载模块 ${displayPath} 失败：${error instanceof Error ? error.message : String(error)}`,
+      ),
     );
   }
 }
@@ -838,7 +869,10 @@ function pickSchemaExport(
   if (loaded.default !== undefined) return loaded.default;
   if (loaded.schema !== undefined) return loaded.schema;
   throw new ProjectError(
-    `${relative(rootDir, schemaPath).split(sep).join("/")} 必须默认导出 defineSchema(...) 的结果。`,
+    localize(
+      `${relative(rootDir, schemaPath).split(sep).join("/")} must default-export the result of defineSchema(...).`,
+      `${relative(rootDir, schemaPath).split(sep).join("/")} 必须默认导出 defineSchema(...) 的结果。`,
+    ),
   );
 }
 

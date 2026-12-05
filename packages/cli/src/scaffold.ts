@@ -32,6 +32,7 @@ import {
   type ScaffoldTemplate,
 } from "./args.ts";
 import { runCodegen as runCodegenCommand } from "./codegen.ts";
+import { localize } from "./i18n.ts";
 import { readVersion } from "./version.ts";
 
 /**
@@ -437,8 +438,8 @@ function renderMinimalIndexHtml(name: string): string {
   <body>
     <main>
       <h1>${name}</h1>
-      <p>Vultro 后端已经就绪，API 前缀为 <code>/v1</code>。</p>
-      <p>用 <code>bunx vultro mcp</code> 接入 agent，或直接请求 <code>/v1/api/query</code>。</p>
+      <p>${localize("The Vultro backend is ready. API prefix: ", "Vultro 后端已经就绪，API 前缀为 ")}<code>/v1</code>.</p>
+      <p>${localize("Connect an agent with ", "用 ")}<code>bunx vultro mcp</code>${localize(", or call ", " 接入 agent，或直接请求 ")}<code>/v1/api/query</code>.</p>
     </main>
   </body>
 </html>
@@ -471,8 +472,10 @@ import App from "./App";
 import "./styles.css";
 
 /**
- * 页面与后端由同一个 Vite dev server / Worker 提供，因此客户端直接连接
- * 当前 origin 的 /v1 前缀。前后端分开部署时改成 VITE_CONVEX_URL。
+ * ${localize(
+   "The page and backend are served by the same Vite dev server / Worker, so the client connects to the current origin's /v1 prefix. Use VITE_CONVEX_URL when deploying them separately.",
+   "页面与后端由同一个 Vite dev server / Worker 提供，因此客户端直接连接当前 origin 的 /v1 前缀。前后端分开部署时改成 VITE_CONVEX_URL。",
+ )}
  */
 const client = new ConvexReactClient(\`\${window.location.origin}/v1\`, {
   skipConvexDeploymentUrlCheck: true,
@@ -497,7 +500,7 @@ function renderTodoApp(): string {
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../convex/_generated/api";
 
-/** 一个最小但完整的实时 Todo 页面，演示 query / mutation / 订阅。 */
+/** ${localize("A minimal realtime Todo page demonstrating queries, mutations and subscriptions.", "一个最小但完整的实时 Todo 页面，演示 query / mutation / 订阅。")} */
 export default function App() {
   const todos = useQuery(api.todos.list);
   const add = useMutation(api.todos.add);
@@ -527,17 +530,17 @@ export default function App() {
       <header>
         <p className="eyebrow">Vultro</p>
         <h1>Todo</h1>
-        <span>{remaining} 项待完成</span>
+        <span>{remaining} ${localize("remaining", "项待完成")}</span>
       </header>
 
       <form onSubmit={onSubmit}>
         <input
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder="添加一项待办..."
-          aria-label="新待办"
+          placeholder="${localize("Add a todo...", "添加一项待办...")}"
+          aria-label="${localize("New todo", "新待办")}"
         />
-        <button type="submit">添加</button>
+        <button type="submit">${localize("Add", "添加")}</button>
       </form>
 
       {error ? <p className="error">{error}</p> : null}
@@ -554,14 +557,14 @@ export default function App() {
               <span>{todo.text}</span>
             </label>
             <button type="button" onClick={() => void remove({ id: todo._id })}>
-              删除
+              ${localize("Delete", "删除")}
             </button>
           </li>
         ))}
       </ul>
 
       {todos !== undefined && items.length === 0 ? (
-        <p className="empty">还没有待办，先添加一条。</p>
+        <p className="empty">${localize("No todos yet. Add one above.", "还没有待办，先添加一条。")}</p>
       ) : null}
     </main>
   );
@@ -721,7 +724,7 @@ function renderMessagesFunctions(): string {
   return `import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 
-/** 写入一条消息。 */
+/** ${localize("Insert a message.", "写入一条消息。")} */
 export const send = mutation({
   args: { body: v.string() },
   handler: async (ctx, args) => {
@@ -729,7 +732,7 @@ export const send = mutation({
   },
 });
 
-/** 列出最近 50 条消息。 */
+/** ${localize("List the 50 most recent messages.", "列出最近 50 条消息。")} */
 export const list = query({
   args: {},
   handler: async (ctx) => {
@@ -759,7 +762,7 @@ function renderTodosFunctions(): string {
   return `import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 
-/** 按创建时间倒序列出待办。 */
+/** ${localize("List todos by creation time, newest first.", "按创建时间倒序列出待办。")} */
 export const list = query({
   args: {},
   handler: async (ctx) => {
@@ -767,7 +770,7 @@ export const list = query({
   },
 });
 
-/** 新增待办。 */
+/** ${localize("Add a todo.", "新增待办。")} */
 export const add = mutation({
   args: { text: v.string() },
   handler: async (ctx, args) => {
@@ -781,7 +784,7 @@ export const add = mutation({
   },
 });
 
-/** 切换完成状态。 */
+/** ${localize("Toggle the completed state.", "切换完成状态。")} */
 export const toggle = mutation({
   args: { id: v.id("todos"), completed: v.boolean() },
   handler: async (ctx, args) => {
@@ -789,7 +792,7 @@ export const toggle = mutation({
   },
 });
 
-/** 删除待办。 */
+/** ${localize("Delete a todo.", "删除待办。")} */
 export const remove = mutation({
   args: { id: v.id("todos") },
   handler: async (ctx, args) => {
@@ -823,7 +826,7 @@ describe("messages", () => {
 `;
 }
 
-/** 渲染新项目的 README。 */
+/** 渲染新项目的 README（英文 / 中文）。 */
 function renderReadme(
   name: string,
   runtime: ScaffoldRuntime,
@@ -832,7 +835,34 @@ function renderReadme(
 ): string {
   const commands = packageManagerCommands(packageManager);
   const frontend = template === "todo";
-  return `# ${name}
+  return localize(
+    `# ${name}
+
+A Vultro project generated by \`vultro create\` (${runtime} runtime, ${template} template).
+
+## Get started
+
+\`\`\`bash
+${commands.install.display}
+${commands.exec} vultro codegen
+bun run dev
+\`\`\`
+
+${frontend ? "Open the Vite URL printed in the terminal to use the Todo app." : "The API is mounted at the `/v1` prefix; the root path is a static landing page."}
+
+## Commands
+
+| Command | Description |
+| --- | --- |
+| \`bun run dev\` | Start Vite and the ${runtime} backend |
+| \`bun run codegen\` | Generate \`convex/_generated\` |
+| \`bun run check\` | Validate schema, generated files and types |
+| \`bun run build\` | Build production artifacts |
+${runtime === "cloudflare" ? "| `bun run deploy` | Build and deploy with Wrangler |\n" : ""}${template === "minimal" ? "| `bun test` | Run in-memory backend tests |\n" : ""}
+
+Data is stored in \`.vultro/\` (SQLite + local file storage).
+`,
+    `# ${name}
 
 由 \`vultro create\` 生成的 Vultro 项目（${runtime} 运行时，${template} 模板）。
 
@@ -857,7 +887,8 @@ ${frontend ? "打开终端输出的 Vite 地址即可看到 Todo 页面。" : "A
 ${runtime === "cloudflare" ? "| `bun run deploy` | 构建并用 Wrangler 部署 |\n" : ""}${template === "minimal" ? "| `bun test` | 运行内存后端单元测试 |\n" : ""}
 
 数据默认写入 \`.vultro/\`（SQLite + 本地文件存储）。
-`;
+`,
+  );
 }
 
 /** 新项目的文件集合。 */
@@ -934,7 +965,10 @@ function writeGeneratedFile(
 
   result.skipped.push(relativePath);
   result.warnings.push(
-    `${relativePath} 已存在且不是生成文件，--force 也不会覆盖；请手动合并。`,
+    localize(
+      `${relativePath} already exists and is not a generated file; --force will not overwrite it. Merge manually.`,
+      `${relativePath} 已存在且不是生成文件，--force 也不会覆盖；请手动合并。`,
+    ),
   );
 }
 
@@ -956,7 +990,10 @@ export function runPackageInstall(
   if (result.error) throw result.error;
   if (result.status !== 0) {
     throw new ScaffoldError(
-      `${command.display} 失败（退出码 ${result.status ?? "unknown"}）。`,
+      localize(
+        `${command.display} failed (exit code ${result.status ?? "unknown"}).`,
+        `${command.display} 失败（退出码 ${result.status ?? "unknown"}）。`,
+      ),
     );
   }
 }
@@ -1002,7 +1039,12 @@ async function defaultCodegen(rootDir: string): Promise<void> {
     typecheck: "disable",
   });
   if (code !== 0) {
-    throw new ScaffoldError("vultro codegen 失败，请修复错误后重新运行。");
+    throw new ScaffoldError(
+      localize(
+        "vultro codegen failed; fix the errors and run it again.",
+        "vultro codegen 失败，请修复错误后重新运行。",
+      ),
+    );
   }
 }
 
@@ -1025,7 +1067,10 @@ export async function createProject(
     const entries = readdirSync(rootDir);
     if (entries.length > 0 && !options.force) {
       throw new ScaffoldError(
-        `${rootDir} 不是空目录。要创建新项目请换一个目录；要给已有项目添加 Vultro 请运行 vultro init。`,
+        localize(
+          `${rootDir} is not empty. Choose another directory for a new project, or run vultro init to add Vultro to an existing project.`,
+          `${rootDir} 不是空目录。要创建新项目请换一个目录；要给已有项目添加 Vultro 请运行 vultro init。`,
+        ),
       );
     }
   }
@@ -1079,7 +1124,10 @@ function readPackageJson(rootDir: string): Record<string, unknown> | null {
     return parsed as Record<string, unknown>;
   } catch (error) {
     throw new ScaffoldError(
-      `package.json 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`,
+      localize(
+        `package.json is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+        `package.json 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`,
+      ),
     );
   }
 }
@@ -1131,7 +1179,10 @@ function addScript(
   if (typeof scripts[name] === "string") {
     if (scripts[name] !== command) {
       result.warnings.push(
-        `已有 scripts.${name}（${scripts[name]}），保留原值；需要时请手动改成 ${command}。`,
+        localize(
+          `scripts.${name} already exists (${scripts[name]}); keeping it. Change it to ${command} manually if needed.`,
+          `已有 scripts.${name}（${scripts[name]}），保留原值；需要时请手动改成 ${command}。`,
+        ),
       );
     }
     return false;
@@ -1279,7 +1330,10 @@ function ensureTsconfig(rootDir: string, result: ScaffoldResult): void {
   if (existsSync(filePath)) {
     result.skipped.push("tsconfig.json");
     result.warnings.push(
-      "已有 tsconfig.json，未自动修改；请确认 include 包含 convex/、vultro.config.ts 与 vite.config.ts。",
+      localize(
+        "tsconfig.json already exists and was not modified; make sure include covers convex/, vultro.config.ts and vite.config.ts.",
+        "已有 tsconfig.json，未自动修改；请确认 include 包含 convex/、vultro.config.ts 与 vite.config.ts。",
+      ),
     );
     return;
   }
@@ -1363,21 +1417,44 @@ function printResult(
   ).length;
 
   console.log(
-    `✓ ${action === "create" ? "创建项目" : "初始化 Vultro"} ${root}（${runtime}${
-      template ? `，${template}` : ""
-    }）`,
+    localize(
+      `✓ ${action === "create" ? "Created project" : "Initialized Vultro"} ${root} (${runtime}${
+        template ? `, ${template}` : ""
+      })`,
+      `✓ ${action === "create" ? "创建项目" : "初始化 Vultro"} ${root}（${runtime}${
+        template ? `，${template}` : ""
+      }）`,
+    ),
   );
-  if (created > 0) console.log(`  写入 ${created} 个文件`);
+  if (created > 0) {
+    console.log(localize(`  Wrote ${created} files`, `  写入 ${created} 个文件`));
+  }
   if (result.skipped.length > 0) {
-    console.log(`  跳过 ${result.skipped.length} 个已存在文件`);
+    console.log(
+      localize(
+        `  Skipped ${result.skipped.length} existing ${
+          result.skipped.length === 1 ? "file" : "files"
+        }`,
+        `  跳过 ${result.skipped.length} 个已存在文件`,
+      ),
+    );
   }
   for (const warning of result.warnings) console.log(`  ! ${warning}`);
   if (result.installed) {
-    console.log(`  ✓ 依赖已安装（${commands.install.display}）`);
+    console.log(
+      localize(
+        `  ✓ Dependencies installed (${commands.install.display})`,
+        `  ✓ 依赖已安装（${commands.install.display}）`,
+      ),
+    );
   }
-  if (result.generated) console.log("  ✓ 已生成 convex/_generated");
+  if (result.generated) {
+    console.log(
+      localize("  ✓ Generated convex/_generated", "  ✓ 已生成 convex/_generated"),
+    );
+  }
 
-  console.log("\n下一步：");
+  console.log(localize("\nNext steps:", "\n下一步："));
   if (root !== ".") console.log(`  cd ${root}`);
   if (!result.installed) console.log(`  ${commands.install.display}`);
   if (!result.generated) console.log(`  ${commands.exec} vultro codegen`);
@@ -1392,7 +1469,10 @@ export async function runCreateCommand(options: CliOptions): Promise<number> {
     const runtimeOption = options.runtime ?? "node";
     if (runtimeOption === "cloud") {
       throw new ScaffoldError(
-        "create 暂不支持 cloud 运行时；请使用 node、bun 或 cloudflare。",
+        localize(
+          "create does not support the cloud runtime yet; use node, bun or cloudflare.",
+          "create 暂不支持 cloud 运行时；请使用 node、bun 或 cloudflare。",
+        ),
       );
     }
     const runtime: ScaffoldRuntime = runtimeOption;
@@ -1421,7 +1501,10 @@ export async function runInitCommand(options: CliOptions): Promise<number> {
     const runtimeOption = options.runtime ?? "node";
     if (runtimeOption === "cloud") {
       throw new ScaffoldError(
-        "init 暂不支持 cloud 运行时；请使用 node、bun 或 cloudflare。",
+        localize(
+          "init does not support the cloud runtime yet; use node, bun or cloudflare.",
+          "init 暂不支持 cloud 运行时；请使用 node、bun 或 cloudflare。",
+        ),
       );
     }
     const runtime: ScaffoldRuntime = runtimeOption;

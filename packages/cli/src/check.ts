@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { CliOptions } from "./args.ts";
+import { localize } from "./i18n.ts";
 import { documentFieldPaths, renderGeneratedFiles } from "./codegen-content.ts";
 import { writeGeneratedFiles } from "./codegen.ts";
 import {
@@ -61,6 +62,11 @@ export function detectCodegenMode(convexDir: string): {
   };
 }
 
+/** 英文数量短语：1 module / 2 modules。 */
+function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
 /** 执行 check，返回结构化报告。 */
 export async function collectCheckReport(options: CliOptions): Promise<CheckReport> {
   const checks: CheckItem[] = [];
@@ -85,14 +91,20 @@ export async function collectCheckReport(options: CliOptions): Promise<CheckRepo
   checks.push({
     id: "project",
     status: "ok",
-    detail: `找到 ${projectPath}，${project.modules.length} 个函数模块`,
+    detail: localize(
+      `Found ${projectPath} with ${plural(project.modules.length, "function module")}`,
+      `找到 ${projectPath}，${project.modules.length} 个函数模块`,
+    ),
   });
 
   if (project.moduleErrors.length > 0) {
     checks.push({
       id: "modules",
       status: "fail",
-      detail: `${project.moduleErrors.length} 个模块加载失败`,
+      detail: localize(
+        `${plural(project.moduleErrors.length, "module")} failed to load`,
+        `${project.moduleErrors.length} 个模块加载失败`,
+      ),
       diagnostics: project.moduleErrors.map(
         (error) => `${error.relativePath}: ${error.message}`,
       ),
@@ -110,10 +122,16 @@ export async function collectCheckReport(options: CliOptions): Promise<CheckRepo
         conflicts.length > 0 ? "fail" : project.modules.length === 0 ? "warn" : "ok",
       detail:
         conflicts.length > 0
-          ? `${conflicts.length} 个模块路径冲突`
+          ? localize(
+              plural(conflicts.length, "module path conflict"),
+              `${conflicts.length} 个模块路径冲突`,
+            )
           : project.modules.length === 0
-            ? "没有发现任何函数模块"
-            : `${project.modules.length} 个模块，${functionCount} 个函数`,
+            ? localize("No function modules found", "没有发现任何函数模块")
+            : localize(
+                `${plural(project.modules.length, "module")}, ${plural(functionCount, "function")}`,
+                `${project.modules.length} 个模块，${functionCount} 个函数`,
+              ),
       diagnostics: conflicts.length > 0 ? conflicts : undefined,
     });
   }
@@ -124,7 +142,10 @@ export async function collectCheckReport(options: CliOptions): Promise<CheckRepo
       ? {
           id: "codegen",
           status: "skip",
-          detail: "模块加载失败，无法比较生成文件是否最新",
+          detail: localize(
+            "Module loading failed; cannot compare generated files",
+            "模块加载失败，无法比较生成文件是否最新",
+          ),
         }
       : validateCodegen(project, options),
   );
@@ -134,7 +155,7 @@ export async function collectCheckReport(options: CliOptions): Promise<CheckRepo
     checks.push({
       id: "typecheck",
       status: "skip",
-      detail: "已通过 --no-typecheck 跳过",
+      detail: localize("Skipped by --no-typecheck", "已通过 --no-typecheck 跳过"),
     });
   } else {
     const typecheck = runTypecheck(project.rootDir);
@@ -155,7 +176,7 @@ function validateSchema(project: ConvexProject): CheckItem {
     return {
       id: "schema",
       status: "fail",
-      detail: "缺少 convex/schema.ts",
+      detail: localize("Missing convex/schema.ts", "缺少 convex/schema.ts"),
     };
   }
 
@@ -163,7 +184,7 @@ function validateSchema(project: ConvexProject): CheckItem {
     return {
       id: "schema",
       status: "fail",
-      detail: "schema 没有定义任何表",
+      detail: localize("schema does not define any tables", "schema 没有定义任何表"),
     };
   }
 
@@ -173,19 +194,32 @@ function validateSchema(project: ConvexProject): CheckItem {
 
   for (const [tableName, table] of project.schema.tables) {
     if (tableName.startsWith("_")) {
-      errors.push(`表名 "${tableName}" 不能以 _ 开头（系统表保留前缀）`);
+      errors.push(
+        localize(
+          `Table name "${tableName}" cannot start with _ (reserved for system tables)`,
+          `表名 "${tableName}" 不能以 _ 开头（系统表保留前缀）`,
+        ),
+      );
     }
 
     const fields = documentFieldPaths(table.validator);
     for (const index of table.indexes.values()) {
       indexCount++;
       if (index.name.startsWith("_") && !index.virtual) {
-        warnings.push(`表 "${tableName}" 的索引 "${index.name}" 使用了保留前缀 _`);
+        warnings.push(
+          localize(
+            `Index "${index.name}" on table "${tableName}" uses the reserved _ prefix`,
+            `表 "${tableName}" 的索引 "${index.name}" 使用了保留前缀 _`,
+          ),
+        );
       }
       for (const field of index.fields) {
         if (!fields.has(field)) {
           errors.push(
-            `表 "${tableName}" 的索引 "${index.name}" 引用了不存在的字段 "${field}"`,
+            localize(
+              `Index "${index.name}" on table "${tableName}" references missing field "${field}"`,
+              `表 "${tableName}" 的索引 "${index.name}" 引用了不存在的字段 "${field}"`,
+            ),
           );
         }
       }
@@ -207,13 +241,19 @@ function validateSchema(project: ConvexProject): CheckItem {
       indexCount++;
       if (!fields.has(index.searchField)) {
         errors.push(
-          `表 "${tableName}" 的搜索索引 "${index.indexDescriptor}" 引用了不存在的字段 "${index.searchField}"`,
+          localize(
+            `Search index "${index.indexDescriptor}" on table "${tableName}" references missing field "${index.searchField}"`,
+            `表 "${tableName}" 的搜索索引 "${index.indexDescriptor}" 引用了不存在的字段 "${index.searchField}"`,
+          ),
         );
       }
       for (const field of index.filterFields ?? []) {
         if (!fields.has(field)) {
           errors.push(
-            `表 "${tableName}" 的搜索索引 "${index.indexDescriptor}" 过滤字段 "${field}" 不存在`,
+            localize(
+              `Search index "${index.indexDescriptor}" on table "${tableName}" references missing filter field "${field}"`,
+              `表 "${tableName}" 的搜索索引 "${index.indexDescriptor}" 过滤字段 "${field}" 不存在`,
+            ),
           );
         }
       }
@@ -231,18 +271,27 @@ function validateSchema(project: ConvexProject): CheckItem {
       indexCount++;
       if (!fields.has(index.vectorField)) {
         errors.push(
-          `表 "${tableName}" 的向量索引 "${index.indexDescriptor}" 引用了不存在的字段 "${index.vectorField}"`,
+          localize(
+            `Vector index "${index.indexDescriptor}" on table "${tableName}" references missing field "${index.vectorField}"`,
+            `表 "${tableName}" 的向量索引 "${index.indexDescriptor}" 引用了不存在的字段 "${index.vectorField}"`,
+          ),
         );
       }
       if (!Number.isInteger(index.dimensions) || Number(index.dimensions) <= 0) {
         errors.push(
-          `表 "${tableName}" 的向量索引 "${index.indexDescriptor}" 必须声明正整数 dimensions`,
+          localize(
+            `Vector index "${index.indexDescriptor}" on table "${tableName}" must declare positive integer dimensions`,
+            `表 "${tableName}" 的向量索引 "${index.indexDescriptor}" 必须声明正整数 dimensions`,
+          ),
         );
       }
       for (const field of index.filterFields ?? []) {
         if (!fields.has(field)) {
           errors.push(
-            `表 "${tableName}" 的向量索引 "${index.indexDescriptor}" 过滤字段 "${field}" 不存在`,
+            localize(
+              `Vector index "${index.indexDescriptor}" on table "${tableName}" references missing filter field "${field}"`,
+              `表 "${tableName}" 的向量索引 "${index.indexDescriptor}" 过滤字段 "${field}" 不存在`,
+            ),
           );
         }
       }
@@ -253,7 +302,10 @@ function validateSchema(project: ConvexProject): CheckItem {
     return {
       id: "schema",
       status: "fail",
-      detail: `${project.schema.tables.size} 张表，但存在 ${errors.length} 个问题`,
+      detail: localize(
+        `${plural(project.schema.tables.size, "table")}, but ${plural(errors.length, "problem")} ${errors.length === 1 ? "was" : "were"} found`,
+        `${project.schema.tables.size} 张表，但存在 ${errors.length} 个问题`,
+      ),
       diagnostics: [...errors, ...warnings],
     };
   }
@@ -261,7 +313,10 @@ function validateSchema(project: ConvexProject): CheckItem {
   return {
     id: "schema",
     status: warnings.length > 0 ? "warn" : "ok",
-    detail: `${project.schema.tables.size} 张表，${indexCount} 个索引`,
+    detail: localize(
+      `${plural(project.schema.tables.size, "table")}, ${plural(indexCount, "index", "indexes")}`,
+      `${project.schema.tables.size} 张表，${indexCount} 个索引`,
+    ),
     diagnostics: warnings.length > 0 ? warnings : undefined,
   };
 }
@@ -272,7 +327,10 @@ function validateCodegen(project: ConvexProject, options: CliOptions): CheckItem
     return {
       id: "codegen",
       status: "skip",
-      detail: "缺少 schema，无法生成 dataModel.d.ts",
+      detail: localize(
+        "Missing schema; cannot generate dataModel.d.ts",
+        "缺少 schema，无法生成 dataModel.d.ts",
+      ),
     };
   }
 
@@ -297,11 +355,16 @@ function validateCodegen(project: ConvexProject, options: CliOptions): CheckItem
   for (const file of expected) {
     const target = join(generatedDir, file.fileName);
     if (!existsSync(target)) {
-      stale.push(`${file.fileName}: 缺失`);
+      stale.push(localize(`${file.fileName}: missing`, `${file.fileName}: 缺失`));
       continue;
     }
     if (readFileSync(target, "utf8") !== file.content) {
-      stale.push(`${file.fileName}: 内容与当前 schema / 模块不一致`);
+      stale.push(
+        localize(
+          `${file.fileName}: content is out of date with schema / modules`,
+          `${file.fileName}: 内容与当前 schema / 模块不一致`,
+        ),
+      );
     }
   }
 
@@ -309,7 +372,10 @@ function validateCodegen(project: ConvexProject, options: CliOptions): CheckItem
     return {
       id: "codegen",
       status: "ok",
-      detail: `${expected.length} 个生成文件均为最新`,
+      detail: localize(
+        `${plural(expected.length, "generated file")} ${expected.length === 1 ? "is" : "are"} up to date`,
+        `${expected.length} 个生成文件均为最新`,
+      ),
     };
   }
 
@@ -318,7 +384,10 @@ function validateCodegen(project: ConvexProject, options: CliOptions): CheckItem
     return {
       id: "codegen",
       status: "ok",
-      detail: `已重新生成 ${stale.length} 个文件`,
+      detail: localize(
+        `Regenerated ${plural(stale.length, "file")}`,
+        `已重新生成 ${stale.length} 个文件`,
+      ),
       fixable: true,
     };
   }
@@ -326,8 +395,17 @@ function validateCodegen(project: ConvexProject, options: CliOptions): CheckItem
   return {
     id: "codegen",
     status: "fail",
-    detail: `${stale.length} 个生成文件已过期`,
-    diagnostics: [...stale, "运行 vultro codegen 或 vultro check --fix"],
+    detail: localize(
+      `${plural(stale.length, "generated file")} ${stale.length === 1 ? "is" : "are"} stale`,
+      `${stale.length} 个生成文件已过期`,
+    ),
+    diagnostics: [
+      ...stale,
+      localize(
+        "Run vultro codegen or vultro check --fix",
+        "运行 vultro codegen 或 vultro check --fix",
+      ),
+    ],
     fixable: true,
   };
 }
@@ -344,26 +422,38 @@ function collectAdvisories(project: ConvexProject): CheckItem {
     // 项目硬性约束：运行时、测试包和示例应用都不能 import @concavejs/*。
     // 只匹配真正的 import / require，避免注释或普通字符串造成误报。
     if (/(?:from\s*|import\s*\(\s*|require\s*\(\s*)["']@concavejs\//.test(source)) {
-      errors.push(`${displayPath} 导入了 @concavejs/*（本项目禁止该依赖）`);
+      errors.push(
+        localize(
+          `${displayPath} imports @concavejs/* (forbidden in this project)`,
+          `${displayPath} 导入了 @concavejs/*（本项目禁止该依赖）`,
+        ),
+      );
     }
 
     if (/\bhttpAction\s*\(/.test(source)) {
       warnings.push(
-        `${displayPath} 使用了 httpAction；Vultro 已支持 convex/http.ts 路由（单 Worker 下通过 /_http<path> 访问）`,
+        localize(
+          `${displayPath} uses httpAction; Vultro supports convex/http.ts routes (via /_http<path> under a single Worker)`,
+          `${displayPath} 使用了 httpAction；Vultro 已支持 convex/http.ts 路由（单 Worker 下通过 /_http<path> 访问）`,
+        ),
       );
     }
 
     if (/\bctx\.scheduler\b/.test(source)) {
       warnings.push(
-        `${displayPath} 使用了 ctx.scheduler；Vultro 已实现 runAfter / runAt / cancel，` +
-          "crons.ts 的周期任务由 DO alarm 执行",
+        localize(
+          `${displayPath} uses ctx.scheduler; Vultro implements runAfter / runAt / cancel, and crons.ts jobs run on the DO alarm`,
+          `${displayPath} 使用了 ctx.scheduler；Vultro 已实现 runAfter / runAt / cancel，crons.ts 的周期任务由 DO alarm 执行`,
+        ),
       );
     }
 
     if (/\bctx\.storage\b/.test(source)) {
       warnings.push(
-        `${displayPath} 使用了 ctx.storage；Vultro 已实现文件存储，` +
-          "单文件上限 25MB，内容保存在 Durable Object SQLite",
+        localize(
+          `${displayPath} uses ctx.storage; Vultro implements file storage with a 25MB per-file limit stored in Durable Object SQLite`,
+          `${displayPath} 使用了 ctx.storage；Vultro 已实现文件存储，单文件上限 25MB，内容保存在 Durable Object SQLite`,
+        ),
       );
     }
   }
@@ -381,7 +471,10 @@ function collectAdvisories(project: ConvexProject): CheckItem {
       };
       if (!dependencies.convex) {
         warnings.push(
-          "package.json 没有声明 convex 依赖；用户函数通常需要 convex/values",
+          localize(
+            "package.json does not declare the convex dependency; user functions usually import convex/values",
+            "package.json 没有声明 convex 依赖；用户函数通常需要 convex/values",
+          ),
         );
       }
 
@@ -390,11 +483,16 @@ function collectAdvisories(project: ConvexProject): CheckItem {
       );
       if (forbiddenDependencies.length > 0) {
         errors.push(
-          `package.json 声明了禁止的依赖：${forbiddenDependencies.join(", ")}`,
+          localize(
+            `package.json declares forbidden dependencies: ${forbiddenDependencies.join(", ")}`,
+            `package.json 声明了禁止的依赖：${forbiddenDependencies.join(", ")}`,
+          ),
         );
       }
     } catch {
-      warnings.push("package.json 不是合法的 JSON");
+      warnings.push(
+        localize("package.json is not valid JSON", "package.json 不是合法的 JSON"),
+      );
     }
   }
 
@@ -402,7 +500,10 @@ function collectAdvisories(project: ConvexProject): CheckItem {
     return {
       id: "advisories",
       status: "fail",
-      detail: `${errors.length} 个错误，${warnings.length} 个警告`,
+      detail: localize(
+        `${plural(errors.length, "error")}, ${plural(warnings.length, "warning")}`,
+        `${errors.length} 个错误，${warnings.length} 个警告`,
+      ),
       diagnostics: [...errors, ...warnings],
     };
   }
@@ -411,7 +512,10 @@ function collectAdvisories(project: ConvexProject): CheckItem {
     return {
       id: "advisories",
       status: "warn",
-      detail: `${warnings.length} 个兼容性警告`,
+      detail: localize(
+        `${warnings.length} compatibility warnings`,
+        `${warnings.length} 个兼容性警告`,
+      ),
       diagnostics: warnings,
     };
   }
@@ -419,7 +523,7 @@ function collectAdvisories(project: ConvexProject): CheckItem {
   return {
     id: "advisories",
     status: "ok",
-    detail: "未发现兼容性警告",
+    detail: localize("No compatibility warnings found", "未发现兼容性警告"),
   };
 }
 
@@ -465,7 +569,10 @@ export async function runCheck(options: CliOptions): Promise<number> {
       );
     } else {
       console.error(
-        `✗ check 失败：${error instanceof Error ? error.message : String(error)}`,
+        localize(
+          `✗ check failed: ${error instanceof Error ? error.message : String(error)}`,
+          `✗ check 失败：${error instanceof Error ? error.message : String(error)}`,
+        ),
       );
     }
     return 1;
@@ -505,21 +612,43 @@ export function printReport(report: CheckReport, options: CliOptions): void {
   if (report.ok) {
     console.log(
       report.summary.warnings > 0
-        ? `✓ 检查通过（${report.summary.warnings} 个警告）`
-        : "✓ 检查通过",
+        ? localize(
+            `✓ check passed (${report.summary.warnings} ${
+              report.summary.warnings === 1 ? "warning" : "warnings"
+            })`,
+            `✓ 检查通过（${report.summary.warnings} 个警告）`,
+          )
+        : localize("✓ check passed", "✓ 检查通过"),
     );
     return;
   }
 
   const fixable = report.checks.some((check) => check.fixable);
   console.log(
-    `✗ 检查失败：${report.summary.errors} 个错误，${report.summary.warnings} 个警告`,
+    localize(
+      `✗ check failed: ${report.summary.errors} ${
+        report.summary.errors === 1 ? "error" : "errors"
+      }, ${report.summary.warnings} ${
+        report.summary.warnings === 1 ? "warning" : "warnings"
+      }`,
+      `✗ 检查失败：${report.summary.errors} 个错误，${report.summary.warnings} 个警告`,
+    ),
   );
   if (options.strict && report.summary.errors === 0) {
-    console.log("  --strict 模式把警告视为错误");
+    console.log(
+      localize(
+        "  --strict mode treats warnings as errors",
+        "  --strict 模式把警告视为错误",
+      ),
+    );
   }
   if (fixable) {
-    console.log("  运行 vultro check --fix 可修复生成文件");
+    console.log(
+      localize(
+        "  Run vultro check --fix to regenerate stale files",
+        "  运行 vultro check --fix 可修复生成文件",
+      ),
+    );
   }
 }
 
