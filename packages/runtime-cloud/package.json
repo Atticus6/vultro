@@ -1,7 +1,6 @@
 {
   "name": "@vultro/runtime-cloud",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "Self-hosted cloud runtime adapter for @vultro/core built on top of cloudflare/workerd",
   "exports": {
@@ -32,5 +31,8 @@
     "@types/node": "catalog:",
     "convex": "catalog:",
     "vite": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

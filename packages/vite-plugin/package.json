@@ -1,7 +1,6 @@
 {
   "name": "@vultro/vite-plugin",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "Vite plugin that runs `vultro codegen` whenever convex/ files change",
   "exports": {
@@ -26,5 +25,8 @@
     "@types/bun": "catalog:",
     "@types/ws": "catalog:",
     "vite": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

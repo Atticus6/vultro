@@ -1,0 +1,86 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CI: true
+  BUN_VERSION: 1.4.5
+  # 复用 CI 的远程缓存；未配置时自动退回本地缓存。
+  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+  TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+
+jobs:
+  test:
+    name: Test release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
+
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run test
+      - run: bun run build
+
+  publish:
+    name: Publish npm packages
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Verify tag matches package versions
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          ROOT_VERSION="$(node -p "require('./package.json').version")"
+          if [ "$TAG_VERSION" != "$ROOT_VERSION" ]; then
+            echo "::error::tag v$TAG_VERSION 与 package.json version $ROOT_VERSION 不一致"
+            exit 1
+          fi
+          for file in packages/*/package.json; do
+            VERSION="$(node -p "require('./$file').version")"
+            if [ "$VERSION" != "$TAG_VERSION" ]; then
+              echo "::error::$file version $VERSION 与 tag v$TAG_VERSION 不一致"
+              exit 1
+            fi
+          done
+
+      - name: Publish packages
+        run: bun run release:publish
+        env:
+          # bun publish 读取 NPM_CONFIG_TOKEN；同时设置 NODE_AUTH_TOKEN 兼容 npm CLI。
+          NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

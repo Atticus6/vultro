@@ -29,10 +29,17 @@
     "format:check": "turbo run format:check",
     "format:root": "bun fmt",
     "format:check:root": "bun fmt --check",
+    "release": "bumpp",
+    "release:patch": "bumpp --release patch",
+    "release:minor": "bumpp --release minor",
+    "release:major": "bumpp --release major",
+    "release:lock": "bun install --lockfile-only && git add bun.lock",
+    "release:publish": "bun publish -r --access public",
     "grap": "turbo devtools"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
+    "bumpp": "^12.3.0",
     "turbo": "^2.11.13"
   },
   "workspaces": [

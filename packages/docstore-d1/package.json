@@ -1,7 +1,6 @@
 {
   "name": "@vultro/docstore-d1",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "D1 document store backend for Vultro",
   "exports": {
@@ -20,5 +19,8 @@
   },
   "devDependencies": {
     "@types/bun": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

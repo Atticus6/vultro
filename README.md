@@ -170,6 +170,15 @@ bun run build         # 通过 Turbo 构建所有 app / Worker / 文档
 `package.json` 的 `catalog` 统一管理，包内使用 `"catalog:"`。CI 与本地共享
 Vercel Remote Cache（`TURBO_TOKEN` secret + `TURBO_TEAM` variable）。
 
+发布新版本：
+
+```bash
+bun run release:minor   # bumpp 更新版本、提交、打 tag 并 push
+```
+
+tag 会触发 GitHub Actions：测试通过后把 `packages/*` 发布到 npm。需要在仓库
+配置 `NPM_TOKEN` secret。
+
 后端测试使用 [`@vultro/test`](./packages/test) 的 `createTestBackend()`：
 直接运行真实 Runtime 与内存 SQLite，不启动 server。
 

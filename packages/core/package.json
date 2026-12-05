@@ -1,7 +1,6 @@
 {
   "name": "@vultro/core",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "Convex-compatible backend runtime on Cloudflare Durable Objects (zero @concavejs dependencies)",
   "exports": {
@@ -33,5 +32,8 @@
   "devDependencies": {
     "@types/bun": "catalog:",
     "pg-mem": "^3.0.14"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

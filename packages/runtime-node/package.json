@@ -1,7 +1,6 @@
 {
   "name": "@vultro/runtime-node",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "Node runtime adapter for @vultro/core (node:sqlite + node:http + ws)",
   "exports": {
@@ -27,5 +26,8 @@
     "@types/node": "catalog:",
     "@types/ws": "catalog:",
     "convex": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

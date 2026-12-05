@@ -1,7 +1,6 @@
 {
   "name": "@vultro/docstore-sqlite",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "SQLite document store backend for Vultro",
   "exports": {
@@ -19,5 +18,8 @@
   },
   "devDependencies": {
     "@types/bun": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

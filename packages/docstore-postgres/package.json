@@ -1,7 +1,6 @@
 {
   "name": "@vultro/docstore-postgres",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "Postgres document store backend for Vultro",
   "exports": {
@@ -22,5 +21,8 @@
   "devDependencies": {
     "@types/bun": "catalog:",
     "@types/pg": "^8.23.1"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -1,7 +1,6 @@
 {
   "name": "@vultro/test",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "In-memory bun:test harness for @vultro/core",
   "exports": {
@@ -20,5 +19,8 @@
   "devDependencies": {
     "@types/bun": "catalog:",
     "convex": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

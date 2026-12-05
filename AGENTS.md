@@ -526,6 +526,34 @@ bun run format:check  # CI 用，顺序相同，只检查不写文件
 
 顺序不可颠倒。任何一步失败都要先修复，再重新从失败的那一步跑完整流程。
 
+## 版本与 npm 发布
+
+版本统一由 [`bumpp`](https://www.npmjs.com/package/bumpp) 管理：
+
+```bash
+bun run release:patch   # 0.1.0 -> 0.1.1
+bun run release:minor   # 0.1.0 -> 0.2.0
+bun run release:major   # 0.1.0 -> 1.0.0
+```
+
+`bump.config.ts` 开启了 `recursive`：根和所有 workspace 的 `version` 会一起
+提升，`execute` 会运行 `bun install --lockfile-only` 并暂存 `bun.lock`，然后
+提交 `chore: release vX.Y.Z`、创建同版本 tag 并 push。
+
+tag（`v*`）会触发 `.github/workflows/release.yml`：
+
+1. 测试 job：`bun install --frozen-lockfile` → typecheck → test → build；
+2. 发布 job：校验 tag 与 `packages/*` 版本一致，然后
+   `bun run release:publish`（`bun publish -r --access public`）。
+
+发布前需要在 GitHub 仓库配置：
+
+- secret `NPM_TOKEN`：有 `@vultro` scope 发布权限的 npm Automation Token；
+- 可选 `TURBO_TOKEN` secret / `TURBO_TEAM` variable：复用远程缓存。
+
+`packages/*` 是 npm 发布包，`apps/*` 与 `plays/*` 保持 `private: true`。
+`bun publish -r` 会自动跳过 private 包。
+
 ## 官方 Dashboard 兼容约定
 
 Vultro 不自带 dashboard 页面；唯一的 dashboard 是 Convex 官方的
