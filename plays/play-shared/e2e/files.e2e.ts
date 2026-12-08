@@ -29,7 +29,7 @@ test.describe("File management", () => {
 
     // Upload: the original file name is used when no title is given
     const createChooser = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: "Choose a file and upload" }).click();
+    await page.getByRole("button", { name: "Upload file" }).click();
     await (
       await createChooser
     ).setFiles({
@@ -57,7 +57,7 @@ test.describe("File management", () => {
 
     // Replace content: the title stays, the byte size grows from 5 B to 11 B
     const replaceChooser = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: "Replace content" }).click();
+    await page.getByRole("button", { name: "Replace" }).click();
     await (
       await replaceChooser
     ).setFiles({
@@ -89,7 +89,7 @@ test.describe("File management", () => {
       .fill("This is a description");
 
     const chooser = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: "Choose a file and upload" }).click();
+    await page.getByRole("button", { name: "Upload file" }).click();
     await (
       await chooser
     ).setFiles({

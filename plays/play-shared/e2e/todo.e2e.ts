@@ -23,8 +23,8 @@ test.describe("Todo List", () => {
     await waitForAppReady(page);
 
     // Basic page structure
-    await expect(page.getByRole("heading", { name: /Write down what/ })).toBeVisible();
-    await expect(page.getByText("0 items")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Todo list" })).toBeVisible();
+    await expect(page.getByText("0 remaining · 0 items")).toBeVisible();
 
     // Add: submit with Enter
     const input = page.getByRole("textbox", { name: "New todo" });
@@ -32,13 +32,13 @@ test.describe("Todo List", () => {
     await input.press("Enter");
 
     await expect(page.getByText("Buy milk")).toBeVisible();
-    await expect(page.getByText("1 remaining")).toBeVisible();
-    await expect(page.getByText("1 item")).toBeVisible();
+    // The console-style toolbar prints "N remaining · M item(s)" in one line.
+    await expect(page.getByText("1 remaining · 1 item")).toBeVisible();
 
     // Complete: checkbox + counters + strikethrough
     await page.getByRole("checkbox", { name: "Mark as completed" }).click();
-    await expect(page.getByText("0 remaining")).toBeVisible();
-    await expect(page.getByText("1 completed")).toBeVisible();
+    await expect(page.getByText("0 remaining · 1 item")).toBeVisible();
+    await expect(page.getByText("1 of 1 completed")).toBeVisible();
     await expect(page.getByText("Buy milk")).toHaveClass(/line-through/);
 
     // Filter: active hides it, completed shows it, all restores it
@@ -52,7 +52,7 @@ test.describe("Todo List", () => {
     // Delete
     await page.getByRole("button", { name: "Delete todo" }).click();
     await expect(page.getByText("Buy milk")).toBeHidden();
-    await expect(page.getByText("0 items")).toBeVisible();
+    await expect(page.getByText("0 remaining · 0 items")).toBeVisible();
   });
 
   test("empty input and whitespace cannot submit", async ({ page }) => {
@@ -64,7 +64,7 @@ test.describe("Todo List", () => {
 
     await page.getByRole("textbox", { name: "New todo" }).fill("   ");
     await expect(addButton).toBeDisabled();
-    await expect(page.getByText("0 items")).toBeVisible();
+    await expect(page.getByText("0 remaining · 0 items")).toBeVisible();
   });
 
   test("clear completed removes only completed items", async ({ page }) => {
@@ -82,15 +82,16 @@ test.describe("Todo List", () => {
     ).toBeEnabled();
     await input.fill("Task B");
     await input.press("Enter");
-    await expect(page.getByText("2 items")).toBeVisible();
+    await expect(page.getByText("2 remaining · 2 items")).toBeVisible();
 
     // The newest item comes first; completing either one is enough.
     await page.getByRole("checkbox", { name: "Mark as completed" }).first().click();
-    await expect(page.getByText("1 completed")).toBeVisible();
+    await expect(page.getByText("1 remaining · 2 items")).toBeVisible();
+    await expect(page.getByText("1 of 2 completed")).toBeVisible();
 
     await page.getByRole("button", { name: "Clear completed" }).click();
-    await expect(page.getByText("1 item")).toBeVisible();
-    await expect(page.getByText("0 completed")).toBeVisible();
+    await expect(page.getByText("1 remaining · 1 item")).toBeVisible();
+    await expect(page.getByText("No completed items")).toBeVisible();
   });
 
   test("two pages stay in sync over WebSocket", async ({ context }) => {
