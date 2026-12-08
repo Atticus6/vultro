@@ -243,3 +243,50 @@ describe("Convex HTTP API", () => {
     db.close();
   });
 });
+
+describe("Private Network Access", () => {
+  /**
+   * The hosted dashboard runs on a public origin (https://dashboard-embedded.vultro.app)
+   * and connects to a developer's machine (http://localhost:8787). Chrome gates that
+   * hop behind Private Network Access: the preflight must be answered with
+   * `Access-Control-Allow-Private-Network: true`, and it may only be granted to
+   * requests that already come from this machine.
+   */
+  const preflight = (local: boolean) => {
+    const { api } = setup();
+    return api(
+      new Request("http://localhost/api/check_admin_key", {
+        method: "OPTIONS",
+        headers: {
+          origin: "https://dashboard.example",
+          "access-control-request-method": "GET",
+          "access-control-request-headers": "authorization",
+          "access-control-request-private-network": "true",
+        },
+      }),
+      local ? { local: true } : {},
+    );
+  };
+
+  test("a local preflight opts into the private network", async () => {
+    const response = await preflight(true);
+    expect(response.headers.get("access-control-allow-private-network")).toBe("true");
+    // The regular CORS headers still have to be there.
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+  });
+
+  test("a remote preflight is not granted the private network", async () => {
+    // A deployed instance never advertises it to remote callers.
+    const response = await preflight(false);
+    expect(response.headers.get("access-control-allow-private-network")).toBeNull();
+  });
+
+  test("ordinary requests are unaffected", async () => {
+    const { api } = setup();
+    const response = await api(new Request("http://localhost/api/check_admin_key"), {
+      local: true,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("access-control-allow-private-network")).toBeNull();
+  });
+});

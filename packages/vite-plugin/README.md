@@ -38,6 +38,35 @@ The plugin automatically:
 - on failure only logs the error and keeps the dev server running, retrying on the next
   save; a failed generation during a build aborts the build.
 
+## Dashboard link
+
+Once the dev server is listening, the plugin prints one extra line under Vite's own
+`Local:` line:
+
+```text
+  ➜  Dashboard: https://dashboard-embedded.vultro.app/?url=http%3A%2F%2Flocalhost%3A8788&key=local
+```
+
+In a terminal it is an OSC 8 hyperlink (clickable in iTerm2, kitty, WezTerm, Ghostty, the
+VS Code terminal, ...); when stdout is redirected it degrades to the bare URL so log files
+contain no control characters.
+
+The link is a deep link into `apps/dashboard-self-hosted`: that app reads `url` / `key`
+from the query string while booting and rewrites the address bar with
+`history.replaceState`, so one click opens an already-connected dashboard instead of the
+login form. The deployment address includes the route prefix (`/v1` in the play apps), so
+the dashboard appends `/api/*` to the right place.
+
+The key is the literal `local` while local trust is on — the dev default, where the
+backend accepts requests from this machine without credentials — which keeps a real
+`VULTRO_ADMIN_TOKEN` out of the terminal scrollback and the browser history. Only
+`runtime: "cloud"` combined with `--host` loses that trust (the plugin then strips
+`VULTRO_TRUST_LOCALHOST`); there the configured token is used, and without one the link is
+printed without a key so the dashboard shows its login form.
+
+Set `dashboardUrl` to your own deployment of `apps/dashboard-self-hosted`, or to `false`
+to print nothing.
+
 ## Options
 
 | Option            | Default                | Description                                                     |
@@ -54,6 +83,7 @@ The plugin automatically:
 | `cliEntry`        | resolved automatically | CLI entry override, for tests                                   |
 | `strategy`        | `auto`                 | `auto` / `api` / `process`, see the next section                |
 | `configFile`      | `vultro.config.ts`     | Reads the app config; pass `false` to disable                   |
+| `dashboardUrl`    | `dashboard-embedded`   | Prints the hosted dashboard link; `false` disables              |
 | `verbose`         | `false`                | Log details such as "generated files already up to date"        |
 | `onGenerated`     | —                      | Called after every generation                                   |
 | `onError`         | —                      | Called when generation fails                                    |

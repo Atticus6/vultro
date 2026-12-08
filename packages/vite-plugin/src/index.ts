@@ -34,6 +34,12 @@ import {
 } from "@vultro/runtime-cloud";
 import { writeBunEntry } from "./bun-dev.ts";
 import {
+  DEFAULT_DASHBOARD_URL,
+  LOCAL_ADMIN_KEY,
+  buildDashboardUrl,
+  printDashboardLine,
+} from "./dashboard-link.ts";
+import {
   buildCloudProduction,
   installCloudDevProxy,
   writeCloudEntry,
@@ -156,6 +162,16 @@ export interface VultroPluginOptions {
    * `configFile`.
    */
   config?: unknown;
+  /**
+   * Hosted dashboard printed under Vite's own `Local:` line.
+   *
+   * Defaults to `https://dashboard-embedded.vultro.app/`. The printed link carries
+   * the dev server address (route prefix included) and, while local trust is on, a
+   * placeholder admin key, so the dashboard signs in on open instead of showing the
+   * login form. Point it at your own deployment of `apps/dashboard-self-hosted`, or
+   * pass `false` to print nothing.
+   */
+  dashboardUrl?: string | false;
   /** Log detail messages such as "no changes". */
   verbose?: boolean;
   /**
@@ -316,6 +332,8 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
   let cloudProxyCleanup: (() => void) | undefined;
   let cloudBuildEntry: string | undefined;
   let cloudBuilt = false;
+  /** Last dashboard link printed, so a dev-server restart does not repeat it. */
+  let printedDashboardUrl = "";
 
   /** Applies the metadata `defineConfig` attached. */
   const applyMetadata = (value: VultroConfigMetadata): void => {
@@ -643,6 +661,39 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
       });
     }
     await reloadCloudDev();
+  };
+
+  /**
+   * Prints the hosted dashboard deep link once the dev server knows its address.
+   *
+   * The credential is the `local` placeholder while local trust is on, which is the
+   * dev default: requests from this machine reach the system endpoints without a
+   * token, so the real `VULTRO_ADMIN_TOKEN` never has to be written into the
+   * terminal or the link. `runtime: "cloud"` is the only case that can lose that
+   * trust (when `--host` exposes the port, the plugin strips
+   * `VULTRO_TRUST_LOCALHOST`), so there the configured token is used instead; when
+   * none is configured the link is printed without a key and the dashboard shows its
+   * login form.
+   */
+  const printDashboardLink = (backendUrl: string): void => {
+    if (options.dashboardUrl === false) return;
+    const trustLocalhost =
+      vultroMetadata?.runtime === "cloud"
+        ? !isExposedServerHost(config.server?.host)
+        : true;
+    const adminKey = trustLocalhost
+      ? LOCAL_ADMIN_KEY
+      : (vultroMetadata?.cloud?.env?.VULTRO_ADMIN_TOKEN ??
+        process.env.VULTRO_ADMIN_TOKEN ??
+        "");
+    const url = buildDashboardUrl(
+      options.dashboardUrl ?? DEFAULT_DASHBOARD_URL,
+      backendUrl,
+      adminKey,
+    );
+    if (url === printedDashboardUrl) return;
+    printedDashboardUrl = url;
+    printDashboardLine(url);
   };
 
   /** Turns a codegen error into readable output; dev only reports it, build lets the caller throw. */
@@ -1028,40 +1079,46 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
             void disposeCloudDev();
           });
         }
-        // resolvedUrls only exist after listen; yield one tick before reading the address.
-        void Promise.resolve().then(async () => {
-          await new Promise<void>((resolveTick) => {
-            const timer = setTimeout(resolveTick, 0);
-            (timer as unknown as { unref?: () => void }).unref?.();
-          });
-          const backendUrl = withRoutePrefix(
-            resolveDevServerUrl(devServer),
-            vultroMetadata?.entryOptions?.prefix,
-          );
-          if (!agentStopped) {
-            startAgentStatus(agentDataDir, {
-              pid: process.pid,
-              runtime: agentRuntime,
-              storage: vultroMetadata?.storageName,
-              docStore: vultroMetadata?.docStoreName,
-              // backendUrl includes the route prefix: the API is at
-              // `<backendUrl>/api/*` and health at `<backendUrl>/health`.
-              backendUrl,
-            });
-            // Set ready=true once up; on timeout it stays false and the consumer
-            // decides using pid.
-            if (
-              await waitUntilBackendReady(backendUrl, {
-                // Give up polling as soon as the dev server closed, so no status is
-                // written after exit.
-                isCancelled: () => agentStopped,
-              })
-            ) {
-              if (!agentStopped) readyAgentStatus(agentDataDir);
-            }
-          }
-        });
       }
+      // This runs even when the runtime has no data directory: the dashboard link is
+      // worth printing for every deployment, the agent status file is not.
+      void Promise.resolve().then(async () => {
+        // resolvedUrls only exist once the socket is listening, and Vite prints its
+        // "ready / Local:" banner in the microtask right after that; waiting for the
+        // socket and then one macrotask puts the dashboard line underneath it.
+        await whenServerListening(devServer);
+        await nextMacrotask();
+        // Only print the dashboard link when the real address is known: a unit-test
+        // stub or a server that failed to listen must not advertise a made-up port.
+        const resolvedUrl = devServer.resolvedUrls?.local?.[0];
+        const backendUrl = withRoutePrefix(
+          resolvedUrl ? resolvedUrl.replace(/\/+$/, "") : resolveDevServerUrl(devServer),
+          vultroMetadata?.entryOptions?.prefix,
+        );
+        if (agentStopped) return;
+        if (resolvedUrl) printDashboardLink(backendUrl);
+        if (!agentDataDir) return;
+        startAgentStatus(agentDataDir, {
+          pid: process.pid,
+          runtime: agentRuntime,
+          storage: vultroMetadata?.storageName,
+          docStore: vultroMetadata?.docStoreName,
+          // backendUrl includes the route prefix: the API is at
+          // `<backendUrl>/api/*` and health at `<backendUrl>/health`.
+          backendUrl,
+        });
+        // Set ready=true once up; on timeout it stays false and the consumer
+        // decides using pid.
+        if (
+          await waitUntilBackendReady(backendUrl, {
+            // Give up polling as soon as the dev server closed, so no status is
+            // written after exit.
+            isCancelled: () => agentStopped,
+          })
+        ) {
+          if (!agentStopped) readyAgentStatus(agentDataDir);
+        }
+      });
 
       // Release timers, the watcher callback and backend runtimes when the dev
       // server closes.
@@ -1079,6 +1136,23 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
       });
     },
   };
+}
+
+/** Resolves once the dev server's HTTP socket is listening (immediately when it already is). */
+function whenServerListening(devServer: ViteDevServer): Promise<void> {
+  const httpServer = devServer.httpServer;
+  if (!httpServer || httpServer.listening) return Promise.resolve();
+  return new Promise<void>((resolveListening) => {
+    httpServer.once("listening", () => resolveListening());
+  });
+}
+
+/** Resolves on the next macrotask, i.e. after Vite's queued microtasks have run. */
+function nextMacrotask(): Promise<void> {
+  return new Promise<void>((resolveTick) => {
+    const timer = setTimeout(resolveTick, 0);
+    (timer as unknown as { unref?: () => void }).unref?.();
+  });
 }
 
 /** Whether Vite's server.host listens on a non-loopback address (e.g. `--host` / `0.0.0.0`). */
@@ -1152,7 +1226,8 @@ function resolveDevServerUrl(devServer: ViteDevServer): string {
   if (local) return local.replace(/\/+$/, "");
   // fall back to the configured port when resolvedUrls is not ready (which should
   // not happen).
-  const port = devServer.config.server?.port ?? 5173;
+  // `config` is absent on the lightweight dev-server stubs used by unit tests.
+  const port = devServer.config?.server?.port ?? 5173;
   return `http://localhost:${port}`;
 }
 

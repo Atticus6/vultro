@@ -134,6 +134,28 @@ export function createHttpApi(runtime: Runtime, options: HttpApiOptions = {}): H
     await next();
   });
 
+  // Chrome's Private Network Access (PNA): a page served from a public origin — the
+  // hosted dashboard at dashboard-embedded.vultro.app connecting to a developer's
+  // machine, for example — may only reach a loopback deployment when the preflight
+  // response opts in with `Access-Control-Allow-Private-Network: true`. Without it
+  // Chrome fails the request with "Permission was denied for this request to access
+  // the loopback address space".
+  //
+  // The header is granted only when the request already comes from this machine
+  // (`local`), i.e. exactly the trust the system endpoints use, so a deployed
+  // instance never advertises it to remote callers. It must be registered before
+  // the CORS middleware: `cors()` answers OPTIONS itself and never calls the
+  // handlers behind it.
+  app.use("*", async (c, next) => {
+    await next();
+    if (
+      c.get("local") === true &&
+      c.req.header("access-control-request-private-network") === "true"
+    ) {
+      c.header("Access-Control-Allow-Private-Network", "true");
+    }
+  });
+
   // CORS: use Hono's official middleware for preflight and response headers.
   //
   // The kernel API (/api/*, /internal/*, /_storage/*, /health, platform settings

@@ -41,6 +41,10 @@ bar after being read):
 http://localhost:6790/?deploymentUrl=http://localhost:8787/v1&adminKey=dev-key
 ```
 
+`vultro dev` prints exactly this kind of link (pointing at the hosted build, with
+`key=local`) once the dev server is listening, so the usual development flow needs no
+manual login: see [the vite plugin README](../../packages/vite-plugin/README.md#dashboard-link).
+
 ## Deployment (Cloudflare Workers)
 
 Live at: <https://dashboard-embedded.vultro.app>
