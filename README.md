@@ -62,6 +62,7 @@ bunx @vultro/cli@latest init --runtime node
 | `vultro dev` | Start the Vite dev server and the selected runtime |
 | `vultro build` | Build client/server or Cloudflare Worker artifacts |
 | `vultro mcp` | Expose the running backend as an MCP server |
+| `vultro rules` | Write agent files (AGENTS.md, `.mcp.json`, Claude skill, Cursor rule) |
 
 CLI output is internationalized:
 
@@ -154,10 +155,6 @@ packages with Vite (JS) + `tsc` (`.d.ts`), stages `.release/` and publishes
 
 ## Documentation
 
-- [Docs source](./apps/docs/content/docs) — overview, core, Cloudflare, Bun,
-  Node, CLI, dashboard and migration guides.
-- [CLI reference](./apps/docs/content/docs/tooling/cli.md)
 - [Core architecture](./packages/core/README.md)
 - [Vite plugin](./packages/vite-plugin/README.md)
 
-The docs site is a Vite + React + TanStack Router SSG app under `apps/docs`.

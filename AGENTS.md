@@ -13,7 +13,8 @@ Vultro is a **Convex-compatible backend runtime** whose core is decoupled from t
 - Bun adapter: `packages/runtime-bun` (`@vultro/runtime-bun`) — `Bun.serve` + `Bun.SQL` (SQLite file);
 - Node adapter: `packages/runtime-node` (`@vultro/runtime-node`) — `node:http` + `node:sqlite` + `ws`;
 - Test toolkit: `packages/test` (`@vultro/test`);
-- CLI: `packages/cli` (`@vultro/cli`, provides `create` / `init` / `codegen` / `check` and other commands);
+- CLI: `packages/cli` (`@vultro/cli`, provides `create` / `init` / `codegen` / `check` /
+  `dev` / `build` / `deploy` / `mcp` / `rules`);
 - Vite plugin: `packages/vite-plugin` (`@vultro/vite-plugin`, automatic codegen when `convex/` changes);
 - UI components: `packages/ui` (`@vultro/ui`, shadcn + Tailwind v4);
 - File storage interface: `packages/core/src/storage` (`@vultro/core/storage`) —
@@ -35,10 +36,6 @@ Vultro is a **Convex-compatible backend runtime** whose core is decoupled from t
 - Self-hosted dashboard: `apps/dashboard-self-hosted` — TanStack Router file routes +
   `@vultro/ui` in a pure SPA that connects to any deployment over HTTP / WebSocket;
   it adds no backend and does not bypass the auth of `_system/frontend/*` and `/api/*`;
-- Documentation site: `apps/docs` — a **SSG** site built with Vite + React + TanStack Router
-  that generates the Chinese docs and landing page; content lives in `content/docs/`,
-  navigation in `content/nav.ts`, it does not depend on Fumadocs / Next.js, and the
-  build output is a purely static `dist/`.
 
 ## Design system
 
@@ -179,7 +176,7 @@ packages/test
 └── test/*.test.ts tests for the test package itself
 
 packages/cli
-├── src/index.ts   vultro command entry (create / init / codegen / check / dev / build)
+├── src/index.ts   vultro command entry (create / init / codegen / check / dev / build / deploy / rules)
 ├── src/codegen.ts generates convex/_generated/
 ├── src/check.ts   project, schema, generated file and compatibility checks
 └── test/*.test.ts CLI tests (temporary project directories)
@@ -216,20 +213,6 @@ apps/dashboard-self-hosted/
 ├── src/components/        layout, sign-in, tables, confirm dialogs, etc.
 ├── test/*.test.ts         pure function tests for URL / schema parsing / formatting
 └── vite.config.ts         router plugin + React + Tailwind (static SPA build)
-apps/docs/
-├── content/nav.ts          sections / groups / page order (single source of navigation)
-├── content/snippets.ts     landing page code samples
-├── content/docs/           Chinese Markdown docs (overview / core / CF / Bun / Node / tooling)
-├── scripts/content.ts      Markdown → HTML / TOC / search index
-├── scripts/prerender.ts    walks the routes to generate dist/**/index.html and 404.html
-├── scripts/preview.ts      local static preview server
-├── src/components/         layout, sidebar, search, theme, article body
-├── src/pages/              landing page / doc page / 404
-├── src/router.tsx          TanStack Router route tree
-├── src/entry-client.tsx    client entry
-├── src/entry-server.tsx    SSR render entry (called by prerender)
-├── src/generated/docs.json generated at build time, do not edit by hand
-└── vite.config.ts          React + Tailwind + content generation plugin
 ```
 
 ## Code comments and commit messages (English)
