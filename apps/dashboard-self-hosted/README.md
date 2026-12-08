@@ -40,6 +40,26 @@ bun run dev                          # http://localhost:6790
 http://localhost:6790/?deploymentUrl=http://localhost:8787/v1&adminKey=dev-key
 ```
 
+## 部署（Cloudflare Workers）
+
+线上地址：<https://dashboard-embedded.vultro.app>
+
+- 配置：[`cloudflare.config.ts`](./cloudflare.config.ts)，Worker 名 `vultro-dashboard`，
+  静态资产来自 `dist/`；
+- 账号通过环境变量 `CLOUDFLARE_ACCOUNT_ID` 指定（不要写进仓库），例如
+  `CLOUDFLARE_ACCOUNT_ID=<account-id> bun run deploy`；
+- 部署命令：`bun run deploy`（`vite build` + `cf deploy dist`），先用
+  `bun run deploy:dry` 干跑确认产物；
+- 域名与优选：
+  - **规则层**：Worker 路由 `dashboard-embedded.vultro.app/*`（zone `vultro.app`），
+    由 `cloudflare.config.ts` 的 `triggers.fetch` 声明，部署时自动生效；
+  - **解析层**：DNS 里一条**灰云** CNAME `dashboard-embedded` → `cdn.vultro.app`，
+    让国内访客走 cdn.vultro.app 背后的优选边缘 IP；
+  - 不要把该域名改成 Cloudflare「自定义域」（橙云），否则解析重新由 Cloudflare
+    接管，优选失效；
+- 回滚：`cf workers deployments list --worker vultro-dashboard` 找上一版本回滚；
+  需要彻底下线时先删 Worker 路由，再删 DNS 记录。
+
 ## 页面
 
 | 路由         | 内容                                                                                        |

@@ -1,5 +1,8 @@
 # Vite 产物与缓存
 dist
+
+# cf deploy 的 Build Output 与本地状态（含账号信息，不要提交）
+.cloudflare
 .vite
 node_modules
 
