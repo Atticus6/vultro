@@ -26,6 +26,7 @@ export type Command =
   | "dev"
   | "build"
   | "deploy"
+  | "rules"
   | "mcp"
   | "help"
   | "version";
@@ -93,6 +94,8 @@ export interface CliOptions {
   install?: boolean;
   /** `create` / `init`: allow overwriting generated config files. */
   force: boolean;
+  /** `vultro rules`: which harness files to write (default `claude`). */
+  harness?: "claude" | "cursor" | "all" | "generic";
   /** `create` / `init`: package manager; auto-detected when omitted. */
   packageManager?: PackageManager;
   /** UI language; falls back to `VULTRO_LANG`, then English. */
@@ -114,6 +117,7 @@ export function defaultOptions(): CliOptions {
     fix: false,
     strict: false,
     force: false,
+    harness: undefined,
     passthrough: [],
   };
 }
@@ -216,6 +220,24 @@ export function parseArgs(argv: string[]): CliOptions {
       case "--force":
         options.force = parseBoolean(name, inlineValue, true);
         break;
+      case "--harness": {
+        const value = inlineValue ?? argv[++index];
+        if (
+          value !== "claude" &&
+          value !== "cursor" &&
+          value !== "all" &&
+          value !== "generic"
+        ) {
+          throw new UsageError(
+            localize(
+              `--harness expects claude, cursor, all or generic (got "${value ?? ""}")`,
+              `--harness 只接受 claude、cursor、all 或 generic（收到 "${value ?? ""}"）`,
+            ),
+          );
+        }
+        options.harness = value;
+        break;
+      }
       case "--install":
         options.install = parseBoolean(name, inlineValue, true);
         break;
@@ -417,14 +439,15 @@ function parseCommand(value: string): Command {
     value === "dev" ||
     value === "build" ||
     value === "deploy" ||
+    value === "rules" ||
     value === "mcp"
   ) {
     return value;
   }
   throw new UsageError(
     localize(
-      `Unknown command: ${value} (available: create, init, codegen, check, dev, build, deploy, mcp)`,
-      `未知命令：${value}（可用命令：create、init、codegen、check、dev、build、deploy、mcp）`,
+      `Unknown command: ${value} (available: create, init, codegen, check, dev, build, deploy, rules, mcp)`,
+      `未知命令：${value}（可用命令：create、init、codegen、check、dev、build、deploy、rules、mcp）`,
     ),
   );
 }

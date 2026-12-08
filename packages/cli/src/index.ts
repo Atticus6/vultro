@@ -2,6 +2,7 @@
 import { parseArgs, UsageError } from "./args.ts";
 import { runCheck } from "./check.ts";
 import { runDeploy } from "./deploy.ts";
+import { runRules } from "./rules.ts";
 import { runVite } from "./run.ts";
 import { mcpOptionsFromCli, runMcp } from "./mcp.ts";
 import { runCodegen } from "./codegen.ts";
@@ -55,6 +56,7 @@ async function main(argv: string[]): Promise<number> {
     return runMcp(mcpOptionsFromCli(options), readVersion());
   if (options.command === "dev") return runVite("dev", options);
   if (options.command === "deploy") return runDeploy(options);
+  if (options.command === "rules") return runRules(options);
   return runVite("build", options);
 }
 

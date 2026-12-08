@@ -18,6 +18,7 @@ export function helpText(command?: Command): string {
   if (command === "dev") return devHelp();
   if (command === "build") return buildHelp();
   if (command === "deploy") return deployHelp();
+  if (command === "rules") return rulesHelp();
   if (command === "check") return checkHelp();
   if (command === "mcp") return mcpHelp();
   return mainHelp();
@@ -47,6 +48,44 @@ from PATH. Arguments after \`--\` are passed through unchanged.`,
 二进制优先取项目 node_modules/.bin，其次取 PATH；\`--\` 之后的参数原样透传。`,
   );
 }
+/** Help for `vultro rules`. */
+function rulesHelp(): string {
+  return localize(
+    `Usage: vultro rules [directory] [options]
+
+Writes agent files for this project. The Vultro MCP server is merged into
+.mcp.json, so other MCP servers stay untouched.
+
+Options:
+  --harness <target>  claude (default), cursor, all, or generic
+  --force             Overwrite generated files even if you edited them
+
+Files:
+  AGENTS.md                       generated rules block (other content preserved)
+  .mcp.json                       mcpServers.vultro -> \`bunx vultro mcp\`
+  .claude/skills/vultro/SKILL.md  Claude Code skill
+  .cursor/rules/vultro.mdc        Cursor rule (--harness cursor)
+
+Edited skill files are left alone and the fresh copy is written next to them as
+\`.new\`; pass --force to overwrite.`,
+    `用法：vultro rules [目录] [选项]
+
+为项目写 agent 文件；Vultro 的 MCP server 会合并进 .mcp.json，其他 server 保持不变。
+
+选项：
+  --harness <target>  claude（默认）、cursor、all、generic
+  --force             覆盖已生成的文件（即使你改过）
+
+文件：
+  AGENTS.md                       生成的规则块（其余内容保留）
+  .mcp.json                       mcpServers.vultro -> \`bunx vultro mcp\`
+  .claude/skills/vultro/SKILL.md  Claude Code skill
+  .cursor/rules/vultro.mdc        Cursor 规则（--harness cursor）
+
+改过 skill 文件时不会覆盖，会在旁边写 \`.new\`；要强制覆盖加 --force。`,
+  );
+}
+
 function mainHelp(): string {
   return localize(
     `Vultro CLI ${readVersion()}
@@ -61,6 +100,7 @@ Commands:
   dev       Start the Vite dev server
   build     Run vite build for the selected runtime
   deploy    Upload the Cloudflare Worker (cf on plugin v2, wrangler on v1)
+  rules     Write agent files (AGENTS.md, MCP config, skills) for this project
 
 Common examples:
   vultro create my-app
@@ -92,6 +132,7 @@ Run vultro create --help or vultro init --help for command-specific options.`,
   dev       在项目根目录启动 Vite dev server
   build     执行 vite build（按 runtime 生成客户端 / 服务端产物）
   deploy    发布 Cloudflare Worker（v2 用 cf，v1 用 wrangler）
+  rules     为项目生成 agent 文件（AGENTS.md、MCP 配置、skills）
 
 常用示例：
   vultro create my-app
