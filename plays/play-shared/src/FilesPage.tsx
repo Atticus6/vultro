@@ -224,34 +224,13 @@ export default function FilesPage() {
 
   return (
     /*
-      Same hairline-block structure as the todo panel: header, composer, rows
-      and footer separated by 1px rules, no floating card, no shadows.
+      The App shell already prints the page title, so the file manager starts
+      with the upload row and one list card — the same "surface + hairline rows"
+      shape the console uses for tables and lists.
     */
-    <section className="border-x border-b border-border">
-      <div className="border-b border-border px-3 py-3 sm:px-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <h2 className="text-base font-bold">Files</h2>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
-            <span>
-              {all.length} {all.length === 1 ? "file" : "files"}
-            </span>
-            <span aria-hidden className="text-border">
-              ·
-            </span>
-            <span>{formatSize(totalBytes)}</span>
-          </div>
-        </div>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Bytes live in{" "}
-          <code className="rounded-sm bg-surface-card px-1 py-0.5">ctx.storage</code>;
-          title and description live in the{" "}
-          <code className="rounded-sm bg-surface-card px-1 py-0.5">files</code> table. The
-          two are linked by storageId.
-        </p>
-      </div>
-
+    <div className="mt-4 space-y-3">
       <form
-        className="flex flex-col gap-2 border-b border-border px-3 py-3 sm:flex-row sm:items-center sm:px-4"
+        className="flex flex-col gap-2 sm:flex-row sm:items-center"
         onSubmit={(event) => {
           // The form itself does not submit; the button opens the native file picker.
           event.preventDefault();
@@ -265,7 +244,7 @@ export default function FilesPage() {
           maxLength={200}
           aria-label="File title"
           disabled={busy}
-          className="h-9 flex-1"
+          className="h-8 flex-1 bg-card text-[13px] shadow-none"
         />
         <Input
           value={description}
@@ -274,209 +253,211 @@ export default function FilesPage() {
           maxLength={2000}
           aria-label="File description"
           disabled={busy}
-          className="h-9 flex-1"
+          className="h-8 flex-1 bg-card text-[13px] shadow-none"
         />
-        <Button type="submit" className="h-9 shrink-0" disabled={busy}>
+        <Button type="submit" className="h-8 shrink-0 px-3" disabled={busy}>
           {stage === "uploading"
             ? "Uploading…"
             : stage === "saving"
               ? "Saving…"
-              : "Choose a file and upload"}
+              : "Upload file"}
         </Button>
       </form>
 
       {error && (
-        <p className="border-b border-border px-3 py-2 text-xs text-destructive sm:px-4">
-          [x] {error}
+        <p className="rounded-md border border-destructive/25 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
+          {error}
         </p>
       )}
 
-      {listStatus === "LoadingFirstPage" ? (
-        <div aria-label="Loading">
-          {[0, 1, 2].map((index) => (
-            <div
-              key={index}
-              className="flex flex-col gap-1.5 border-b border-border px-3 py-3 last:border-b-0 sm:px-4"
-            >
-              <div className="h-3 w-48 animate-pulse bg-muted" />
-              <div className="h-3 w-24 animate-pulse bg-muted" />
-            </div>
-          ))}
+      <section className="overflow-hidden rounded-lg border border-border">
+        <div className="hidden items-center gap-3 border-b border-border bg-background px-3 py-2 text-[11px] font-medium text-muted-foreground sm:flex">
+          <span className="flex-1">Name</span>
+          <span className="tabular-nums">
+            {all.length} {all.length === 1 ? "file" : "files"} · {formatSize(totalBytes)}
+          </span>
         </div>
-      ) : all.length === 0 ? (
-        <div className="px-3 py-10 sm:px-4">
-          <p className="text-sm">
-            <span aria-hidden className="text-muted-foreground">
-              [+]
-            </span>{" "}
-            No files yet — upload one to get started.
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Up to 25 MB per file. The bytes go straight to storage; only the metadata is
-            written to the database.
-          </p>
-        </div>
-      ) : (
-        <ul>
-          {all.map((file) => (
-            <li
-              key={file._id}
-              className="border-b border-border transition-colors last:border-b-0 hover:bg-surface-soft"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3 px-3 py-2.5 sm:px-4">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="truncate text-sm font-medium">{file.title}</p>
-                  {file.description && (
-                    <p className="truncate text-xs text-muted-foreground">
-                      {file.description}
-                    </p>
-                  )}
-                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground tabular-nums">
-                    <span>{formatSize(file.size)}</span>
-                    <span aria-hidden className="text-border">
-                      ·
-                    </span>
-                    <span className="truncate">
-                      {file.contentType?.split(";")[0] ?? "unknown type"}
-                    </span>
-                    <span aria-hidden className="text-border">
-                      ·
-                    </span>
-                    {file.url ? (
-                      <a
-                        href={file.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="underline decoration-1 underline-offset-4 hover:text-foreground"
-                      >
-                        Download
-                      </a>
-                    ) : (
-                      <span className="text-destructive">Content unavailable</span>
-                    )}
-                  </p>
-                </div>
 
-                <div className="flex shrink-0 items-center gap-0.5">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    disabled={busy}
-                    onClick={() => {
-                      setEditing(file._id);
-                      setEditTitle(file.title);
-                      setEditDescription(file.description ?? "");
-                      setError(null);
-                    }}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    disabled={busy}
-                    onClick={() => {
-                      // Remember which record to replace; the swap runs once a
-                      // file has been picked.
-                      replacingIdRef.current = file._id;
-                      replaceInputRef.current?.click();
-                    }}
-                  >
-                    Replace content
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    disabled={busy}
-                    onClick={() => handleRemove(file)}
-                  >
-                    Delete
-                  </Button>
-                </div>
+        {listStatus === "LoadingFirstPage" ? (
+          <div aria-label="Loading">
+            {[0, 1, 2].map((index) => (
+              <div
+                key={index}
+                className="flex flex-col gap-1.5 border-b border-border px-3 py-3 last:border-b-0"
+              >
+                <div className="h-3 w-48 animate-pulse rounded-full bg-muted" />
+                <div className="h-3 w-24 animate-pulse rounded-full bg-muted" />
               </div>
+            ))}
+          </div>
+        ) : all.length === 0 ? (
+          <div className="px-3 py-10 text-center">
+            <p className="text-[13px] text-muted-foreground">
+              No files yet — upload one to get started.
+            </p>
+            <p className="mx-auto mt-1 max-w-[52ch] text-[12px] text-stone">
+              Up to 25 MB per file. The bytes go straight to storage; only the metadata is
+              written to the database.
+            </p>
+          </div>
+        ) : (
+          <ul>
+            {all.map((file) => (
+              <li
+                key={file._id}
+                className="border-b border-border transition-colors last:border-b-0 hover:bg-background"
+              >
+                <div className="group flex flex-wrap items-start justify-between gap-3 px-3 py-2.5">
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="truncate text-[13px] font-medium">{file.title}</p>
+                    {file.description && (
+                      <p className="truncate text-[12px] text-muted-foreground">
+                        {file.description}
+                      </p>
+                    )}
+                    <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 font-mono text-[11px] text-stone tabular-nums">
+                      <span>{formatSize(file.size)}</span>
+                      <span aria-hidden>·</span>
+                      <span className="truncate">
+                        {file.contentType?.split(";")[0] ?? "unknown type"}
+                      </span>
+                      <span aria-hidden>·</span>
+                      {file.url ? (
+                        <a
+                          href={file.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-muted-foreground underline decoration-1 underline-offset-2 hover:text-foreground"
+                        >
+                          Download
+                        </a>
+                      ) : (
+                        <span className="text-destructive">Content unavailable</span>
+                      )}
+                    </p>
+                  </div>
 
-              {editing === file._id && (
-                <form
-                  className="space-y-2 border-t border-border bg-surface-soft px-3 py-3 sm:px-4"
-                  onSubmit={handleRename}
-                >
-                  <Input
-                    value={editTitle}
-                    onChange={(event) => setEditTitle(event.target.value)}
-                    placeholder="File title"
-                    maxLength={200}
-                    aria-label="Edit file title"
-                    className="h-9"
-                  />
-                  <Input
-                    value={editDescription}
-                    onChange={(event) => setEditDescription(event.target.value)}
-                    placeholder="Description (leave empty to clear)"
-                    maxLength={2000}
-                    aria-label="Edit file description"
-                    className="h-9"
-                  />
-                  <div className="flex items-center gap-2">
-                    <Button type="submit" className="h-9">
-                      Save
+                  <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      disabled={busy}
+                      onClick={() => {
+                        setEditing(file._id);
+                        setEditTitle(file.title);
+                        setEditDescription(file.description ?? "");
+                        setError(null);
+                      }}
+                    >
+                      Edit
                     </Button>
                     <Button
                       type="button"
                       variant="ghost"
-                      className="h-9"
-                      onClick={() => setEditing(null)}
+                      size="xs"
+                      disabled={busy}
+                      onClick={() => {
+                        // Remember which record to replace; the swap runs once a
+                        // file has been picked.
+                        replacingIdRef.current = file._id;
+                        replaceInputRef.current?.click();
+                      }}
                     >
-                      Cancel
+                      Replace
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      disabled={busy}
+                      onClick={() => handleRemove(file)}
+                    >
+                      Delete
                     </Button>
                   </div>
-                </form>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+                </div>
 
-      {/*
-        "Load more" only appears while another page exists. Pagination instead of
-        fetching everything keeps files past the 200th reachable (downloadable /
-        editable / deletable).
+                {editing === file._id && (
+                  <form
+                    className="space-y-2 border-t border-border bg-background px-3 py-3"
+                    onSubmit={handleRename}
+                  >
+                    <Input
+                      value={editTitle}
+                      onChange={(event) => setEditTitle(event.target.value)}
+                      placeholder="File title"
+                      maxLength={200}
+                      aria-label="Edit file title"
+                      className="h-8 bg-card text-[13px] shadow-none"
+                    />
+                    <Input
+                      value={editDescription}
+                      onChange={(event) => setEditDescription(event.target.value)}
+                      placeholder="Description (leave empty to clear)"
+                      maxLength={2000}
+                      aria-label="Edit file description"
+                      className="h-8 bg-card text-[13px] shadow-none"
+                    />
+                    <div className="flex items-center gap-2">
+                      <Button type="submit" className="h-8 px-3">
+                        Save
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="h-8 px-3"
+                        onClick={() => setEditing(null)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
 
-        The three states render separately: clickable for `CanLoadMore`, progress
-        for `LoadingMore`, hidden for `Exhausted`. The check uses `!==` because
-        `=== "CanLoadMore"` narrows the type, and comparing against `LoadingMore`
-        inside that branch would be flagged by TS as impossible.
-      */}
-      {listStatus !== "Exhausted" && listStatus !== "LoadingFirstPage" && (
-        <div className="border-b border-border px-3 py-3 sm:px-4">
+        {/*
+          "Load more" only appears while another page exists. Pagination instead of
+          fetching everything keeps files past the 200th reachable (downloadable /
+          editable / deletable).
+
+          The three states render separately: clickable for `CanLoadMore`, progress
+          for `LoadingMore`, hidden for `Exhausted`. The check uses `!==` because
+          `=== "CanLoadMore"` narrows the type, and comparing against `LoadingMore`
+          inside that branch would be flagged by TS as impossible.
+        */}
+        {listStatus !== "Exhausted" && listStatus !== "LoadingFirstPage" && (
+          <div className="border-b border-border px-3 py-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-8 w-full"
+              disabled={listStatus !== "CanLoadMore"}
+              onClick={() => loadMore(50)}
+            >
+              {listStatus === "LoadingMore" ? "Loading…" : "Load more"}
+            </Button>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2 border-t border-border bg-background px-3 py-1.5 text-[12px] text-muted-foreground">
+          <span>Newest first · 50 per page</span>
           <Button
             type="button"
-            variant="outline"
-            className="h-9 w-full"
-            disabled={listStatus !== "CanLoadMore"}
-            onClick={() => loadMore(50)}
+            variant="ghost"
+            size="xs"
+            className="-mr-1 text-muted-foreground"
+            disabled={all.length === 0 || busy}
+            onClick={handleClear}
           >
-            {listStatus === "LoadingMore" ? "Loading…" : "Load more"}
+            Clear all
           </Button>
         </div>
-      )}
-
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground sm:px-4">
-        <span>Newest first · 50 per page</span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          className="-mr-1 text-muted-foreground"
-          disabled={all.length === 0 || busy}
-          onClick={handleClear}
-        >
-          Clear all
-        </Button>
-      </div>
+      </section>
 
       {/*
         Hidden file inputs.
@@ -497,6 +478,6 @@ export default function FilesPage() {
         onChange={handleReplace}
         aria-label="Choose replacement content"
       />
-    </section>
+    </div>
   );
 }

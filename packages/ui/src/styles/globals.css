@@ -14,24 +14,38 @@
  */
 
 /*
- * Vultro design tokens come from DESIGN.md at the repo root (the OpenCode
- * design system): cream canvas, near-black ink, all-monospace type, 4px square
- * corners and 1px hairline dividers. This file maps DESIGN.md's color roles
- * onto shadcn semantic variables; components only ever use the shadcn
- * variables and must never hardcode the hex values from DESIGN.md.
+ * App design tokens.
+ *
+ * Product surfaces (the plays, the self-hosted dashboard, the custom Bun
+ * example) follow the design language of the OpenCode **console application**,
+ * not the OpenCode marketing site that `DESIGN.md` describes. The two differ in
+ * almost every decision that matters at UI scale:
+ *
+ * - type: the console sets UI text in Inter (13px base, weights 440/530/670)
+ *   and reserves a monospace stack for code, ids and terminal output; the
+ *   marketing site is monospaced end to end;
+ * - neutrals: the console uses a neutral grey ramp (grey-50 #ffffff through
+ *   grey-1200 #080808) over a #fafafa canvas; the marketing site uses warm
+ *   cream (#fdfcfc) and warm ink (#201d1d);
+ * - shape: the console keeps a real radius ladder (4/6/8/12px) with 6px on
+ *   controls and ~12px on surfaces; the marketing site collapses to 4px;
+ * - density: the console is a dense desktop app (28px controls, 4px spacing
+ *   unit), the marketing site is a wide reading page.
+ *
+ * The variable names below are kept from the earlier mapping so components and
+ * app stylesheets do not need to change; only the values follow the console.
  *
  * Notes:
  * - Variable order matches shadcn defaults so themes stay interchangeable;
- * - The extra --info / --warning / --success (plus hover / active) come from
- *   DESIGN.md's Apple HIG semantic scale and are used for status hints and
- *   charts;
- * - Dark mode maps to DESIGN.md's surface-dark (#201d1d) rather than pure
- *   black, keeping light and dark in the same near-black family.
+ * - The extra --info / --warning / --success (plus hover / active) cover status
+ *   hints and charts;
+ * - Dark mode uses the console's own dark ramp (grey-1200 surface, grey-50
+ *   text) rather than a tinted near-black.
  */
 @theme inline {
-    /* Type: DESIGN.md has one type role, so everything maps to a single mono stack. */
-    --font-heading: var(--ds-mono);
-    --font-sans: var(--ds-mono);
+    /* Type: sans for UI text, mono for code / terminals / tabular data. */
+    --font-heading: var(--ds-sans);
+    --font-sans: var(--ds-sans);
     --font-mono: var(--ds-mono);
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
@@ -64,16 +78,16 @@
     --color-card: var(--card);
     --color-foreground: var(--foreground);
     --color-background: var(--background);
-    /* Extra design-system colors (DESIGN.md's accent / warning / success scale). */
+    /* Extra design-system colors (semantic status scale). */
     --color-info: var(--info);
     --color-info-hover: var(--info-hover);
     --color-info-active: var(--info-active);
     --color-warning: var(--warning);
     --color-success: var(--success);
-    /* DESIGN.md's hairline-strong, for stronger dividers such as tab separators. */
+    /* Stronger divider for tab separators and table headers. */
     --color-hairline-strong: var(--hairline-strong);
-    /* Raw role palette: use when a page needs a direct reference such as a dark
-       TUI card or the cream canvas. */
+    /* Raw grey ramp: use when a page needs a direct reference such as a dark
+       terminal panel or the canvas itself. */
     --color-ink: var(--ink);
     --color-ink-deep: var(--ink-deep);
     --color-charcoal: var(--charcoal);
@@ -88,135 +102,157 @@
     --color-surface-dark-elevated: var(--surface-dark-elevated);
     --color-hairline: var(--hairline);
     /*
-     * Radii: DESIGN.md only has none / sm(4px) / full, so every intermediate
-     * step collapses to 4px; a component using rounded-xl still ends up square.
+     * Radius ladder (console values): 6px controls, 8px list cards, 12px app
+     * frames. Tailwind's rounded-sm/md/lg/xl therefore stay distinct instead of
+     * all collapsing to one 4px square.
      */
-    --radius-sm: var(--radius);
-    --radius-md: var(--radius);
-    --radius-lg: var(--radius);
-    --radius-xl: var(--radius);
-    --radius-2xl: var(--radius);
-    --radius-3xl: var(--radius);
-    --radius-4xl: var(--radius);
+    --radius-sm: 6px;
+    --radius-md: 6px;
+    --radius-lg: 10px;
+    --radius-xl: 12px;
+    --radius-2xl: 14px;
+    --radius-3xl: 16px;
+    --radius-4xl: 18px;
 }
 
 :root {
-    /* Ink scale: DESIGN.md colors.ink / charcoal / body / mute / stone / ash. */
-    --ink: #201d1d;
-    --ink-deep: #0f0000;
-    --charcoal: #302c2c;
-    --body: #424245;
-    --mute: #646262;
-    --stone: #6e6e73;
-    --ash: #9a9898;
+    /* Grey ramp (console grey-50 ... grey-1200). */
+    --ink: #161616;
+    --ink-deep: #080808;
+    --charcoal: #242424;
+    --body: #3a3a3a;
+    --mute: #5c5c5c;
+    --stone: #808080;
+    --ash: #aeaeae;
 
-    /* Surfaces: cream canvas, two elevated layers, dark TUI surface. */
-    --canvas: #fdfcfc;
-    --surface-soft: #f8f7f7;
-    --surface-card: #f1eeee;
-    --surface-dark: #201d1d;
-    --surface-dark-elevated: #302c2c;
+    /* Surfaces: #fafafa app canvas, #f2f2f2 recessed layer, #ffffff card. */
+    --canvas: #fafafa;
+    --surface-soft: #f2f2f2;
+    --surface-card: #ffffff;
+    --surface-dark: #161616;
+    --surface-dark-elevated: #242424;
 
-    /* Dividers: translucent warm tone, which sits better on cream than pure gray. */
-    --hairline: rgba(15, 0, 0, 0.12);
-    --hairline-strong: #646262;
+    /* Dividers: neutral hairlines instead of warm tints. */
+    --hairline: rgba(0, 0, 0, 0.1);
+    --hairline-strong: rgba(0, 0, 0, 0.16);
 
-    /* Apple HIG semantic scale (DESIGN.md semantic palette). */
-    --info: #007aff;
-    --info-hover: #0056b3;
-    --info-active: #004085;
-    --warning: #ff9f0a;
-    --success: #30d158;
-    --danger: #ff3b30;
+    /* Semantic scale (console status colors + its single interactive blue). */
+    --info: #034cff;
+    --info-hover: #0036c4;
+    --info-active: #002b9b;
+    --warning: #f5a623;
+    --success: #2dba26;
+    --danger: #ed4831;
 
-    /* Mono stack: Berkeley Mono first (must be installed locally), then fallbacks. */
     /*
-     * Mono stack: Berkeley Mono first (must be installed locally), then IBM
-     * Plex Mono. CJK glyphs are not in Berkeley Mono's character set, so CJK
-     * mono fonts (Sarasa Mono / Noto Sans Mono CJK) are appended to keep CJK
-     * text from falling back to a proportional font.
+     * Sans stack: Inter when installed, then the platform UI font. The console
+     * ships the same fallback chain, so no webfont is downloaded.
+     */
+    --ds-sans:
+        "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+        "Segoe UI", sans-serif;
+    /*
+     * Mono stack for code, ids, keybinds and terminal output. CJK glyphs are
+     * not in most mono faces, so CJK mono fonts are appended to keep CJK text
+     * from falling back to a proportional font.
      */
     --ds-mono:
-        "Berkeley Mono", "IBM Plex Mono", "Sarasa Mono SC", "Sarasa Term SC",
-        "Noto Sans Mono CJK SC", "Noto Sans Mono", ui-monospace,
-        "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
-        "Courier New", monospace;
+        "OpenMono", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas,
+        "Sarasa Mono SC", "Sarasa Term SC", "Noto Sans Mono CJK SC",
+        "Noto Sans Mono", "Liberation Mono", "Courier New", monospace;
 
-    /* shadcn semantic variables mapped onto DESIGN.md roles. */
+    /* shadcn semantic variables mapped onto the console ramp. */
     --background: var(--canvas);
     --foreground: var(--ink);
-    --card: var(--canvas);
+    --card: var(--surface-card);
     --card-foreground: var(--ink);
-    --popover: var(--canvas);
+    --popover: var(--surface-card);
     --popover-foreground: var(--ink);
     --primary: var(--ink);
-    --primary-foreground: var(--canvas);
+    --primary-foreground: #ffffff;
     --secondary: var(--surface-soft);
     --secondary-foreground: var(--ink);
     --muted: var(--surface-soft);
-    --muted-foreground: var(--body);
-    --accent: var(--surface-card);
+    --muted-foreground: var(--mute);
+    --accent: var(--surface-soft);
     --accent-foreground: var(--ink);
     --destructive: var(--danger);
     --border: var(--hairline);
-    --input: var(--hairline);
-    --ring: var(--ink);
+    --input: var(--hairline-strong);
+    --ring: var(--info);
 
-    /* Charts use the semantic scale: mostly monochrome plus a few status colors. */
+    /* Charts use the semantic scale: mostly grey plus a few status colors. */
     --chart-1: var(--ink);
     --chart-2: var(--info);
     --chart-3: var(--success);
     --chart-4: var(--warning);
     --chart-5: var(--stone);
 
-    /* DESIGN.md rounded.sm = 4px. */
-    --radius: 4px;
+    /* Control radius; components use rounded-sm/md which resolve to 6px. */
+    --radius: 8px;
 
-    --sidebar: var(--surface-soft);
+    --sidebar: var(--canvas);
     --sidebar-foreground: var(--ink);
     --sidebar-primary: var(--ink);
-    --sidebar-primary-foreground: var(--canvas);
-    --sidebar-accent: var(--surface-card);
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: var(--surface-soft);
     --sidebar-accent-foreground: var(--ink);
     --sidebar-border: var(--hairline);
-    --sidebar-ring: var(--ink);
+    --sidebar-ring: var(--info);
 }
 
 .dark {
-    /* Dark = DESIGN.md's surface-dark; text uses on-dark / on-dark-mute. */
-    --background: var(--surface-dark);
-    --foreground: var(--canvas);
-    --card: var(--surface-dark-elevated);
-    --card-foreground: var(--canvas);
-    --popover: var(--surface-dark-elevated);
-    --popover-foreground: var(--canvas);
-    --primary: var(--canvas);
-    --primary-foreground: var(--surface-dark);
-    --secondary: var(--surface-dark-elevated);
-    --secondary-foreground: var(--canvas);
-    --muted: var(--surface-dark-elevated);
-    --muted-foreground: var(--ash);
-    --accent: var(--charcoal);
-    --accent-foreground: var(--canvas);
-    --destructive: var(--danger);
-    --border: rgba(253, 252, 252, 0.14);
-    --input: rgba(253, 252, 252, 0.18);
-    --ring: var(--canvas);
+    /* Dark mode: the console's dark ramp (surface grey-1200, text grey-50). */
+    --ink: #fafafa;
+    --ink-deep: #ffffff;
+    --charcoal: #2e2e2e;
+    --body: #dbdbdb;
+    --mute: #aeaeae;
+    --stone: #808080;
+    --ash: #5c5c5c;
 
-    --chart-1: var(--canvas);
-    --chart-2: var(--info);
+    --canvas: #080808;
+    --surface-soft: #161616;
+    --surface-card: #161616;
+    --surface-dark: #080808;
+    --surface-dark-elevated: #161616;
+
+    --hairline: rgba(255, 255, 255, 0.12);
+    --hairline-strong: rgba(255, 255, 255, 0.18);
+
+    --background: var(--canvas);
+    --foreground: var(--ink);
+    --card: var(--surface-card);
+    --card-foreground: var(--ink);
+    --popover: var(--surface-card);
+    --popover-foreground: var(--ink);
+    --primary: var(--ink);
+    --primary-foreground: #0a0a0a;
+    --secondary: var(--surface-soft);
+    --secondary-foreground: var(--ink);
+    --muted: var(--surface-soft);
+    --muted-foreground: var(--mute);
+    --accent: var(--charcoal);
+    --accent-foreground: var(--ink);
+    --destructive: var(--danger);
+    --border: var(--hairline);
+    --input: var(--hairline-strong);
+    --ring: #4d8dff;
+
+    --chart-1: var(--ink);
+    --chart-2: #4d8dff;
     --chart-3: var(--success);
     --chart-4: var(--warning);
-    --chart-5: var(--ash);
+    --chart-5: var(--stone);
 
-    --sidebar: var(--surface-dark);
-    --sidebar-foreground: var(--canvas);
-    --sidebar-primary: var(--canvas);
-    --sidebar-primary-foreground: var(--surface-dark);
-    --sidebar-accent: var(--surface-dark-elevated);
-    --sidebar-accent-foreground: var(--canvas);
-    --sidebar-border: rgba(253, 252, 252, 0.14);
-    --sidebar-ring: var(--canvas);
+    --sidebar: var(--canvas);
+    --sidebar-foreground: var(--ink);
+    --sidebar-primary: var(--ink);
+    --sidebar-primary-foreground: #0a0a0a;
+    --sidebar-accent: var(--surface-soft);
+    --sidebar-accent-foreground: var(--ink);
+    --sidebar-border: var(--hairline);
+    --sidebar-ring: #4d8dff;
 }
 
 @layer base {
@@ -224,22 +260,29 @@
         @apply border-border outline-ring/50;
     }
     html {
-        /* Monospace type relies more on a crisp glyph grid at small sizes. */
+        /* UI type at 13px needs grayscale smoothing to stay crisp. */
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
     }
     body {
         @apply bg-background text-foreground;
-        font-family: var(--ds-mono);
-        /* DESIGN.md body text is 16px / line-height 1.5; measure is set by containers. */
-        font-size: 16px;
+        font-family: var(--ds-sans);
+        /* Console base type: 13px / 1.5, tight tracking like the desktop app. */
+        font-size: 13px;
         line-height: 1.5;
-        font-variant-ligatures: none;
+        letter-spacing: -0.003em;
     }
-    /* Selection inverts to ink instead of introducing an extra brand color. */
+    /* Code-like elements opt into the mono stack explicitly. */
+    code,
+    kbd,
+    pre,
+    samp {
+        font-family: var(--ds-mono);
+    }
+    /* Selection tints with the interactive blue instead of inverting. */
     ::selection {
-        background: var(--ink);
-        color: var(--canvas);
+        background: color-mix(in oklab, var(--info) 22%, transparent);
+        color: var(--ink);
     }
     button:not(:disabled),
     [role="button"]:not(:disabled) {

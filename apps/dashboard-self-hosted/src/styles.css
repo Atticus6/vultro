@@ -5,16 +5,18 @@
 @source "./**/*.{ts,tsx}";
 
 /*
- * Monospace font for tables / the JSON editor.
+ * Monospace stack for document ids, JSON and log lines.
  *
- * The whole DESIGN.md UI is monospace, so the mono here is not a special font but the same
- * Berkeley Mono fallback stack as body text; the variable exists so the font-mono utility
- * can still override places that need tighter line height.
+ * The dashboard follows the OpenCode console language: Inter for UI text and a
+ * mono stack for code-like content, so the whole page is *not* monospace any
+ * more. The variable only exists so the font-mono utility can be pinned to the
+ * same stack the shared theme exports.
  */
 :root {
   --dashboard-mono:
-    "Berkeley Mono", "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Monaco,
-    Consolas, "Liberation Mono", "Courier New", monospace;
+    "OpenMono", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Sarasa Mono SC",
+    "Sarasa Term SC", "Noto Sans Mono CJK SC", "Noto Sans Mono", "Liberation Mono",
+    "Courier New", monospace;
 }
 
 .font-mono {

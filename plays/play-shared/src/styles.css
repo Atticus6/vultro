@@ -1,19 +1,15 @@
 /*
  * Global styles for the play.
  *
- * The design follows DESIGN.md at the repository root (the OpenCode design
- * system):
- * - cream canvas + near-black ink, no dark gradient background;
- * - monospace type throughout, so the page reads like a manpage / README;
- * - component-level styles belong to shadcn + Tailwind; only the page background,
- *   typography and selection color live here, to avoid duplicating the theme
- *   variables from @vultro/ui/globals.css.
+ * App surfaces follow the OpenCode **console** design language, whose tokens are
+ * defined in @vultro/ui/globals.css: Inter for UI text, a monospace stack only
+ * for code and terminal output, a neutral grey ramp on a #fafafa canvas, and a
+ * 6px control radius. This file only sets the page background, base type and
+ * selection colour; component styles belong to shadcn + Tailwind so the theme
+ * variables are never duplicated here.
  */
 :root {
   color-scheme: light;
-  font-family:
-    "Berkeley Mono", "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Monaco,
-    Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
 * {
@@ -28,20 +24,16 @@ body {
 
 body {
   min-height: 100vh;
-  /* The page has a plain cream background with no gradients, glows or decorative
-   * layers; colors come from the theme variables exported by DESIGN.md so no hex
-   * values are hardcoded in the stylesheet. */
+  /* Plain #fafafa canvas: no gradients, glows or decorative layers. */
   background: var(--background);
   color: var(--foreground);
-  font-size: 16px;
+  font-size: 13px;
   line-height: 1.5;
-  font-variant-ligatures: none;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Selection inverts to ink instead of adding another brand color; the values
- * come from the theme so this file stays free of hardcoded hex values. */
+/* Selection tints with the interactive blue instead of inverting the page. */
 ::selection {
-  background: var(--ink);
-  color: var(--canvas);
+  background: color-mix(in oklab, var(--info) 22%, transparent);
+  color: var(--ink);
 }

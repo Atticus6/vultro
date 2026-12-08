@@ -519,3 +519,66 @@ There are no raster images in the system aside from the favicon and OG share ima
 - **In-product TUI screenshots** beyond the marketing hero mockup are not in the captured set; the actual `opencode` terminal interface (full keybindings, panels, status bar) is not documented here.
 - **`/go` page** not extracted — the marketing page for the Go SDK likely shares the same chrome but introduces code-sample blocks not documented above.
 - **Form validation state styling** (success / error inline messages) not present in the captured surfaces.
+
+## App surfaces (OpenCode console)
+
+Everything above describes the **marketing site** (cream canvas, Berkeley Mono,
+ASCII bracket markers). Product surfaces — the plays, `apps/dashboard-self-hosted`
+and `apps/custom` — follow the **console application** instead. Its tokens are
+implemented in `packages/ui/src/styles/globals.css`; the table below is the
+contract that file and the app components have to satisfy.
+
+### Type
+
+| Role | Value |
+|---|---|
+| UI text | `Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif` |
+| Code / ids / terminals | `OpenMono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, ...` |
+| Sizes | 11px captions, 12px metadata, **13px base**, 14px large, 20px page title |
+| Weights | 440 regular, 530 medium, 670 bold (numeric weights; `font-medium` = 500) |
+| Tracking | `-0.003em` body, `-0.04px` on controls |
+
+Monospace is a **semantic signal**, not the body font: it is used for command
+lines, runtime values, document ids, file sizes and JSON, never for prose,
+labels, headings, navigation or buttons.
+
+### Colors (light)
+
+| Token | Value | Use |
+|---|---|---|
+| canvas | `#fafafa` | app background behind the frame |
+| surface | `#ffffff` | the single floating app frame, list cards |
+| recessed | `#f2f2f2` | nav active state, command chip, segmented control track |
+| ink | `#161616` | primary text, primary button fill, avatar squares |
+| body | `#3a3a3a` | dense body copy |
+| mute | `#5c5c5c` | secondary text, list metadata |
+| stone | `#808080` | tertiary hints, disabled-adjacent copy |
+| ash | `#aeaeae` | separators inside type, placeholder glyphs |
+| hairline | `rgba(0,0,0,0.10)` | row and section dividers |
+| hairline-strong | `rgba(0,0,0,0.16)` | input / checkbox outlines |
+| accent | `#034cff` | the only interactive colour (focus ring, links, selection) |
+| success / danger / warning | `#2dba26` / `#ed4831` / `#f5a623` | status dots and error text |
+
+Dark mode mirrors the same ramp inverted: `#080808` canvas, `#161616` surfaces,
+`#fafafa` ink, `#aeaeae` mute, white hairlines at 12–18% opacity.
+
+### Shape and density
+
+- Radius: **6px** controls (buttons, inputs, checkboxes 4px), 8–10px list cards,
+  **12px** app frame. There is no "everything is square" rule here.
+- Shadows: none except the input ring `0 0 0 0.5px rgba(0,0,0,.14)` plus
+  `0 1px 1.5px rgba(0,0,0,.10)`; surfaces separate with a hairline border.
+- Spacing unit 4px. Controls are 28px tall (`h-8`), list rows 10px vertical
+  padding (`py-2.5`), page padding 16–24px.
+- Status is a 6px dot plus one muted word (`Live` / `Connecting`), never a
+  bracket glyph, never a coloured pill.
+
+### Rules for product surfaces
+
+- Do not set prose or labels in mono; switch to code faces only where the text
+  is literally a code artefact.
+- Do not bring back the ASCII vocabulary (`[v]`, `[ok]`, `[+]`, `[-]`); use a
+  status dot, a 4px-radius checkbox or an inline 12px SVG stroke icon.
+- One white frame on the `#fafafa` canvas per screen; sub-sections are hairline
+  bordered list cards inside it, not stacked floating boxes.
+- Keep the accent colour for interaction only; ink fills carry primary buttons.

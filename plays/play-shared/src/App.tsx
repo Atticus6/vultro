@@ -63,27 +63,76 @@ function itemCount(count: number): string {
 }
 
 /**
- * One label / value row inside the dark runtime card.
+ * One label / value row inside the runtime panel.
  *
- * Rendered as a definition-list row so the terminal-style panel stays a real
- * table of facts instead of free-floating body copy.
+ * Rendered as a definition-list row: the label sits in the muted grey and the
+ * value uses the mono stack, the way the console prints runtime facts.
  */
 function RuntimeRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-baseline gap-3">
-      <dt className="w-14 shrink-0 text-ash">{label}</dt>
-      <dd className="min-w-0 truncate">{children}</dd>
+    <div className="flex items-baseline justify-between gap-2">
+      <dt className="shrink-0 text-[11px] text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 truncate text-right font-mono text-[11px] text-foreground">
+        {children}
+      </dd>
     </div>
   );
 }
 
 /**
- * Main Todo List screen.
+ * Status dot plus label.
  *
- * `useQuery(api.todos.list)` subscribes to the `todos` table over WebSocket;
- * writes go through `useMutation` with optimistic updates and are reconciled
- * once the server Transition arrives.
+ * The console never uses ASCII markers or coloured chips for connection state;
+ * a 6px dot and one muted word carry the same information.
  */
+function Status({ live, label }: { live: boolean; label: string }) {
+  return (
+    <span className="flex items-center gap-1.5 whitespace-nowrap">
+      <span
+        aria-hidden
+        className={cn(
+          "h-1.5 w-1.5 shrink-0 rounded-full",
+          live ? "bg-success" : "bg-warning",
+        )}
+      />
+      <span>{label}</span>
+    </span>
+  );
+}
+
+/** Page navigator, shared by the desktop rail and the mobile tab row. */
+function NavItems({
+  tab,
+  onChange,
+  className,
+}: {
+  tab: "todos" | "files";
+  onChange: (value: "todos" | "files") => void;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex gap-1", className)} role="tablist" aria-label="Switch pages">
+      {TABS.map(([value, label]) => (
+        <button
+          key={value}
+          type="button"
+          role="tab"
+          aria-selected={tab === value}
+          onClick={() => onChange(value)}
+          className={cn(
+            "flex-1 rounded-md px-2.5 py-1.5 text-left text-[13px] transition-colors sm:flex-none",
+            tab === value
+              ? "bg-secondary font-medium text-foreground"
+              : "text-muted-foreground hover:bg-secondary/70 hover:text-foreground",
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default function App() {
   const todos = useQuery(api.todos.list);
   const addMutation = useMutation(api.todos.add);
@@ -238,336 +287,304 @@ export default function App() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col">
-      {/*
-        Top navigation: DESIGN.md's primary-nav is a 56px-tall text bar with a
-        single hairline rule underneath — no frosted glass, no shadow, no logo
-        tile. The connection state is text, never a coloured dot.
-      */}
-      <nav className="w-full border-b border-border">
-        <div className="mx-auto flex h-14 w-full max-w-[960px] items-center justify-between gap-3 px-5 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span aria-hidden className="text-sm font-bold">
-              [v]
+    /*
+      Console-style frame: a #fafafa desktop canvas with one white 12px-radius
+      surface floating on it, exactly like the OpenCode console window. The rail
+      on the left mirrors the console's project / navigation column; the content
+      column is what changes between Todos and Files.
+    */
+    <div className="min-h-screen bg-background px-3 py-3 sm:px-4 sm:py-4">
+      <div className="mx-auto flex min-h-[calc(100dvh-1.5rem)] w-full max-w-[1120px] flex-col overflow-hidden rounded-xl border border-border bg-card">
+        <nav className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border px-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              aria-hidden
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] bg-ink text-[11px] font-medium text-primary-foreground"
+            >
+              V
             </span>
-            <span className="text-sm font-bold tracking-[0.2em]">VULTRO</span>
-            <span aria-hidden className="hidden text-border sm:inline">
+            <span className="truncate text-[13px] font-medium">Vultro</span>
+            <span aria-hidden className="hidden text-ash sm:inline">
               /
             </span>
-            <span className="hidden text-xs text-muted-foreground sm:inline">
+            <span className="hidden truncate text-[13px] text-muted-foreground sm:inline">
               todo demo
             </span>
           </div>
-          <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-            <span
-              aria-hidden
-              className={cn("font-medium", live ? "text-success" : "text-warning")}
-            >
-              {live ? "[ok]" : "[..]"}
+          <div className="flex min-w-0 items-center gap-2 text-[12px] text-muted-foreground sm:gap-3">
+            <Status live={live} label={live ? "Live" : "Connecting"} />
+            <span className="hidden truncate text-[12px] text-stone md:inline">
+              convex api · durable objects
             </span>
-            <span className="hidden sm:inline">{live ? "live" : "connecting"}</span>
-            <span aria-hidden className="hidden text-border md:inline">
-              ·
-            </span>
-            <span className="hidden md:inline">convex api · durable objects</span>
           </div>
-        </div>
-      </nav>
+        </nav>
 
-      <main className="mx-auto w-full max-w-[960px] flex-1 px-5 pt-12 sm:px-6">
-        {/*
-          Masthead: the display headline on the left, the single dark surface
-          (DESIGN.md's hero TUI mockup) on the right. Keeping the dark block in
-          its own column instead of a full-bleed banner puts the app itself
-          above the fold and turns it into a runtime readout instead of a
-          decorative banner.
-        */}
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-10">
-          <header className="space-y-4">
-            <p className="text-xs tracking-[0.12em] text-muted-foreground uppercase">
-              <span className="text-foreground">[1]</span> transactional todo demo
-            </p>
-            {/* DESIGN.md shrinks the display headline from 38px to ~28px on
-                mobile; the hard line break is dropped there so the text wraps
-                to the column instead of overflowing it. */}
-            <h1 className="text-[1.75rem] leading-[1.5] font-bold sm:text-[2.375rem]">
-              Write down what <br className="hidden sm:inline" />
-              you need to do today.
-            </h1>
-            <p className="max-w-[52ch] text-sm text-muted-foreground">
-              React +{" "}
-              <code className="rounded-sm bg-surface-card px-1.5 py-0.5">
-                convex/react
-              </code>{" "}
-              live subscriptions. Every insert, update and delete commits inside a Durable
-              Object transaction and streams back over WebSocket.
-            </p>
-          </header>
+        <div className="grid flex-1 md:grid-cols-[212px_minmax(0,1fr)]">
+          {/*
+            Desktop rail: project scope, page navigation and the runtime
+            readout. The mobile layout folds navigation into the content column
+            so the two never duplicate the same controls on one screen.
+          */}
+          <aside className="hidden flex-col gap-5 border-r border-border p-3 md:flex">
+            <div>
+              <p className="px-2 pb-1.5 text-[12px] font-medium text-muted-foreground">
+                Project
+              </p>
+              <div className="flex items-center gap-2 rounded-md px-2 py-1.5">
+                <span
+                  aria-hidden
+                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] bg-ink text-[9px] font-medium text-primary-foreground"
+                >
+                  V
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+                  vultro
+                </span>
+                <span className="text-[11px] text-ash">todo</span>
+              </div>
+            </div>
 
-          <aside className="bg-surface-dark p-4 text-sm text-canvas">
-            <div className="flex items-center justify-between text-xs text-ash">
-              <span>~/vultro · local</span>
-              <span className={live ? "text-success" : "text-warning"}>
-                {live ? "[ok]" : "[..]"}
-              </span>
+            <NavItems tab={tab} onChange={setTab} className="flex-col" />
+
+            <div className="mt-auto rounded-lg border border-border bg-background p-3">
+              <div className="flex items-center justify-between pb-2">
+                <p className="text-[12px] font-medium text-muted-foreground">Runtime</p>
+                <Status live={live} label={live ? "live" : "…"} />
+              </div>
+              <div className="mb-2 truncate rounded-md bg-secondary px-2 py-1 font-mono text-[11px] text-mute">
+                $ vultro dev --local
+              </div>
+              <dl className="space-y-1 text-[12px]">
+                <RuntimeRow label="runtime">durable objects</RuntimeRow>
+                <RuntimeRow label="store">do sqlite</RuntimeRow>
+                <RuntimeRow label="sync">{live ? "websocket" : "connecting"}</RuntimeRow>
+                <RuntimeRow label="items">{all.length}</RuntimeRow>
+              </dl>
             </div>
-            <div className="mt-3 flex items-center gap-2 rounded-sm bg-surface-dark-elevated px-2.5 py-1.5 text-xs">
-              <span className="text-ash">$</span>
-              <span>vultro dev --local</span>
-            </div>
-            <dl className="mt-4 space-y-1 text-xs">
-              <RuntimeRow label="runtime">durable objects</RuntimeRow>
-              <RuntimeRow label="store">do sqlite</RuntimeRow>
-              <RuntimeRow label="sync">
-                {live ? "websocket · connected" : "websocket · connecting"}
-              </RuntimeRow>
-              <RuntimeRow label="items">{all.length}</RuntimeRow>
-            </dl>
           </aside>
-        </div>
 
-        {/*
-          Page switching uses two buttons instead of a router: this play is a
-          single-page demo and adding a react-router dependency buys nothing.
-          Both views share one WebSocket connection, so switching tabs does not
-          rebuild the Convex client.
-        */}
-        <div
-          className="mt-12 flex items-end gap-6 border-b border-border"
-          role="tablist"
-          aria-label="Switch pages"
-        >
-          {TABS.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              role="tab"
-              aria-selected={tab === value}
-              onClick={() => setTab(value)}
-              className={cn(
-                "-mb-px border-b-2 pb-1.5 text-sm transition-colors",
-                tab === value
-                  ? "border-foreground font-medium text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+          <main className="min-w-0 p-4 sm:p-6">
+            <NavItems tab={tab} onChange={setTab} className="mb-4 md:hidden" />
 
-        {tab === "files" && <FilesPage />}
-
-        {tab === "todos" && (
-          /*
-            The todo panel is one hairline-bordered block whose header, composer,
-            toolbar, rows and footer are separated by the same 1px rule. Nothing
-            floats inside a padded card, which keeps the page reading like a
-            code listing instead of a stock component demo.
-          */
-          <section className="border-x border-b border-border">
-            <div className="border-b border-border px-3 py-3 sm:px-4">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <h2 className="text-base font-bold">Today's list</h2>
-                <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
-                  <span>{remaining} remaining</span>
-                  <span aria-hidden className="text-border">
-                    ·
-                  </span>
-                  <span>{completed} completed</span>
-                </div>
-              </div>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Every change is written to a Durable Object and synced to all clients in
-                realtime.
+            <header>
+              <h1 className="text-[20px] leading-7 font-[530] tracking-[-0.01em]">
+                {tab === "todos" ? "Todo list" : "Files"}
+              </h1>
+              <p className="mt-1 max-w-[64ch] text-[13px] text-muted-foreground">
+                {tab === "todos"
+                  ? "React + convex/react live subscriptions. Every insert, update and delete commits inside a Durable Object transaction and streams back over WebSocket."
+                  : "Document storage — upload, replace and rename files."}
               </p>
-            </div>
+            </header>
 
-            <form
-              className="flex flex-col gap-2 border-b border-border px-3 py-3 sm:flex-row sm:items-center sm:px-4"
-              onSubmit={handleAdd}
-            >
-              <Input
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-                placeholder="Add a todo and press Enter…"
-                maxLength={500}
-                aria-label="New todo"
-                className="h-9 flex-1"
-              />
-              <Button
-                type="submit"
-                className="h-9 sm:w-20"
-                disabled={submitting || text.trim().length === 0}
-              >
-                {submitting ? "Adding…" : "Add"}
-              </Button>
-            </form>
+            {tab === "files" && <FilesPage />}
 
-            {error && (
-              <p className="border-b border-border px-3 py-2 text-xs text-destructive sm:px-4">
-                [x] {error}
-              </p>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 sm:px-4">
-              <div
-                className="flex items-center gap-4"
-                role="group"
-                aria-label="Filter todos"
-              >
-                {FILTERS.map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={filter === value}
-                    onClick={() => setFilter(value)}
-                    className={cn(
-                      "text-xs transition-colors",
-                      filter === value
-                        ? "text-foreground underline decoration-1 underline-offset-4"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
+            {tab === "todos" && (
+              <>
+                <form className="mt-4 flex items-center gap-2" onSubmit={handleAdd}>
+                  <Input
+                    value={text}
+                    onChange={(event) => setText(event.target.value)}
+                    placeholder="Write down what you need to do today"
+                    maxLength={500}
+                    aria-label="New todo"
+                    className="h-8 flex-1 bg-card text-[13px] shadow-none"
+                  />
+                  <Button
+                    type="submit"
+                    className="h-8 shrink-0 px-3"
+                    disabled={submitting || text.trim().length === 0}
                   >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {itemCount(all.length)}
-              </span>
-            </div>
+                    {submitting ? "Adding…" : "Add"}
+                  </Button>
+                </form>
 
-            {todos === undefined ? (
-              <div aria-label="Loading">
-                {[0, 1, 2].map((index) => (
+                {error && (
+                  <p className="mt-2 rounded-md border border-destructive/25 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
+                    {error}
+                  </p>
+                )}
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                   <div
-                    key={index}
-                    className="flex items-center gap-3 border-b border-border px-3 py-3 last:border-b-0 sm:px-4"
+                    className="inline-flex items-center rounded-md bg-secondary p-0.5"
+                    role="group"
+                    aria-label="Filter todos"
                   >
-                    <div className="h-3 w-6 animate-pulse bg-muted" />
-                    <div className="h-3 w-40 animate-pulse bg-muted" />
+                    {FILTERS.map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={filter === value}
+                        onClick={() => setFilter(value)}
+                        className={cn(
+                          "rounded-[5px] px-2.5 py-1 text-[12px] transition-colors",
+                          filter === value
+                            ? "bg-card font-medium text-foreground shadow-[0_0_0_0.5px_rgba(0,0,0,0.12)]"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
-                ))}
-              </div>
-            ) : visible.length === 0 ? (
-              <div className="px-3 py-10 sm:px-4">
-                <p className="text-sm">
-                  <span aria-hidden className="text-muted-foreground">
-                    [+]
-                  </span>{" "}
-                  {filter === "all"
-                    ? "No todos yet — write your first one."
-                    : filter === "active"
-                      ? "No active todos. Enjoy the quiet."
-                      : "No completed todos yet."}
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {filter === "all"
-                    ? "Everything added here is stored in a Durable Object and synced to every open tab."
-                    : filter === "active"
-                      ? "Switch to Completed to see what is already done."
-                      : "Check an item off and it moves here."}
-                </p>
-              </div>
-            ) : (
-              <ul>
-                {visible.map((todo) => (
-                  <li
-                    key={todo._id}
-                    className="group flex items-center gap-3 border-b border-border px-3 py-2.5 transition-colors last:border-b-0 hover:bg-surface-soft sm:px-4"
-                  >
-                    {/*
-                      DESIGN.md replaces icon sets with ASCII markers, so the
-                      checkbox is a real `role="checkbox"` button showing
-                      `[ ]` / `[x]`: keyboard and screen-reader semantics are
-                      kept, the icon font is not.
-                    */}
-                    <button
-                      type="button"
-                      role="checkbox"
-                      aria-checked={todo.completed}
-                      aria-label={
-                        todo.completed ? "Mark as not completed" : "Mark as completed"
-                      }
-                      disabled={isOptimistic(todo)}
-                      onClick={() => handleToggle(todo)}
-                      className={cn(
-                        "shrink-0 text-sm transition-colors disabled:opacity-40",
-                        todo.completed
-                          ? "text-foreground"
-                          : "text-ash hover:text-foreground",
-                      )}
-                    >
-                      {todo.completed ? "[x]" : "[ ]"}
-                    </button>
-                    <span
-                      className={cn(
-                        "min-w-0 flex-1 break-words text-sm",
-                        todo.completed && "text-muted-foreground line-through",
-                      )}
-                    >
-                      {todo.text}
+                  <span className="text-[12px] text-muted-foreground tabular-nums">
+                    {remaining} remaining · {itemCount(all.length)}
+                  </span>
+                </div>
+
+                {/*
+                  One white list card: header row, rows, footer. The console
+                  never floats every element in its own bordered box, so the
+                  whole list shares one surface and one hairline divider set.
+                */}
+                <section className="mt-3 overflow-hidden rounded-lg border border-border">
+                  <div className="hidden items-center gap-3 border-b border-border bg-background px-3 py-2 text-[11px] font-medium text-muted-foreground sm:flex">
+                    <span className="w-4 shrink-0" />
+                    <span className="flex-1">Task</span>
+                    <span className="tabular-nums">{completed} done</span>
+                  </div>
+
+                  {todos === undefined ? (
+                    <div aria-label="Loading">
+                      {[0, 1, 2].map((index) => (
+                        <div
+                          key={index}
+                          className="flex items-center gap-3 border-b border-border px-3 py-2.5 last:border-b-0"
+                        >
+                          <div className="h-4 w-4 shrink-0 animate-pulse rounded-[4px] bg-muted" />
+                          <div className="h-3 w-40 animate-pulse rounded-full bg-muted" />
+                        </div>
+                      ))}
+                    </div>
+                  ) : visible.length === 0 ? (
+                    <div className="px-3 py-10 text-center">
+                      <p className="text-[13px] text-muted-foreground">
+                        {filter === "all"
+                          ? "No todos yet — write your first one above."
+                          : filter === "active"
+                            ? "No active todos."
+                            : "No completed todos yet."}
+                      </p>
+                      <p className="mx-auto mt-1 max-w-[48ch] text-[12px] text-stone">
+                        {filter === "all"
+                          ? "Everything added here is stored in a Durable Object and synced to every open tab."
+                          : filter === "active"
+                            ? "Switch to Completed to see what is already done."
+                            : "Check an item off and it moves here."}
+                      </p>
+                    </div>
+                  ) : (
+                    <ul>
+                      {visible.map((todo) => (
+                        <li
+                          key={todo._id}
+                          className="group flex items-center gap-3 border-b border-border px-3 py-2.5 transition-colors last:border-b-0 hover:bg-background"
+                        >
+                          {/*
+                            A real role="checkbox" button keeps keyboard and
+                            screen-reader semantics; the visual is the console's
+                            16px rounded square that fills with ink when done.
+                          */}
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={todo.completed}
+                            aria-label={
+                              todo.completed
+                                ? "Mark as not completed"
+                                : "Mark as completed"
+                            }
+                            disabled={isOptimistic(todo)}
+                            onClick={() => handleToggle(todo)}
+                            className={cn(
+                              "mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors disabled:opacity-40",
+                              todo.completed
+                                ? "border-transparent bg-ink text-primary-foreground"
+                                : "border-input bg-card hover:border-ash",
+                            )}
+                          >
+                            {todo.completed && (
+                              <svg
+                                aria-hidden
+                                viewBox="0 0 12 12"
+                                className="h-2.5 w-2.5"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <path d="M2.5 6.2 4.8 8.5 9.5 3.5" />
+                              </svg>
+                            )}
+                          </button>
+                          <span
+                            className={cn(
+                              "min-w-0 flex-1 break-words text-[13px]",
+                              todo.completed && "text-muted-foreground line-through",
+                            )}
+                          >
+                            {todo.text}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Delete todo"
+                            disabled={isOptimistic(todo)}
+                            onClick={() => handleRemove(todo)}
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-stone opacity-0 transition-colors group-hover:opacity-100 hover:bg-secondary hover:text-foreground focus-visible:opacity-100 disabled:opacity-40"
+                          >
+                            <svg
+                              aria-hidden
+                              viewBox="0 0 12 12"
+                              className="h-3 w-3"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.5"
+                              strokeLinecap="round"
+                            >
+                              <path d="M3 3l6 6M9 3l-6 6" />
+                            </svg>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 border-t border-border bg-background px-3 py-1.5 text-[12px] text-muted-foreground">
+                    <span>
+                      {completed === 0
+                        ? "No completed items"
+                        : `${completed} of ${all.length} completed`}
                     </span>
-                    <button
+                    <Button
                       type="button"
-                      aria-label="Delete todo"
-                      disabled={isOptimistic(todo)}
-                      onClick={() => handleRemove(todo)}
-                      className="shrink-0 text-xs text-stone transition-colors hover:text-destructive disabled:opacity-40"
+                      variant="ghost"
+                      size="xs"
+                      className="-mr-1 text-muted-foreground"
+                      disabled={completed === 0}
+                      onClick={handleClearCompleted}
                     >
-                      [-]
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                      Clear completed
+                    </Button>
+                  </div>
+                </section>
+              </>
             )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground sm:px-4">
-              <span>
-                {completed === 0
-                  ? "No completed items"
-                  : `Completed ${completed} / ${all.length}`}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                className="-mr-1 text-muted-foreground"
-                disabled={completed === 0}
-                onClick={handleClearCompleted}
-              >
-                Clear completed
-              </Button>
-            </div>
-          </section>
-        )}
-      </main>
-
-      {/*
-        Footer sits at the bottom of the viewport on short pages so the demo
-        never ends in a large empty band. One hairline rule, caption type, no
-        centred marketing copy.
-      */}
-      <footer className="mx-auto mt-10 w-full max-w-[960px] px-5 pb-8 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1.5">
-            <span
-              aria-hidden
-              className={cn("font-medium", live ? "text-success" : "text-warning")}
-            >
-              {live ? "[ok]" : "[..]"}
-            </span>
-            Realtime sync over WebSocket
-          </span>
-          <span>
-            <span className="hidden sm:inline">
-              schema · query · mutation · storage ·{" "}
-            </span>
-            @vultro/core
-          </span>
+          </main>
         </div>
-      </footer>
+
+        {/* Footer: one hairline rule, caption type, status on the left. */}
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
+          <Status
+            live={live}
+            label={live ? "Realtime sync over WebSocket" : "Connecting"}
+          />
+          <span className="text-stone">
+            schema · query · mutation · storage · @vultro/core
+          </span>
+        </footer>
+      </div>
     </div>
   );
 }

@@ -1,9 +1,9 @@
 /*
  * Tailwind entry of the custom Bun server example.
  *
- * The theme itself (cream canvas, ink scale, mono type stack, 4px radii) lives in
- * `@vultro/ui/globals.css` so this app cannot drift from the plays and the
- * dashboard. This file only adds the scan scope for the sources that live
+ * The theme itself (the OpenCode console language: Inter UI type, neutral grey
+ * ramp, 6px control radius) lives in `@vultro/ui/globals.css` so this app cannot
+ * drift from the plays and the dashboard. This file only adds the scan scope for the sources that live
  * outside the ui package: this app's HTML entry and its own TSX files.
  *
  * Compilation is done by `bun-plugin-tailwind` (see `[serve.static].plugins` in
