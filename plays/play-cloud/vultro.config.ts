@@ -3,13 +3,15 @@ import { ROUTE_PREFIX } from "@vultro/play-shared/src/route-prefix";
 
 /**
  * ============================================================================
- * play · Cloud（workerd）运行时
+ * play · Cloud (workerd) runtime
  * ============================================================================
  *
- * 业务函数和 React UI 在 `plays/play-shared`；这个 app 使用基于
- * `cloudflare/workerd` 二次精简的 `@vultro/runtime-cloud`：
- * - dev：`vultro dev` 由 `@vultro/vite-plugin` 打包 worker 并拉起本地 `workerd`；
- * - build：`vite build` 产出 `dist/client` 与标准 Cloudflare Worker `dist/server/index.js`（含 `.wasm`）。
+ * Business functions and the React UI live in `plays/play-shared`; this app uses
+ * `@vultro/runtime-cloud`, a slimmed-down build on top of `cloudflare/workerd`:
+ * - dev: `vultro dev` bundles the worker through `@vultro/vite-plugin` and
+ *   starts a local `workerd`;
+ * - build: `vite build` produces `dist/client` plus a standard Cloudflare Worker
+ *   at `dist/server/index.js` (including `.wasm`).
  */
 export default defineConfig({
   convexDir: "../play-shared/convex",

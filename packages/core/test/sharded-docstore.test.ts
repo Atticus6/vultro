@@ -77,7 +77,7 @@ async function insertDocs(
 }
 
 describe("ShardedAsyncDocumentStore", () => {
-  test("文档按 ID 分发到多个 shard，scan 合并所有 shard", async () => {
+  test("documents are distributed across shards by ID and scan merges every shard", async () => {
     const shards = [createFakeD1(), createFakeD1(), createFakeD1()];
     const store = new ShardedAsyncDocumentStore(
       readSchema(rawSchema),
@@ -91,7 +91,8 @@ describe("ShardedAsyncDocumentStore", () => {
     expect(all).toHaveLength(12);
     expect(new Set(all.map((doc) => doc._id)).size).toBe(12);
 
-    // 至少两个 shard 被使用；12 条随机 ID 在一个 shard 的概率可以忽略。
+    // At least two shards are used; 12 random ids landing in one shard is negligible
+    // in probability.
     const used = shards.filter((_, index) => store.shardSize(index) > 0).length;
     expect(used).toBeGreaterThanOrEqual(2);
 
@@ -101,7 +102,7 @@ describe("ShardedAsyncDocumentStore", () => {
     for (const shard of shards) shard.db.close();
   });
 
-  test("重建 store 后从各 D1 shard 恢复文档", async () => {
+  test("rebuilding the store recovers documents from every D1 shard", async () => {
     const shards = [createFakeD1(), createFakeD1()];
     const schema = readSchema(rawSchema);
     const options = shards.map((shard) => shard.d1);
@@ -121,7 +122,7 @@ describe("ShardedAsyncDocumentStore", () => {
     for (const shard of shards) shard.db.close();
   });
 
-  test("search / vector 查询合并所有 shard", async () => {
+  test("search / vector queries merge all shards", async () => {
     const shards = [createFakeD1(), createFakeD1(), createFakeD1()];
     const schema = readSchema(rawSchema);
     const store = new ShardedAsyncDocumentStore(
@@ -151,7 +152,7 @@ describe("ShardedAsyncDocumentStore", () => {
     for (const shard of shards) shard.db.close();
   });
 
-  test("Runtime 使用 sharded store 完成 mutation / query / restart", async () => {
+  test("the Runtime completes mutation / query / restart on the sharded store", async () => {
     const sqlDb = new Database(":memory:");
     const sql = createSqlExecutorFromQueryable({
       query: (text: string) => sqlDb.query(text),
@@ -214,7 +215,7 @@ describe("ShardedAsyncDocumentStore", () => {
     for (const shard of shards) shard.db.close();
   });
 
-  test("update / delete 只路由到文档所在 shard", async () => {
+  test("update / delete are only routed to the shard that holds the document", async () => {
     const shards = [createFakeD1(), createFakeD1()];
     const store = new ShardedAsyncDocumentStore(
       readSchema(rawSchema),

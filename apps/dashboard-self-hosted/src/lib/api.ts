@@ -1,40 +1,40 @@
 /**
- * 与 Vultro / Convex 部署通信的 HTTP 辅助函数。
+ * HTTP helpers for talking to a Vultro / Convex deployment.
  *
- * Dashboard 同时使用两条通道：
- * - WebSocket（`convex/react` 的 `ConvexReactClient`）：实时订阅系统 UDF；
- * - HTTP（本文件）：`/api/check_admin_key`、`/api/usage`、`/api/wrangler` 之外的
- *   官方兼容接口，以及日志轮询。
+ * The dashboard uses two channels at once:
+ * - WebSocket (`convex/react`'s `ConvexReactClient`): live system UDF subscriptions;
+ * - HTTP (this file): the official-compatible endpoints (`/api/check_admin_key`,
+ *   `/api/usage`, ...) plus log polling; `/api/wrangler` is Vultro-specific.
  *
- * 所有请求都带 `Authorization: Convex <admin key>`，这是 Vultro 核心
- * 识别 dashboard 管理员的协议；不要改成 Bearer 或自定义头，否则
- * `/api/usage` 等系统接口会返回 403。
+ * Every request carries `Authorization: Convex <admin key>`, the protocol the Vultro core
+ * uses to recognise a dashboard admin; do not switch to Bearer or a custom header or
+ * system endpoints such as `/api/usage` will answer 403.
  */
 
-/** 一次成功登录后的部署信息。 */
+/** Deployment info produced by a successful login. */
 export interface DeploymentTarget {
-  /** 规范化后的部署地址，不含结尾斜杠。 */
+  /** Normalised deployment address without a trailing slash. */
   url: string;
-  /** 管理员密钥；只存在 sessionStorage，不写日志。 */
+  /** Admin key; kept in sessionStorage only and never logged. */
   adminKey: string;
-  /** 部署显示名；自托管场景允许为空。 */
+  /** Deployment display name; may be empty for self-hosted setups. */
   name?: string;
 }
 
-/** `check_admin_key` 的返回值。 */
+/** Return value of `check_admin_key`. */
 export interface DeploymentPermissions {
-  /** 允许的操作列表；空数组表示完整管理员权限。 */
+  /** Allowed operations; an empty array means full admin access. */
   allowedOps: string[];
-  /** 是否只读（例如只读 admin key）。 */
+  /** Whether the key is read-only (for example a read-only admin key). */
   isReadOnly: boolean;
 }
 
 /**
- * 规范化用户输入的部署 URL。
+ * Normalise a deployment URL entered by the user.
  *
- * 允许 `localhost:8787`、`127.0.0.1:8787/v1` 这类省略协议的写法，默认补
- * `http://`；显式写了 https 的地址保持原样。只接受 http/https，避免把
- * `javascript:` 之类的内容当成地址去 fetch。
+ * Accepts schemeless forms such as `localhost:8787` or `127.0.0.1:8787/v1`,
+ * prefixing `http://` by default, and leaves explicit https addresses alone.
+ * Only http/https is accepted so values like `javascript:` never reach fetch.
  */
 export function normalizeDeploymentUrl(input: string): string | null {
   const trimmed = input.trim();
@@ -45,7 +45,7 @@ export function normalizeDeploymentUrl(input: string): string | null {
   try {
     const url = new URL(withProtocol);
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    // 结尾斜杠会在拼接 `/api/...` 时产生双斜杠，统一去掉。
+    // A trailing slash would double up when appending `/api/...`, so strip it.
     return url.href.replace(/\/+$/, "");
   } catch {
     return null;
@@ -53,11 +53,11 @@ export function normalizeDeploymentUrl(input: string): string | null {
 }
 
 /**
- * 拼接部署地址与 API 路径。
+ * Join the deployment address with an API path.
  *
- * 部署可能挂在 `/v1` 这样的前缀下（见 `plays/play-cloudflare/vultro.config.ts`），
- * 因此不能假设 API 一定在根路径；先把 base 的尾斜杠、path 的首斜杠
- * 都去掉，再拼一次。
+ * A deployment may live under a prefix such as `/v1` (see
+ * `plays/play-cloudflare/vultro.config.ts`), so the API is not necessarily at the
+ * root; strip the base's trailing slash and the path's leading slash, then join.
  */
 export function joinUrlPath(base: string, path: string): string {
   const left = base.replace(/\/+$/, "");
@@ -65,7 +65,7 @@ export function joinUrlPath(base: string, path: string): string {
   return `${left}/${right}`;
 }
 
-/** 生成 dashboard 请求头；其它模块（metrics / settings）也复用它。 */
+/** Build dashboard request headers; metrics / settings reuse this too. */
 export function authHeaders(adminKey: string): HeadersInit {
   return {
     "Content-Type": "application/json",
@@ -85,33 +85,33 @@ const RETRY_DELAY_MS = 500;
 const REQUEST_TIMEOUT_MS = 10_000;
 
 /**
- * 登录失败的原因。区分「凭据不对」「地址连不上」「地址格式不对」，
- * 这样登录页能给出可操作的提示，而不是统一报「URL 或 key 无效」。
+ * Reason a login failed. Distinguishes bad credentials, an unreachable address and
+ * a malformed address, so the page gives actionable advice instead of "invalid URL or key".
  *
- * 实际排查中最常见的是 `unauthorized`：远端部署要求请求携带与
- * `VULTRO_ADMIN_TOKEN` 匹配的 `Authorization: Convex <key>`；本地开发对
- * 来自本机的连接直接放行，无需任何配置。
+ * In practice `unauthorized` is the most common case: a remote deployment requires
+ * `Authorization: Convex <key>` matching `VULTRO_ADMIN_TOKEN`; local development
+ * lets requests from this machine through without any configuration.
  */
 export type DeploymentCheckFailure = "invalid-url" | "unauthorized" | "unreachable";
 
-/** 登录校验结果：成功时带权限，失败时带可展示的原因。 */
+/** Login check result: permissions on success, a displayable reason on failure. */
 export type DeploymentCheckResult =
   | { ok: true; permissions: DeploymentPermissions }
   | { ok: false; reason: DeploymentCheckFailure };
 
 /**
- * 校验 deployment URL + admin key 是否可用。
+ * Validate that a deployment URL + admin key pair works.
  *
- * 先请求 `/api/check_admin_key`（Convex 官方协议，404 视为旧后端、允许
- * 全部操作），再用 `/api/usage` 做一次真正的鉴权请求：
+ * First requests `/api/check_admin_key` (official Convex protocol; a 404 means an
+ * old backend that allows every operation), then a real authenticated request:
  *
- * - Vultro 的 `check_admin_key` 为了兼容官方 dashboard 总是返回 200，
- *   单看它无法发现错误的 admin key；
- * - `/api/usage` 注册在 `requireSystem` 之后，401 / 403 才是「密钥错误」
- *   或「部署未放行 localhost」的可靠信号。
+ * - Vultro's `check_admin_key` always returns 200 for official-dashboard
+ *   compatibility, so on its own it cannot detect a wrong admin key;
+ * - `/api/usage` sits behind `requireSystem`, so 401 / 403 is the reliable signal
+ *   for "wrong key" or "deployment does not allow localhost".
  *
- * 网络错误重试 3 次后返回 `unreachable`，调用方可据此提示检查地址 /
- * 网络 / CORS，而不是误导用户去改 admin key。
+ * Network errors are retried 3 times before `unreachable` is returned, so the caller
+ * can point at address / network / CORS instead of blaming the admin key.
  */
 export async function checkDeploymentInfo(
   deploymentUrl: string,
@@ -128,15 +128,15 @@ export async function checkDeploymentInfo(
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (response.status === 404) {
-        // 旧后端没有这个端点，按完整权限放行。
+        // Old backend without this endpoint: allow every operation.
         return { ok: true, permissions: { allowedOps: [], isReadOnly: false } };
       }
       if (!response.ok) {
-        // 鉴权拒绝无需重试：重试只会让用户多等 1 秒，结果不会变。
+        // No point retrying an auth rejection; it only makes the user wait longer.
         if (response.status === 401 || response.status === 403) {
           return { ok: false, reason: "unauthorized" };
         }
-        // 5xx 才算服务端抖动，值得重试一次。
+        // Only 5xx counts as a server hiccup worth one retry.
         if (attempt === MAX_RETRIES - 1) {
           return { ok: false, reason: "unreachable" };
         }
@@ -158,10 +158,10 @@ export async function checkDeploymentInfo(
           isReadOnly: body.isReadOnly === true,
         };
       } catch {
-        // 旧后端返回空 body，按完整权限处理。
+        // Old backend returned an empty body: treat it as full access.
       }
 
-      // 第二次真正鉴权：确认 admin key 能访问系统接口。
+      // Second pass performs real auth: confirm the key can use system endpoints.
       const probe = await fetch(joinUrlPath(url, "/api/usage"), {
         method: "GET",
         headers: authHeaders(adminKey),
@@ -181,10 +181,10 @@ export async function checkDeploymentInfo(
   return { ok: false, reason: "unreachable" };
 }
 
-/** `/api/json_schemas` 的返回：表名 -> validator JSON。 */
+/** `/api/json_schemas` response: table name -> validator JSON. */
 export type JsonSchemas = Record<string, unknown>;
 
-/** 读取表 validator；失败时返回空对象，页面仍然可以展示其它信息。 */
+/** Read table validators; returns {} on failure so the page can still render. */
 export async function fetchJsonSchemas(target: DeploymentTarget): Promise<JsonSchemas> {
   const response = await fetch(joinUrlPath(target.url, "/api/json_schemas"), {
     headers: authHeaders(target.adminKey),
@@ -195,7 +195,7 @@ export async function fetchJsonSchemas(target: DeploymentTarget): Promise<JsonSc
   return (await response.json()) as JsonSchemas;
 }
 
-/** `/api/usage` 的返回。 */
+/** `/api/usage` response. */
 export interface UsageResponse {
   ok: boolean;
   totals: {
@@ -221,7 +221,7 @@ export interface UsageResponse {
   }>;
 }
 
-/** 读取最近 500 条执行记录的聚合。 */
+/** Read the aggregate over the latest 500 execution records. */
 export async function fetchUsage(target: DeploymentTarget): Promise<UsageResponse> {
   const response = await fetch(joinUrlPath(target.url, "/api/usage"), {
     headers: authHeaders(target.adminKey),
@@ -232,7 +232,7 @@ export async function fetchUsage(target: DeploymentTarget): Promise<UsageRespons
   return (await response.json()) as UsageResponse;
 }
 
-/** 一条函数执行日志（`/api/app_metrics/stream_function_logs`）。 */
+/** One function execution log entry (`/api/app_metrics/stream_function_logs`). */
 export interface FunctionLogEntry {
   kind: string;
   componentPath: string | null;
@@ -240,12 +240,12 @@ export interface FunctionLogEntry {
   udfType: "Query" | "Mutation" | "Action" | string;
   arguments: string[];
   logLines: string[];
-  /** 秒级时间戳。 */
+  /** Timestamp in seconds. */
   timestamp: number;
   success: boolean | null;
   error: string | null;
   cachedResult: boolean;
-  /** 秒。 */
+  /** Seconds. */
   executionTime: number;
   requestId: string;
   executionId: string;
@@ -260,16 +260,16 @@ export interface FunctionLogEntry {
 
 export interface FunctionLogsResponse {
   entries: FunctionLogEntry[];
-  /** 下一次请求应该使用的游标（毫秒）。 */
+  /** Cursor the next request should use (milliseconds). */
   newCursor: number;
 }
 
 /**
- * 拉取游标之后的函数日志。
+ * Fetch function logs after the given cursor.
  *
- * 这个接口返回的是**增量**：`cursor` 传上次的 `newCursor`，服务端只返回
- * 更新的条目。Dashboard 在内存里累积并限制上限，避免长时间打开页面后
- * 把标签页内存吃满。
+ * The endpoint is **incremental**: pass the previous `newCursor` as `cursor` and the
+ * server returns only newer entries. The dashboard accumulates them in memory with
+ * a cap so a long-lived tab does not exhaust its memory.
  */
 export async function fetchFunctionLogs(
   target: DeploymentTarget,
@@ -287,11 +287,11 @@ export async function fetchFunctionLogs(
 }
 
 /**
- * CLI 匿名模式暴露的当前部署凭据。
+ * Current deployment credentials exposed by the CLI in anonymous mode.
  *
- * 自托管 dashboard 自身没有这个接口（返回 404），但把 dashboard 挂到
- * CLI 后面时可以复用同一套自动登录逻辑，和官方 self-hosted dashboard
- * 的行为保持一致。
+ * The self-hosted dashboard has no such endpoint itself (it returns 404), but when
+ * the dashboard is served behind the CLI it can reuse the same auto-login logic,
+ * matching the behaviour of the official self-hosted dashboard.
  */
 export interface CurrentDeployment {
   name: string;
@@ -322,7 +322,7 @@ export async function fetchCurrentDeployment(): Promise<CurrentDeployment | null
   }
 }
 
-/** 平台设置接口里的 usage limit 形状（与 core 的 UsageLimit 对齐）。 */
+/** Usage limit shape from the platform settings API (aligned with core's UsageLimit). */
 export interface UsageLimit {
   id: string;
   metric: string;
@@ -332,7 +332,7 @@ export interface UsageLimit {
   enabled: boolean;
 }
 
-/** 读取当前部署配置的用量限制。 */
+/** Read the usage limits configured for the current deployment. */
 export async function fetchUsageLimits(target: DeploymentTarget): Promise<UsageLimit[]> {
   const response = await fetch(joinUrlPath(target.url, "/list_usage_limits"), {
     headers: authHeaders(target.adminKey),
@@ -344,7 +344,7 @@ export async function fetchUsageLimits(target: DeploymentTarget): Promise<UsageL
   return Array.isArray(body.usageLimits) ? body.usageLimits : [];
 }
 
-/** 创建一条用量限制。 */
+/** Create a usage limit. */
 export async function createUsageLimit(
   target: DeploymentTarget,
   config: Omit<UsageLimit, "id">,
@@ -360,7 +360,7 @@ export async function createUsageLimit(
   return (await response.json()) as UsageLimit;
 }
 
-/** 删除一条用量限制。 */
+/** Delete a usage limit. */
 export async function deleteUsageLimit(
   target: DeploymentTarget,
   id: string,
@@ -374,13 +374,13 @@ export async function deleteUsageLimit(
   }
 }
 
-/** `/get_current_usage` 的返回：每个指标包含今日 / 本月累计。 */
+/** `/get_current_usage` response: each metric carries today / month-to-date totals. */
 export type CurrentUsage = Record<
   string,
   { usage: { current_day: number; current_month: number } }
 >;
 
-/** 读取当前计费用量（基于内存日志聚合）。 */
+/** Read current metered usage (aggregated from in-memory logs). */
 export async function fetchCurrentUsage(target: DeploymentTarget): Promise<CurrentUsage> {
   const response = await fetch(joinUrlPath(target.url, "/get_current_usage"), {
     headers: authHeaders(target.adminKey),
@@ -393,11 +393,11 @@ export async function fetchCurrentUsage(target: DeploymentTarget): Promise<Curre
 }
 
 /**
- * 请求暂停 / 恢复部署。
+ * Request pausing / resuming the deployment.
  *
- * 官方 dashboard 的 Pause Deployment 走平台根路径；Vultro 保留了这两个
- * 兼容端点。注意：当前核心只返回成功，不持久化暂停状态，也不会真的拒绝
- * 后续函数调用——真正的停服由部署平台负责。
+ * The official Pause Deployment action uses the platform root path; Vultro keeps
+ * these two compatibility endpoints. Note the current core only returns success:
+ * it neither persists the paused state nor rejects later calls — the platform stops the service.
  */
 export async function setDeploymentPaused(
   target: DeploymentTarget,

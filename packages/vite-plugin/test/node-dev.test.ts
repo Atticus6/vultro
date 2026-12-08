@@ -8,13 +8,13 @@ import {
   writeStandardProject,
 } from "./helpers.ts";
 
-/** `runtime: "node"` 的入口生成：dev 导出 runtime，build 启动独立服务器。 */
+/** Entry generation for `runtime: "node"`: dev exports the runtime, build starts a standalone server. */
 afterEach(() => {
   cleanupTempProjects();
 });
 
 describe("node dev", () => {
-  test("dev 入口只导出 runtime，不启动服务器 / socket", () => {
+  test("the dev entry only exports the runtime, with no server / socket", () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -41,7 +41,7 @@ describe("node dev", () => {
     expect(code).not.toContain("unix:");
   });
 
-  test("writeNodeEntry 写到 node_modules/.vultro/node-entry.ts", () => {
+  test("writeNodeEntry writes to node_modules/.vultro/node-entry.ts", () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -60,7 +60,7 @@ describe("node dev", () => {
     expect(entryPath).toBe(join(rootDir, "node_modules/.vultro/node-entry.ts"));
   });
 
-  test("build 入口启动 TCP 服务器并托管 dist/client", () => {
+  test("the build entry starts a TCP server that serves dist/client", () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(

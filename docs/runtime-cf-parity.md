@@ -1,121 +1,126 @@
-# `@concavejs/runtime-cf` 能力对照
+# `@concavejs/runtime-cf` capability parity
 
-本文件对照 npm 包 `@concavejs/runtime-cf@0.0.1-alpha.21` 的公开导出与 README，
-记录 Vultro 当前实现状态、验证证据和明确排除项。
+This file compares the public exports and README of the npm package
+`@concavejs/runtime-cf@0.0.1-alpha.21`, and records Vultro's current
+implementation status, verification evidence and explicitly out-of-scope items.
 
-> 结论先说：Vultro 不是 `runtime-cf` 的 API 克隆，而是 Convex 兼容运行时。
-> 查询 / mutation / action、事务、schema、索引、组件、cron、scheduler、
-> storage、JWT auth、实时同步、Dashboard、search/vector 索引已经可用；
-> `runtime-cf` 的 Postgres / MySQL 适配器已移到独立 docstore 包，真实连接尚未验证。
+> Conclusion first: Vultro is not an API clone of `runtime-cf`, but a
+> Convex-compatible runtime. Query / mutation / action, transactions, schema,
+> indexes, components, cron, scheduler, storage, JWT auth, live sync, the
+> dashboard and search/vector indexes are already available; the Postgres /
+> MySQL adapters of `runtime-cf` have moved to standalone docstore packages,
+> and real connections are not verified yet.
 
-## 状态说明
+## Status legend
 
-| 标记 | 含义 |
+| Marker | Meaning |
 | --- | --- |
-| ✅ | 已实现，有测试或真实运行证据 |
-| ⚠️ | 部分实现，或有明确限制 |
-| ❌ | 未实现 |
-| 🔒 | 已实现但需要用户 Cloudflare 凭据才能验证 / 使用 |
+| ✅ | Implemented, with tests or real-run evidence |
+| ⚠️ | Partially implemented, or with explicit limitations |
+| ❌ | Not implemented |
+| 🔒 | Implemented but requires the user's Cloudflare credentials to verify / use |
 
-## 1. 公开 API / 组合方式
+## 1. Public API / composition
 
-`runtime-cf` 的公开入口包括：
+`runtime-cf`'s public entry points include:
 
 - `defineConcave` / `createConcaveWorker` / `createConcaveDO` / `createSyncDO`
 - `createConcaveDataServiceRpc` / `createUdfExecutorRpc` / `createSyncTransportRpc`
 - `doSqlite` / `d1` / `hyperdrive` / `r2` / `vectorize` / `docstoreBlobs`
 - `createDocumentSearchStore` / `createDocumentVectorStore` / `createVectorizeStore`
 - `requiredBindings` / `wrangler()` / `checkWrangler()`
-- 动态 sync 拓扑与 `SyncCoordinatorDO`
+- dynamic sync topology and `SyncCoordinatorDO`
 
-| 能力 | Vultro 状态 | 证据 / 备注 |
+| Capability | Vultro status | Evidence / notes |
 | --- | --- | --- |
-| Worker + Durable Object 组合 | ✅ | [`durable-objects.ts`](../packages/core/src/durable-objects.ts)、[`components.ts`](../packages/core/src/components.ts) |
-| `createRuntime` / `createHttpApi` 工厂 | ✅ | 应用的主入口可以由 `vultro.config.ts` 的 `defineConfig` 自动生成（`convex/_generated/worker.ts`） |
-| `defineConcave` 组合 API | ✅ | Vultro 对应 `defineWorker`；返回 DO / RPC / worker / manifest / requiredBindings / wrangler / checkWrangler |
-| `requiredBindings` / `checkWrangler` | ❌ | `vultro check` 校验项目 / schema / codegen，不做 Wrangler binding diff |
-| `UdfExecutorRpc` | ✅ | Worker RPC entrypoint，转发 query/mutation/action 到 RuntimeDO |
-| `ConcaveDataService` RPC | ✅ | Vultro 对应 `DataService`；供 isolated UDF / service binding 读写数据 |
-| `SyncTransportRpc` | ✅ | Worker RPC entrypoint，notify / broadcast 到 SyncDO shards |
-| isolated UDF execution | ✅ | 独立 `UdfExecutorRpc` + `DATA_SERVICE`（对方叫 `CONCAVE_SERVICE`）远程文档 / storage / scheduler；真实 service binding 已验证文档路径 |
-| Worker Loader 托管模式 | ❌ | `runtime-cf` 本身也仅用于 managed cloud；自托管不适用 |
+| Worker + Durable Object composition | ✅ | [`durable-objects.ts`](../packages/core/src/durable-objects.ts), [`components.ts`](../packages/core/src/components.ts) |
+| `createRuntime` / `createHttpApi` factories | ✅ | the app's main entry can be generated automatically by `defineConfig` in `vultro.config.ts` (`convex/_generated/worker.ts`) |
+| `defineConcave` composition API | ✅ | Vultro's counterpart is `defineWorker`, which returns DO / RPC / worker / manifest / requiredBindings / wrangler / checkWrangler |
+| `requiredBindings` / `checkWrangler` | ❌ | `vultro check` validates the project / schema / codegen and does not diff Wrangler bindings |
+| `UdfExecutorRpc` | ✅ | Worker RPC entrypoint that forwards query/mutation/action to the RuntimeDO |
+| `ConcaveDataService` RPC | ✅ | Vultro's counterpart is `DataService`; it lets isolated UDFs / service bindings read and write data |
+| `SyncTransportRpc` | ✅ | Worker RPC entrypoint that notifies / broadcasts to the SyncDO shards |
+| isolated UDF execution | ✅ | standalone `UdfExecutorRpc` + `DATA_SERVICE` (called `CONCAVE_SERVICE` on their side) for remote documents / storage / scheduler; the document path was verified with real service bindings |
+| Worker Loader managed mode | ❌ | `runtime-cf` itself only uses it for managed cloud; not applicable to self-hosting |
 
-## 2. 存储能力
+## 2. Storage capabilities
 
-| 能力 | Vultro 状态 | 证据 / 备注 |
+| Capability | Vultro status | Evidence / notes |
 | --- | --- | --- |
-| DO SQLite docstore | ✅ | `DocumentStore`；默认模式 |
-| D1 docstore | ✅ | `D1CachedDocumentStore` / `D1AsyncTransaction`；play 默认 DO SQLite，显式 `cloudflare.docstore: "d1"` 时启用 |
-| R2 blobstore | ✅ | `StorageService` + R2 内容 / D1 元数据；E2E 与快照恢复已验证 |
-| DO SQLite / D1 文件内容 | ✅ | 未配置 R2 时写 SQLite / D1 |
-| docstore blobstore（与文档同事务） | ⚠️ | 文件元数据和内容路径已实现，但没有 `runtime-cf` 的 `docstoreBlobs()` 组合 API |
-| Postgres docstore | ✅ | `@vultro/docstore-postgres`：异步 client + SQL 适配器（? → $n、BIGSERIAL、ON CONFLICT）；pg-mem 持久化 / 重启测试 |
-| MySQL docstore | ✅ | `@vultro/docstore-mysql`：MySQL 方言翻译 + fake MySQL client 持久化测试；真实 MySQL 连接未验证 |
-| sharded docstore | ✅ | 多 D1 shard，按文档 ID 哈希路由；scan/search/vector 跨 shard 合并；跨 shard mutation 非原子（已文档化） |
-| document search store | ✅ | `searchIndex()` / `withSearchIndex` / `search()` + 持久化倒排表（docs / tokens / filters），SQLite 与 D1 都维护 |
-| document vector store | ✅ | `vectorIndex()` + `ctx.vectorSearch` + 持久化向量表；本地 cosine similarity |
-| Vectorize 外部后端 | ✅ | Worker binding + HTTP 适配器；真实 32 维索引 upsert/query 已验证 |
-| deployment 快照 / 恢复 | ✅ | app / components / storage 全量导出恢复 |
+| DO SQLite docstore | ✅ | `DocumentStore`; the default mode |
+| D1 docstore | ✅ | `D1CachedDocumentStore` / `D1AsyncTransaction`; play defaults to DO SQLite and only uses it when `cloudflare.docstore: "d1"` is set explicitly |
+| R2 blobstore | ✅ | `StorageService` + R2 contents / D1 metadata; verified by E2E and snapshot restore |
+| DO SQLite / D1 file contents | ✅ | writes to SQLite / D1 when R2 is not configured |
+| docstore blobstore (same transaction as documents) | ⚠️ | file metadata and the content path are implemented, but there is no `docstoreBlobs()` composition API like the one in `runtime-cf` |
+| Postgres docstore | ✅ | `@vultro/docstore-postgres`: async client + SQL adapter (? → $n, BIGSERIAL, ON CONFLICT); pg-mem persistence / restart tests |
+| MySQL docstore | ✅ | `@vultro/docstore-mysql`: MySQL dialect translation + fake MySQL client persistence tests; a real MySQL connection is not verified |
+| sharded docstore | ✅ | multiple D1 shards routed by hashing the document ID; scan/search/vector merged across shards; cross-shard mutations are not atomic (documented) |
+| document search store | ✅ | `searchIndex()` / `withSearchIndex` / `search()` + persisted inverted index tables (docs / tokens / filters), maintained in both SQLite and D1 |
+| document vector store | ✅ | `vectorIndex()` + `ctx.vectorSearch` + persisted vector table; local cosine similarity |
+| Vectorize external backend | ✅ | Worker binding + HTTP adapter; real 32-dimensional index upsert/query verified |
+| deployment snapshot / restore | ✅ | full export and restore of app / components / storage |
 
-## 3. 函数执行与数据模型
+## 3. Function execution and data model
 
-| 能力 | Vultro 状态 | 证据 / 备注 |
+| Capability | Vultro status | Evidence / notes |
 | --- | --- | --- |
-| query / mutation / action | ✅ | `Runtime.runQuery/runMutation/runAction`；官方 Convex 客户端 E2E |
-| 事务与回滚 | ✅ | `Transaction` overlay + SQLite 事务；失败不留下副作用 |
-| schema 校验 | ✅ | `validateDocument`；写入前执行 |
-| 索引 `withIndex` / 排序 / 分页 | ✅ | `QueryBuilder` / `D1AsyncQueryBuilder` |
-| 全文搜索 `withSearchIndex` | ✅ | 同步 / D1 查询器都支持 token 前缀匹配、filterFields 等值过滤和分页；倒排表随文档写入维护 |
-| 向量索引 | ❌ | 未实现 |
-| 组件（component）命名空间 | ✅ | 表名 `parent/child/table`；独立 storage/scheduler/cron |
+| query / mutation / action | ✅ | `Runtime.runQuery/runMutation/runAction`; official Convex client E2E |
+| transactions and rollback | ✅ | `Transaction` overlay + SQLite transaction; a failure leaves no side effects |
+| schema validation | ✅ | `validateDocument`; runs before every write |
+| indexes `withIndex` / sorting / pagination | ✅ | `QueryBuilder` / `D1AsyncQueryBuilder` |
+| full-text search `withSearchIndex` | ✅ | both the sync and the D1 query builder support token prefix matching, filterFields equality filtering and pagination; the inverted index tables are maintained as documents are written |
+| vector index | ❌ | not implemented |
+| component namespaces | ✅ | table names `parent/child/table`; separate storage / scheduler / cron |
 | HTTP actions | ✅ | `convex/http.ts` + `/_http/*` |
-| JWT `ctx.auth` | ✅ | JWKS 验签；比 `runtime-cf` README 中“Convex Auth 未验证”更完整 |
+| JWT `ctx.auth` | ✅ | JWKS signature verification; more complete than the "Convex Auth unverified" note in the `runtime-cf` README |
 | `ctx.scheduler` | ✅ | runAfter / runAt / cancel + DO alarm |
 | `convex/crons.ts` | ✅ | interval / hourly / daily / weekly / monthly / cron |
 
-## 4. 同步拓扑
+## 4. Sync topology
 
-| 能力 | Vultro 状态 | 证据 / 备注 |
+| Capability | Vultro status | Evidence / notes |
 | --- | --- | --- |
-| 单 SyncDO | ✅ | 默认 `global` |
-| 静态多 shard | ✅ | `VULTRO_SYNC_SHARDS`，提交后版本 fan-out |
-| 区域亲和 | ✅ | `VULTRO_SYNC_REGIONS` + DO locationHint |
-| `global-auto` 动态扩缩容 | ✅ | `VultroSyncCoordinatorDO` + `VULTRO_SYNC_SHARD_MAP` KV；按连接数扩容，KV 持久化 |
-| countryMap / regionMap | ✅ | 真实多区域 Worker + KV shard map 验证：HK -> weur，AS -> apac |
-| 客户端按 IP 哈希路由 | ✅ | SyncDO 路由 |
+| single SyncDO | ✅ | `global` by default |
+| static multiple shards | ✅ | `VULTRO_SYNC_SHARDS`, version fan-out after commit |
+| regional affinity | ✅ | `VULTRO_SYNC_REGIONS` + DO locationHint |
+| `global-auto` dynamic scale out / in | ✅ | `VultroSyncCoordinatorDO` + `VULTRO_SYNC_SHARD_MAP` KV; scales out by connection count, persisted in KV |
+| countryMap / regionMap | ✅ | verified with a real multi-region Worker + KV shard map: HK -> weur, AS -> apac |
+| client routing by hashed IP | ✅ | SyncDO routing |
 
-## 5. Cloudflare 扩展能力（Vultro 额外提供）
+## 5. Cloudflare-specific capabilities (extra in Vultro)
 
-`runtime-cf` 的公开 API 不包含 usage 账单、后台 Dashboard、自定义域名页面；
-这些是 Vultro 为 Convex 自托管 dashboard 兼容额外实现的。
+`runtime-cf`'s public API does not include usage billing, a backend dashboard or custom
+domain pages; Vultro implements these additionally for Convex self-hosted dashboard
+compatibility.
 
-| 能力 | Vultro 状态 | 证据 / 备注 |
+| Capability | Vultro status | Evidence / notes |
 | --- | --- | --- |
-| Workers requests / errors / subrequests | ✅ 真实账号已验证 | GraphQL `workersInvocationsAdaptive` |
-| D1 rows read / written | ✅ 真实账号已验证 | GraphQL `d1AnalyticsAdaptiveGroups` |
-| Zone egress bytes | ✅ 真实账号已验证 | GraphQL `httpRequestsAdaptiveGroups` |
-| AI Gateway requests | ✅ 真实账号已验证 | `count`（真实 schema 没有 `sum.requests`） |
-| AI Gateway cost (USD) | ✅ 真实账号已验证 | `sum { cost }`，Cloudflare 按 token 估算 |
-| Cloudflare 账单 API | 🔒 403 | 当前账号的 Billing Read token 仍返回 Authentication error；需要账号级账单权限 |
-| 自定义 billing endpoint | ⚠️ 仅 mock 验证 | `VULTRO_CLOUD_BILLING_URL` / `VULTRO_CLOUD_BILLING_TOKEN` |
-| 自定义域名 TXT 校验 | ✅ 真实账号已验证 | 真实 DNS TXT + Workers Custom Domains |
-| Custom domain 绑定 / 解绑 | ✅ 真实账号已验证 | 创建 `runtime-cf-verify.<zone>`，绑定到真实 Worker 后删除 |
-| usage limits | ✅ | D1 / SQLite 持久化，DO 重启后仍生效 |
-| 执行日志 / Project Usage 持久化 | ✅ | `_vultro_execution_logs`，重启后恢复 |
-| compute GB-hours | ⚠️ 本地估算 | 128MB × duration；不是 Cloudflare 账单单位 |
-| searchQueryGb | ⚠️ 本地计量 | 按搜索实际读取的 searchField 字节数写入 `usageStats.textIndexQueryBytes`；不是 Cloudflare 账单单位 |
+| Workers requests / errors / subrequests | ✅ verified on a real account | GraphQL `workersInvocationsAdaptive` |
+| D1 rows read / written | ✅ verified on a real account | GraphQL `d1AnalyticsAdaptiveGroups` |
+| Zone egress bytes | ✅ verified on a real account | GraphQL `httpRequestsAdaptiveGroups` |
+| AI Gateway requests | ✅ verified on a real account | `count` (the real schema has no `sum.requests`) |
+| AI Gateway cost (USD) | ✅ verified on a real account | `sum { cost }`, estimated by Cloudflare per token |
+| Cloudflare billing API | 🔒 403 | the account's Billing Read token still returns an Authentication error; account-level billing permission is required |
+| custom billing endpoint | ⚠️ mock verification only | `VULTRO_CLOUD_BILLING_URL` / `VULTRO_CLOUD_BILLING_TOKEN` |
+| custom domain TXT verification | ✅ verified on a real account | real DNS TXT + Workers Custom Domains |
+| custom domain attach / detach | ✅ verified on a real account | created `runtime-cf-verify.<zone>`, attached it to a real Worker and then deleted it |
+| usage limits | ✅ | persisted in D1 / SQLite, still effective after a DO restart |
+| execution logs / Project Usage persistence | ✅ | `_vultro_execution_logs`, restored after a restart |
+| compute GB-hours | ⚠️ local estimate | 128MB × duration; not a Cloudflare billing unit |
+| searchQueryGb | ⚠️ local metering | writes the bytes actually read for the searchField into `usageStats.textIndexQueryBytes`; not a Cloudflare billing unit |
 
-## 6. 真实 Cloudflare 验证记录
+## 6. Real Cloudflare verification record
 
-使用本机已登录的 Cloudflare 账号和临时 scoped token 完成：
+Performed with the Cloudflare account already signed in on this machine and a temporary
+scoped token:
 
-- Workers requests：9670（30 天）
-- D1 rows：2913（30 天）
-- Zone egress：0.21414331160485744 GB（30 天）
-- AI Gateway requests：49（30 天）
-- AI Gateway cost：0.027951535509586335 USD（30 天）
+- Workers requests: 9670 (30 days)
+- D1 rows: 2913 (30 days)
+- Zone egress: 0.21414331160485744 GB (30 days)
+- AI Gateway requests: 49 (30 days)
+- AI Gateway cost: 0.027951535509586335 USD (30 days)
 
-真实多区域 routing 验证：
+Real multi-region routing verification:
 
 ```text
 Worker: vultro-routing-verify
@@ -134,9 +139,9 @@ GET /_sync/health?shard=0
 {"ok":true,"shard":0,"region":"enam"}
 ```
 
-验证完成后已删除 Worker 和 KV namespace。
+The Worker and the KV namespace were deleted after verification.
 
-真实 isolated UDF 验证：
+Real isolated UDF verification:
 
 ```text
 Worker: vultro-isolated-verify
@@ -154,7 +159,7 @@ GET /test:
 }
 ```
 
-隔离 storage / scheduler 真实验证：
+Real verification of isolated storage / scheduler:
 
 ```text
 GET /storage:
@@ -173,28 +178,28 @@ GET /schedule:
 }
 ```
 
-日志确认调用链：
+The logs confirm the call chain:
 
 ```text
 DataService.storageStore -> UdfExecutorRpc.mutation
 DataService.storageGetMetadata / storageGet -> UdfExecutorRpc.query
 DataService.schedulerRunAt -> UdfExecutorRpc.mutation
-POST https://sync.internal/notify -> 定时任务执行
+POST https://sync.internal/notify -> scheduled job execution
 ```
 
-验证完成后已删除临时 Worker。
+The temporary Worker was deleted after verification.
 
-真实自定义域名流程：
+Real custom domain flow:
 
 ```text
 1. runtime.project.addDomain()                    -> pending
-2. 在真实 zone 创建 _vultro-verification.<domain> TXT
+2. create the _vultro-verification.<domain> TXT record in the real zone
 3. runtime.project.verifyDomain(domain)
-4. GET  /accounts/:id/workers/domains             -> hostname 绑定成功
-5. DELETE workers/domains/:id + DELETE TXT        -> 清理完成
+4. GET  /accounts/:id/workers/domains             -> hostname attached successfully
+5. DELETE workers/domains/:id + DELETE TXT        -> cleanup done
 ```
 
-验证结果：
+Verification result:
 
 ```text
 add true pending token-issued true
@@ -206,7 +211,7 @@ cleanup-txt 200 true
 cleanup-local 200
 ```
 
-真实 Project Usage 页面同时显示：
+The real Project Usage page also shows:
 
 ```text
 Cloudflare requests 9670
@@ -218,19 +223,21 @@ aiGatewayCostDollars 0.02795153550958633 USD (cloudflare)
 aiGatewayRequests 49 requests (cloudflare)
 ```
 
-## 7. 已知缺口与优先级
+## 7. Known gaps and priority
 
-1. **Cloudflare 账单 API**：当前真实账号的 Billing Read token 仍 403；
-   需要账号级账单权限或用户自有 billing endpoint。
-2. **isolated UDF scheduler / storage 部署限制**：已通过 `DATA_SERVICE`
-   在真实部署验证；依赖主 Runtime 的存储 / 调度服务，隔离 worker 不直接持久化。
-3. **MySQL 真实验证**：适配器已完成并用 fake MySQL client 测试；尚未连接真实 MySQL。
-4. **dynamic sync**：`global-auto` Coordinator + KV + countryMap / regionMap 已实现。
+1. **Cloudflare billing API**: the Billing Read token of the current real account still
+   returns 403; account-level billing permission or a user-provided billing endpoint is needed.
+2. **isolated UDF scheduler / storage deployment limits**: already verified through
+   `DATA_SERVICE` in a real deployment; they rely on the storage / scheduler services of the
+   main Runtime, and the isolated worker does not persist directly.
+3. **Real MySQL verification**: the adapter is complete and tested with a fake MySQL client;
+   it has not connected to a real MySQL server yet.
+4. **dynamic sync**: the `global-auto` Coordinator + KV + countryMap / regionMap are implemented.
 
-## 8. 真实 Postgres / MySQL 连接路径
+## 8. Real Postgres / MySQL connection path
 
-MySQL 适配器使用 `mysql2/promise` 或任何实现 `MysqlClientLike` 的 client。
-client 由应用自己创建并注入：
+The MySQL adapter uses `mysql2/promise` or any client implementing `MysqlClientLike`.
+The client is created and injected by the application itself:
 
 ```ts
 import { createPool } from "mysql2/promise";
@@ -246,22 +253,23 @@ const runtime = createRuntime({
 });
 ```
 
-Wrangler 不再生成 Hyperdrive 绑定；外部 Postgres / MySQL 由配置里的
-`docStore` 包选择，连接串只从应用 env / secret 读取。
+Wrangler no longer generates a Hyperdrive binding; external Postgres / MySQL is selected
+by the `docStore` package in the config, and the connection string is only read from the
+application env / secrets.
 
-当前状态：
+Current status:
 
-- 方言翻译、store CRUD、search/vector、history、Runtime restart 已用 fake
-  MySQL client 验证；
-- 需要可用的 MySQL / Postgres origin 后重新验证。
+- dialect translation, store CRUD, search/vector, history and Runtime restart have been
+  verified with a fake MySQL client;
+- re-verification is needed once a usable MySQL / Postgres origin is available.
 
-## 9. 如何复现真实验证
+## 9. How to reproduce the real verification
 
 ```bash
-# 1. 本地启动
+# 1. start locally
 cd apps/play && bun run dev
 
-# 2. 写入 apps/play/.dev.vars（gitignored）
+# 2. write apps/play/.dev.vars (gitignored)
 VULTRO_CLOUDFLARE_API_TOKEN=...
 VULTRO_CLOUDFLARE_ACCOUNT_ID=...
 VULTRO_CLOUDFLARE_ZONE_ID=...
@@ -269,31 +277,33 @@ VULTRO_CLOUDFLARE_D1_DATABASE_ID=...
 VULTRO_CLOUDFLARE_AI_GATEWAY_ID=default
 VULTRO_CLOUDFLARE_WORKER_NAME=...
 
-# 3. 可选：真实 Vectorize
+# 3. optional: real Vectorize
 VULTRO_VECTORIZE_INDEX_NAME=your-32d-index
 VULTRO_VECTORIZE_API_TOKEN=...
 VULTRO_VECTORIZE_ACCOUNT_ID=...
 VULTRO_VECTORIZE_NAMESPACE=vultro
-# 生产使用真实 Worker binding：
+# in production use the real Worker binding:
 # VULTRO_VECTORIZE_USE_BINDING=true
 
-# 4. 验证 usage（在代码里调用 runtime.project.cloudUsage()）
-# 或打开官方 dashboard Project Usage 页面
+# 4. verify usage (call runtime.project.cloudUsage() in code)
+# or open the official dashboard Project Usage page
 # http://127.0.0.1:6792/settings/project-usage
 ```
 
-真实 token 不应提交；验证完成后删除 `.dev.vars` 并撤销临时 API token。
+Real tokens must not be committed; delete `.dev.vars` and revoke the temporary API token
+after verification.
 
-## 10. 当前阻塞问题（2026-12-02）
+## 10. Current blockers (2026-12-02)
 
-以下问题无法在当前仓库内单方面验证，需要真实资源或权限。
+The following issues cannot be verified unilaterally inside this repository and need real
+resources or permissions.
 
-### 10.1 外部数据库 origin 不可达
+### 10.1 External database origin unreachable
 
-现有外部数据库：
+Existing external database:
 
 ```text
-id:   c5b8…（已脱敏）
+id:   c5b8… (redacted)
 name: vultro-test
 host: <db-origin>:3306
 db:   <database>
@@ -301,7 +311,7 @@ user: <db-user>
 type: PostgreSQL
 ```
 
-临时 Worker 部署后调用真实 `/test`：
+Calling the real `/test` after deploying a temporary Worker:
 
 ```json
 {
@@ -310,70 +320,71 @@ type: PostgreSQL
 }
 ```
 
-本机直连：
+Direct connection from this machine:
 
 ```text
 ERR write CONNECT_TIMEOUT <db-origin>:3306
 ```
 
-结论：
+Conclusion:
 
-- MySQL 适配器已完成，但真实连接验证失败；
-- 需要修复 origin 网络/认证，或提供可用的 MySQL/Postgres connection string
-  或新的数据库连接串；
-- 临时验证 Worker 已删除。
+- the MySQL adapter is complete, but the real connection verification failed;
+- the origin's network / auth must be fixed, or a usable MySQL/Postgres connection string
+  or a new database connection string must be provided;
+- the temporary verification Worker has been deleted.
 
-### 10.2 Cloudflare 账单 API 403
+### 10.2 Cloudflare billing API 403
 
 ```text
 GET /accounts/:id/billable-usage
 403 Authentication error
 ```
 
-即使给 token 增加 Billing Read，仍返回 403。
+Even after adding Billing Read to the token, it still returns 403.
 
-需要：
+Needed:
 
-- 账号级 Cloudflare billing 权限；
-- 或用户自有 billing endpoint（`VULTRO_CLOUD_BILLING_URL` /
-  `VULTRO_CLOUD_BILLING_TOKEN`）。
+- account-level Cloudflare billing permission;
+- or a user-provided billing endpoint (`VULTRO_CLOUD_BILLING_URL` /
+  `VULTRO_CLOUD_BILLING_TOKEN`).
 
-### 10.3 Coordinator 自动扩容未真实压测
+### 10.3 Coordinator auto-scaling not load-tested for real
 
-`global-auto` 的 Coordinator + KV + countryMap/regionMap 路由已完成：
+The Coordinator + KV + countryMap/regionMap routing of `global-auto` is complete:
 
-- KV / countryMap / regionMap 已真实部署验证；
-- Coordinator 按连接数扩容逻辑用 fake DO SQLite 测试。
+- KV / countryMap / regionMap have been verified in a real deployment;
+- the Coordinator's scale-out logic based on connection count is tested with a fake DO SQLite.
 
-尚未验证：
+Not yet verified:
 
-- 多个真实 SyncDO shard 持续上报连接数；
-- 连接数超过阈值后 Coordinator 写 KV、新 shard 被 Worker 选中。
+- multiple real SyncDO shards continuously reporting their connection counts;
+- the Coordinator writing to KV once the connection count crosses the threshold, and the
+  Worker then selecting the new shard.
 
-需要：
+Needed:
 
-- 多客户端连接压测；
-- 或提供允许持续运行的多区域测试部署。
+- a multi-client connection load test;
+- or a multi-region test deployment that is allowed to keep running.
 
-### 10.4 真实 MySQL 连接未验证
+### 10.4 Real MySQL connection not verified
 
-MySQL 方言翻译、CRUD、search/vector、history、Runtime restart 已用
-fake MySQL client 覆盖；但没有真实 MySQL server。
+MySQL dialect translation, CRUD, search/vector, history and Runtime restart are covered by
+a fake MySQL client; but there is no real MySQL server.
 
-需要：
+Needed:
 
 ```text
 mysql://user:password@host:3306/database
 ```
 
-或 MySQL 连接串。
+or a MySQL connection string.
 
-### 10.5 当前仍然通过的验证
+### 10.5 Verifications that still pass
 
 ```text
-✓ bun test：260 pass / 0 fail（41 个文件，1022 次断言）
-✓ typecheck：141 files 无错误
-✓ check:backend：通过（1 个警告）
-✓ apps/play vite build 成功
-✓ E2E 全部通过
+✓ bun test: 260 pass / 0 fail (41 files, 1022 assertions)
+✓ typecheck: 141 files with no errors
+✓ check:backend: passed (1 warning)
+✓ apps/play vite build succeeded
+✓ E2E all passed
 ```

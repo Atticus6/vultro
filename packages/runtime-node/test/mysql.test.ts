@@ -8,18 +8,21 @@ import { createNodeRuntime, type NodeRuntime } from "../src/index.ts";
 import { createMysqlTestContext } from "./mysql";
 
 /**
- * Node 运行时 + 真实 MySQL / TiDB 的端到端测试。
+ * End-to-end tests for the Node runtime + a real MySQL / TiDB.
  *
- * Node 没有内置 SQL 客户端，因此这里用 `mysql2` 创建连接并适配成 core 的
- * `MysqlClientLike`；Bun 运行时则用内置 `SQL`（见 packages/runtime-bun/test/mysql.ts）。
+ * Node has no built-in SQL client, so `mysql2` creates the connection here and adapts it
+ * into core's `MysqlClientLike`; the Bun runtime uses the built-in `SQL` instead (see
+ * packages/runtime-bun/test/mysql.ts).
  *
- * 需要显式提供连接串，避免 CI 依赖外部数据库：
+ * A connection string must be provided explicitly so CI never depends on an external
+ * database:
  *
  * ```bash
  * VULTRO_TEST_MYSQL_URL='mysql://...' bun test
  * ```
  *
- * 没有设置时整组测试跳过。连接串只从环境变量读取，不写进仓库。
+ * The whole group is skipped when it is not set. The connection string is only read from
+ * the environment and never committed.
  */
 
 const schema = defineSchema({
@@ -58,9 +61,9 @@ const modules = {
 
 const mysqlUrl = process.env.VULTRO_TEST_MYSQL_URL;
 
-describe("Node runtime · MySQL", () => {
+describe("Node runtime: MySQL", () => {
   test.skipIf(!mysqlUrl)(
-    "mutation / query / search / restart 都走真实 MySQL",
+    "mutation / query / search / restart all go through the real MySQL",
     async () => {
       const mysql = await createMysqlTestContext(mysqlUrl!);
       let runtime: NodeRuntime | undefined;
@@ -93,7 +96,8 @@ describe("Node runtime · MySQL", () => {
         ).result as Array<{ text: string }>;
         expect(search.map((note) => note.text)).toEqual(["hello tidb"]);
 
-        // 新 runtime 只靠 MySQL 恢复，验证数据真的落库而不是内存缓存。
+        // The new runtime restores from MySQL alone, proving the data really landed in the
+        // database instead of an in-memory cache.
         restarted = await createNodeRuntime({
           schema,
           modules,

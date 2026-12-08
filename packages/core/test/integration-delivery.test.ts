@@ -22,8 +22,8 @@ const modules = {
   },
 };
 
-describe("Integrations 日志投递", () => {
-  test("配置 webhook 后会真实 POST 函数执行日志", async () => {
+describe("Integrations log delivery", () => {
+  test("a configured webhook really receives a POST with function execution logs", async () => {
     const requests: Array<{ url: string; body: unknown }> = [];
     const { runtime, db } = createTestRuntime({
       schema,
@@ -60,7 +60,7 @@ describe("Integrations 日志投递", () => {
     }
   });
 
-  test("Axiom / Datadog / Sentry 生成对应 provider 请求", async () => {
+  test("Axiom / Datadog / Sentry build the matching provider request", async () => {
     const requests: string[] = [];
     const fetchImpl = async (input: RequestInfo | URL) => {
       requests.push(String(input));
@@ -129,7 +129,7 @@ describe("Integrations 日志投递", () => {
     );
   });
 
-  test("可以删除已配置的集成", async () => {
+  test("a configured integration can be deleted", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     try {
       await runtime.project.setIntegration({
@@ -144,7 +144,7 @@ describe("Integrations 日志投递", () => {
     }
   });
 
-  test("未配置集成时不发起请求", async () => {
+  test("no request is made when no integration is configured", async () => {
     let calls = 0;
     const { runtime, db } = createTestRuntime({
       schema,

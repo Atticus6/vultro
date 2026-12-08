@@ -16,13 +16,13 @@ import {
   writeStandardProject,
 } from "./helpers.ts";
 
-/** `runtime: "cloud"` 的入口生成测试。 */
+/** Entry generation tests for `runtime: "cloud"`. */
 afterEach(() => {
   cleanupTempProjects();
 });
 
 describe("cloud dev", () => {
-  test("renderCloudEntry 生成 @vultro/runtime-cloud/worker 入口", () => {
+  test("renderCloudEntry generates the @vultro/runtime-cloud/worker entry", () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -49,7 +49,7 @@ describe("cloud dev", () => {
     expect(code).toContain("export default runtime.worker;");
   });
 
-  test("writeCloudEntry 写到 node_modules/.vultro/cloud-entry.ts", () => {
+  test("writeCloudEntry writes to node_modules/.vultro/cloud-entry.ts", () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -68,7 +68,7 @@ describe("cloud dev", () => {
     expect(readFileSync(entryPath, "utf8")).toContain("VultroSyncDO");
   });
 
-  test("buildCloudProduction 只输出 dist/server/index.js，不生成 workerd.capnp 或 start.mjs", async () => {
+  test("buildCloudProduction emits only dist/server/index.js, with no workerd.capnp or start.mjs", async () => {
     const rootDir = createTempProject();
     writeProjectFile(
       rootDir,
@@ -88,7 +88,7 @@ describe("cloud dev", () => {
     expect(existsSync(join(outDir, "start.mjs"))).toBe(false);
   });
 
-  test("isLocalCloudRequest 仅放行真实回环且不带转发头的请求", () => {
+  test("isLocalCloudRequest only lets through genuine loopback requests without forwarding headers", () => {
     const fakeReq = (
       remoteAddress: string,
       headers: Record<string, string> = {},
@@ -109,17 +109,19 @@ describe("cloud dev", () => {
     expect(isLocalCloudRequest(fakeReq("10.0.0.5", { host: "localhost" }))).toBe(false);
   });
 
-  test("hasInvalidConvexAdminAuth 配置 token 时精确匹配，未配置时不判定", () => {
+  test("hasInvalidConvexAdminAuth matches exactly with a token configured and never judges without one", () => {
     const fakeReq = (headers: Record<string, string>): IncomingMessage =>
       ({ headers, socket: { remoteAddress: "10.0.0.5" } }) as unknown as IncomingMessage;
 
-    // 未配置 token：不参与判定，维持纯本地开发的兜底语义。
+    // No token configured: it does not participate, keeping the pure local-development
+    // fallback semantics.
     expect(
       hasInvalidConvexAdminAuth(fakeReq({ authorization: "Convex whatever" }), undefined),
     ).toBe(false);
 
-    // 配置了 token：正确凭据放行，错误 / 语法异常凭据都视为无效；
-    // 缺失 Authorization 头返回 false，交给下一层 `!hasConvexAdminAuth` 拒绝。
+    // With a token configured: correct credentials pass, wrong / malformed ones are
+    // all invalid; a missing Authorization header returns false and is left to the
+    // next layer, `!hasConvexAdminAuth`, to reject.
     expect(
       hasInvalidConvexAdminAuth(
         fakeReq({ authorization: "Convex secret-1" }),

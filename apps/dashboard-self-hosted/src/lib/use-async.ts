@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /**
- * 极简异步资源 hook。
+ * Minimal async resource hook.
  *
- * Dashboard 里只有少数接口走 HTTP（usage / json_schemas / 日志），不值得
- * 为此引入 React Query。这个 hook 提供三件必要能力：
+ * Only a few dashboard endpoints use HTTP (usage / json_schemas / logs), which does
+ * not justify React Query. This hook provides the three capabilities needed:
  *
- * - 依赖变化时重新请求，并丢弃过期响应（用 requestId 防止竞态）；
- * - 可选的轮询（日志页用）；
- * - `reload()` 手动刷新。
+ * - refetch when deps change and drop stale responses (requestId prevents races);
+ * - optional polling (used by the logs page);
+ * - `reload()` for a manual refresh.
  *
- * `loader` 用 ref 保存，允许调用方直接写内联箭头函数而不必 `useCallback`；
- * 真正的依赖由 `deps` 显式声明，避免每次渲染都发请求。
+ * `loader` is held in a ref so callers can pass inline arrow functions without
+ * `useCallback`; real dependencies are declared explicitly in `deps` to avoid a request on every render.
  */
 export function useAsyncResource<T>(
   loader: () => Promise<T>,

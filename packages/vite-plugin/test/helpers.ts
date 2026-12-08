@@ -2,18 +2,20 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
- * 集成测试辅助：在 `packages/vite-plugin/.tmp` 下创建临时 Convex 项目。
+ * Integration test helper: creates temporary Convex projects under
+ * `packages/vite-plugin/.tmp`.
  *
- * 放在仓库内部而不是系统临时目录，是因为用户模块会 import
- * `convex/values` 与 `@vultro/core`；Bun 需要从临时项目向上找到仓库根目录
- * 的 `node_modules`，否则 codegen 子进程会加载失败。
+ * They live inside the repository rather than in the system temp directory
+ * because user modules import `convex/values` and `@vultro/core`; Bun has to walk
+ * up from the temporary project to the repository root's `node_modules`,
+ * otherwise the codegen child process fails to load.
  */
 
 const TMP_ROOT = join(import.meta.dir, "../.tmp");
 
 const created: string[] = [];
 
-/** 创建一个包含 `convex/` 的空临时项目。 */
+/** Creates an empty temporary project that contains `convex/`. */
 export function createTempProject(): string {
   mkdirSync(TMP_ROOT, { recursive: true });
   const directory = mkdtempSync(join(TMP_ROOT, "project-"));
@@ -22,7 +24,7 @@ export function createTempProject(): string {
   return directory;
 }
 
-/** 写入相对项目根目录的文件，自动创建父目录。 */
+/** Writes a file relative to the project root, creating parent directories. */
 export function writeProjectFile(
   rootDir: string,
   relativePath: string,
@@ -33,14 +35,14 @@ export function writeProjectFile(
   writeFileSync(target, content, "utf8");
 }
 
-/** 清理本测试文件创建的临时项目。 */
+/** Removes the temporary projects created by this test file. */
 export function cleanupTempProjects(): void {
   for (const directory of created.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
   }
 }
 
-/** 标准 fixture：一张表 + 一个函数模块。 */
+/** Standard fixture: one table plus one function module. */
 export function writeStandardProject(rootDir: string): void {
   writeProjectFile(
     rootDir,

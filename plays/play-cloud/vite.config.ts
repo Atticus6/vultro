@@ -1,8 +1,9 @@
 import { createPlayViteConfig } from "@vultro/play-shared/vite";
 
 /**
- * Cloud（workerd）运行时 app 的 Vite 配置。
+ * Vite config for the Cloud (workerd) runtime app.
  *
- * 端口 8790 专用于本 app，避免和 Cloudflare(8787) / Bun(8788) / Node(8789) 冲突。
+ * Port 8790 belongs to this app alone so it never clashes with
+ * Cloudflare(8787) / Bun(8788) / Node(8789).
  */
 export default createPlayViteConfig({ port: 8790 });

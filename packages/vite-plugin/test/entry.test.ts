@@ -15,8 +15,9 @@ import {
 } from "./helpers.ts";
 
 /**
- * 虚拟入口的单元测试：只验证「静态扫描 + 字符串生成」，不启动 Vite。
- * 真实 dev / build 链路会在插件集成测试与 `vite build` 验收里覆盖。
+ * Unit tests for the virtual entry: they only verify "static scan + string
+ * generation" and never start Vite. The real dev / build chain is covered by the
+ * plugin integration tests and the `vite build` acceptance run.
  */
 
 afterEach(() => {
@@ -24,12 +25,13 @@ afterEach(() => {
 });
 
 describe("virtual:vultro/entry", () => {
-  test("扫描 convex/ 时跳过 _generated、测试与配置文件", () => {
+  test("scanning convex/ skips _generated, tests and config files", () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(rootDir, "convex/messages.test.ts", "export const x = 1;\n");
     writeProjectFile(rootDir, "convex/convex.config.ts", "export default {};\n");
-    // auth.config.ts 只描述身份提供方，不能当函数模块加载。
+    // auth.config.ts only describes identity providers and must not be loaded as a
+    // function module.
     writeProjectFile(
       rootDir,
       "convex/auth.config.ts",
@@ -52,7 +54,7 @@ describe("virtual:vultro/entry", () => {
     expect(files).toEqual(["admin/users.ts", "messages.ts", "schema.ts"]);
   });
 
-  test("入口引用 schema / 模块 / components，并带上 runtime 选项", () => {
+  test("the entry references schema / modules / components and carries the runtime options", () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -70,34 +72,36 @@ describe("virtual:vultro/entry", () => {
     expect(code).toContain('import { createRuntime } from "@vultro/runtime-cf";');
     expect(code).toContain('import __schema from "/convex/schema.ts";');
     expect(code).toContain('import * as __module_0 from "/convex/messages.ts";');
-    // 组件不再由 _generated/components.ts 注册：入口从 manifest 生成静态注册。
+    // Components are no longer registered by _generated/components.ts: the entry
+    // generates the static registration from the manifest.
     expect(code).toContain("const components = {};");
     expect(code).toContain('"messages": __module_0');
     expect(code).toContain('prefix: "/v1"');
     expect(code).toContain('docstore: "d1"');
     expect(code).toContain("export const VultroDO = runtime.VultroDO;");
     expect(code).toContain("export default runtime.worker;");
-    // 不把测试文件 / 配置文件当成模块。
+    // Test / config files never become modules.
     expect(code).not.toContain("messages.test");
     expect(code).not.toContain("convex.config");
   });
 
-  test("run_worker_first 按 API 前缀展开", () => {
+  test("run_worker_first expands with the API prefix", () => {
     expect(workerFirstRoutes("/v1")).toContain("/v1/api/*");
     expect(workerFirstRoutes("/v1")).toContain("/v1/health");
     expect(workerFirstRoutes("/v1")).toContain("/v1/.well-known/*");
     expect(workerFirstRoutes("")).toContain("/api/*");
     expect(workerFirstRoutes("")).toContain("/.well-known/*");
-    // 尾斜杠不加倍。
+    // A trailing slash is not doubled.
     expect(workerFirstRoutes("/")).toContain("/api/*");
-    // 缺前导斜杠 / 混合写法也归一化成 "/v1"，不能生成 "v1/api/*"。
+    // A missing leading slash / mixed forms also normalize to "/v1" and never
+    // produce "v1/api/*".
     for (const prefix of ["v1", "v1/", "/v1/"]) {
       expect(workerFirstRoutes(prefix)).toContain("/v1/api/*");
       expect(workerFirstRoutes(prefix)).not.toContain("v1/api/*");
     }
   });
 
-  test("storage 后端选择器生成 import 与 createRuntime 选项", () => {
+  test("the storage backend selector generates the import and createRuntime options", () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
 
@@ -125,7 +129,7 @@ describe("virtual:vultro/entry", () => {
     expect(code).toContain('storage: __vultroStorage({"bucket":"vultro-play"})');
   });
 
-  test("docStore 后端选择器生成 runtime import 与 createRuntime 选项", () => {
+  test("the docStore backend selector generates the runtime import and createRuntime options", () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
 
@@ -152,7 +156,7 @@ describe("virtual:vultro/entry", () => {
     expect(code).toContain("docStore: __vultroDocStore({})");
   });
 
-  test("frameworkEntry 生成组合默认导出：prefix 内走运行时，prefix 外走自定义入口", () => {
+  test("frameworkEntry composes a default export: inside the prefix goes to the runtime, outside to the custom entry", () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -168,19 +172,20 @@ describe("virtual:vultro/entry", () => {
       frameworkEntry: join(rootDir, "src/index.ts"),
     });
 
-    // 组合入口：导入自定义 framework 文件并按 prefix 拆分路由。
-    // 路径与业务模块一致，转成 Vite root 绝对形式（/src/index.ts）。
+    // Composed entry: import the custom framework file and split routes by prefix.
+    // Paths follow the business modules and become Vite root absolute forms
+    // (/src/index.ts).
     expect(code).toContain('import __vultroFramework from "/src/index.ts";');
     expect(code).toContain('const __vultroRoutePrefix = "/v1";');
     expect(code).toContain("runtime.worker.fetch(request");
     expect(code).toContain("handler.call(__vultroFramework, request, env, ctx)");
-    // DO 导出不受影响：wrangler 绑定仍然有效。
+    // The DO exports are unaffected: wrangler bindings still work.
     expect(code).toContain("export const VultroDO = runtime.VultroDO;");
-    // 不再直接导出 runtime.worker，而是组合对象。
+    // It no longer exports runtime.worker directly but a composed object.
     expect(code).not.toContain("export default runtime.worker;");
   });
 
-  test("frameworkEntry 拒绝归一化后为空的 prefix", () => {
+  test("frameworkEntry rejects a prefix that normalizes to empty", () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -189,8 +194,8 @@ describe("virtual:vultro/entry", () => {
       "export default { fetch() { return new Response('custom api'); } };\n",
     );
 
-    // "/" 归一化后是空串：若继续生成，`/api/*` 会因为拼出 "//" 而漏给
-    // 自定义入口，这里在生成阶段直接报错。
+    // "/" normalizes to an empty string: generating anyway would concatenate "//"
+    // and leak `/api/*` to the custom entry, so this fails during generation.
     for (const prefix of ["/", "///", "", "  "]) {
       expect(() =>
         renderVirtualEntry({
@@ -202,7 +207,8 @@ describe("virtual:vultro/entry", () => {
       ).toThrow(/prefix/);
     }
 
-    // 非空前缀的带斜杠写法仍然合法，生成的挂载点会归一化为 "/v1"。
+    // A non-empty prefix written with a slash is still valid and the generated mount
+    // point normalizes to "/v1".
     const code = renderVirtualEntry({
       rootDir,
       convexDir: join(rootDir, "convex"),
@@ -212,7 +218,7 @@ describe("virtual:vultro/entry", () => {
     expect(code).toContain('const __vultroRoutePrefix = "/v1";');
   });
 
-  test("开发态 id 以 \\0 开头，避免被当成真实文件", () => {
+  test("the dev id starts with \\0 so it is never treated as a real file", () => {
     expect(VIRTUAL_ENTRY_ID).toBe("virtual:vultro/entry");
     expect(RESOLVED_VIRTUAL_ENTRY_ID.startsWith("\0")).toBe(true);
   });

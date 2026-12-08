@@ -9,9 +9,9 @@ import {
 import type { DocumentStore } from "@vultro/core";
 
 /**
- * MySQL / TiDB 文档存储选择器（纯配置）。
+ * MySQL / TiDB document store selector (configuration only).
  *
- * 实现由 `@vultro/docstore-mysql/runtime` 注册。
+ * The implementation is registered by `@vultro/docstore-mysql/runtime`.
  */
 export function mysqlStore(): DocStoreBackend {
   return {

@@ -1,13 +1,15 @@
 /**
  * ============================================================================
- * defineWorker 组合 API
+ * defineWorker composition API
  * ============================================================================
  *
- * 一次返回 Worker 需要的 Durable Object 类、RPC entrypoints、默认导出
- * worker、运行时清单以及 Wrangler 绑定检查。
+ * Returns everything a Worker needs in one call: the Durable Object classes, the RPC
+ * entrypoints, the default-export worker, the runtime manifest and the Wrangler binding
+ * checks.
  *
- * 命名上没有沿用 `@concavejs/runtime-cf` 的 `defineConcave`——本项目不依赖
- * 它，公开 API 不应该借用别人的品牌名。
+ * The name deliberately does not follow `defineConcave` from
+ * `@concavejs/runtime-cf` — this project does not depend on it, and a public API
+ * should not borrow someone else's brand.
  *
  * ```ts
  * import { WorkerEntrypoint } from "cloudflare:workers";
@@ -41,16 +43,16 @@ import { readSchema, type SchemaInfo } from "@vultro/core";
 type RuntimeOptions = Parameters<typeof createRuntime>[0];
 
 export interface DefineWorkerOptions extends RuntimeOptions {
-  /** 生产环境传 `WorkerEntrypoint`；测试环境可省略。 */
+  /** Pass `WorkerEntrypoint` in production; it may be omitted in tests. */
   workerEntrypointBase?: RpcEntrypointBase;
-  /** 自定义 DO binding 名称。 */
+  /** Custom DO binding names. */
   bindings?: {
     runtimeDO?: string;
     syncDO?: string;
   };
-  /** 是否在 wrangler() 中声明 RPC service entrypoints。默认 true。 */
+  /** Whether `wrangler()` declares the RPC service entrypoints. Defaults to true. */
   rpc?: boolean;
-  /** UDF 执行策略；isolated 需要 UDF_WORKER / DATA_SERVICE。 */
+  /** UDF execution strategy; isolated requires UDF_WORKER / DATA_SERVICE. */
   execution?: "inline" | "isolated";
 }
 
@@ -280,7 +282,7 @@ function bindingNames(config: unknown, path: string): Set<string> {
   );
 }
 
-/** 组合一个完整的 Vultro Worker。 */
+/** Composes a complete Vultro Worker. */
 export function defineWorker(options: DefineWorkerOptions): WorkerComposition {
   const composition = createRuntime(options);
   const rpcOptions = {
@@ -327,7 +329,7 @@ export function defineWorker(options: DefineWorkerOptions): WorkerComposition {
       execution: { strategy: options.execution ?? "inline" },
       storage: {
         docstore,
-        // `blobs` 可以是任意后端（S3 / 本地磁盘）；只传 `r2` 时仍是 R2。
+        // `blobs` may be any backend (S3 / local disk); passing only `r2` still means R2.
         blobstore: options.blobs?.kind ?? (options.r2 ? "r2" : false),
         search: "local",
         vecstore: options.vectorize ? "vectorize" : "local",

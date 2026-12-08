@@ -32,8 +32,8 @@ const config = {
   enabled: true,
 };
 
-describe("自托管 usage limits", () => {
-  test("create / list / update / delete 持久化真实限额", async () => {
+describe("self-hosted usage limits", () => {
+  test("create / list / update / delete persist real limits", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     try {
       const api = createHttpApi(runtime, { adminToken: "secret" });
@@ -81,7 +81,7 @@ describe("自托管 usage limits", () => {
     }
   });
 
-  test("执行日志与 disable 限额在重启后仍生效", async () => {
+  test("execution logs and disable limits still apply after a restart", async () => {
     const { runtime, db, sql } = createTestRuntime({ schema, modules });
     try {
       await runtime.runPublicQuery("notes:list", {});
@@ -102,9 +102,11 @@ describe("自托管 usage limits", () => {
       expect(created.status).toBe(200);
       await runtime.flushExecutionLogs();
 
-      // 模拟 DO 重启：新 Runtime 从同一 SQLite 恢复执行日志和限额。
+      // Simulate a DO restart: the new Runtime restores execution logs and limits from
+      // the same SQLite.
       const restarted = new Runtime({ sql, schema, modules, docStore: sqliteStore() });
-      // DO 启动时会 await loadBackends()；测试里显式模拟这一步。
+      // A DO awaits loadBackends() at startup; the test simulates that step
+      // explicitly.
       await restarted.loadBackends();
       await expect(
         restarted.runPublicMutation("notes:add", { text: "blocked" }),
@@ -114,7 +116,7 @@ describe("自托管 usage limits", () => {
     }
   });
 
-  test("get_current_usage 从执行日志汇总，disable 限额会阻止 mutation", async () => {
+  test("get_current_usage aggregates execution logs and a disable limit blocks mutations", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     try {
       await runtime.runPublicQuery("notes:list", {});
@@ -146,7 +148,7 @@ describe("自托管 usage limits", () => {
     }
   });
 
-  test("动态 createTable 可以创建 schema 外的表", async () => {
+  test("dynamic createTable can create tables outside the schema", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     try {
       await runtime.createTable("dynamic_things");

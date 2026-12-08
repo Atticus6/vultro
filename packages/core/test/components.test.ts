@@ -100,7 +100,7 @@ function setup() {
 }
 
 describe("Convex components", () => {
-  test("组件有独立的表命名空间和函数注册表", async () => {
+  test("a component has its own table namespace and function registry", async () => {
     const { runtime, db } = setup();
     try {
       expect(runtime.components.has("counter")).toBe(true);
@@ -121,13 +121,14 @@ describe("Convex components", () => {
         expect.objectContaining({ text: "component item" }),
       ]);
 
-      // 组件函数可以用自己的 ID 读取自己的文档。
+      // A component function can read its own document by its own id.
       const byId = await runtime.runComponentQuery("counter", "items:get", {
         id: componentId,
       });
       expect(byId.result).toMatchObject({ text: "component item" });
 
-      // 底层表名带组件前缀，app 的表不受影响。
+      // The underlying table name carries the component prefix and the app's tables are
+      // untouched.
       expect(runtime.store.findTable("items")).toBeDefined();
       expect(runtime.store.findTable("counter/items")).toBeDefined();
     } finally {
@@ -135,7 +136,7 @@ describe("Convex components", () => {
     }
   });
 
-  test("HTTP API 通过 componentPath 调用组件", async () => {
+  test("the HTTP API calls a component through componentPath", async () => {
     const { runtime, db } = setup();
     try {
       const api = createHttpApi(runtime);
@@ -176,7 +177,7 @@ describe("Convex components", () => {
     }
   });
 
-  test("系统 UDF 能看到组件列表和模块", async () => {
+  test("the system UDFs see the component list and modules", async () => {
     const { runtime, db } = setup();
     try {
       const components = await runtime.runQuery(
@@ -207,7 +208,7 @@ describe("Convex components", () => {
     }
   });
 
-  test("未挂载的组件返回明确错误", async () => {
+  test("an unmounted component returns a clear error", async () => {
     const { runtime, db } = setup();
     try {
       await expect(
@@ -220,7 +221,7 @@ describe("Convex components", () => {
 });
 
 describe("component snapshot", () => {
-  test("快照同时恢复 app 和 component 数据", async () => {
+  test("a snapshot restores both app and component data", async () => {
     const { runtime, db } = setup();
     try {
       await runtime.runMutation("items:add", { value: "app snapshot" });
@@ -250,7 +251,7 @@ describe("component snapshot", () => {
 });
 
 describe("component-local storage / scheduler", () => {
-  test("文件存储按组件隔离，Dashboard 文件 URL 带 component", async () => {
+  test("file storage is isolated per component and dashboard file URLs carry the component", async () => {
     const { runtime, db } = setup();
     try {
       const appFile = await runtime.storage.store(new TextEncoder().encode("app file"));
@@ -292,7 +293,7 @@ describe("component-local storage / scheduler", () => {
     }
   });
 
-  test("组件上传 token 由父 Runtime 路由到组件 storage", async () => {
+  test("the parent Runtime routes a component upload token to the component storage", async () => {
     const { runtime, db } = setup();
     try {
       const component = runtime.components.get("counter")!;
@@ -320,7 +321,7 @@ describe("component-local storage / scheduler", () => {
     }
   });
 
-  test("组件计划任务独立存储、聚合展示并在 DO alarm 中执行", async () => {
+  test("component scheduled jobs are stored separately, aggregated for display and run by the DO alarm", async () => {
     const { runtime, db } = setup();
     try {
       const component = runtime.components.get("counter")!;
@@ -375,7 +376,7 @@ describe("component-local storage / scheduler", () => {
     }
   });
 
-  test("快照包含组件 storage", async () => {
+  test("a snapshot includes component storage", async () => {
     const { runtime, db } = setup();
     try {
       const component = runtime.components.get("counter")!;
@@ -398,7 +399,7 @@ describe("component-local storage / scheduler", () => {
 });
 
 describe("component-local cron", () => {
-  test("组件 cron 不污染 app cron，并由父 alarm 执行", async () => {
+  test("component crons do not pollute the app's crons and run from the parent alarm", async () => {
     const crons = cronJobs();
     crons.interval(
       "component cron",
@@ -432,7 +433,7 @@ describe("component-local cron", () => {
   });
 });
 
-describe("嵌套组件", () => {
+describe("nested components", () => {
   const childSchema = defineSchema({
     notes: defineTable({ body: v.string() }),
   });
@@ -471,7 +472,7 @@ describe("嵌套组件", () => {
     });
   }
 
-  test("parent.child 路径可调用子组件，表 / 命名空间完全隔离", async () => {
+  test("the parent.child path calls the child component with fully isolated tables / namespace", async () => {
     const { runtime, db } = nestedSetup();
     try {
       expect(runtime.component("counter.notes")).toBeDefined();
@@ -488,12 +489,13 @@ describe("嵌套组件", () => {
         (await runtime.runComponentQuery("counter.notes", "notes:list", {})).result,
       ).toEqual([expect.objectContaining({ body: "child" })]);
 
-      // SQLite 物理表名使用 parent/child/table，app 和父组件都看不到子组件表。
+      // The physical SQLite table name is parent/child/table, so neither the app nor the
+      // parent component can see the child's tables.
       expect(runtime.store.findTable("counter/notes/notes")).toBeDefined();
       expect(runtime.store.findTable("counter/items")).toBeDefined();
       expect(runtime.store.findTable("items")).toBeDefined();
 
-      // 系统 UDF / Dashboard 使用点分路径。
+      // The system UDFs / dashboard use the dot-separated path.
       const modules = await runtime.runQuery(
         "_system/frontend/modules:listForAllComponents",
         {},
@@ -512,7 +514,7 @@ describe("嵌套组件", () => {
       );
       expect(Object.values(mapping.result as Record<string, string>)).toEqual(["notes"]);
 
-      // 子组件的计划任务在聚合列表里带完整路径。
+      // The child's scheduled jobs carry the full path in the aggregated list.
       await runtime.runComponentMutation("counter.notes", "notes:schedule", {
         body: "scheduled child",
       });
@@ -521,7 +523,7 @@ describe("嵌套组件", () => {
         expect.arrayContaining([expect.objectContaining({ component: "counter.notes" })]),
       );
 
-      // 执行日志也带完整组件路径。
+      // Execution logs carry the full component path too.
       const logs = runtime.getAllExecutionLogs(20);
       expect(logs).toEqual(
         expect.arrayContaining([
@@ -536,7 +538,7 @@ describe("嵌套组件", () => {
     }
   });
 
-  test("快照包含嵌套组件，恢复后子组件数据仍然存在", async () => {
+  test("a snapshot includes nested components and child data survives the restore", async () => {
     const { runtime, db } = nestedSetup();
     try {
       await runtime.runComponentMutation("counter.notes", "notes:add", {
@@ -560,8 +562,8 @@ describe("嵌套组件", () => {
   });
 });
 
-describe("组件函数引用", () => {
-  test("解析 Vultro 句柄与 Convex reference path", () => {
+describe("component function references", () => {
+  test("resolves Vultro handles and Convex reference paths", () => {
     expect(resolveFunctionReference("vultro:///items:add")).toEqual({
       path: "items:add",
       componentPath: undefined,
@@ -582,7 +584,7 @@ describe("组件函数引用", () => {
     });
   });
 
-  test("app 的 query / mutation / action 可以通过组件引用调用组件函数", async () => {
+  test("app queries / mutations / actions can call component functions through a component reference", async () => {
     const componentAdd = makeComponentFunctionReference("counter", "items:add");
     const componentList = makeComponentFunctionReference("counter", "items:list");
     const { runtime, db } = createTestRuntime({
@@ -617,7 +619,8 @@ describe("组件函数引用", () => {
     try {
       expect((await runtime.runQuery("bridge:read", {})).result).toEqual([]);
 
-      // mutation 内写组件会使用组件自己的写事务，父事务后续读取能看到数据。
+      // Writing to a component inside a mutation uses the component's own write
+      // transaction, and later reads in the parent transaction see the data.
       expect(
         (await runtime.runMutation("bridge:write", { text: "from mutation" })).result,
       ).toEqual([expect.objectContaining({ text: "from mutation" })]);
@@ -635,7 +638,7 @@ describe("组件函数引用", () => {
     }
   });
 
-  test("scheduler 可以执行组件函数句柄", async () => {
+  test("the scheduler can execute a component function handle", async () => {
     const { runtime, db } = createTestRuntime({
       schema: appSchema,
       modules: appModules,
@@ -662,8 +665,8 @@ describe("组件函数引用", () => {
   });
 });
 
-describe("跨组件事务语义", () => {
-  test("app mutation 回滚会同时撤销组件写入", async () => {
+describe("cross-component transaction semantics", () => {
+  test("rolling back an app mutation also reverts component writes", async () => {
     const componentAdd = makeComponentFunctionReference("counter", "items:add");
     const { runtime, db } = createTestRuntime({
       schema: appSchema,
@@ -695,7 +698,7 @@ describe("跨组件事务语义", () => {
     }
   });
 
-  test("同 runtime 的 vultro 句柄复用调用方事务", async () => {
+  test("a vultro handle in the same runtime reuses the caller's transaction", async () => {
     const { runtime, db } = createTestRuntime({
       schema: appSchema,
       modules: {
@@ -720,7 +723,7 @@ describe("跨组件事务语义", () => {
     }
   });
 
-  test("组件 mutation 失败只回滚子事务，父 mutation 可以继续提交", async () => {
+  test("a failing component mutation only rolls back the child transaction, so the parent can still commit", async () => {
     const componentAddThenThrow = makeComponentFunctionReference(
       "counter",
       "items:addThenThrow",
@@ -761,7 +764,7 @@ describe("跨组件事务语义", () => {
     }
   });
 
-  test("同一事务内 insert 后 patch 仍记录为 insert", async () => {
+  test("an insert followed by a patch in one transaction still counts as an insert", async () => {
     const componentAdd = makeComponentFunctionReference("counter", "items:add");
     const componentPatch = makeComponentFunctionReference("counter", "items:patch");
     const { runtime, db } = createTestRuntime({
@@ -799,7 +802,7 @@ describe("跨组件事务语义", () => {
     }
   });
 
-  test("组件默认导出引用解析为模块路径", () => {
+  test("a component default-export reference resolves to the module path", () => {
     expect(
       resolveFunctionReference({
         [Symbol.for("toReferencePath")]: "_reference/childComponent/worker/jobs/default",

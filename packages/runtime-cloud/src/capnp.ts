@@ -1,54 +1,55 @@
 /**
  * ============================================================================
- * workerd 极简 Cap'n Proto 配置生成
+ * Minimal workerd Cap'n Proto config generation
  * ============================================================================
  *
- * 绕开 `wrangler.json` 与 `@cloudflare/vite-plugin` 的整套重量级包装，
- * 直接为 Vultro Worker + Durable Objects（`VultroDO` / `VultroSyncDO`）
- * 生成 `workerd` 原生 `.capnp` 配置文件。
+ * Bypasses the whole heavyweight layer of `wrangler.json` and
+ * `@cloudflare/vite-plugin` and generates the native `workerd` `.capnp` config
+ * directly for the Vultro Worker + Durable Objects (`VultroDO` / `VultroSyncDO`).
  */
 
-/** Worker 模块定义（ESM 主文件或伴随的原生 `.wasm` 资产）。 */
+/** Worker module definition (the main ESM file or an accompanying native `.wasm` asset). */
 export interface WorkerdModuleSpec {
-  /** 模块引用名（相对输出目录，例如 `"worker.mjs"` 或 `"argon2-xxx.wasm"`）。 */
+  /** Module reference name (relative to the output directory, for example `"worker.mjs"` or `"argon2-xxx.wasm"`). */
   name: string;
-  /** 模块类型；`workerd` 禁止运行时动态编译 Wasm，`.wasm` 必须用 `"wasm"` 预编译嵌入。 */
+  /** Module type; `workerd` forbids compiling Wasm at runtime, so `.wasm` must be embedded precompiled with `"wasm"`. */
   type: "esModule" | "wasm" | "text" | "json" | "data";
-  /** 文件路径（生成 `embed "<path>"`）。 */
+  /** File path (renders `embed "<path>"`). */
   embedPath: string;
 }
 
-/** 构造 Vultro `workerd.capnp` 的精简选项。 */
+/** Minimal options for building a Vultro `workerd.capnp`. */
 export interface WorkerdCapnpOptions {
-  /** 部署名（用作 DO `uniqueKey` 前缀与 R2 桶标识），默认 `"vultro"`。 */
+  /** Deployment name (used as the DO `uniqueKey` prefix and R2 bucket identifier); defaults to `"vultro"`. */
   name?: string;
-  /** 打包后的模块清单（至少包含主入口 `worker.mjs`）。 */
+  /** Module list after bundling (must contain the main entry `worker.mjs` at least). */
   modules: WorkerdModuleSpec[];
-  /** workerd compatibilityDate，默认 `"2026-11-29"`。 */
+  /** workerd compatibilityDate; defaults to `"2026-11-29"`. */
   compatibilityDate?: string;
-  /** 额外 compatibilityFlags；`compatibilityDate < "2026-08-04"` 时默认包含 `"nodejs_compat"`。 */
+  /** Extra compatibilityFlags; `"nodejs_compat"` is included by default when `compatibilityDate < "2026-08-04"`. */
   compatibilityFlags?: string[];
-  /** HTTP 监听地址，默认 `"127.0.0.1:0"`（由 `--control-fd` 分配随机可用端口）。 */
+  /** HTTP listen address; defaults to `"127.0.0.1:0"` (a random free port is assigned through `--control-fd`). */
   listenAddress?: string;
-  /** DO SQLite 本地磁盘目录；省略或传 `"inMemory"` 时仅存内存。 */
+  /** Local disk directory for DO SQLite; omitted or `"inMemory"` keeps everything in memory. */
   doStorageDir?: string | "inMemory";
   /**
-   * 启用本地 R2（`workerd` 内置 `ClusterBucket` + `/workerd/r2.js`）。
-   * 传字符串表示本地磁盘目录；传 `false` 关闭（文件字节仅存 DO SQLite）。
+   * Enables local R2 (`workerd`'s built-in `ClusterBucket` + `/workerd/r2.js`).
+   * A string is the local disk directory; `false` disables it (file bytes stay in DO
+   * SQLite only).
    */
   r2Dir?: string | false;
-  /** 静态资源目录（生产构建由 `workerd` 内置 `AssetsService` 直接托管 SPA）。 */
+  /** Static asset directory (in production builds `workerd`'s built-in `AssetsService` hosts the SPA directly). */
   assets?: {
     dir: string;
     runWorkerFirst?: string[];
   };
-  /** 注入给 Worker `env` 的文本环境变量（如 `VULTRO_TRUST_LOCALHOST`）。 */
+  /** Text environment variables injected into the Worker `env` (such as `VULTRO_TRUST_LOCALHOST`). */
   vars?: Record<string, string>;
-  /** 从宿主环境变量透传给 Worker `env` 的变量名（如 `VULTRO_ADMIN_TOKEN`）。 */
+  /** Names of host environment variables passed through to the Worker `env` (such as `VULTRO_ADMIN_TOKEN`). */
   fromEnvironment?: string[];
 }
 
-/** Cap'n Proto 双引号字符串转义。 */
+/** Cap'n Proto double-quoted string escaping. */
 export function escapeCapnpText(value: string): string {
   return value
     .replace(/\\/g, "\\\\")
@@ -63,28 +64,30 @@ function capnpStr(value: string): string {
 }
 
 /**
- * 渲染极简 `workerd.capnp` 配置文本。
+ * Renders the minimal `workerd.capnp` config text.
  */
 export function renderWorkerdCapnp(options: WorkerdCapnpOptions): string {
   if (options.modules.length === 0) {
-    throw new Error("renderWorkerdCapnp 至少需要一个 Worker 模块。");
+    throw new Error("renderWorkerdCapnp needs at least one Worker module.");
   }
   const firstModule = options.modules[0];
   if (!firstModule) {
-    throw new Error("renderWorkerdCapnp 至少需要一个 Worker 模块。");
+    throw new Error("renderWorkerdCapnp needs at least one Worker module.");
   }
-  // workerd 把 modules 的**第一个**模块当作 Worker 入口执行（不是第一个
-  // ES 模块），因此调用方必须把入口放在清单首位；bundler 的正常输出
-  // （orderedChunks）就满足这一约定。放错时直接报错，避免运行期排查。
+  // workerd runs the **first** module in modules as the Worker entry (not the first
+  // ES module), so the caller must put the entry first in the list; the bundler's normal
+  // output (orderedChunks) already satisfies that. A wrong order fails here instead of
+  // during runtime debugging.
   if (firstModule.type !== "esModule") {
     throw new Error(
-      "renderWorkerdCapnp 要求 modules[0] 必须是 Worker 入口（esModule 类型）。",
+      "renderWorkerdCapnp requires modules[0] to be the Worker entry (esModule type).",
     );
   }
 
   const name = options.name ?? "vultro";
   const compatDate = options.compatibilityDate ?? "2026-11-29";
-  // workerd >= 2026-08-04 已默认内置 nodejs_compat，显式传 nodejs_compat(_v2) 会报错。
+  // workerd >= 2026-08-04 bundles nodejs_compat by default, and passing
+  // nodejs_compat(_v2) explicitly is an error.
   const builtinNodejsCompat = compatDate >= "2026-08-04";
   const userFlags = (options.compatibilityFlags ?? []).filter(
     (flag) =>
@@ -110,13 +113,15 @@ export function renderWorkerdCapnp(options: WorkerdCapnpOptions): string {
   }
   for (const [key, value] of Object.entries(options.vars ?? {})) {
     if (reservedBindings.has(key)) {
-      throw new Error(`vars 不能使用保留绑定名 "${key}"。`);
+      throw new Error(`vars cannot use the reserved binding name "${key}".`);
     }
     bindings.push(`(name = ${capnpStr(key)}, text = ${capnpStr(value)})`);
   }
   for (const envVar of options.fromEnvironment ?? []) {
     if (reservedBindings.has(envVar)) {
-      throw new Error(`fromEnvironment 不能使用保留绑定名 "${envVar}"。`);
+      throw new Error(
+        `fromEnvironment cannot use the reserved binding name "${envVar}".`,
+      );
     }
     bindings.push(`(name = ${capnpStr(envVar)}, fromEnvironment = ${capnpStr(envVar)})`);
   }
@@ -170,7 +175,7 @@ export function renderWorkerdCapnp(options: WorkerdCapnpOptions): string {
     : `      durableObjectStorage = (localDisk = "do-storage"),`;
 
   return [
-    "# 由 @vultro/runtime-cloud 自动生成",
+    "# Generated automatically by @vultro/runtime-cloud",
     'using Workerd = import "/workerd/workerd.capnp";',
     "",
     "const config :Workerd.Config = (",

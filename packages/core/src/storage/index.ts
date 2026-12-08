@@ -3,21 +3,22 @@
  * @vultro/core/storage
  * ============================================================================
  *
- * Vultro 的文件存储抽象（`ctx.storage`）。它把「元数据」和「文件字节」拆成
- * 两个可替换的接口：
+ * Vultro's file storage abstraction (`ctx.storage`). It splits "metadata" and "file bytes" into
+ * two replaceable interfaces:
  *
- * - `StoragePersistence`：文件元数据、上传 token；默认实现是 SQLite，
- *   D1 / Bun / Node 的异步 SQL 走 `D1StoragePersistence`；
- * - `BlobStore`：文件字节；具体后端在独立包中实现：
- *   - `@vultro/storage-r2`：Cloudflare R2；
- *   - `@vultro/storage-local`：Bun / Node 本地文件夹；
- *   - `@vultro/storage-s3`：S3 / MinIO。
+ * - `StoragePersistence`: file metadata and upload tokens; defaults to SQLite,
+ *   with async SQL on D1 / Bun / Node going through `D1StoragePersistence`;
+ * - `BlobStore`: file bytes; concrete backends are implemented in separate packages:
+ *   - `@vultro/storage-r2`: Cloudflare R2;
+ *   - `@vultro/storage-local`: Bun / Node local folder;
+ *   - `@vultro/storage-s3`: S3 / MinIO.
  *
- * 运行时只需要传一个 `StorageFactory`（`(context) => Storage`），Runtime 会按
- * namespace（app / 组件）解析 SQL / D1 / env 后创建 `Storage` 实例。具体默认值：
+ * The runtime only needs to pass a `StorageFactory` (`(context) => Storage`); the Runtime
+ * then resolves SQL / D1 / env per namespace (app / component) and creates a `Storage`
+ * instance. Defaults:
  *
- * - Cloudflare：DO SQLite（或 D1）+ R2；
- * - Bun / Node：原生 SQLite + `<dataDir>/blobs` 文件夹。
+ * - Cloudflare: DO SQLite (or D1) + R2;
+ * - Bun / Node: native SQLite + the `<dataDir>/blobs` folder.
  */
 
 export {

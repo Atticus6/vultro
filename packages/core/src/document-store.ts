@@ -1,30 +1,31 @@
 /**
  * ============================================================================
- * 文档存储接口
+ * Document store interface
  * ============================================================================
  *
- * core 的查询 / 事务构建器只依赖这个接口；具体实现位于各 docstore 包：
+ * core's query / transaction builders depend only on this interface; implementations live
+ * in the docstore packages:
  *
- * - `@vultro/docstore-sqlite`：DO SQLite / 原生 SQLite 同步引擎；
- * - `@vultro/docstore-d1`：D1 缓存与分片；
- * - `@vultro/docstore-postgres` / `-mysql`：外部 SQL 适配。
+ * - `@vultro/docstore-sqlite`: DO SQLite / native SQLite sync engine;
+ * - `@vultro/docstore-d1`: D1 caching and sharding;
+ * - `@vultro/docstore-postgres` / `-mysql`: external SQL adapters.
  */
 
 import type { IndexInfo, SearchIndexInfo, TableInfo, VectorIndexInfo } from "./schema.ts";
 
-/** 运行时中的文档形状：Convex 文档 = 用户字段 + `_id` + `_creationTime`。 */
+/** Document shape at runtime: a Convex document = user fields + `_id` + `_creationTime`. */
 export interface Doc {
   _id: string;
   _creationTime: number;
   [key: string]: unknown;
 }
 
-/** 一次待提交的文档写入。patch 在事务内已经合并成完整的 put。 */
+/** A pending document write. The patch has already been merged into a complete put inside the transaction. */
 export type PendingWrite =
   | { kind: "put"; tableNumber: number; id: string; doc: Doc; before?: Doc }
   | { kind: "delete"; tableNumber: number; id: string; before: Doc };
 
-/** 一条文档变更历史。 */
+/** A document change history entry. */
 export interface HistoryEntry {
   seq: number;
   commitTs: number;
@@ -37,19 +38,19 @@ export interface HistoryEntry {
 }
 
 /**
- * 文档存储接口。
+ * Document storage interface.
  *
- * 只包含查询 / 事务构建器与 Runtime 真正调用的方法；实现方负责 SQL /
- * 缓存 / 异步队列等细节。
+ * Contains only the methods actually called by query / transaction builders and the
+ * Runtime; implementations own SQL / caching / async queues, and other details.
  */
 export interface DocumentStore {
-  /** 持久化 schema 表与索引；必须在第一次读写前调用。 */
+  /** Persists schema tables and indexes; must be called before the first read or write. */
   initialize(): void;
-  /** 持久化 schema 后创建 / 返回动态表。 */
+  /** Persist the schema, then create / return the dynamic table. */
   createTable(name: string): TableInfo;
-  /** 当前提交版本号。 */
+  /** The current commit's version number. */
   readonly commitTs: number;
-  /** 分配下一个提交版本号。 */
+  /** Assigns the next commit version number. */
   nextCommitTs(): number;
   getTable(name: string): TableInfo;
   getTableByNumber(number: number): TableInfo | undefined;
@@ -90,6 +91,6 @@ export interface DocumentStore {
     index: VectorIndexInfo,
   ): Array<{ docId: string; vector: number[]; bytes: number }> | null;
   commit(writes: Iterable<PendingWrite>, timestamp: number): void;
-  /** 异步后端在 flush 时使用；同步 SQLite 实现可以为空。 */
+  /** Used by async backends during flush; may be empty for the synchronous SQLite implementation. */
   commitAsync?(writes: Iterable<PendingWrite>, timestamp: number): Promise<void>;
 }

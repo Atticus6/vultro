@@ -6,17 +6,19 @@ import authUsername from "@convex-dev/auth/components/username/convex.config.js"
 import counter from "../components/counter/convex.config";
 
 /**
- * 应用级组件配置。
+ * Application-level component configuration.
  *
- * CLI 会静态解析这里的 `.use(...)`，并生成
- * `node_modules/.vultro/components.manifest.json`，入口据此生成运行时注册对象。
+ * The CLI statically parses the `.use(...)` calls here and generates
+ * `node_modules/.vultro/components.manifest.json`, which the entry uses to build
+ * the runtime registration object.
  */
 const app = defineApp();
 app.use(counter);
-// 官方 Workflow 组件（内部还会 mount 自己的 workpool 子组件）。
+// Official Workflow component (it mounts its own workpool sub-component).
 app.use(workflow);
-// 官方 Convex Auth 组件：core 管会话，password / username 是
-// username+password 登录方式依赖的两个子组件。
+// Official Convex Auth components: core handles sessions, while
+// password / username are the two sub-components the
+// username+password sign-in method depends on.
 app.use(auth);
 app.use(authPassword);
 app.use(authUsername);

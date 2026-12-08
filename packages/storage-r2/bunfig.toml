@@ -1,3 +1,3 @@
-# 本包的 `bun fmt` 配置（与 storage / core 保持 90 列）。
+# `bun fmt` configuration for this package (90 columns, matching storage / core).
 [fmt]
 printWidth = 90

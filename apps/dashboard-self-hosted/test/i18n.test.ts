@@ -9,11 +9,11 @@ import zh from "../src/lib/i18n/zh.json";
 import { LOCALES, messages, translate } from "../src/lib/i18n/messages";
 
 describe("i18n", () => {
-  test("中英文词条 key 完全一致", () => {
+  test("English and Chinese keys match exactly", () => {
     expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort());
   });
 
-  test("所有词条都有非空翻译", () => {
+  test("every message has a non-empty translation", () => {
     for (const locale of LOCALES) {
       for (const key of Object.keys(en)) {
         expect(messages[locale][key as keyof typeof en].trim().length).toBeGreaterThan(0);
@@ -21,17 +21,17 @@ describe("i18n", () => {
     }
   });
 
-  test("translate 替换占位符", () => {
+  test("translate substitutes placeholders", () => {
     expect(translate("en", "pagination.page", { page: 2 })).toBe("Page 2");
     expect(translate("zh", "pagination.page", { page: 2 })).toBe("第 2 页");
     expect(translate("en", "files.total", { count: "1,024" })).toBe("Total Files 1,024");
   });
 
-  test("缺少参数时保留占位符，方便发现漏传", () => {
+  test("keeps placeholders when a param is missing so omissions are visible", () => {
     expect(translate("en", "pagination.page")).toBe("Page {page}");
   });
 
-  test("formatRelativeTime 跟随语言", () => {
+  test("formatRelativeTime follows the language", () => {
     const now = new Date(2026, 11, 3, 12, 0, 0).getTime();
     const original = Date.now;
     Date.now = () => now;
@@ -45,7 +45,7 @@ describe("i18n", () => {
     }
   });
 
-  test("JSON 校验错误跟随语言", () => {
+  test("JSON validation errors follow the language", () => {
     expect(() => parseJsonObject("{oops", "zh")).toThrow(/JSON 解析失败/);
     expect(() => parseJsonDocuments("[1]", "zh")).toThrow(/第 1 项/);
   });

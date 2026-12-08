@@ -1,22 +1,25 @@
 /**
  * ============================================================================
- * JWT 身份（ctx.auth）
+ * JWT identity (ctx.auth)
  * ============================================================================
  *
- * Convex 的 `ctx.auth.getUserIdentity()` 返回经过验签的 JWT 身份。Vultro 之前
- * 只支持测试注入；这里补上真正的 JWT 校验：
+ * Convex's `ctx.auth.getUserIdentity()` returns a JWT identity that has been
+ * signature-verified. Previously Vultro only supported test injection; this adds real JWT
+ * verification:
  *
- * - 支持 RS256 / RS384 / RS512、ES256 / ES384 / ES512、EdDSA；
- * - JWKS 从 `<domain>/.well-known/jwks.json` 获取并缓存；
- * - 校验 `exp` / `nbf` / `iss` / `aud`，并按 Convex 的 UserIdentity 形状
- *   映射 `subject` / `issuer` / `tokenIdentifier` / `email` 等字段；
- * - 失败返回 `null`，由 HTTP / WebSocket 层决定返回 401 或 AuthError。
+ * - Supports RS256 / RS384 / RS512, ES256 / ES384 / ES512, and EdDSA;
+ * - JWKS is fetched from `<domain>/.well-known/jwks.json` and cached;
+ * - Validates `exp` / `nbf` / `iss` / `aud`, and, following Convex's UserIdentity shape,
+ *   maps `subject` / `issuer` / `tokenIdentifier` / `email` and other fields;
+ * - On failure returns `null`, leaving it to the HTTP / WebSocket layer to return 401 or
+ *   an AuthError.
  *
- * 核心理念：**绝不把未验签的 JWT 当作身份**。没有配置 verifier 时，
- * `getUserIdentity()` 仍然返回 null，而不是信任 Authorization 头。
+ * Core principle: **never treat an unverified JWT as identity**. With no verifier
+ * configured, `getUserIdentity()` still returns null instead of trusting the
+ * Authorization header.
  */
 
-/** 与 Convex `UserIdentity` 对齐的身份结构。 */
+/** Identity structure aligned with Convex `UserIdentity`. */
 export interface UserIdentity {
   subject: string;
   issuer: string;
@@ -41,21 +44,21 @@ export interface UserIdentity {
   customClaims?: Record<string, unknown>;
 }
 
-/** 校验 Bearer token；返回 null 表示无效。 */
+/** Validates the Bearer token; returns null if invalid. */
 export type TokenVerifier = (token: string) => Promise<UserIdentity | null>;
 
 export interface JwksVerifierOptions {
-  /** JWKS 地址；也可以传 issuer/domain 自动拼 `/.well-known/jwks.json`。 */
+  /** JWKS URL; or pass issuer/domain and it builds `/.well-known/jwks.json`. */
   jwksUri?: string;
-  /** issuer 基地址，例如 `https://example.clerk.accounts.dev`。 */
+  /** Base URL of the issuer, e.g. `https://example.clerk.accounts.dev`. */
   domain?: string;
-  /** 要求匹配的 `iss`。 */
+  /** The `iss` value that must match. */
   issuer?: string;
-  /** 要求匹配的 `aud`（字符串或数组）。 */
+  /** The required `aud` (string or array) to match. */
   audience?: string | string[];
-  /** JWKS 缓存时间，默认 5 分钟。 */
+  /** JWKS cache duration, 5 minutes by default. */
   cacheTtlMs?: number;
-  /** 测试注入的 fetch。 */
+  /** Tests the injected fetch. */
   fetchImpl?: typeof fetch;
 }
 
@@ -99,10 +102,11 @@ const STANDARD_CLAIMS = new Set([
 ]);
 
 /**
- * 创建一个基于 JWKS 的 JWT verifier。
+ * Create a JWKS-based JWT verifier.
  *
- * 这个函数不会立即发网络请求；第一次校验 token 时才拉取 JWKS，并按
- * `cacheTtlMs` 缓存。密钥轮换后最多等待一个缓存周期。
+ * No network request is made up front; the JWKS is fetched on the first token
+ * verification and cached per `cacheTtlMs`. After a key rotation, allow up to one cache
+ * period.
  */
 export function createJwksVerifier(options: JwksVerifierOptions): TokenVerifier {
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -199,13 +203,14 @@ export function createJwksVerifier(options: JwksVerifierOptions): TokenVerifier 
 }
 
 /**
- * 把已验签的 JWT payload 映射成 Convex `UserIdentity`。
+ * Maps a verified JWT payload to a Convex `UserIdentity`.
  *
- * 抽成独立函数是因为本地 deployment 签发器（`DeploymentJwtSigner`）和
- * 外部 JWKS 验签器需要完全一致的 claim 映射，避免两套实现漂移。
+ * This is a standalone function because the local deployment signer
+ * (`DeploymentJwtSigner`) and external JWKS verifier need exactly the same claim mapping
+ * to avoid drift between the two implementations.
  *
- * @param payload 已验签的 payload
- * @param issuerFallback payload 没有 `iss` 时使用的 issuer
+ * @param payload The verified payload
+ * @param issuerFallback The issuer to use when the payload has no `iss`
  */
 export function identityFromPayload(
   payload: Record<string, unknown>,

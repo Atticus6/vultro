@@ -132,8 +132,9 @@ const modules = {
           channel: "a",
           score: 1,
         });
-        // 修改索引字段后，在同一个 mutation 内立刻按新值查询。
-        // 索引条目此时还没有落库，查询器必须回退到事务 overlay。
+        // After changing an indexed field, query by the new value right away inside
+        // the same mutation. The index entry is not persisted yet, so the query engine
+        // has to fall back to the transaction overlay.
         await ctx.db.patch(id, { channel: "b" });
         const docs = await ctx.db
           .query("messages")
@@ -184,8 +185,9 @@ const modules = {
         return docs.length;
       },
     }),
-    // 使用官方 convex/server 的 anyApi 代理（与 `api.messages.send` 等价），
-    // 验证函数引用解析与 Convex 客户端完全兼容。
+    // Uses the official convex/server anyApi proxy (equivalent to
+    // `api.messages.send`) to verify function reference resolution is fully
+    // compatible with the Convex client.
     actionWithApiProxy: action({
       args: { body: v.string() },
       handler: async (ctx: any, args: { body: string }) => {
@@ -205,8 +207,8 @@ function setup() {
   return createTestRuntime({ schema, modules });
 }
 
-describe("Runtime 函数执行", () => {
-  test("mutation 写入后 query 能读到，系统字段完整", async () => {
+describe("Runtime function execution", () => {
+  test("a query reads what a mutation wrote, with complete system fields", async () => {
     const { runtime, db } = setup();
     const id = await runtime.runPublicMutation("messages:send", {
       body: "hello",
@@ -227,7 +229,7 @@ describe("Runtime 函数执行", () => {
     db.close();
   });
 
-  test("db.get 的新旧两种调用方式都可用", async () => {
+  test("both the old and new db.get call styles work", async () => {
     const { runtime, db } = setup();
     const id = (await runtime.runPublicMutation("messages:send", { body: "x" }))
       .result as string;
@@ -242,7 +244,7 @@ describe("Runtime 函数执行", () => {
     db.close();
   });
 
-  test("db.replace / db.delete 的新版两参数签名可用", async () => {
+  test("the new two-argument signatures of db.replace / db.delete work", async () => {
     const { runtime, db } = setup();
     const id = (await runtime.runPublicMutation("messages:send", { body: "before" }))
       .result as string;
@@ -257,7 +259,7 @@ describe("Runtime 函数执行", () => {
     db.close();
   });
 
-  test("mutation 内可以读到自己尚未提交的写入", async () => {
+  test("a mutation can read its own uncommitted writes", async () => {
     const { runtime, db } = setup();
     const result = await runtime.runPublicMutation("messages:readYourWrites", {
       body: "ryw",
@@ -268,7 +270,7 @@ describe("Runtime 函数执行", () => {
     db.close();
   });
 
-  test("嵌套 mutation 共享同一个事务，最终一起提交", async () => {
+  test("nested mutations share one transaction and commit together", async () => {
     const { runtime, db } = setup();
     const result = await runtime.runPublicMutation("messages:nested", { body: "child" });
     expect(result.result).toMatchObject({
@@ -280,7 +282,7 @@ describe("Runtime 函数执行", () => {
     db.close();
   });
 
-  test("mutation 抛错时不留下任何写入", async () => {
+  test("a throwing mutation leaves no writes behind", async () => {
     const { runtime, db } = setup();
     await expect(runtime.runPublicMutation("messages:failing", {})).rejects.toThrow(
       "boom",
@@ -289,7 +291,7 @@ describe("Runtime 函数执行", () => {
     db.close();
   });
 
-  test("参数校验与返回值校验生效", async () => {
+  test("argument and return value validation take effect", async () => {
     const { runtime, db } = setup();
     await expect(
       runtime.runPublicMutation("messages:send", { body: 1 } as never),
@@ -303,7 +305,7 @@ describe("Runtime 函数执行", () => {
     db.close();
   });
 
-  test("internal 函数不能从公开 API 调用，但可以被其他函数调用", async () => {
+  test("internal functions cannot be called from the public API but can be called by other functions", async () => {
     const { runtime, db } = setup();
     await expect(runtime.runPublicQuery("messages:secret", {})).rejects.toThrow(
       /internal/,
@@ -313,7 +315,7 @@ describe("Runtime 函数执行", () => {
     db.close();
   });
 
-  test("action 可以通过 ctx.runMutation 写入数据库", async () => {
+  test("an action can write to the database through ctx.runMutation", async () => {
     const { runtime, db } = setup();
     const result = await runtime.runPublicAction("messages:actionSend", {
       body: "from action",
@@ -327,7 +329,7 @@ describe("Runtime 函数执行", () => {
     db.close();
   });
 
-  test("并发 mutation 被串行化，版本号严格递增", async () => {
+  test("concurrent mutations are serialized and version numbers strictly increase", async () => {
     const { runtime, db } = setup();
     const results = await Promise.all(
       Array.from({ length: 10 }, (_, index) =>
@@ -343,7 +345,7 @@ describe("Runtime 函数执行", () => {
     db.close();
   });
 
-  test("查询返回未消费的 Query 对象会被拒绝", async () => {
+  test("a query returning an unconsumed Query object is rejected", async () => {
     const { runtime, db } = createTestRuntime({
       schema,
       modules: {
@@ -361,14 +363,14 @@ describe("Runtime 函数执行", () => {
     db.close();
   });
 
-  test("事务内修改索引字段后，按新值查询仍能命中", async () => {
+  test("after editing an indexed field inside a transaction, querying by the new value still hits", async () => {
     const { runtime, db } = setup();
     const result = await runtime.runPublicMutation("messages:indexReadYourWrites", {});
     expect(result.result).toEqual(["index-ryw"]);
     db.close();
   });
 
-  test("normalizeId 会校验 ID 是否属于目标表", async () => {
+  test("normalizeId checks that an id belongs to the target table", async () => {
     const { runtime, db } = setup();
     const id = (await runtime.runPublicMutation("messages:send", { body: "x" }))
       .result as string;
@@ -377,7 +379,7 @@ describe("Runtime 函数执行", () => {
     db.close();
   });
 
-  test("v.id 校验会拒绝其他表的 ID", async () => {
+  test("v.id validation rejects ids from other tables", async () => {
     const { runtime, db } = setup();
     const userId = (
       await runtime.runPublicMutation("messages:createUser", { name: "Alice" })
@@ -389,7 +391,7 @@ describe("Runtime 函数执行", () => {
       runtime.runPublicMutation("messages:linkMessage", { messageId: userId }),
     ).rejects.toThrow(/id<messages>/);
 
-    // 正确的表 ID 可以正常写入引用字段。
+    // A correct table id can be written to a reference field as usual.
     const messageId = (
       await runtime.runPublicMutation("messages:send", { body: "target" })
     ).result as string;
@@ -400,14 +402,14 @@ describe("Runtime 函数执行", () => {
     db.close();
   });
 
-  test("action 的 ctx.runQuery 可以读取 query 结果", async () => {
+  test("ctx.runQuery in an action reads the query result", async () => {
     const { runtime, db } = setup();
     const result = await runtime.runPublicAction("messages:actionRead", {});
     expect(result.result).toBe(0);
     db.close();
   });
 
-  test("官方 api 代理（anyApi）可作为函数引用传入 ctx", async () => {
+  test("the official api proxy (anyApi) works as a function reference passed to ctx", async () => {
     const { runtime, db } = setup();
     const result = await runtime.runPublicAction("messages:actionWithApiProxy", {
       body: "via-api-proxy",
@@ -421,7 +423,7 @@ describe("Runtime 函数执行", () => {
     db.close();
   });
 
-  test("runQueryBatch 共享快照并按 publicOnly 过滤 internal", async () => {
+  test("runQueryBatch shares one snapshot and filters internal functions by publicOnly", async () => {
     const { runtime, db } = setup();
     await runtime.runPublicMutation("messages:send", { body: "batch" });
 
@@ -437,7 +439,7 @@ describe("Runtime 函数执行", () => {
     db.close();
   });
 
-  test("执行日志持久化，重建 Runtime 后 usage 不归零", async () => {
+  test("execution logs persist, so usage is not reset after rebuilding the Runtime", async () => {
     const { runtime, db, sql } = setup();
     await runtime.runPublicMutation("messages:send", {
       body: "persisted",
@@ -450,7 +452,8 @@ describe("Runtime 函数执行", () => {
     expect(before).toHaveLength(2);
     expect(before.map((entry) => entry.path)).toEqual(["messages:list", "messages:send"]);
 
-    // 用同一个 SQLite 连接重建 Runtime，模拟 Durable Object 重启。
+    // Rebuild the Runtime on the same SQLite connection to simulate a Durable Object
+    // restart.
     const restarted = new Runtime({ sql, schema, modules, docStore: sqliteStore() });
     const after = restarted.getAllExecutionLogs();
     expect(after).toHaveLength(2);
@@ -467,7 +470,7 @@ describe("Runtime 函数执行", () => {
     db.close();
   });
 
-  test("未知函数与类型不匹配会报错", async () => {
+  test("unknown functions and type mismatches raise errors", async () => {
     const { runtime, db } = setup();
     await expect(runtime.runPublicQuery("messages:missing", {})).rejects.toThrow(
       /not registered/,

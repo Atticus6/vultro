@@ -1,16 +1,16 @@
 import { authHeaders, joinUrlPath, type DeploymentTarget } from "./api";
 
 /**
- * Health 页使用的 app metrics 聚合。
+ * App metrics aggregation used by the Health page.
  *
- * Vultro 的 `/api/app_metrics/*` 兼容官方 dashboard 的数据形状：
+ * Vultro's `/api/app_metrics/*` matches the official dashboard data shapes:
  *
- * - 单序列：`Array<[timestamp, value | null]>`；
- * - 多序列：`Array<[name, Array<[timestamp, value | null]>]>`；
- * - 时间戳是 `{ secs_since_epoch, nanos_since_epoch }`，不是数字。
+ * - single series: `Array<[timestamp, value | null]>`;
+ * - multiple series: `Array<[name, Array<[timestamp, value | null]>]>`;
+ * - timestamps are `{ secs_since_epoch, nanos_since_epoch }`, not numbers.
  *
- * `fetchMetrics` 一次性并发拉取曲线数据，页面只订阅一个 Promise，避免
- * 每个图表各自处理 loading / 错误状态。
+ * `fetchMetrics` loads all curve data concurrently and the page subscribes to a
+ * single Promise, so each chart does not handle its own loading / error state.
  */
 
 export interface DashboardTimestamp {
@@ -22,24 +22,24 @@ export type MetricPoint = [DashboardTimestamp, number | null];
 export type MetricSeries = MetricPoint[];
 
 export interface MetricsBundle {
-  /** 调用次数 Top-K：函数名 -> 序列。 */
+  /** Top-K invocations: function name -> series. */
   callsByFunction: Array<[string, MetricSeries]>;
-  /** 调用次数 / 错误数（每秒速率）。 */
+  /** Invocations / errors (per-second rate). */
   invocations: MetricSeries;
   errors: MetricSeries;
-  /** 失败率（百分比）。 */
+  /** Failure rate (percentage). */
   failureRate: MetricSeries;
-  /** 查询缓存命中率（百分比）。 */
+  /** Query cache hit rate (percentage). */
   cacheHitRate: MetricSeries;
-  /** P50 / P90 / P99 延迟（秒）。 */
+  /** P50 / P90 / P99 latency (seconds). */
   latency: Array<[number, MetricSeries]>;
-  /** 调度任务延迟（当前后端返回全 0）。 */
+  /** Scheduled job latency (the current backend always returns 0). */
   scheduledJobLag: MetricSeries;
-  /** 按函数类型拆分的运行中数量。 */
+  /** Running count split by function type. */
   runningFunctions: Array<[string, MetricSeries]>;
-  /** 按函数类型拆分的排队数量。 */
+  /** Queued count split by function type. */
   queuedFunctions: Array<[string, MetricSeries]>;
-  /** 窗口起点 / 终点（毫秒），用于坐标轴标签。 */
+  /** Window start / end (milliseconds) for axis labels. */
   windowStart: number;
   windowEnd: number;
 }
@@ -74,7 +74,7 @@ async function fetchSeries(
     signal,
   });
   if (!response.ok) {
-    throw new Error(`${path} 返回 HTTP ${response.status}`);
+    throw new Error(`${path} returned HTTP ${response.status}`);
   }
   return await response.json();
 }
@@ -101,10 +101,10 @@ function asNamedSeries(value: unknown): Array<[string, MetricSeries]> {
 }
 
 /**
- * 把 invocations / errors 两条每秒速率序列合并成失败率百分比。
+ * Merge the invocations / errors per-second series into a failure rate percentage.
  *
- * 两个接口的 bucket 边界一致；按索引对齐即可。分母为 0 的桶返回 null，
- * 让图表断开而不是画出虚假的 0%。
+ * Both endpoints share bucket boundaries, so aligning by index is enough. Buckets
+ * with a zero denominator return null so the chart breaks instead of drawing a fake 0%.
  */
 function failureRateSeries(
   invocations: MetricSeries,
@@ -124,7 +124,7 @@ function failureRateSeries(
   return result;
 }
 
-/** 官方 function_concurrency 是 key -> timeseries 的映射。 */
+/** The official function_concurrency is a key -> timeseries map. */
 function asFunctionConcurrency(value: unknown): {
   running: Array<[string, MetricSeries]>;
   queued: Array<[string, MetricSeries]>;
@@ -215,7 +215,7 @@ export async function fetchMetrics(
   };
 }
 
-/** 单个函数的 Statistics 图表数据（Functions → Statistics）。 */
+/** Statistics chart data for a single function (Functions → Statistics). */
 export interface FunctionMetrics {
   invocations: MetricSeries;
   errors: MetricSeries;
@@ -226,11 +226,11 @@ export interface FunctionMetrics {
 }
 
 /**
- * 拉取单个函数最近 N 分钟的调用 / 错误 / 延迟 / 缓存命中率。
+ * Fetch invocations / errors / latency / cache hit rate for one function over the last N minutes.
  *
- * `_system/frontend` 之外的 `/api/app_metrics/*` 支持 `path` 与
- * `componentPath` 过滤，因此不需要在浏览器里过滤全量日志；官方
- * dashboard 的 Functions → Statistics 用的就是这套参数。
+ * `/api/app_metrics/*` outside `_system/frontend` supports `path` and `componentPath`
+ * filters, so there is no need to filter the full log stream in the browser; the
+ * official dashboard's Functions → Statistics uses exactly these params.
  */
 export async function fetchFunctionMetrics(
   target: DeploymentTarget,
@@ -273,7 +273,7 @@ export async function fetchFunctionMetrics(
   };
 }
 
-/** 把每秒速率序列换算成每个时间桶的调用次数（默认 1 小时 / 60 桶）。 */
+/** Convert a per-second series into calls per bucket (default 1 hour / 60 buckets). */
 export function rateToCounts(series: MetricSeries, bucketSeconds = 60): MetricSeries {
   return series.map(([timestamp, value]) => [
     timestamp,

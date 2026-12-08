@@ -1,11 +1,12 @@
 /**
  * ============================================================================
- * 异步 SQL（D1 / 本地 SQLite 适配器）的最小结构化类型
+ * Minimal structural type for async SQL (D1 / local SQLite adapter)
  * ============================================================================
  *
- * 这里只声明文件元数据持久化真正用到的 D1 API；Cloudflare D1、Bun SQL、
- * node:sqlite 适配器都与它结构兼容。结构定义放在 core 内部，避免 Storage
- * 后端包与 core 之间形成依赖环。
+ * Only the D1 APIs actually used by file metadata persistence are declared here;
+ * Cloudflare D1, Bun SQL, and the node:sqlite adapter are structurally compatible with
+ * it. The structural definition lives inside core to avoid a dependency cycle between
+ * Storage backend packages and core.
  */
 
 export interface StorageD1ResultLike<T = unknown> {

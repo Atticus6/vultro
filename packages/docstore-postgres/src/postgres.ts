@@ -1,19 +1,20 @@
 /**
  * ============================================================================
- * Postgres 文档存储适配器
+ * Postgres document store adapter
  * ============================================================================
  *
- * 真正的 SQL 客户端由应用选择
- * （例如 `pg` 或 `postgres`）。这里定义一个最小的异步 client 接口，并把
- * D1 风格的 SQL 适配到 Postgres：
+ * The actual SQL client is chosen by the application (for example `pg` or
+ * `postgres`). This module defines a minimal async client interface and adapts
+ * D1-style SQL to Postgres:
  *
- * - `?` 占位符 → `$1..$n`；
- * - `INTEGER PRIMARY KEY AUTOINCREMENT` → `BIGSERIAL PRIMARY KEY`；
- * - `REAL` → `DOUBLE PRECISION`；
- * - `INSERT OR IGNORE/REPLACE` → `INSERT ... ON CONFLICT DO NOTHING`。
+ * - `?` placeholders → `$1..$n`;
+ * - `INTEGER PRIMARY KEY AUTOINCREMENT` → `BIGSERIAL PRIMARY KEY`;
+ * - `REAL` → `DOUBLE PRECISION`;
+ * - `INSERT OR IGNORE/REPLACE` → `INSERT ... ON CONFLICT DO NOTHING`.
  *
- * 复用 `AsyncCachedDocumentStore` 的文档 / 搜索 / 向量索引逻辑，避免两套存储
- * 语义分叉。应用只需提供 Postgres client：
+ * Reuses the document / search / vector index logic of
+ * `AsyncCachedDocumentStore` so the two stores cannot diverge semantically. The
+ * application only supplies a Postgres client:
  *
  * ```ts
  * const runtime = createRuntime({
@@ -31,7 +32,7 @@ import type {
 import { AsyncCachedDocumentStore } from "@vultro/core";
 import type { SchemaInfo } from "@vultro/core/schema-info";
 
-/** Postgres SQL client 最小接口；`pg` / `postgres` 都可适配。 */
+/** Minimal Postgres SQL client interface; both `pg` and `postgres` can adapt to it. */
 export interface PostgresClientLike {
   query<T = Record<string, unknown>>(
     text: string,
@@ -40,11 +41,12 @@ export interface PostgresClientLike {
   transaction?<T>(callback: (client: PostgresClientLike) => Promise<T>): Promise<T>;
 }
 
-/** 把 D1/SQLite 风格 SQL 转成 Postgres 可执行 SQL。 */
+/** Translate D1/SQLite-style SQL into SQL that Postgres can execute. */
 export function translatePostgresSql(text: string): string {
-  // SQLite 的 `PRAGMA table_info(t)` 用于「列是否存在」的兼容检查；
-  // Postgres 对应 information_schema.columns。表名来自 core 内部常量，
-  // 这里仍用白名单正则，避免把任意 SQL 拼进查询。
+  // SQLite's `PRAGMA table_info(t)` backs the compatibility check for "does
+  // this column exist"; the Postgres equivalent is information_schema.columns.
+  // The table name comes from core-internal constants, but it still goes
+  // through an allow-list regex so no arbitrary SQL can be spliced in.
   const pragma =
     /^\s*PRAGMA\s+table_info\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*;?\s*$/i.exec(text);
   if (pragma) {
@@ -53,8 +55,9 @@ export function translatePostgresSql(text: string): string {
 
   let sql = text
     .replace(/INTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT/gi, "BIGSERIAL PRIMARY KEY")
-    // SQLite 的 INTEGER 是 64 位；Postgres 的 INTEGER 是 32 位，存 epoch
-    // millis（例如执行日志的 at）会溢出。统一提升到 BIGINT。
+    // SQLite's INTEGER is 64-bit while Postgres INTEGER is 32-bit, so epoch
+    // millis (such as the `at` of an execution log) would overflow. Promote
+    // everything to BIGINT.
     .replace(/\bINTEGER\b/g, "BIGINT")
     .replace(/\bREAL\b/g, "DOUBLE PRECISION");
 
@@ -65,14 +68,15 @@ export function translatePostgresSql(text: string): string {
     }
   }
 
-  // 把 ? 转成 $1..$n；跳过单引号字符串里的问号。
+  // Turn ? into $1..$n, skipping question marks inside single-quoted strings.
   let result = "";
   let index = 0;
   let inString = false;
   for (let i = 0; i < sql.length; i++) {
     const char = sql[i]!;
     if (char === "'") {
-      // Postgres 用 '' 表示字符串内的单引号，连续两个引号不切换状态。
+      // Postgres escapes a quote inside a string as '', so two consecutive
+      // quotes must not toggle the state.
       if (inString && sql[i + 1] === "'") {
         result += "''";
         i++;
@@ -118,13 +122,13 @@ class PostgresPreparedStatement implements D1PreparedStatementLike {
     return { success: true };
   }
 
-  /** batch 内部使用。 */
+  /** Used internally by batch. */
   raw(): { sql: string; params: unknown[] } {
     return { sql: this.sql, params: this.params };
   }
 }
 
-/** 把 Postgres client 包装成 D1DatabaseLike，供 AsyncCachedDocumentStore 复用。 */
+/** Wrap a Postgres client as a D1DatabaseLike for AsyncCachedDocumentStore. */
 export class PostgresD1Database implements D1DatabaseLike {
   constructor(private readonly client: PostgresClientLike) {}
 
@@ -161,7 +165,7 @@ export class PostgresD1Database implements D1DatabaseLike {
   }
 }
 
-/** 创建 Postgres 文档存储。 */
+/** Create a Postgres document store. */
 export function createPostgresDocumentStore(
   schema: SchemaInfo,
   client: PostgresClientLike,

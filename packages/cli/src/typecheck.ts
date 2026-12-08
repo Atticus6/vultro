@@ -5,32 +5,34 @@ import { fileURLToPath } from "node:url";
 import { localize } from "./i18n.ts";
 
 /**
- * 调用项目自己的 TypeScript 编译器做类型检查。
+ * Runs typechecking with the project's own TypeScript compiler.
  *
- * 优先找项目侧安装的本地 `tsc`（`node_modules/.bin/tsc`），这样 CLI 不需要
- * Bun 也能工作，并且用的是目标项目的 TypeScript 版本与 tsconfig。只有找
- * 不到本地 tsc 时才退回 `bun check --no-script`，保证旧项目仍可用。
+ * A project-local `tsc` (`node_modules/.bin/tsc`) is preferred, so the CLI works
+ * without Bun and uses the target project's TypeScript version and tsconfig.
+ * Only when no local tsc exists does it fall back to `bun check --no-script` so
+ * older projects keep working.
  *
- * 为什么不用全局 `tsc`：全局版本可能和项目依赖的 TypeScript 不一致，报错
- * 会更早出现、也更难解释。
+ * Why not a global `tsc`: a global version may differ from the project's
+ * TypeScript, producing errors earlier and harder to explain.
  */
 
 export interface TypecheckResult {
   ok: boolean;
-  /** 项目没有 tsconfig.json 时为 true。 */
+  /** True when the project has no tsconfig.json. */
   skipped: boolean;
   detail: string;
   diagnostics: string[];
 }
 
-/** 跨平台的可执行文件名后缀。 */
+/** Cross-platform executable name suffix. */
 function binaryName(name: string): string {
   return process.platform === "win32" ? `${name}.cmd` : name;
 }
 
 /**
- * 从起始目录向上寻找本地 bin（不过 Node 的 require.resolve，因为有些包
- * 只把可执行文件放进 `.bin`，并未声明为当前项目的直接依赖）。
+ * Searches upward from the start directory for a local bin (without Node's
+ * require.resolve, because some packages only ship an executable in `.bin` and
+ * are not declared as a direct dependency of the project).
  */
 export function findLocalBin(startDir: string, name: string): string | undefined {
   const executable = binaryName(name);
@@ -44,7 +46,7 @@ export function findLocalBin(startDir: string, name: string): string | undefined
   }
 }
 
-/** 类型检查命令及其可读名称，便于错误提示和测试。 */
+/** Typecheck command plus a readable label for error messages and tests. */
 export interface TypecheckCommand {
   command: string;
   args: string[];
@@ -52,14 +54,15 @@ export interface TypecheckCommand {
 }
 
 /**
- * 选择类型检查命令：本地 tsc → bun check（兜底）。
+ * Chooses the typecheck command: local tsc → bun check (fallback).
  *
- * 显式设置 `VULTRO_BUN` 时优先尊重用户选择的 Bun，方便 CI 复用已有工具链。
+ * An explicit `VULTRO_BUN` is respected so CI can reuse an existing toolchain.
  */
 export function typecheckCommand(projectDir: string): TypecheckCommand {
   if (!process.env.VULTRO_BUN) {
-    // 先找项目侧安装的 tsc；找不到时用 CLI 自己声明的 typescript（monorepo
-    // 里 workspace 包不会互相 hoist bin，所以还要从 CLI 源码目录再找一次）。
+    // Look for a project-local tsc first; when missing use the typescript the
+    // CLI itself declares (workspace packages do not hoist bins into each other,
+    // so search from the CLI source directory too).
     const tsc =
       findLocalBin(projectDir, "tsc") ??
       findLocalBin(dirname(fileURLToPath(import.meta.url)), "tsc");
@@ -84,7 +87,7 @@ export function typecheckCommand(projectDir: string): TypecheckCommand {
   };
 }
 
-/** 运行项目类型检查，返回可供 check / codegen 复用的结构化结果。 */
+/** Runs the project typecheck and returns a structured result for check / codegen. */
 export function runTypecheck(projectDir: string): TypecheckResult {
   if (!existsSync(join(projectDir, "tsconfig.json"))) {
     return {
@@ -124,7 +127,7 @@ export function runTypecheck(projectDir: string): TypecheckResult {
     .filter((line) => line.length > 0);
 
   if (result.status === 0) {
-    // tsc 成功时通常没有输出；bun check 会输出 "No type errors"。
+    // tsc usually prints nothing on success; bun check prints "No type errors".
     const summary =
       diagnostics.find((line) => line.includes("No type errors")) ??
       localize(`Typecheck passed (${label})`, `类型检查通过（${label}）`);
@@ -138,7 +141,8 @@ export function runTypecheck(projectDir: string): TypecheckResult {
       `Typecheck failed (${label}, exit code ${result.status ?? "unknown"})`,
       `类型检查失败（${label}，退出码 ${result.status ?? "unknown"}）`,
     ),
-    // 只保留前 40 行，避免 CI 日志被一个错误刷屏；完整输出用户可以自行查看。
+    // Keep only the first 40 lines so one error cannot flood CI logs; users can
+    // run the compiler themselves for the full output.
     diagnostics: diagnostics.slice(0, 40),
   };
 }

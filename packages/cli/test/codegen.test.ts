@@ -21,7 +21,7 @@ function readGenerated(rootDir: string, file: string): string {
 }
 
 describe("vultro codegen", () => {
-  test("首次生成 API / DataModel / builder，第二次运行全部 unchanged", async () => {
+  test("generates API / DataModel / builder first, then reports everything unchanged", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
 
@@ -57,7 +57,7 @@ describe("vultro codegen", () => {
     expect(second.files.every((file) => file.status === "unchanged")).toBe(true);
   });
 
-  test("--static-api 生成显式模块树，嵌套目录结构正确", async () => {
+  test("--static-api generates an explicit module tree with correct nesting", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
 
@@ -77,11 +77,11 @@ describe("vultro codegen", () => {
     expect(apiDts).toContain(
       'messages: ModuleApi<Pick<typeof messages, "list" | "send">>;',
     );
-    // 显式树不应该再使用全局 ApiFromModules<{...}> 推导。
+    // The explicit tree must no longer rely on the global ApiFromModules<{...}> inference.
     expect(apiDts).not.toContain("declare const fullApi: ApiFromModules<");
   });
 
-  test("--static-data-model 从 schema 生成字段、可选字段、索引和字段路径", async () => {
+  test("--static-data-model generates fields, optional fields, indexes and field paths", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
 
@@ -106,7 +106,7 @@ describe("vultro codegen", () => {
     );
   });
 
-  test("validatorToTs 覆盖基础类型、对象、数组、联合与可选字段", () => {
+  test("validatorToTs covers primitives, objects, arrays, unions and optional fields", () => {
     expect(validatorToTs({ kind: "string" })).toBe("string");
     expect(validatorToTs({ kind: "float64" })).toBe("number");
     expect(validatorToTs({ kind: "int64" })).toBe("bigint");
@@ -147,7 +147,7 @@ describe("vultro codegen", () => {
     ).toBe("Record<string, number>");
   });
 
-  test("支持具名 schema 导出", async () => {
+  test("supports a named schema export", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -169,7 +169,7 @@ export const schema = defineSchema({
     );
   });
 
-  test("缺少 schema 时给出明确错误", async () => {
+  test("reports a clear error when the schema is missing", async () => {
     const rootDir = createTempProject();
     writeProjectFile(
       rootDir,
@@ -184,7 +184,7 @@ export const list = query({ args: {}, handler: async () => [] });
     ).rejects.toBeInstanceOf(ProjectError);
   });
 
-  test("模块加载失败时拒绝生成，并带上相对路径", async () => {
+  test("refuses to generate when a module fails to load and includes the relative path", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -206,7 +206,7 @@ export const value = 1;
     }
   });
 
-  test("生成文件只做内容比较，不因 mtime 变化而重写", async () => {
+  test("compares generated files by content only and never rewrites on mtime changes", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
 
@@ -226,7 +226,7 @@ export const value = 1;
     expect(readFileSync(apiPath, "utf8")).toBe(original);
   });
 
-  test("auth.config.ts 不会被当作函数模块加载", async () => {
+  test("auth.config.ts is never loaded as a function module", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(

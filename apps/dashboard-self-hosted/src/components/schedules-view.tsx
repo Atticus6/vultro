@@ -44,15 +44,15 @@ import {
 import { useAsyncResource } from "@/lib/use-async";
 
 /**
- * Schedules 内容。
+ * Schedules content.
  *
- * 对齐官方：
- * - Scheduled Functions / Cron Jobs 两个下划线 Tab；
- * - Scheduled Functions：All functions 过滤 + Cancel All + 可排序表格；
- * - Cron Jobs：Total cron jobs 计数、Name / Schedule / Function /
- *   Next/Last Run / Args / More 列；
- * - 空状态：Schedule functions to run later + Learn more；
- * - Args 使用官方同款右侧代码面板。
+ * Aligned with the official dashboard:
+ * - two underlined tabs: Scheduled Functions / Cron Jobs;
+ * - Scheduled Functions: All functions filter + Cancel All + sortable table;
+ * - Cron Jobs: Total cron jobs counter, Name / Schedule / Function /
+ *   Next/Last Run / Args / More columns;
+ * - empty state: Schedule functions to run later + Learn more;
+ * - Args uses the same right-hand code panel as the official one.
  */
 
 export type SchedulesTab = "scheduled" | "crons";
@@ -61,7 +61,7 @@ type Tab = SchedulesTab;
 
 const PAGE_SIZE = 50;
 
-/** 把 UDF 中的 `[args]` 字节还原成可读 JSON。 */
+/** Turn the `[args]` bytes in a UDF into readable JSON. */
 function cronArgsJson(cron: CronJob): string {
   const raw = cron.udfArgs;
   if (!raw) return "{}";
@@ -76,7 +76,7 @@ function cronArgsJson(cron: CronJob): string {
   }
 }
 
-/** 官方 Cron Jobs 的 Schedule 列展示的是人类可读的 UTC 时间。 */
+/** The official Cron Jobs Schedule column shows a human readable UTC time. */
 function cronScheduleLabel(cron: CronJob, locale: Locale): string {
   const schedule = cron.cronSpec?.cronSchedule as
     | {
@@ -143,7 +143,7 @@ function cronScheduleLabel(cron: CronJob, locale: Locale): string {
   }
 }
 
-/** “Next run in 6 hours” 形式的相对时间。 */
+/** Relative time in the form "Next run in 6 hours". */
 function nextRunLabel(cron: CronJob, locale: Locale): string {
   const next = nanosToMillis(cron.nextTs);
   if (next === null) return "";
@@ -187,7 +187,7 @@ export function SchedulesView({
   const { t, locale } = useI18n();
   const [tab, setTab] = useState<Tab>(initialTab);
 
-  // 路由切换（浏览器前进/后退或直接打开深层链接）时同步当前 Tab。
+  // Sync the active tab on route changes (browser back/forward or opening a deep link).
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
@@ -261,7 +261,7 @@ export function SchedulesView({
     "_system/frontend/scheduler:cancelAll" as never,
   ) as unknown as (args: Record<string, unknown>) => Promise<unknown>;
 
-  // 服务端已经分页；这里只在当前页内按 nextTs 排序，与官方表头排序一致。
+  // The server already paginates; sort only within the current page by nextTs, matching the official header sort.
   const rows = useMemo(() => {
     const pageRows = jobs.data?.page ?? [];
     return [...pageRows].sort((a, b) => {
@@ -290,8 +290,8 @@ export function SchedulesView({
   }
 
   /**
-   * 官方 Schedules 的两个 Tab 是独立 URL：
-   * `/schedules/functions` 与 `/schedules/crons`，并保留 `?component=`.
+   * The two official Schedules tabs are separate URLs:
+   * `/schedules/functions` and `/schedules/crons`, keeping `?component=`.
    */
   function selectTab(next: Tab) {
     setTab(next);

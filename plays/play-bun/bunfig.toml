@@ -1,14 +1,17 @@
-# 本包的 `bun fmt` 配置。
+# `bun fmt` configuration for this package.
 #
-# `bunfig.toml` 按运行时当前目录解析，只在 `cd plays/play-bun && bun fmt`
-# 或 Turbo 在包目录内执行 `format` 任务时生效。统一入口见根目录
-# `bun run format`。
+# `bunfig.toml` is resolved from the runtime's current directory, so it only
+# applies when running `cd plays/play-bun && bun fmt` or when Turbo runs the
+# `format` task inside the package directory. The unified entry point is
+# `bun run format` at the repo root.
 [fmt]
-# 90 列：与 `packages/core` 一致，示例应用里调用核心 API 的代码较多，
-# 两边行宽统一后复制粘贴片段不会来回重排。
+# 90 columns to match `packages/core`: the example app calls core APIs a lot, so
+# a shared line width keeps copied snippets from being reformatted back and
+# forth.
 printWidth = 90
-# `tsconfig.json` 原本就是 tab 缩进，属于 TypeScript 官方示例风格。
-# 单独保留 tab，避免把它整体重排成空格缩进。
+# `tsconfig.json` has always used tab indentation, following the official
+# TypeScript example style. Keep tabs for that file only instead of reflowing
+# it to spaces.
 [[fmt.overrides]]
 files = ["tsconfig.json"]
 options = { useTabs = true }

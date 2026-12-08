@@ -1,17 +1,17 @@
 /**
- * 纯展示用的格式化工具。
+ * Formatting helpers for display only.
  *
- * 这些函数不依赖 React，也不读全局状态，因此可以直接在 `bun:test` 里
- * 测试（见 `test/format.test.ts`）。Dashboard 的表格 / 日志页会大量复用
- * 它们，保持输出稳定比「本地化到极致」更重要：同一个时间戳在所有页面
- * 都显示成同一种格式，排查问题时不会被格式差异干扰。
+ * These functions do not depend on React or global state, so they are tested
+ * directly in `bun:test` (see `test/format.test.ts`). Tables and the logs page
+ * reuse them heavily, and stable output matters more than perfect localisation:
+ * a timestamp looks the same on every page, so debugging is not confused by format drift.
  *
- * 需要本地化的文案（相对时间、JSON 校验错误）通过可选的 `locale`
- * 参数显式传入，默认英文，保证纯函数测试不受运行环境影响。
+ * Localised strings (relative time, JSON validation errors) are passed explicitly
+ * through the optional `locale` argument, defaulting to English so pure tests stay environment-independent.
  */
 import { translate, type Locale, type TranslationKey } from "./i18n/messages";
 
-/** 把字节数格式化成人类可读的大小（1024 进制）。 */
+/** Format a byte count as a human readable size (base 1024). */
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -20,23 +20,23 @@ export function formatBytes(bytes: number): string {
     units.length - 1,
   );
   const value = bytes / 1024 ** exponent;
-  // 小于 10 时保留一位小数，否则取整，避免表格里出现 1023.9 KB 这种噪声。
+  // One decimal below 10, otherwise round, to avoid noise like 1023.9 KB in tables.
   const digits = value < 10 && exponent > 0 ? 1 : 0;
   return `${value.toFixed(digits)} ${units[exponent]}`;
 }
 
 /**
- * 格式化毫秒时间戳。
+ * Format a millisecond timestamp.
  *
- * `_creationTime` 和日志时间都是毫秒，但系统 UDF 里的 `nextTs` 是
- * **纳秒**（Convex 的调度协议），调用方需要自己先除 1e6。这里只负责
- * 毫秒，避免不同单位混在一起。
+ * `_creationTime` and log timestamps are in milliseconds, but `nextTs` in the system
+ * UDFs is in **nanoseconds** (Convex's scheduling protocol); callers must divide by
+ * 1e6 themselves. This function only handles milliseconds so units never mix.
  */
 export function formatTimestamp(ms: number | null | undefined): string {
   if (ms === null || ms === undefined || !Number.isFinite(ms)) return "—";
-  // 官方 dashboard 固定使用 `2026/12/3 05:10:07` 这种本地时间格式：
-  // 月 / 日不补零，时分秒补零。不要依赖系统 locale，否则中文系统会
-  // 渲染成 `2026年12月3日`，与官方截图不一致。
+  // The official dashboard uses a fixed local format like `2026/12/3 05:10:07`:
+  // month / day unpadded, time padded. Do not rely on the system locale, or a zh
+  // system would render a different date format and diverge from official screenshots.
   const date = new Date(ms);
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ${pad(
@@ -44,7 +44,7 @@ export function formatTimestamp(ms: number | null | undefined): string {
   )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-/** 相对时间，例如 `3 minutes ago`；与官方调度 / 历史列表一致。 */
+/** Relative time such as `3 minutes ago`; matches the official schedules / history lists. */
 export function formatRelativeTime(
   ms: number | null | undefined,
   locale: Locale = "en",
@@ -70,10 +70,10 @@ export function formatRelativeTime(
 }
 
 /**
- * 选择相对时间对应的词条。
+ * Pick the translation key for a relative time.
  *
- * 用 switch 而不是拼接字符串，保证返回的 key 在编译期就是合法的
- * `TranslationKey`，拼错名字会直接类型报错。
+ * A switch rather than string concatenation keeps the returned key a valid
+ * `TranslationKey` at compile time: a typo fails the type check.
  */
 function relativeTimeKey(
   unit: (typeof RELATIVE_UNITS)[number],
@@ -119,7 +119,7 @@ function relativeTimeKey(
 
 const RELATIVE_UNITS = ["second", "minute", "hour", "day"] as const;
 
-/** 把 `executionTime`（秒）格式化成毫秒 / 秒。 */
+/** Format `executionTime` (seconds) as milliseconds / seconds. */
 export function formatDuration(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) {
     return "—";
@@ -129,11 +129,11 @@ export function formatDuration(seconds: number | null | undefined): string {
 }
 
 /**
- * JSON 序列化，兼容 Convex 传输层里的 BigInt。
+ * JSON serialisation that also copes with BigInt in the Convex transport.
  *
- * 系统 UDF 的调度时间使用 `BigInt` 表示纳秒。浏览器端 `JSON.stringify`
- * 遇到 BigInt 会直接抛错，所以统一走这个 replacer；展示时把 BigInt
- * 转成十进制字符串，避免超过 `Number.MAX_SAFE_INTEGER` 后丢精度。
+ * Scheduled times in system UDFs use `BigInt` nanoseconds. Browser `JSON.stringify`
+ * throws on BigInt, so everything goes through this replacer; BigInt is rendered
+ * as a decimal string to avoid losing precision past `Number.MAX_SAFE_INTEGER`.
  */
 export function stringifyJson(value: unknown): string {
   return JSON.stringify(
@@ -144,11 +144,11 @@ export function stringifyJson(value: unknown): string {
 }
 
 /**
- * 解析用户输入的 JSON 对象。
+ * Parse a JSON object entered by the user.
  *
- * 只接受普通对象：数组 / 标量传给 `addDocument`、函数调用都会在服务端
- * 报出更晦涩的错误，不如在编辑器里直接提示。空输入按 `{}` 处理，方便
- * 新建文档时只改其中几个字段。
+ * Only plain objects are accepted: arrays / scalars passed to `addDocument` or a
+ * function call fail later with a more obscure server error, so the editor rejects
+ * them up front. Empty input is treated as `{}` so a new document can be edited partially.
  */
 export function parseJsonObject(
   text: string,
@@ -172,13 +172,13 @@ export function parseJsonObject(
   return parsed as Record<string, unknown>;
 }
 
-/** 文档 ID 太长，表格里只显示前后各 6 个字符。 */
+/** Document IDs are long, so tables show the first and last 6 characters. */
 export function shortId(id: string): string {
   if (id.length <= 16) return id;
   return `${id.slice(0, 6)}…${id.slice(-6)}`;
 }
 
-/** 把任意错误转成可展示的字符串。 */
+/** Turn any error into a displayable string. */
 export function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (error && typeof error === "object" && "data" in error) {
@@ -189,14 +189,14 @@ export function errorMessage(error: unknown): string {
 }
 
 /**
- * 解析新增文档输入。
+ * Parse input for adding documents.
  *
- * Dashboard 的 Add 面板允许两种写法：
- * - 单个 JSON 对象：`{ "text": "hi" }`
- * - JSON 数组：`[{ "text": "a" }, { "text": "b" }]`
+ * The dashboard's Add panel accepts two shapes:
+ * - a single JSON object: `{ "text": "hi" }`
+ * - a JSON array: `[{ "text": "a" }, { "text": "b" }]`
  *
- * 数组里的每一项都必须是对象；空数组视为无效，避免用户误点“创建”后
- * 什么也没发生。
+ * Every array item must be an object; an empty array is invalid so a stray click
+ * on "Create" cannot silently do nothing.
  */
 export function parseJsonDocuments(
   text: string,
@@ -226,7 +226,7 @@ export function parseJsonDocuments(
   return documents as Record<string, unknown>[];
 }
 
-/** 官方 Logs 行时间格式：`Dec 03, 00:26:57.945`；中文界面使用本地化日期。 */
+/** Official Logs row time format: `Dec 03, 00:26:57.945`; zh uses localised dates. */
 export function formatLogTimestamp(ms: number, locale: Locale = "en"): string {
   const date = new Date(ms);
   const text = date.toLocaleString(locale === "zh" ? "zh-CN" : "en-US", {

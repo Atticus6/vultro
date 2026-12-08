@@ -7,20 +7,20 @@ import type { StorageSnapshotFile } from "./storage/index.ts";
  * Deployment snapshot / restore
  * ============================================================================
  *
- * 快照是「整个 deployment 当前数据」的 JSON：
+ * A snapshot is JSON containing all current data for the entire deployment:
  *
- * - app 的所有表（包含文档原始 `_id` / `_creationTime`）；
- * - 每个 component 自己的表；
- * - `ctx.storage` 文件内容（base64）。
+ * - all tables in the app (including each document's original `_id` / `_creationTime`);
+ * - each component's own tables;
+ * - `ctx.storage` file contents (base64).
  *
- * 恢复走真实事务 + schema 校验：
- * - 先校验快照里的表名、文档结构；
- * - 在一个写事务里清空表并按原始 ID 恢复；
- * - 任意文档校验失败就回滚，不会留下半恢复状态；
- * - 文件存储在另一个 SQLite 事务里整体替换。
+ * Restore goes through real transactions + schema validation:
+ * - first validates the snapshot's table names and document structure;
+ * - clears the tables and restores using original IDs in a single write transaction;
+ * - rolls back if any document fails validation, never leaving a half-restored state;
+ * - file storage is replaced wholesale in a separate SQLite transaction.
  *
- * 快照本身保存在 `_vultro_snapshots`，保留最近 20 个，用于在 History 页
- * 下载 / 恢复 / 删除。
+ * Snapshots themselves are stored in `_vultro_snapshots`, with the latest 20 available on
+ * the History page for download / restore / delete.
  */
 
 export interface SnapshotTable {
@@ -86,9 +86,9 @@ function rowToSummary(row: Omit<SnapshotRow, "data">): SnapshotSummary {
 }
 
 /**
- * 快照持久化后端。
+ * Snapshot persistence backend.
  *
- * SQLite 实现直接执行 SQL；D1 直连模式使用内存列表 + 异步写入。
+ * SQLite executes SQL directly; D1 direct mode uses an in-memory list + async writes.
  */
 export interface SnapshotPersistence {
   initialize(): void;
@@ -101,7 +101,7 @@ export interface SnapshotPersistence {
   prune(max: number): void;
 }
 
-/** 默认 SQLite 快照持久化。 */
+/** Default SQLite snapshot persistence. */
 export class SqlSnapshotPersistence implements SnapshotPersistence {
   constructor(private readonly sql: SqlExecutor) {}
 
@@ -172,7 +172,7 @@ export class SqlSnapshotPersistence implements SnapshotPersistence {
   }
 }
 
-/** 快照服务；Runtime 持有一个实例。 */
+/** Snapshot service; Runtime holds a single instance. */
 export class SnapshotService {
   private readonly persistence: SnapshotPersistence;
 
@@ -185,17 +185,17 @@ export class SnapshotService {
     this.persistence.initialize();
   }
 
-  /** D1 直连模式加载快照；SQLite 模式是 no-op。 */
+  /** Loads the snapshot in D1 direct mode; no-op in SQLite mode. */
   async load(): Promise<void> {
     await this.persistence.load?.();
   }
 
-  /** 等待异步持久化完成。 */
+  /** Waits for async persistence to complete. */
   async flush(): Promise<void> {
     await this.persistence.flush?.();
   }
 
-  /** 导出当前 deployment 的快照（不落库）。 */
+  /** Export a snapshot of the current deployment (without persisting it). */
   async export(label = ""): Promise<DeploymentSnapshot> {
     const appTables = await this.runtime.exportTables();
     const components: Record<
@@ -225,7 +225,7 @@ export class SnapshotService {
     };
   }
 
-  /** 创建并持久化一个快照。 */
+  /** Creates and persists a snapshot. */
   async create(label = ""): Promise<SnapshotSummary> {
     const snapshot = { ...(await this.export(label)), label };
     const data = JSON.stringify(snapshot);
@@ -258,10 +258,10 @@ export class SnapshotService {
   }
 
   /**
-   * 恢复快照。
+   * Restore a snapshot.
    *
-   * 传 id 时从 `_vultro_snapshots` 读取；也可以直接传 JSON 字符串或对象，
-   * 用于 History 页上传快照。
+   * When an id is passed, read from `_vultro_snapshots`; alternatively, pass a JSON
+   * string or object directly, for uploading snapshots on the History page.
    */
   async restore(input: string | DeploymentSnapshot): Promise<SnapshotRestoreResult> {
     const snapshot =
@@ -272,7 +272,8 @@ export class SnapshotService {
         : input;
     validateSnapshot(snapshot);
 
-    // 先做完整的前置校验，避免恢复一半才发现组件不存在。
+    // Run all preflight checks up front, so a missing component doesn't surface halfway
+    // through a restore.
     for (const name of Object.keys(snapshot.components ?? {})) {
       if (!this.runtime.component(name)) {
         throw new Error(`Snapshot references unmounted component "${name}"`);
@@ -312,7 +313,7 @@ export class SnapshotService {
     return snapshot;
   }
 
-  /** 原始 JSON（用于下载）。 */
+  /** Raw JSON (for download). */
   raw(id: string): string | null {
     return this.persistence.getData(id);
   }
@@ -340,7 +341,7 @@ function parseSnapshot(raw: string): DeploymentSnapshot {
   return parsed;
 }
 
-/** 结构校验；schema 级别的校验由 restoreTables 完成。 */
+/** Structural validation; schema-level validation is handled by `restoreTables`. */
 export function validateSnapshot(value: unknown): asserts value is DeploymentSnapshot {
   if (!value || typeof value !== "object") {
     throw new Error("Snapshot must be a JSON object");

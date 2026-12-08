@@ -2,7 +2,7 @@ import type { DocumentStore } from "@vultro/core";
 import { registerDocStore, registerDocStoreDatabase } from "@vultro/core/docstore";
 import { createPostgresDocumentStore, PostgresD1Database } from "./postgres.ts";
 
-/** Postgres 文档存储实现（pg client）。 */
+/** Postgres document store implementation (pg client). */
 registerDocStore("postgres", (_runtime, context) => {
   if (!context.postgres) throw new Error("pgStore requires a Postgres client");
   return createPostgresDocumentStore(
@@ -11,7 +11,7 @@ registerDocStore("postgres", (_runtime, context) => {
   ) as unknown as DocumentStore;
 });
 
-/** Postgres client → D1DatabaseLike，供运行时内部服务复用。 */
+/** Postgres client → D1DatabaseLike, reused by internal runtime services. */
 registerDocStoreDatabase("postgres", (_runtime, context) => {
   if (!context.postgres) throw new Error("pgStore requires a Postgres client");
   return new PostgresD1Database(context.postgres);

@@ -16,29 +16,29 @@ import { renderWorkerdCapnp, type WorkerdCapnpOptions } from "./capnp.ts";
 
 /**
  * ============================================================================
- * workerd 进程启动与二进制解析
+ * workerd process startup and binary resolution
  * ============================================================================
  */
 
-/** 启动 `workerd` 的选项。 */
+/** Options for starting `workerd`. */
 export interface StartWorkerdOptions {
-  /** 写入 `workerd.capnp` 的路径。 */
+  /** Path where `workerd.capnp` is written. */
   capnpPath: string;
-  /** Cap'n Proto 配置选项；提供后会自动渲染并写入 `capnpPath`。 */
+  /** Cap'n Proto config options; when provided they are rendered and written to `capnpPath`. */
   capnp?: WorkerdCapnpOptions;
-  /** 可选自定义 `workerd` 二进制路径（默认解析 `VULTRO_WORKERD_BIN` 或内置 `workerd`）。 */
+  /** Optional custom `workerd` binary path (defaults to `VULTRO_WORKERD_BIN` or the bundled `workerd`). */
   binaryPath?: string;
-  /** 子进程工作目录，默认 `.capnp` 所在目录。 */
+  /** Child process working directory; defaults to the directory of the `.capnp` file. */
   cwd?: string;
-  /** 附加环境变量。 */
+  /** Extra environment variables. */
   env?: Record<string, string>;
-  /** 启动超时（毫秒），默认 15000。 */
+  /** Startup timeout in milliseconds; defaults to 15000. */
   startupTimeoutMs?: number;
-  /** 日志回调（默认静默，避免测试输出噪音）。 */
+  /** Log callback (silent by default to keep test output clean). */
   onLog?: (stream: "stdout" | "stderr", line: string) => void;
 }
 
-/** 运行中的 `workerd` 实例句柄。 */
+/** Handle of a running `workerd` instance. */
 export interface WorkerdInstance {
   readonly port: number;
   readonly url: string;
@@ -50,16 +50,17 @@ export interface WorkerdInstance {
 }
 
 /**
- * 解析 `workerd` 可执行文件路径。
+ * Resolves the `workerd` executable path.
  *
- * 顺序：显式 `binaryPath` → `VULTRO_WORKERD_BIN` → npm 包 `workerd` → `PATH`。
+ * Order: explicit `binaryPath` → `VULTRO_WORKERD_BIN` → the `workerd` npm package →
+ * `PATH`.
  */
 export function resolveWorkerdBinary(binaryPath?: string, cwd = process.cwd()): string {
   const baseDir = resolve(cwd);
   if (binaryPath) {
     const resolved = resolve(baseDir, binaryPath);
     if (!existsSync(resolved)) {
-      throw new Error(`指定的 workerd 二进制不存在：${resolved}`);
+      throw new Error(`The specified workerd binary does not exist: ${resolved}`);
     }
     return resolved;
   }
@@ -68,7 +69,9 @@ export function resolveWorkerdBinary(binaryPath?: string, cwd = process.cwd()): 
   if (envBin) {
     const resolved = resolve(baseDir, envBin);
     if (!existsSync(resolved)) {
-      throw new Error(`VULTRO_WORKERD_BIN 指向的文件不存在：${resolved}`);
+      throw new Error(
+        `The file VULTRO_WORKERD_BIN points to does not exist: ${resolved}`,
+      );
     }
     return resolved;
   }
@@ -80,19 +83,20 @@ export function resolveWorkerdBinary(binaryPath?: string, cwd = process.cwd()): 
       const bin = typeof loaded === "string" ? loaded : loaded?.default;
       if (bin && existsSync(bin)) return bin;
     } catch {
-      // 当前作用域找不到时继续回退。
+      // Fall back further when the current scope has nothing.
     }
   }
 
   const exe = process.platform === "win32" ? "workerd.exe" : "workerd";
   for (const dir of (process.env.PATH ?? "").split(delimiter)) {
     if (!dir) continue;
-    // PATH 里可能出现相对目录（如 `./bin`）；必须先 resolve 成绝对路径再判断，
-    // 否则子进程在其它 cwd 下启动时同一个相对路径会失效。
+    // PATH may contain relative directories (such as `./bin`); they must be resolved to an
+    // absolute path first, otherwise the same relative path breaks when the child process
+    // starts from a different cwd.
     const candidate = resolve(dir, exe);
-    // 候选必须是可执行的普通文件：目录里名为 `workerd` 的子目录、或没有
-    // 执行权限的文件都要跳过，继续尝试后面的 PATH 条目。
-    // （Windows 没有 X_OK 语义，accessSync 的 X_OK 退化为存在性检查。）
+    // A candidate must be an executable regular file: a subdirectory named `workerd` or a
+    // file without execute permission is skipped and the next PATH entry is tried.
+    // (Windows has no X_OK semantics; accessSync's X_OK degrades to an existence check.)
     try {
       if (!statSync(candidate).isFile()) continue;
       accessSync(candidate, constants.X_OK);
@@ -103,12 +107,13 @@ export function resolveWorkerdBinary(binaryPath?: string, cwd = process.cwd()): 
   }
 
   throw new Error(
-    "未找到 workerd 可执行文件；请确认已安装 workerd 依赖或设置 VULTRO_WORKERD_BIN。",
+    "No workerd executable found; make sure the workerd dependency is installed or set VULTRO_WORKERD_BIN.",
   );
 }
 
 /**
- * 启动 `workerd serve`，通过 `--control-fd=3` 获取真实监听端口后返回句柄。
+ * Starts `workerd serve` and returns a handle once the real listen port is known through
+ * `--control-fd=3`.
  */
 export async function startWorkerd(
   options: StartWorkerdOptions,
@@ -135,7 +140,7 @@ export async function startWorkerd(
       const fromFile = inferAddressFromCapnpFile(capnpPath);
       if (!fromFile?.port) {
         throw new Error(
-          "当前平台不支持 --control-fd；使用已有 workerd.capnp 时请显式配置非 0 监听端口，或通过 capnp 选项传入配置。",
+          "This platform does not support --control-fd; when using an existing workerd.capnp, configure an explicit non-zero listen port or pass the config through the capnp option.",
         );
       }
       explicitHost = fromFile.host ?? "127.0.0.1";
@@ -168,7 +173,8 @@ export async function startWorkerd(
     stderrLines.push(line);
     if (stderrLines.length > 30) stderrLines.shift();
   };
-  // 始终挂载持久化 error 监听，避免 Windows 启动失败或运行时信号错误成为未捕获异常。
+  // Always attach a persistent error listener so a Windows startup failure or a runtime
+  // signal error never becomes an uncaught exception.
   proc.on("error", (error) => {
     const message = formatProcessError(error, binaryPath);
     pushStderrLine(message);
@@ -215,43 +221,47 @@ export async function startWorkerd(
     try {
       await killProc(proc);
     } catch {
-      // 清理失败时保留原始启动错误。
+      // Keep the original startup error when cleanup fails.
     }
     throw error;
   }
 
-  // 监听 host 取自 capnp 配置（control-fd 模式下端口由 workerd 上报，
-  // host 仍在配置里）；没有 capnp 选项（外部配置文件）时退回回环地址。
+  // The listen host comes from the capnp config (in control-fd mode the port is reported
+  // by workerd while the host stays in the config); without capnp options (an external
+  // config file) it falls back to the loopback address.
   const listenHost =
     (effectiveCapnp ? extractHost(effectiveCapnp.listenAddress) : undefined) ??
     explicitHost;
 
   let stopped = false;
   let stopPromise: Promise<void> | undefined;
-  // 进程退出兜底钩子：Vite 的信号处理可能在异步 stop() 完成前直接
-  // process.exit()，同步 SIGKILL 保证不留下占用端口 / 数据目录锁的
-  // 孤儿 workerd。子进程正常退出后立即移除，避免钩子常驻。
+  // Process-exit safety hook: Vite's signal handling may call process.exit() before the
+  // async stop() completes, so a synchronous SIGKILL guarantees no orphaned workerd keeps
+  // the port / data-directory lock. It is removed as soon as the child exits normally so
+  // the hook never lingers.
   const exitHook = () => {
     try {
       proc.kill("SIGKILL");
     } catch {
-      // 未 spawn 成功或已退出：无需处理。
+      // Not spawned successfully or already exited: nothing to do.
     }
   };
   process.once("exit", exitHook);
   proc.once("exit", () => process.off("exit", exitHook));
   return {
     port,
-    // URL 必须指向真实监听地址：按 capnp 配置的监听 host 构造，
-    // IPv6 host 加方括号，通配监听（0.0.0.0 / ::）回退为回环地址。
+    // The URL must point at the real listen address: built from the capnp listen host,
+    // with IPv6 hosts bracket-wrapped and wildcard listeners (0.0.0.0 / ::) falling back to
+    // the loopback address.
     url: `http://${formatUrlHost(listenHost)}:${port}`,
     pid: proc.pid ?? 0,
     capnpPath,
     binaryPath,
     exited,
     async stop() {
-      // 并发调用必须等待同一个 shutdown promise：如果第二个调用方看到
-      // `stopped` 就直接返回，它可能在旧进程还占着端口时启动替代实例。
+      // Concurrent calls must await the same shutdown promise: if a second caller returned
+      // as soon as it saw `stopped`, it could start a replacement instance while the old
+      // process still holds the port.
       if (!stopPromise) {
         stopped = true;
         stopPromise = killProc(proc);
@@ -275,7 +285,7 @@ function extractHost(address: string | undefined): string | undefined {
   return match?.[1] || undefined;
 }
 
-/** 把监听 host 转成可访问的 URL host：IPv6 加方括号，通配监听回退回环。 */
+/** Turns the listen host into a reachable URL host: IPv6 is bracketed and wildcard listeners fall back to loopback. */
 function formatUrlHost(host: string | undefined): string {
   const value = host?.trim();
   if (!value) return "127.0.0.1";
@@ -287,7 +297,8 @@ function inferAddressFromCapnpFile(
   capnpPath: string,
 ): { host?: string; port?: number } | undefined {
   try {
-    // 去掉 `#` 注释行后再匹配，避免把配置里的注释示例地址当成真实监听地址。
+    // Strip `#` comment lines before matching so a commented example address in the config
+    // is never mistaken for the real listen address.
     const content = readFileSync(capnpPath, "utf8")
       .split("\n")
       .filter((line) => !/^\s*#/.test(line))
@@ -314,7 +325,7 @@ function allocateFreePort(host: string): Promise<number> {
       server.close((err) => {
         if (err) rejectPort(err);
         else if (port > 0) resolvePort(port);
-        else rejectPort(new Error("无法分配可用监听端口"));
+        else rejectPort(new Error("Could not allocate a free listen port"));
       });
     });
   });
@@ -323,12 +334,12 @@ function allocateFreePort(host: string): Promise<number> {
 function formatProcessError(error: Error, binaryPath: string): string {
   const code = (error as NodeJS.ErrnoException).code;
   if (code === "ENOENT") {
-    return `workerd 未安装或路径不存在（${binaryPath}）：${error.message}`;
+    return `workerd is not installed or the path does not exist (${binaryPath}): ${error.message}`;
   }
   if (code === "EACCES" || code === "EPERM") {
-    return `workerd 无执行权限（${binaryPath}，${code}）：${error.message}`;
+    return `workerd is not executable (${binaryPath}, ${code}): ${error.message}`;
   }
-  return `workerd 进程错误（${binaryPath}）：${error.message}`;
+  return `workerd process error (${binaryPath}): ${error.message}`;
 }
 
 function waitControlListen(
@@ -354,7 +365,7 @@ function waitControlListen(
     const timer = setTimeout(() => {
       finish(
         new Error(
-          `workerd 启动超时（${timeoutMs}ms）${stderrLines.length ? `：\n${stderrLines.join("\n")}` : ""}`,
+          `workerd startup timed out (${timeoutMs}ms)${stderrLines.length ? `:\n${stderrLines.join("\n")}` : ""}`,
         ),
       );
     }, timeoutMs);
@@ -362,7 +373,7 @@ function waitControlListen(
     const onExit = (code: number | null) => {
       finish(
         new Error(
-          `workerd 意外退出（退出码 ${code ?? "unknown"}）${stderrLines.length ? `：\n${stderrLines.join("\n")}` : ""}`,
+          `workerd exited unexpectedly (exit code ${code ?? "unknown"})${stderrLines.length ? `:\n${stderrLines.join("\n")}` : ""}`,
         ),
       );
     };
@@ -382,7 +393,7 @@ function waitControlListen(
               return;
             }
           } catch {
-            // 忽略非 JSON 行。
+            // Ignore non-JSON lines.
           }
         }
         nl = buffer.indexOf("\n");
@@ -423,7 +434,7 @@ function waitTcpListen(
     const deadline = setTimeout(() => {
       finish(
         new Error(
-          `workerd 启动超时（${timeoutMs}ms）${stderrLines.length ? `：\n${stderrLines.join("\n")}` : ""}`,
+          `workerd startup timed out (${timeoutMs}ms)${stderrLines.length ? `:\n${stderrLines.join("\n")}` : ""}`,
         ),
       );
     }, timeoutMs);
@@ -431,7 +442,7 @@ function waitTcpListen(
     const onExit = (code: number | null) => {
       finish(
         new Error(
-          `workerd 启动失败（退出码 ${code ?? "unknown"}）${stderrLines.length ? `：\n${stderrLines.join("\n")}` : ""}`,
+          `workerd failed to start (exit code ${code ?? "unknown"})${stderrLines.length ? `:\n${stderrLines.join("\n")}` : ""}`,
         ),
       );
     };
@@ -446,10 +457,11 @@ function waitTcpListen(
       activeSocket = socket;
       socket.once("connect", () => {
         socket.destroy();
-        // TCP 连接成功并不能证明就是本次拉起的 workerd：同机其它进程可能
-        // 恰好在 spawn 与 bind 之间抢占了固定端口，而绑定失败会让 workerd
-        // 很快退出。因此连接成功后再观察一小段宽限期，确认子进程仍然
-        // 存活才判定就绪，尽量排除连到其它进程的情况。
+        // A successful TCP connection does not prove it is the workerd started here:
+        // another process on the same machine may grab a fixed port between spawn and bind,
+        // and a failed bind makes workerd exit quickly. So after connecting, wait out a
+        // short grace period and only report ready once the child is still alive, ruling out
+        // connecting to some other process as far as possible.
         probeTimer = setTimeout(() => {
           if (settled) return;
           if (proc.exitCode === null && proc.signalCode === null) {
@@ -475,8 +487,8 @@ function waitTcpListen(
 
 async function killProc(proc: ChildProcess): Promise<void> {
   if (proc.exitCode !== null || proc.signalCode !== null) return;
-  // spawn 失败（如二进制无执行权限）时没有真实子进程，kill 会直接抛错；
-  // 此时无需终止也无需等待，直接返回。
+  // When spawn failed (for example a binary without execute permission) there is no real
+  // child process and kill throws; nothing to terminate or wait for, so return.
   if (proc.pid === undefined) return;
   if (!proc.killed) {
     try {
@@ -495,13 +507,14 @@ async function killProc(proc: ChildProcess): Promise<void> {
   try {
     proc.kill("SIGKILL");
   } catch {
-    return; // 进程已退出，无需处理。
+    return; // The process already exited; nothing to do.
   }
-  // SIGKILL 之后必须确认真实退出才允许调用方启动替代实例——否则旧进程
-  // 可能还占着端口 / 数据目录锁。无法确认时抛错而不是假报成功。
+  // After SIGKILL the real exit must be confirmed before a replacement instance may be
+  // started — otherwise the old process may still hold the port / data directory lock.
+  // When that cannot be confirmed, throw instead of reporting success.
   if (!(await Promise.race([exited.then(() => true), timedOut()]))) {
     throw new Error(
-      `workerd（pid=${proc.pid}）在 SIGTERM + SIGKILL 后仍未退出，无法确认端口已释放`,
+      `workerd (pid=${proc.pid}) did not exit after SIGTERM + SIGKILL, so the port cannot be confirmed released`,
     );
   }
 }

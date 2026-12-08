@@ -1,6 +1,6 @@
 {
-  // Bun 运行时：需要 DOM 类型（`Request` / `Response` / `WebSocket`）以及
-  // Bun 自带的类型（`Bun.serve` / `Bun.SQL` / `bun:sqlite`）。
+  // Bun runtime: needs DOM types (`Request` / `Response` / `WebSocket`) plus Bun's
+  // own types (`Bun.serve` / `Bun.SQL` / `bun:sqlite`).
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],

@@ -1,10 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * Node 运行时 app 的 Playwright 配置。
+ * Playwright config for the Node runtime app.
  *
- * `webServer` 启动 `vultro dev`：Vite 前端 + in-process Node runtime。
- * 测试文件在 `plays/play-shared/e2e`，三个运行时 app 共用同一组用例。
+ * `webServer` starts `vultro dev`: the Vite frontend plus the in-process Node
+ * runtime. The specs live in `plays/play-shared/e2e` and are shared by all three
+ * runtime apps.
  */
 export default defineConfig({
   testDir: "../play-shared/e2e",
@@ -23,7 +24,7 @@ export default defineConfig({
   },
   webServer: {
     command: "bun run dev",
-    // 等 `/v1/health` 就绪，而不是只等 Vite 首页。
+    // Wait for `/v1/health` instead of just the Vite landing page.
     url: "http://localhost:8789/v1/health",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

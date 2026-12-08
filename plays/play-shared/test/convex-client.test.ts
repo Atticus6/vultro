@@ -3,15 +3,18 @@ import { resolveConvexAddress } from "../src/convex-client";
 import { ROUTE_PREFIX } from "../src/route-prefix";
 
 /**
- * `resolveConvexAddress` 是纯函数：ConvexReactClient 连接地址的推导规则。
+ * `resolveConvexAddress` is a pure function that derives the ConvexReactClient
+ * connection address.
  *
- * TanStack Start 等 SSR 宿主在服务端也会调用（显式传 origin），
- * 因此地址规则必须有确定行为，不能依赖 window。
+ * SSR hosts such as TanStack Start also call it on the server (passing an
+ * explicit origin), so the address rules must be deterministic and must not
+ * depend on window.
  */
 describe("resolveConvexAddress", () => {
-  // 开发者本地可能设置 VITE_CONVEX_URL 指向真实 deployment；Bun 的
-  // `import.meta.env` 会读取 process.env，这些用例验证的是「没有环境
-  // 变量」时的默认拼接，必须临时清掉并在结束后恢复原值。
+  // Developers may set VITE_CONVEX_URL locally to point at a real deployment, and
+  // Bun's `import.meta.env` reads process.env. These cases verify the default
+  // composition with no environment variable, so it is temporarily removed and
+  // restored afterwards.
   const originalViteConvexUrl = process.env.VITE_CONVEX_URL;
 
   beforeEach(() => {
@@ -26,21 +29,21 @@ describe("resolveConvexAddress", () => {
     }
   });
 
-  test("默认拼接 origin + ROUTE_PREFIX", () => {
+  test("defaults to origin + ROUTE_PREFIX", () => {
     const address = resolveConvexAddress("https://play.example.com");
     expect(address).toBe(`https://play.example.com${ROUTE_PREFIX}`);
     expect(address.startsWith("https://play.example.com/")).toBe(true);
   });
 
-  test("显式 configuredUrl 优先于 origin + 前缀", () => {
+  test("an explicit configuredUrl wins over origin + prefix", () => {
     expect(
       resolveConvexAddress("https://play.example.com", "https://api.example.com/v2"),
     ).toBe("https://api.example.com/v2");
   });
 
-  test("ROUTE_PREFIX 不带前导斜杠时也能正确拼接", () => {
-    // ROUTE_PREFIX 是 "/v1"；这里验证函数对各种前缀写法的归一化：
-    // 地址就是 origin + 前缀，不会出现双斜杠或丢斜杠。
+  test("composes correctly when ROUTE_PREFIX has no leading slash", () => {
+    // ROUTE_PREFIX is "/v1"; this verifies the function normalizes various prefix
+    // spellings: the address is origin + prefix, with no double or missing slash.
     expect(resolveConvexAddress("http://localhost:8791")).toBe(
       "http://localhost:8791/v1",
     );

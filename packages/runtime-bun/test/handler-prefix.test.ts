@@ -8,10 +8,11 @@ import { mutation, query } from "@vultro/core";
 import { createBunHandler, createBunRuntime, type BunRuntime } from "../src/index.ts";
 
 /**
- * Bun handler 的路由前缀（`prefix`）测试。
+ * Tests for the Bun handler route prefix (`prefix`).
  *
- * 约定与 Cloudflare 侧一致：前缀只在 handler 层剥离，交给内核的仍是
- * `/api/...` 原始路径。所以 Convex 客户端协议、`/_storage/*` 都不需要改。
+ * The convention matches the Cloudflare side: the prefix is stripped only at the handler
+ * layer and the kernel still receives the original `/api/...` path. The Convex client
+ * protocol and `/_storage/*` therefore need no changes.
  */
 
 const schema = defineSchema({
@@ -36,7 +37,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-/** 起一个真实 Bun.serve，挂上带前缀的 handler。 */
+/** Starts a real Bun.serve with the prefixed handler mounted. */
 async function startServer(prefix: string) {
   const dir = mkdtempSync(join(tmpdir(), "vultro-prefix-"));
   const runtime: BunRuntime = await createBunRuntime({ schema, modules, dataDir: dir });
@@ -55,7 +56,7 @@ async function startServer(prefix: string) {
   return `http://127.0.0.1:${server.port}`;
 }
 
-/** 用 Convex HTTP 协议调用 mutation。 */
+/** Calls a mutation over the Convex HTTP protocol. */
 async function callMutation(base: string, path: string, args: unknown) {
   return fetch(`${base}/api/mutation`, {
     method: "POST",
@@ -64,8 +65,8 @@ async function callMutation(base: string, path: string, args: unknown) {
   });
 }
 
-describe("Bun handler 路由前缀", () => {
-  test("前缀下的 /api/mutation 正常执行", async () => {
+describe("Bun handler route prefix", () => {
+  test("/api/mutation under the prefix executes normally", async () => {
     const base = await startServer("/v");
     const response = await callMutation(`${base}/v`, "notes:add", { text: "hi" });
     expect(response.status).toBe(200);
@@ -73,14 +74,14 @@ describe("Bun handler 路由前缀", () => {
     expect(body.status).toBe("success");
   });
 
-  test("不带前缀的请求返回 404", async () => {
+  test("requests without the prefix return 404", async () => {
     const base = await startServer("/v");
-    // 直接访问 /api/mutation（没有 /v）不该命中内核。
+    // Hitting /api/mutation directly (without /v) must not reach the kernel.
     const response = await callMutation(base, "notes:add", { text: "hi" });
     expect(response.status).toBe(404);
   });
 
-  test("前缀写法容错：v / /v / /v/ 等价", async () => {
+  test("prefix spellings are tolerated: v / /v / /v/ are equivalent", async () => {
     for (const prefix of ["v", "/v", "/v/", "  /v/  "]) {
       const base = await startServer(prefix);
       const response = await callMutation(`${base}/v`, "notes:add", { text: "hi" });
@@ -88,7 +89,7 @@ describe("Bun handler 路由前缀", () => {
     }
   });
 
-  test("/health 在前缀下可用", async () => {
+  test("/health works under the prefix", async () => {
     const base = await startServer("/v");
     const response = await fetch(`${base}/v/health`);
     expect(response.status).toBe(200);
@@ -96,37 +97,37 @@ describe("Bun handler 路由前缀", () => {
     expect(body.ok).toBe(true);
   });
 
-  test("空前缀等于不启用前缀", async () => {
+  test("an empty prefix means no prefix", async () => {
     const base = await startServer("");
     const response = await callMutation(base, "notes:add", { text: "hi" });
     expect(response.status).toBe(200);
   });
 
   /**
-   * 回归：WebSocket 必须用**原始请求**升级。
+   * Regression: the WebSocket must upgrade with the **original request**.
    *
-   * `server.upgrade()` 只认 Bun 自己创建的 Request；传
-   * `new Request(url, request)` 重建出来的对象会让握手直接失败
-   * （已实测：原始请求成功、重建后 ERROR）。前缀剥离会重建 Request，
-   * 所以升级时必须用剥离前的那个。
+   * `server.upgrade()` only recognizes the Request Bun created itself; an object rebuilt
+   * with `new Request(url, request)` makes the handshake fail outright (measured: the
+   * original succeeds, the rebuilt one ends in ERROR). Prefix stripping rebuilds the
+   * Request, so the upgrade must use the one from before stripping.
    */
-  test("前缀下的 WebSocket 能正常握手并收到推送", async () => {
+  test("the WebSocket under the prefix handshakes and receives pushes", async () => {
     const base = await startServer("/v");
     const ws = new WebSocket(`${base.replace("http", "ws")}/v/api/1/sync`);
     cleanups.push(() => ws.close());
 
     await new Promise<void>((resolve, reject) => {
       ws.onopen = () => resolve();
-      ws.onerror = () => reject(new Error("WebSocket 握手失败"));
+      ws.onerror = () => reject(new Error("WebSocket handshake failed"));
     });
-    // 握手成功就够了——具体协议交互由 sync.test.ts 覆盖。
+    // A successful handshake is enough — the protocol details are covered by sync.test.ts.
     expect(ws.readyState).toBe(WebSocket.OPEN);
   });
 
-  test("前缀只匹配完整路径段，/version 不会被当成 /v", async () => {
+  test("the prefix only matches whole path segments, so /version is not treated as /v", async () => {
     const base = await startServer("/v");
     const response = await fetch(`${base}/version/health`);
-    // 不在前缀下 → handler 返回 undefined，Bun 兜底 404。
+    // Not under the prefix -> the handler returns undefined and Bun falls back to 404.
     expect(response.status).toBe(404);
   });
 });

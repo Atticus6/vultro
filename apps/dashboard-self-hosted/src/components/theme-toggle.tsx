@@ -4,10 +4,10 @@ import { useI18n } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
 
 /**
- * 浅色 / 深色主题切换。
+ * Light / dark theme toggle.
  *
- * `resolvedTheme` 已经把“跟随系统”解析成实际的 light / dark，所以按钮
- * 只负责在两者之间切换；切换后会写入 localStorage。
+ * `resolvedTheme` already turns "follow system" into the actual light / dark value, so the button
+ * only switches between the two; the choice is written to localStorage afterwards.
  */
 export function ThemeToggle() {
   const { resolvedTheme, toggleTheme } = useTheme();

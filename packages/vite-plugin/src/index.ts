@@ -57,122 +57,139 @@ import {
 } from "./wasm.ts";
 
 /**
- * `@vultro/vite-plugin`：在 `convex/` 源码变化时自动运行 `vultro codegen`。
+ * `@vultro/vite-plugin`: runs `vultro codegen` automatically whenever sources in
+ * `convex/` change.
  *
- * 解决的问题：
- * `convex/_generated/` 里的 `api.d.ts` / `api.js` / `dataModel.d.ts` 是由
- * `vultro codegen` 根据当前模块与 schema 推导出来的。开发时新增一个
- * `convex/messages.ts`、或者在 `schema.ts` 里加一张表，如果没有重新生成，
- * TypeScript 会报 “Property 'messages' does not exist”，运行时也拿不到新函数。
+ * The problem it solves:
+ * `api.d.ts` / `api.js` / `dataModel.d.ts` inside `convex/_generated/` are
+ * derived by `vultro codegen` from the current modules and schema. While
+ * developing, adding a `convex/messages.ts` or a table in `schema.ts` without
+ * regenerating makes TypeScript report "Property 'messages' does not exist", and
+ * the runtime cannot see the new function either.
  *
- * 传统做法是另开一个终端跑 `vultro codegen --watch`，或者在每次改动后手动
- * 执行。这个插件把这一步接进 Vite：
+ * The traditional workaround is a second terminal running
+ * `vultro codegen --watch`, or running it by hand after every edit. This plugin
+ * wires that step into Vite:
  *
- * - dev：监听 `convex/`，变化后防抖生成，并把生成文件的变化交给 Vite 处理；
- * - build：构建前生成一次，避免 CI 里忘记跑 codegen；
- * - 生成失败只打印错误，不阻塞 dev server；用户修好后下一次保存会继续生成。
+ * - dev: watch `convex/`, regenerate after a debounce, and hand the changed
+ *   generated files to Vite;
+ * - build: generate once before building, so CI cannot forget to run codegen;
+ * - a failed generation only logs an error and never blocks the dev server; the
+ *   next save after the fix keeps generating.
  *
- * 注意：这里**不做**业务代码检查（schema 合法性、类型错误等），那属于
- * `vultro check`。插件只关心「生成文件是否跟得上源码」。
+ * Note: this does **not** check business code (schema validity, type errors,
+ * ...) — that belongs to `vultro check`. The plugin only cares whether the
+ * generated files keep up with the sources.
  */
 
-/** 插件选项。 */
+/** Plugin options. */
 export interface VultroPluginOptions {
   /**
-   * 项目根目录（包含 `convex/` 的目录）。
+   * Project root (the directory that contains `convex/`).
    *
-   * 默认使用 Vite 的 `root`。如果 `convex/` 不在 Vite root 下（例如 Vite
-   * 只服务 `src/`），显式传入项目根目录，插件会从它定位 `convex/`。
+   * Defaults to Vite's `root`. When `convex/` is not under the Vite root (for
+   * example Vite only serves `src/`), pass the project root explicitly and the
+   * plugin locates `convex/` from there.
    */
   root?: string;
-  /** `convex/` 目录；默认 `<root>/convex`，相对路径按 `<root>` 解析。 */
+  /** The `convex/` directory; defaults to `<root>/convex`, relative paths resolve against `<root>`. */
   convexDir?: string;
-  /** 透传 `vultro codegen --static-api`。 */
+  /** Passed through to `vultro codegen --static-api`. */
   staticApi?: boolean;
-  /** 透传 `vultro codegen --static-data-model`。 */
+  /** Passed through to `vultro codegen --static-data-model`. */
   staticDataModel?: boolean;
   /**
-   * 是否在生成后运行 TypeScript 检查（CLI 的 `--typecheck try`）。
+   * Whether to run a TypeScript check after generating (the CLI's
+   * `--typecheck try`).
    *
-   * 默认 `false`。全量类型检查是秒级操作，放进保存流程会明显卡顿；
-   * 需要严格检查请在提交前跑 `vultro check`。
+   * Defaults to `false`. A full type check takes seconds, which would make every
+   * save feel sluggish; run `vultro check` before committing when strict
+   * checking is needed.
    */
   typecheck?: boolean;
-  /** 事件合并窗口，默认 120ms。 */
+  /** Event coalescing window, 120ms by default. */
   debounceMs?: number;
-  /** 构建前是否也生成一次，默认 `true`。 */
+  /** Whether to also generate once before building; `true` by default. */
   build?: boolean;
   /**
-   * 额外监听的目录（相对 `<root>` 或绝对路径）。
+   * Extra directories to watch (relative to `<root>`, or absolute).
    *
-   * 主要用于 Convex components：组件包的 `convex/` 不在当前项目里，
-   * 修改组件函数后也需要重新生成挂载后的 `parent.child` API。
+   * Mostly for Convex components: a component package keeps its `convex/`
+   * outside the current project, yet editing its functions still has to
+   * regenerate the mounted `parent.child` API.
    */
   watch?: string[];
-  /** `bun` 可执行文件，默认读取 `VULTRO_BUN` 或 "bun"。 */
+  /** The `bun` executable; defaults to `VULTRO_BUN`, then `"bun"`. */
   bunBinary?: string;
-  /** CLI 入口覆盖；默认从 `@vultro/cli` 解析，测试时可指定。 */
+  /** CLI entry override; resolved from `@vultro/cli` by default and overridable in tests. */
   cliEntry?: string;
   /**
-   * codegen 执行策略：
-   * - `auto`（默认）：Bun 运行时直接调 CLI 的 `generate()` API（进程内），
-   *   Node 运行时用独立子进程；
-   * - `api`：强制进程内 API；
-   * - `process`：强制子进程。
+   * codegen execution strategy:
+   * - `auto` (default): on Bun, call the CLI's `generate()` API in-process; on
+   *   Node, use a separate child process;
+   * - `api`: force the in-process API;
+   * - `process`: force a child process.
    *
-   * Node 的 ESM 模块缓存无法失效，进程内重复 `import()` 会读到旧模块，
-   * 因此默认只在 Bun 下走 API。
+   * Node cannot invalidate its ESM module cache, so a repeated in-process
+   * `import()` would pick up stale modules; that is why the API path is only
+   * used on Bun by default.
    */
   strategy?: "auto" | "api" | "process";
   /**
-   * `vultro.config.ts` 的位置：
-   * - 默认 `<root>/vultro.config.ts`；
-   * - 传 `false` 关闭读取，完全使用插件自己的 `root` / `convexDir` 选项。
+   * Location of `vultro.config.ts`:
+   * - defaults to `<root>/vultro.config.ts`;
+   * - `false` disables reading it and relies purely on the plugin's own
+   *   `root` / `convexDir` options.
    *
-   * 读取到的 `convexDir` / 入口路径会覆盖插件默认值，保证 codegen 和
-   * `@vultro/core/config` 的 `defineConfig` 用的是同一份项目结构。
+   * The `convexDir` / entry path read from the config override the plugin
+   * defaults, so codegen and `defineConfig` from `@vultro/core/config` see the
+   * same project layout.
    */
   configFile?: string | false;
   /**
-   * 预加载的 `vultro.config.ts` 默认导出。
+   * Preloaded default export of `vultro.config.ts`.
    *
-   * `vite.config.ts` 里 `import vultroConfig from "./vultro.config.ts"` 后传进来，
-   * 插件就能在 `configResolved` 阶段同步拿到 `convexDir` / 入口选项，
-   * 赶在 Vite 解析虚拟入口之前完成注册。不传时按 `configFile` 异步读取。
+   * Import it as `import vultroConfig from "./vultro.config.ts"` in
+   * `vite.config.ts` and pass it here, and the plugin reads `convexDir` / entry
+   * options synchronously in `configResolved`, registering before Vite resolves
+   * the virtual entry. When omitted, it is loaded asynchronously from
+   * `configFile`.
    */
   config?: unknown;
-  /** 打印「无变化」等细节日志。 */
+  /** Log detail messages such as "no changes". */
   verbose?: boolean;
   /**
-   * 每次生成结束后的回调，参数是 CLI 的结构化结果。
+   * Called after every generation with the CLI's structured result.
    *
-   * 给集成测试等待生成完成用；业务侧也可以借此上报度量。
+   * Integration tests use it to wait for a generation to finish; applications
+   * can report metrics from it too.
    */
   onGenerated?: (result: CodegenRunResult, context: { reason: CodegenReason }) => void;
-  /** 生成失败时的回调；默认只把错误交给 Vite logger。 */
+  /** Called when generation fails; by default the error only goes to the Vite logger. */
   onError?: (error: unknown) => void;
 }
 
-/** 触发来源，便于日志和测试区分首次 / 监听 / 构建。 */
+/** What triggered the run, so logs and tests can tell startup / watch / build apart. */
 export type CodegenReason = "startup" | "watch" | "build";
 
-/** 运行时会参与打包的生成文件：它们变化后需要让 Vite 模块图失效。 */
+/** Generated files that end up in the bundle: Vite's module graph must be invalidated when they change. */
 const RUNTIME_GENERATED_FILES = new Set(["api.js", "server.js"]);
 
 /**
- * `vultro.config.ts` 上挂载元数据的键，必须与
- * `@vultro/core/config` 的 `VULTRO_CONFIG_METADATA_KEY` 一致。
+ * Key under which `vultro.config.ts` metadata is attached; it must match
+ * `VULTRO_CONFIG_METADATA_KEY` in `@vultro/core/config`.
  *
- * 这里按字符串读取而不是 import 具体常量：元数据只是插件和配置对象之间的
- * 约定，按字符串读取可以让插件不把 `@vultro/core/config` 的运行时值带进
- * 配置 bundle；真正的 resolver 仍然从 `@vultro/core/config` 引入。
+ * The key is spelled out as a string instead of importing the constant: the
+ * metadata is only a convention between the plugin and the config object, and a
+ * plain string keeps `@vultro/core/config` runtime values out of the config
+ * bundle. The real resolver is still imported from `@vultro/core/config`.
  */
 const VULTRO_CONFIG_METADATA_KEY = "__vultro";
 
-/** 同一个进程只打印一次启动摘要（build 会创建多个 Vite environment）。 */
+/** Print the startup summary once per process (a build creates several Vite environments). */
 let vultroSummaryLogged = false;
 
-/** `defineConfig` 挂载在配置对象上的项目结构信息。 */
+/** Project layout information that `defineConfig` attaches to the config object. */
 interface VultroConfigMetadata {
   rootDir: string;
   convexDir: string;
@@ -182,22 +199,23 @@ interface VultroConfigMetadata {
   generatedEntry: boolean;
   bun?: { port: number; hostname: string; dataDir: string };
   node?: { port: number; hostname: string; dataDir: string };
-  /** Cloud（workerd）运行时的解析结果。 */
+  /** Resolved settings of the Cloud (workerd) runtime. */
   cloud?: CloudRuntimeConfig;
-  /** 启动横幅 / agent 状态展示的存储后端名。 */
+  /** Storage backend name shown in the startup banner / agent status. */
   storageName?: string;
-  /** 启动横幅 / agent 状态展示的文档存储后端名。 */
+  /** Document store backend name shown in the startup banner / agent status. */
   docStoreName?: string;
   /**
-   * `cloudflare.frameworkEntry` 的解析结果（绝对路径）。
+   * Resolved (absolute) path of `cloudflare.frameworkEntry`.
    *
-   * 存在时生成的虚拟入口会组合这个文件：prefix 下的请求交给 Vultro
-   * 运行时，其余请求转发给它的 default export。
+   * When present, the generated virtual entry composes that file: requests under
+   * the prefix go to the Vultro runtime, everything else is forwarded to its
+   * default export.
    */
   frameworkEntry?: string;
 }
 
-/** 读取配置对象上的 Vultro 元数据；非 Vultro 配置返回 undefined。 */
+/** Reads the Vultro metadata off a config object; returns undefined for non-Vultro configs. */
 function readVultroConfigMetadata(config: unknown): VultroConfigMetadata | undefined {
   if (!config || typeof config !== "object") return undefined;
   const value = (config as Record<string, unknown>)[VULTRO_CONFIG_METADATA_KEY];
@@ -206,17 +224,19 @@ function readVultroConfigMetadata(config: unknown): VultroConfigMetadata | undef
 }
 
 /**
- * 让 `@cloudflare/vite-plugin` 的默认持久化目录（`<root>/.wrangler/state`）
- * 指向 Vultro 统一的 `<root>/.vultro/state`。
+ * Points `@cloudflare/vite-plugin`'s default persist directory
+ * (`<root>/.wrangler/state`) at Vultro's unified `<root>/.vultro/state`.
  *
- * 为什么用符号链接：该插件的 `persistState` 是创建插件时的选项，Vultro 不能
- * 在不依赖 / 不包裹用户插件的前提下改它。Miniflare 实际写入的路径是
- * `<root>/.wrangler/state/v3`，把 `.wrangler/state` 链接到 `.vultro/state`
- * 后，数据就落在统一的 `.vultro/` 里，与 Bun / Node 的
- * `.vultro/data.sqlite` + `.vultro/blobs` 共享同一套清理 / 备份流程。
+ * Why a symlink: the plugin's `persistState` is an option fixed when the plugin
+ * is created and Vultro cannot change it without depending on or wrapping the
+ * user's plugin. Miniflare writes to `<root>/.wrangler/state/v3`, so linking
+ * `.wrangler/state` to `.vultro/state` leaves the data inside the unified
+ * `.vultro/` directory, sharing the cleanup / backup flow with Bun / Node's
+ * `.vultro/data.sqlite` + `.vultro/blobs`.
  *
- * 已存在旧布局目录时会先把数据搬到 `.vultro/state`；如果两边都有数据则不
- * 覆盖，避免破坏用户状态。
+ * When a directory in the old layout already exists, its data is moved to
+ * `.vultro/state` first; if both sides hold data, nothing is overwritten, so the
+ * user's state survives.
  */
 function ensureCloudflareStateLink(root: string): void {
   const legacy = join(root, ".wrangler", "state");
@@ -224,7 +244,7 @@ function ensureCloudflareStateLink(root: string): void {
   try {
     const stat = lstatSync(legacy);
     if (stat.isSymbolicLink()) {
-      // 开发者可能清掉了 .vultro/；此时链接还在但目标没了，必须补回来。
+      // The developer may have deleted .vultro/; the link survives but its target is gone, so recreate it.
       mkdirSync(vultroState, { recursive: true });
       return;
     }
@@ -243,9 +263,9 @@ function ensureCloudflareStateLink(root: string): void {
 }
 
 /**
- * 创建插件实例。
+ * Creates a plugin instance.
  *
- * 用法（`vite.config.ts`）：
+ * Usage (`vite.config.ts`):
  *
  * ```ts
  * import { vultro } from "@vultro/vite-plugin";
@@ -255,11 +275,13 @@ function ensureCloudflareStateLink(root: string): void {
  * });
  * ```
  *
- * 插件使用 `enforce: "pre"`，保证 dev server 启动时先完成一次生成，
- * 用户第一次请求页面时 `_generated/` 已经是最新的。
+ * The plugin uses `enforce: "pre"` so the first generation finishes while the
+ * dev server starts, and `_generated/` is already current when the user opens
+ * the first page.
  *
- * 插件不只做 codegen：还会生成虚拟入口、按 `vultro.config.ts` 的 runtime
- * 处理本地运行时和 WASM，因此对外统一叫 `vultro()`。
+ * It does more than codegen: it also generates the virtual entry and handles the
+ * local runtime and WASM according to the runtime in `vultro.config.ts`, which
+ * is why the single public entry is simply `vultro()`.
  */
 export function vultro(options: VultroPluginOptions = {}): Plugin {
   let config: ResolvedConfig;
@@ -268,23 +290,23 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
   let server: ViteDevServer | undefined;
   let queue: CodegenQueue | undefined;
   let watcherHandler: ((event: string, file: string) => void) | undefined;
-  /** 构建时 `buildStart` 会按环境被调用多次（client / ssr），只生成一次。 */
+  /** `buildStart` runs once per environment (client / ssr) during a build, so generate only once. */
   let buildGenerated = false;
-  /** `vultro.config.ts` 只加载一次（build 的多个环境共用同一份配置）。 */
+  /** `vultro.config.ts` is loaded once; every build environment shares the same config. */
   let vultroConfigLoaded = false;
-  /** 从 vultro.config.ts 读取到的项目结构信息。 */
+  /** Project layout read from vultro.config.ts. */
   let vultroMetadata: VultroConfigMetadata | undefined;
-  /** 是否新增 / 删除了模块文件；虚拟入口的 import 列表需要重建。 */
+  /** Whether module files were added / removed; the virtual entry's import list must be rebuilt. */
   let moduleListChanged = false;
-  /** runtime: "bun" / "node" 时直接挂在 Vite dev server 上。 */
+  /** For runtime: "bun" / "node", the dev runtime mounts directly on the Vite dev server. */
   let devRuntime: ViteRuntimeLike | undefined;
   let devRuntimeEntry: string | undefined;
   let devRuntimeError: string | undefined;
   let runtimeDevCleanup: (() => void) | undefined;
-  /** bun / node 构建时生成的服务器入口与是否已经完成打包。 */
+  /** Server entry generated for bun / node builds, and whether it has been bundled. */
   let serverBuildEntry: string | undefined;
   let serverBuilt = false;
-  /** runtime: "cloud" 时托管本地 workerd 进程与 HTTP/WS 代理。 */
+  /** For runtime: "cloud", owns the local workerd process and the HTTP/WS proxy. */
   let cloudServer: WorkerdInstance | undefined;
   let cloudGeneration = 0;
   let cloudDisposed = false;
@@ -295,7 +317,7 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
   let cloudBuildEntry: string | undefined;
   let cloudBuilt = false;
 
-  /** 应用 `defineConfig` 挂载的元数据。 */
+  /** Applies the metadata `defineConfig` attached. */
   const applyMetadata = (value: VultroConfigMetadata): void => {
     vultroMetadata = value;
     projectRoot = value.rootDir;
@@ -303,11 +325,12 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
   };
 
   /**
-   * 读取 `vultro.config.ts` 的默认导出。
+   * Reads the default export of `vultro.config.ts`.
    *
-   * 优先使用 `vite.config.ts` 预加载的 `options.config`（同步、无时序问题）；
-   * 没传时用 Vite 自己的 `loadConfigFromFile` 读取，配置文件是 TS，Vite 的
-   * 加载器会先转译，不依赖 Node 的原生 TS 支持。
+   * `options.config` preloaded by `vite.config.ts` is preferred (synchronous, no
+   * ordering issues); otherwise Vite's own `loadConfigFromFile` reads it, which
+   * transpiles the TypeScript config first and therefore does not depend on
+   * Node's native TS support.
    */
   const loadVultroConfig = async (
     command: "serve" | "build",
@@ -323,7 +346,7 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
     return loaded?.config;
   };
 
-  /** 应用 `vultro.config.ts` 的元数据（不产生任何文件）。 */
+  /** Applies the metadata from `vultro.config.ts` (writes no files). */
   const applyVultroConfig = async (
     command: "serve" | "build",
     mode: string,
@@ -335,10 +358,11 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
       const loaded = await loadVultroConfig(command, mode);
       if (!loaded) return;
 
-      // 与 Nitro 相同的分层：配置文件只导出用户意图（defineConfig 是恒等
-      // 函数），真正的默认值 / 平台预设 / 路径归一化在这里完成。
+      // Same layering as Nitro: the config file only exports user intent
+      // (defineConfig is the identity function), while defaults, platform presets
+      // and path normalization happen here.
       //
-      // 优先级：命令行（VULTRO_RUNTIME）> vultro.config.ts > 默认 node。
+      // Priority: CLI (VULTRO_RUNTIME) > vultro.config.ts > default node.
       const raw = loaded as VultroConfig;
       const override = readRuntimeOverride();
       const resolved = readVultroConfigMetadata(loaded)
@@ -352,13 +376,15 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         vultroSummaryLogged = true;
         logVultroSummary(metadata);
       }
-      // `mode` 区分 dev / build：dev 时注入本地免 token 的变量（见
-      // injectWranglerConfig），生产构建的 wrangler 配置不受影响。
+      // `mode` separates dev from build: dev injects the token-free local
+      // variable (see injectWranglerConfig), while production builds keep their
+      // wrangler config untouched.
       injectWranglerConfig(resolved, metadata, projectRoot, mode);
     } catch (error) {
-      // 配置本身写错时不能静默：把原始错误抛给 Vite，用户能看到堆栈。
+      // A broken config must not fail silently: rethrow the original error so the
+      // user sees the stack trace in Vite.
       config?.logger.error(
-        `[vultro] 读取 vultro.config.ts 失败：${
+        `[vultro] failed to load vultro.config.ts: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
@@ -366,12 +392,13 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
     }
   };
 
-  /** 执行一次生成，并按结果打印日志 / 让模块图失效。 */
+  /** Runs one generation, then logs and invalidates modules based on the result. */
   const runOnce = async (reason: CodegenReason): Promise<void> => {
-    // `convex/` 不一定在 app 根目录下：play 的各运行时 app 把业务代码
-    // 放在 `plays/play-shared/convex`，通过 `vultro.config.ts` 的
-    // `convexDir` 指向它。CLI 的 codegen 以「包含 convex/ 的项目目录」
-    // 为输入，因此这里用 convexDir 的父目录，而不是 Vite 的 projectRoot。
+    // `convex/` is not necessarily under the app root: each play runtime app
+    // keeps its business code in `plays/play-shared/convex` and points at it with
+    // `convexDir` in `vultro.config.ts`. The CLI's codegen takes "the project
+    // directory that contains convex/" as input, hence the parent of convexDir
+    // rather than Vite's projectRoot.
     const codegenRoot = dirname(convexDir);
     const result = await runCodegen({
       rootDir: codegenRoot,
@@ -389,23 +416,27 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
       const summary = result.changed
         .map((file) => `${file.fileName}(${file.status})`)
         .join(", ");
-      config.logger.info(`[vultro] codegen ${result.durationMs}ms：${summary}`);
-      // 只让「运行时文件」失效；`.d.ts` 变化不会影响 Vite 的模块图，
-      // 交给编辑器的 TypeScript 语言服务自行刷新。
+      config.logger.info(`[vultro] codegen ${result.durationMs}ms: ${summary}`);
+      // Only invalidate "runtime files"; `.d.ts` changes never affect Vite's
+      // module graph, so the editor's TypeScript language service picks them up
+      // on its own.
       if (server) {
         invalidateRuntimeModules(server, convexDir, result.changed);
-        // 虚拟入口的 import 列表来自 convex/ 的静态扫描：新增 / 删除文件
-        // 只有重新 load 才能反映出来，因此主动失效并让页面重新请求 Worker。
+        // The virtual entry's import list comes from a static scan of convex/:
+        // added / removed files only show up after a reload, so invalidate it
+        // eagerly and make the page request the worker again.
         const entryModule = server.moduleGraph.getModuleById(RESOLVED_VIRTUAL_ENTRY_ID);
         if (entryModule) server.moduleGraph.invalidateModule(entryModule);
         server.ws?.send?.({ type: "full-reload" });
       }
     } else if (options.verbose) {
-      config.logger.info(`[vultro] codegen ${result.durationMs}ms：生成文件已是最新`);
+      config.logger.info(
+        `[vultro] codegen ${result.durationMs}ms: generated files already up to date`,
+      );
     }
   };
 
-  /** 关闭当前 in-process runtime，准备重新加载。 */
+  /** Closes the current in-process runtime ahead of a reload. */
   const disposeDevRuntime = async (): Promise<void> => {
     const runtime = devRuntime;
     devRuntime = undefined;
@@ -414,17 +445,17 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         await runtime.close();
       } catch (error) {
         config.logger.error(
-          `[vultro] 关闭 dev runtime 失败：${error instanceof Error ? error.message : String(error)}`,
+          `[vultro] failed to close dev runtime: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     }
   };
 
   /**
-   * 通过 Vite 自己的 SSR 模块图加载 dev runtime。
+   * Loads the dev runtime through Vite's own SSR module graph.
    *
-   * 与 Nitro 的 dev integration 一致：不另起进程，不经过 socket / proxy；
-   * Vite middleware 直接调用 `runtime.handle`。
+   * Like Nitro's dev integration: no extra process and no socket / proxy; the
+   * Vite middleware calls `runtime.handle` directly.
    */
   const reloadDevRuntime = async (devServer: ViteDevServer): Promise<void> => {
     await disposeDevRuntime();
@@ -434,24 +465,24 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         `${devRuntimeEntry}?t=${Date.now()}`,
       )) as { runtime?: ViteRuntimeLike };
       if (!module.runtime) {
-        throw new Error("dev entry 没有导出 runtime");
+        throw new Error("dev entry does not export runtime");
       }
       devRuntime = module.runtime;
       devRuntimeError = undefined;
     } catch (error) {
       devRuntimeError = error instanceof Error ? error.message : String(error);
-      config.logger.error(`[vultro] 加载 dev runtime 失败：${devRuntimeError}`);
+      config.logger.error(`[vultro] failed to load dev runtime: ${devRuntimeError}`);
     }
   };
 
-  /** 启动 Bun / Node 的 in-process runtime，并安装 middleware。 */
+  /** Starts the Bun / Node in-process runtime and installs the middleware. */
   const startDevRuntime = async (
     devServer: ViteDevServer,
     kind: "bun" | "node",
   ): Promise<void> => {
     if (kind === "bun" && typeof (globalThis as { Bun?: unknown }).Bun === "undefined") {
       devRuntimeError =
-        'runtime: "bun" 需要 Vite 运行在 Bun 下；请使用 `vultro dev --bun`。';
+        'runtime: "bun" requires Vite to run under Bun; use `vultro dev --bun`.';
       config.logger.error(`[vultro] ${devRuntimeError}`);
       return;
     }
@@ -492,7 +523,7 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
     await reloadDevRuntime(devServer);
   };
 
-  /** 停止当前正在运行的 workerd 实例（不改变 generation）。 */
+  /** Stops the workerd instance that is currently running (leaves the generation alone). */
   const stopCurrentCloudServer = async (): Promise<void> => {
     const current = cloudServer;
     cloudServer = undefined;
@@ -501,20 +532,20 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         await current.stop();
       } catch (error) {
         config.logger.error(
-          `[vultro] 关闭 cloud workerd 失败：${error instanceof Error ? error.message : String(error)}`,
+          `[vultro] failed to stop cloud workerd: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     }
   };
 
-  /** 关闭当前 workerd 子进程并作废在途与后续重载，准备退出。 */
+  /** Stops the workerd child process, invalidating in-flight and later reloads, and prepares to exit. */
   const disposeCloudDev = async (): Promise<void> => {
     cloudDisposed = true;
     cloudGeneration += 1;
     await stopCurrentCloudServer();
   };
 
-  /** 串行打包 cloud-entry 并拉起本地 workerd 实例，避免并发重载或退出竞态泄漏子进程。 */
+  /** Bundles cloud-entry and starts a local workerd instance serially, so concurrent reloads or an exit race cannot leak child processes. */
   const reloadCloudDev = async (): Promise<void> => {
     if (cloudDisposed) return;
     const generation = ++cloudGeneration;
@@ -544,10 +575,11 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         });
         if (cloudDisposed || generation !== cloudGeneration) return;
         const trustLocalhost = !isExposedServerHost(config.server?.host);
-        // workerd 的信任变量必须与 dev proxy 的守卫用同一个判定值：
-        // 对外暴露 `--host` 时即使用户在 cloud.env 里误配了
-        // VULTRO_TRUST_LOCALHOST 也要剔除，否则 LAN 客户端可以绕过
-        // 非本机请求守卫直接拿到 workerd 的本地信任。
+        // workerd's trust variable must be decided exactly like the dev proxy's
+        // guard: when `--host` exposes the server, a VULTRO_TRUST_LOCALHOST
+        // misconfigured in cloud.env is stripped too, otherwise LAN clients could
+        // bypass the non-local request guard and get workerd's local trust
+        // directly.
         const workerVars: Record<string, string> = { ...cloud.env };
         if (trustLocalhost) {
           workerVars.VULTRO_TRUST_LOCALHOST = "true";
@@ -568,7 +600,8 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
             vars: workerVars,
           },
         });
-        // 在途启动期间若已触发新一轮重载或 dev server 关闭，立即停止过期实例防止孤儿进程。
+        // If a new reload or a dev server shutdown happened while starting, stop
+        // the stale instance at once so no process is orphaned.
         if (cloudDisposed || generation !== cloudGeneration) {
           await instance.stop();
           return;
@@ -578,14 +611,14 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
       } catch (error) {
         if (cloudDisposed || generation !== cloudGeneration) return;
         cloudDevError = error instanceof Error ? error.message : String(error);
-        config.logger.error(`[vultro] 启动 cloud workerd 失败：${cloudDevError}`);
+        config.logger.error(`[vultro] failed to start cloud workerd: ${cloudDevError}`);
       }
     };
     cloudReloadChain = cloudReloadChain.then(run, run);
     await cloudReloadChain;
   };
 
-  /** 启动 runtime: "cloud" 的 dev 代理与 workerd 实例。 */
+  /** Starts the runtime: "cloud" dev proxy and its workerd instance. */
   const startCloudDev = async (devServer: ViteDevServer): Promise<void> => {
     cloudDisposed = false;
     cloudDevEntry = vultroMetadata?.generatedEntry
@@ -603,57 +636,64 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         shouldHandle: (pathname) =>
           shouldProxyToVultro(pathname, vultroMetadata?.entryOptions?.prefix ?? ""),
         isTrustLocalhost: () => !isExposedServerHost(config.server?.host),
-        // 配置了 VULTRO_ADMIN_TOKEN 时对非本机请求做精确匹配校验，
-        // 防止伪造凭据绕过 localhost-trust 守卫；token 只在内存中使用，不落日志。
+        // When VULTRO_ADMIN_TOKEN is configured, non-local requests are checked
+        // with an exact match so forged credentials cannot bypass the
+        // localhost-trust guard; the token stays in memory and is never logged.
         getAdminToken: () => vultroMetadata?.cloud?.env?.VULTRO_ADMIN_TOKEN,
       });
     }
     await reloadCloudDev();
   };
 
-  /** 把 codegen 错误转成可读信息；dev 下只提示，build 下由调用方抛出。 */
+  /** Turns a codegen error into readable output; dev only reports it, build lets the caller throw. */
   const reportError = (error: unknown, fatal: boolean): void => {
     const message = error instanceof Error ? error.message : String(error);
-    // 生成失败在 dev 是常态（正在编辑 schema、模块暂时缺 import），
-    // 不应该让整个 dev server 退出；下次保存会重新尝试。
-    config.logger.error(`[vultro] codegen 失败：${message}`);
+    // Failed generations are normal in dev (schema mid-edit, a module missing an
+    // import for the moment), so they must not take the whole dev server down;
+    // the next save tries again.
+    config.logger.error(`[vultro] codegen failed: ${message}`);
     options.onError?.(error);
     if (fatal) throw error;
   };
 
   return {
     name: "vultro:codegen",
-    // 先于其它插件完成首次生成，避免第一次 transform 读到过期类型。
+    // Finish the first generation before other plugins, so the first transform
+    // never sees stale types.
     enforce: "pre",
 
     async config(userConfig, env) {
-      // `vite.config.ts` 通常已经 import 了 vultro.config.ts；这里同步应用
-      // 元数据，保证 Vite 解析虚拟入口前已经拿到 convexDir / entryOptions。
+      // `vite.config.ts` usually imports vultro.config.ts already; apply its
+      // metadata synchronously here so convexDir / entryOptions exist before Vite
+      // resolves the virtual entry.
       projectRoot = resolve(options.root ?? userConfig.root ?? process.cwd());
       convexDir = join(projectRoot, "convex");
       await applyVultroConfig(env.command, env.mode);
 
-      // 非 Cloudflare 运行时：把 `@cloudflare/vite-plugin` 的 hooks 全部移除，
-      // 相当于让它在本次 Vite 生命周期里“失效”。这样同一个 vite.config.ts
-      // 既能构建 Cloudflare Worker，也能在 runtime: "bun" 时只做普通前端构建。
+      // Non-Cloudflare runtimes: strip every `@cloudflare/vite-plugin` hook,
+      // which effectively disables it for this Vite lifecycle. The same
+      // vite.config.ts can then build a Cloudflare Worker and also act as a plain
+      // frontend build when runtime: "bun".
       if (vultroMetadata && vultroMetadata.runtime !== "cloudflare") {
         disableCloudflarePlugins(userConfig.plugins);
       }
 
       if (vultroMetadata?.runtime === "bun" || vultroMetadata?.runtime === "node") {
-        // 与 Cloudflare 构建对齐：前端资源进 dist/client，服务端进 dist/server。
-        // dev 时 `ssrLoadModule` 需要把 workspace 里的 @vultro TS 源码一起
-        // 转译，不能按 node_modules 直接外部化。
+        // Aligned with Cloudflare builds: frontend assets go to dist/client and
+        // the server to dist/server. In dev, `ssrLoadModule` has to transpile the
+        // workspace's @vultro TS sources too, so they cannot be externalized as
+        // node_modules.
         return {
-          // outDir 从 projectRoot（插件配置的项目根）解析成绝对路径，而不是
-          // 相对 Vite root：当插件 options.root 与 Vite root 不一致时，
-          // 相对路径会落到错误的目录。两者一致时输出位置不变。
+          // outDir resolves against projectRoot (the plugin's project root) into
+          // an absolute path instead of staying relative to the Vite root: when
+          // options.root differs from the Vite root a relative path would land in
+          // the wrong directory. When both agree, the output location is unchanged.
           build: { outDir: join(projectRoot, "dist/client"), emptyOutDir: true },
           ...(env.command === "serve"
             ? {
                 ssr: {
-                  // workspace 的 @vultro TS 源码 + 带 WASM 的 npm 包都要经过
-                  // Vite 转换；Node 不能直接 import `.wasm` 文件。
+                  // Both the workspace's @vultro TS sources and npm packages with
+                  // WASM have to go through Vite; Node cannot import `.wasm` files.
                   noExternal: [/^@vultro\//, /password-hash-wasm/, /@convex-dev\/auth/],
                 },
               }
@@ -663,7 +703,7 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
 
       if (vultroMetadata?.runtime === "cloud") {
         return {
-          // 同上：从 projectRoot 解析，避免相对 Vite root 的歧义。
+          // Same as above: resolve from projectRoot to avoid the Vite root ambiguity.
           build: { outDir: join(projectRoot, "dist/client"), emptyOutDir: true },
         };
       }
@@ -675,15 +715,16 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
       config = resolved;
       projectRoot = resolve(options.root ?? resolved.root);
 
-      // 预加载配置时同步应用：必须早于 Vite 解析虚拟入口。
+      // Apply a preloaded config synchronously: this must happen before Vite
+      // resolves the virtual entry.
       const preloaded = readVultroConfigMetadata(options.config);
       if (preloaded) {
         applyMetadata(preloaded);
       } else if (vultroMetadata) {
-        // `config` 钩子已经通过 `applyVultroConfig()` 读到了
-        // `vultro.config.ts` 的元数据。这里不能再用默认的
-        // `<projectRoot>/convex` 覆盖它——拆分后的 play app 把 `convex/`
-        // 放在 `plays/play-shared`，`convexDir` 是配置里的绝对路径。
+        // The `config` hook already read `vultro.config.ts` metadata through
+        // `applyVultroConfig()`. It must not be overwritten with the default
+        // `<projectRoot>/convex` here — the split play apps keep `convex/` in
+        // `plays/play-shared`, so `convexDir` is an absolute path from the config.
         applyMetadata(vultroMetadata);
       } else {
         convexDir = options.convexDir
@@ -691,18 +732,20 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
           : join(projectRoot, "convex");
       }
 
-      // Cloudflare dev 由用户自己调用 cloudflare()（默认 persistState），
-      // 这里把它的默认目录重定向到 .vultro/state。configResolved 早于所有
-      // configureServer 钩子，不依赖插件在 plugins 数组里的先后顺序。
+      // Cloudflare dev calls cloudflare() itself (with the default
+      // persistState); redirect its default directory to .vultro/state here.
+      // configResolved runs before every configureServer hook, so this does not
+      // depend on plugin order in the plugins array.
       if (vultroMetadata?.runtime === "cloudflare" && resolved.command === "serve") {
         ensureCloudflareStateLink(resolved.root);
       }
     },
 
     async resolveId(source, importer) {
-      // Bun / Node 无法直接 import `.wasm`，统一转成内嵌的 WebAssembly.Module。
-      // Cloudflare 的 workerd 禁止动态编译，必须保留原生 `.wasm` 导入，
-      // 因此这里按 `vultro.config.ts` 的 runtime 自动切换。
+      // Bun / Node cannot import `.wasm` directly, so it becomes an inlined
+      // WebAssembly.Module. Cloudflare's workerd forbids dynamic compilation and
+      // must keep the native `.wasm` import, so this switches on the runtime from
+      // `vultro.config.ts`.
       if (vultroMetadata?.runtime === "bun" || vultroMetadata?.runtime === "node") {
         const wasmId = await resolveWasmModuleId(source, importer, (src, imp) =>
           this.resolve(src, imp, { skipSelf: true }),
@@ -741,7 +784,8 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
       try {
         await runOnce("build");
       } catch (error) {
-        // 构建时生成失败必须中断：否则会发布一份与源码不匹配的 API。
+        // A failed generation during a build must abort, otherwise the published
+        // API would not match the sources.
         buildGenerated = false;
         reportError(error, true);
       }
@@ -788,9 +832,10 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         return;
       }
 
-      // Bun / Node 服务端构建：把生成的入口打成 dist/server/index.js。
-      // 使用与 Vite 客户端相同的 logLevel，保证服务端产物、chunk 大小和耗时
-      // 都完整打印出来（此前用 warn 级别导致日志缺失）。
+      // Bun / Node server build: bundle the generated entry into
+      // dist/server/index.js. It uses the same logLevel as the Vite client build
+      // so server output, chunk sizes and timings are all printed (a previous warn
+      // level hid those logs).
       if (serverBuilt || !serverBuildEntry) return;
       serverBuilt = true;
 
@@ -801,12 +846,14 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         configFile: false,
         root: projectRoot,
         logLevel: config.logLevel,
-        // 嵌套构建不会继承主配置的插件；WASM 需要单独挂载。
+        // A nested build does not inherit the main config's plugins; WASM has to
+        // be mounted separately.
         plugins: [wasmModulePlugin()],
-        // workspace 包是 TS 源码（@vultro/runtime-node、@vultro/core ...），
-        // Node 不能直接 import；构建时强制打进 bundle。
+        // Workspace packages are TS sources (@vultro/runtime-node, @vultro/core,
+        // ...) that Node cannot import directly; bundle them here.
         //
-        // 运行时只执行已经构建好的项目模块，不再需要动态代码执行沙箱。
+        // At runtime only already-built project modules are executed, so no
+        // dynamic code execution sandbox is needed anymore.
         ssr: { noExternal: [/^@vultro\//] },
         build: {
           ssr: serverBuildEntry,
@@ -828,10 +875,11 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
       await applyVultroConfig(config.command, config.mode);
 
       if (!existsSync(convexDir)) {
-        // 不是 Convex 项目（或用户还没建目录）时静默跳过，避免给纯前端
-        // 应用刷一条无意义的错误。
+        // Skip silently when this is not a Convex project (or the directory does
+        // not exist yet), so a plain frontend app is not spammed with a meaningless
+        // error.
         if (options.verbose) {
-          config.logger.info(`[vultro] 未找到 ${convexDir}，跳过 codegen`);
+          config.logger.info(`[vultro] ${convexDir} not found, skipping codegen`);
         }
         return;
       }
@@ -840,13 +888,14 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         debounceMs: options.debounceMs ?? 120,
         run: async () => {
           await runOnce("watch");
-          // 新增 / 删除 convex 模块会改变虚拟入口的 import 列表。单靠
-          // moduleGraph.invalidate 不足以让 Cloudflare Worker 环境重建，
-          // 重启一次 dev server 最可靠（与手动改 vite.config 的行为一致）。
+          // Adding / removing convex modules changes the virtual entry's import
+          // list. moduleGraph.invalidate alone cannot make the Cloudflare Worker
+          // environment rebuild, so restarting the dev server is the most reliable
+          // option (the same thing happens after editing vite.config by hand).
           const runtimeKind = vultroMetadata?.runtime;
           if (server && (runtimeKind === "bun" || runtimeKind === "node")) {
-            // in-process runtime 直接重新加载 dev 入口；不需要重启 Vite，
-            // 也不需要重新创建子进程 / socket。
+            // The in-process runtime just reloads its dev entry; no Vite restart
+            // and no new child process / socket is needed.
             moduleListChanged = false;
             await reloadDevRuntime(server);
           } else if (server && runtimeKind === "cloud") {
@@ -871,8 +920,9 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
       watcherHandler = (event, file) => {
         if (event !== "add" && event !== "change" && event !== "unlink") return;
 
-        // chokidar 给的是绝对路径；先判断是否落在 convex/ 里，
-        // 再看额外监听目录（组件包等）。
+        // chokidar reports absolute paths; first check whether the file is under
+        // convex/, then look at the extra watch directories (component packages,
+        // ...).
         const relativeToConvex = relative(convexDir, file);
         const inConvex =
           !relativeToConvex.startsWith("..") && !isAbsolute(relativeToConvex);
@@ -884,11 +934,13 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
           return;
         }
 
-        // 自定义 Cloud 入口只监听入口文件本身（这里）与 convex/（上面）。
-        // 入口 import 的其它依赖文件**不会**自动触发 workerd 重载——如需
-        // 在依赖变化时重建，必须把对应目录显式加入插件 options.watch。
-        // 这是有意保留的约束：自动监听任意依赖树需要遍历打包模块图，
-        // 代价和误报都不可控，自定义入口用户按需声明监听范围即可。
+        // A custom Cloud entry only watches the entry file itself (here) and
+        // convex/ (above). Other files the entry imports do **not** trigger a
+        // workerd reload automatically — to rebuild on dependency changes, add
+        // those directories to the plugin's options.watch explicitly.
+        // The constraint is intentional: watching an arbitrary dependency tree
+        // means walking the bundled module graph, with unbounded cost and false
+        // positives, so custom-entry users declare the watch scope they need.
         const customCloudEntry =
           vultroMetadata?.runtime === "cloud" &&
           !vultroMetadata.generatedEntry &&
@@ -929,8 +981,9 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
       }
       devServer.watcher.on("all", watcherHandler);
 
-      // 启动时同步生成一次：`configureServer` 支持 async，Vite 会等它完成
-      // 再开始处理首个请求，保证用户打开页面时 API 已经是最新的。
+      // Generate once on startup: `configureServer` may be async and Vite waits
+      // for it before serving the first request, so the API is already current
+      // when the user opens the page.
       try {
         await runOnce("startup");
       } catch (error) {
@@ -945,9 +998,10 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         await startCloudDev(devServer);
       }
 
-      // agent/status.json：让外部脚本 / agent 感知 dev server 的存活与就绪。
-      // CF 没有 dataDir 配置，统一用项目根目录的 `.vultro/`（与 Miniflare
-      // 持久化根一致）；Bun / Node / Cloud 用各自配置里的 dataDir。
+      // agent/status.json: lets external scripts / agents observe whether the dev
+      // server is alive and ready. CF has no dataDir option, so it uses the
+      // project-root `.vultro/` (the same root as Miniflare's persistence);
+      // Bun / Node / Cloud use the dataDir from their own config.
       const agentDataDir =
         vultroMetadata?.runtime === "bun"
           ? vultroMetadata.bun?.dataDir
@@ -961,10 +1015,12 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
       const agentRuntime = vultroMetadata?.runtime ?? "cloudflare";
       let agentStopped = false;
       if (agentDataDir) {
-        // 信号兜底：SIGTERM / SIGINT 时同步写 `stopped: true`。
-        // 异常路径（CF 插件在信号处理里直接退出）不会触发 httpServer 的
-        // close 事件，只靠 `once("close")` 会留下 `stopped: false`。
-        // writeFileSync 是同步的，本处理器一定能在进程退出前完成写入。
+        // Signal fallback: write `stopped: true` synchronously on SIGTERM /
+        // SIGINT. The abnormal path (the CF plugin exiting straight from its signal
+        // handler) never fires the httpServer close event, so relying on
+        // `once("close")` alone would leave `stopped: false` behind.
+        // writeFileSync is synchronous, so this handler always completes before the
+        // process exits.
         for (const signal of ["SIGTERM", "SIGINT"] as const) {
           process.once(signal, () => {
             agentStopped = true;
@@ -972,7 +1028,7 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
             void disposeCloudDev();
           });
         }
-        // resolvedUrls 在 listen 之后才可用；让出一拍再取地址。
+        // resolvedUrls only exist after listen; yield one tick before reading the address.
         void Promise.resolve().then(async () => {
           await new Promise<void>((resolveTick) => {
             const timer = setTimeout(resolveTick, 0);
@@ -988,14 +1044,16 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
               runtime: agentRuntime,
               storage: vultroMetadata?.storageName,
               docStore: vultroMetadata?.docStoreName,
-              // backendUrl 含路由前缀：API 在 `<backendUrl>/api/*`，
-              // health 在 `<backendUrl>/health`。
+              // backendUrl includes the route prefix: the API is at
+              // `<backendUrl>/api/*` and health at `<backendUrl>/health`.
               backendUrl,
             });
-            // 就绪后置 ready=true；超时保持 false，由消费方结合 pid 判断。
+            // Set ready=true once up; on timeout it stays false and the consumer
+            // decides using pid.
             if (
               await waitUntilBackendReady(backendUrl, {
-                // dev server 已关时立即放弃轮询，避免退出后再写状态。
+                // Give up polling as soon as the dev server closed, so no status is
+                // written after exit.
                 isCancelled: () => agentStopped,
               })
             ) {
@@ -1005,7 +1063,8 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         });
       }
 
-      // 关闭 dev server 时释放计时器、watcher 回调与后端运行时。
+      // Release timers, the watcher callback and backend runtimes when the dev
+      // server closes.
       devServer.httpServer?.once("close", () => {
         agentStopped = true;
         if (agentDataDir) stopAgentStatus(agentDataDir);
@@ -1022,7 +1081,7 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
   };
 }
 
-/** 判断 Vite server.host 是否面向非回环地址监听（例如 `--host` / `0.0.0.0`）。 */
+/** Whether Vite's server.host listens on a non-loopback address (e.g. `--host` / `0.0.0.0`). */
 function isExposedServerHost(host: string | boolean | undefined): boolean {
   if (host === undefined || host === false) return false;
   if (host === true) return true;
@@ -1031,10 +1090,12 @@ function isExposedServerHost(host: string | boolean | undefined): boolean {
 }
 
 /**
- * 启动 / 打包时打印运行时、文件存储与文档存储摘要。
+ * Prints the runtime, file storage and document store summary at startup / build
+ * time.
  *
- * 只在配置解析完成后调用一次；TTY 下使用颜色和边框，CI / 重定向时退化为
- * 纯文本，避免日志里出现控制字符。
+ * Called once after config resolution; it draws colors and a border on a TTY and
+ * degrades to plain text for CI / redirected output, so logs never contain
+ * control characters.
  */
 function logVultroSummary(metadata: VultroConfigMetadata): void {
   const rows: Array<[string, string]> = [
@@ -1047,7 +1108,7 @@ function logVultroSummary(metadata: VultroConfigMetadata): void {
   const paint = (code: string, value: string) =>
     color ? `\x1b[${code}m${value}\x1b[0m` : value;
   const valueWidth = Math.max(...rows.map(([, value]) => value.length));
-  // 行内容是 `│ label  value │`；内宽 = 两侧空格 + label + 2 空格 + value。
+  // A row looks like `│ label  value │`; inner width = both pads + label + 2 spaces + value.
   const inner = labelWidth + valueWidth + 4;
   const title = " Vultro ";
   const top = `  ${paint("2", "╭─")}${paint("1;38;5;208", title)}${paint(
@@ -1066,7 +1127,7 @@ function logVultroSummary(metadata: VultroConfigMetadata): void {
   console.log([top, ...lines, footer].join("\n"));
 }
 
-/** 读取 CLI 传入的运行时覆盖（`vultro dev --cf` 等）。 */
+/** Reads the runtime override passed by the CLI (`vultro dev --cf` and friends). */
 function readRuntimeOverride(): "cloudflare" | "bun" | "node" | "cloud" | undefined {
   const value = process.env.VULTRO_RUNTIME;
   return value === "cloudflare" ||
@@ -1078,25 +1139,29 @@ function readRuntimeOverride(): "cloudflare" | "bun" | "node" | "cloud" | undefi
 }
 
 /**
- * 解析 dev server 的对外地址（agent/status.json 的 `backendUrl`）。
+ * Resolves the dev server's public address (the `backendUrl` in
+ * agent/status.json).
  *
- * Bun / Node 的运行时直接挂在 Vite dev server 的 middleware 上，Cloudflare
- * 的 workerd 也由 Vite 托管。因此各运行时的后端地址都是 dev server
- * 本身，API 路径是 `<backendUrl><prefix>/...`。
+ * Bun / Node runtimes mount directly on the Vite dev server middleware, and the
+ * Cloudflare workerd is hosted by Vite as well. Every runtime's backend address is
+ * therefore the dev server itself, with API paths at
+ * `<backendUrl><prefix>/...`.
  */
 function resolveDevServerUrl(devServer: ViteDevServer): string {
   const local = devServer.resolvedUrls?.local?.[0];
   if (local) return local.replace(/\/+$/, "");
-  // resolvedUrls 尚未就绪时（理论上不会走到），按配置端口推导。
+  // fall back to the configured port when resolvedUrls is not ready (which should
+  // not happen).
   const port = devServer.config.server?.port ?? 5173;
   return `http://localhost:${port}`;
 }
 
 /**
- * 给 dev server 地址拼上路由前缀（幂等）。
+ * Appends the route prefix to the dev server address (idempotently).
  *
- * agent/status.json 的 `backendUrl` 是「后端 API 的根」，即 `<prefix>` 挂载点：
- * API 在 `<backendUrl>/api/*`，health 在 `<backendUrl>/health`。
+ * The `backendUrl` in agent/status.json is the root of the backend API, i.e. the
+ * `<prefix>` mount point: the API is at `<backendUrl>/api/*` and health at
+ * `<backendUrl>/health`.
  */
 function withRoutePrefix(baseUrl: string, prefix?: string): string {
   const trimmed = (prefix ?? "").trim().replace(/^\/+|\/+$/g, "");
@@ -1107,11 +1172,12 @@ function withRoutePrefix(baseUrl: string, prefix?: string): string {
 }
 
 /**
- * 把根目录的 `.dev.vars*` / `.env*` 镜像到缓存目录。
+ * Mirrors `.dev.vars*` / `.env*` from the root directory into the cache directory.
  *
- * Cloudflare 插件按 wrangler 配置文件所在目录查找本地变量；配置文件移到
- * `node_modules/.vultro` 后，用符号链接保持根目录文件仍然生效。符号链接失败
- * （例如 Windows 权限不足）时退化为复制。
+ * The Cloudflare plugin looks for local variables next to the wrangler config
+ * file; now that the config file moved to `node_modules/.vultro`, symlinks keep
+ * the root files effective. When a symlink fails (insufficient Windows
+ * permissions, for example) it degrades to copying.
  */
 function mirrorDevVars(rootDir: string, targetDir: string): void {
   let names: string[];
@@ -1138,28 +1204,31 @@ function mirrorDevVars(rootDir: string, targetDir: string): void {
       try {
         copyFileSync(source, target);
       } catch {
-        // 忽略单个文件的镜像失败，避免阻断构建。
+        // Ignore a single mirror failure so the build is not blocked.
       }
     }
   }
 }
 
 /**
- * 把 `vultro.config.ts` 的 wrangler 配置注入给 `@cloudflare/vite-plugin`。
+ * Injects the wrangler config from `vultro.config.ts` into
+ * `@cloudflare/vite-plugin`.
  *
- * 应用不再需要 `import vultroConfig`，也不需要给 `cloudflare()` 传 `config`：
- * - 先按 `entryOptions.prefix` 合并 Vultro 的 `run_worker_first` 路由；
- * - 把结果写到 `node_modules/.vultro/vultro-wrangler.jsonc`（与 `.vite` 一样
- *   属于缓存目录；
- * - 设置 `CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH`，Cloudflare 插件在自己的
- *   `config` 钩子里会通过 `vite.loadEnv` 读到它。
+ * Apps no longer need `import vultroConfig` or a `config` argument for
+ * `cloudflare()`:
+ * - first merge Vultro's `run_worker_first` routes according to
+ *   `entryOptions.prefix`;
+ * - write the result to `node_modules/.vultro/vultro-wrangler.jsonc` (a cache
+ *   directory, like `.vite`);
+ * - set `CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH`, which the Cloudflare plugin reads
+ *   through `vite.loadEnv` inside its own `config` hook.
  *
- * Cloudflare 插件按 **wrangler 配置文件所在目录** 查找 `.dev.vars`；
- * 因此这里会把项目根目录的 `.dev.vars*` / `.env*` 以符号链接镜像到缓存目录，
- * 保证 `.dev.vars` 仍然生效。
+ * The Cloudflare plugin looks for `.dev.vars` in the **directory that holds the
+ * wrangler config file**, so `.dev.vars*` / `.env*` from the project root are
+ * symlinked into the cache directory here to keep `.dev.vars` effective.
  *
- * 本插件排在 `cloudflare()` 之前，所以环境变量一定先于它生效；最终部署
- * 配置在 `dist/play/wrangler.json`。
+ * This plugin runs before `cloudflare()`, so the environment variable is always
+ * set first; the final deployment config lands in `dist/play/wrangler.json`.
  */
 function injectWranglerConfig(
   configObject: unknown,
@@ -1172,9 +1241,10 @@ function injectWranglerConfig(
   const wrangler = (configObject as { wrangler?: Record<string, unknown> }).wrangler;
   if (!wrangler) return;
 
-  // 本地开发直接放行系统接口：dev 的 workerd 里只有本机的 Vite 代理能连到
-  // DO，伪造 Host 头的公网请求到不了这里。只注入到 dev 模式的配置里，
-  // 生产构建的 wrangler.json 不带这个变量，部署后仍需 admin token。
+  // Local development trusts the system endpoints: in dev only the machine's own
+  // Vite proxy can reach the DO, so a public request with a forged Host header
+  // never gets here. This is only injected in dev mode; a production build's
+  // wrangler.json omits it, so a deployed instance still needs the admin token.
   if (metadata.runtime === "cloudflare" && mode === "development") {
     const vars = (wrangler.vars ??= {}) as Record<string, string>;
     vars.VULTRO_TRUST_LOCALHOST = "true";
@@ -1192,15 +1262,16 @@ function injectWranglerConfig(
 
   wrangler.assets = {
     ...assets,
-    // frameworkEntry 组合模式下，静态资源保持 assets-first：请求命中
-    // 静态文件时直接由 Cloudflare Assets 托管（TanStack Start 官方
-    // Cloudflare 集成的行为），未命中的路径落到 Worker，由自定义入口
-    // 按 prefix 拆分路由。SPA 回退会让自定义入口的页面路由永远拿不到
-    // 请求（被 index.html 吞掉），必须关闭。
+    // In frameworkEntry composition mode, static assets stay assets-first: a
+    // request that hits a static file is served by Cloudflare Assets directly
+    // (what the official TanStack Start Cloudflare integration does), and misses
+    // fall through to the Worker where the custom entry splits routes by prefix.
+    // An SPA fallback would swallow every page route of the custom entry into
+    // index.html, so it has to stay off.
     ...(metadata.frameworkEntry
       ? { ...assets, not_found_handling: "none" as const }
       : {}),
-    // 插件路由优先保留，应用显式配置的额外路径追加在后面。
+    // Keep the plugin's routes first and append any extra paths the app configured explicitly.
     run_worker_first: [
       ...new Set([
         ...workerFirstRoutes(metadata.entryOptions?.prefix ?? ""),
@@ -1215,14 +1286,15 @@ function injectWranglerConfig(
   writeFileSync(configPath, `${JSON.stringify(wrangler, null, 2)}\n`, "utf8");
   mirrorDevVars(rootDir, directory);
 
-  // Cloudflare 插件用 `vite.loadEnv(..., ["CLOUDFLARE_"])` 读取，因此这里
-  // 设置进程环境变量即可，无需它暴露额外的插件选项。
+  // The Cloudflare plugin reads it via `vite.loadEnv(..., ["CLOUDFLARE_"])`, so
+  // setting the process environment variable is enough; it exposes no extra
+  // plugin option.
   process.env.CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH = relative(rootDir, configPath)
     .split(sep)
     .join("/");
 }
 
-/** 判断请求路径是否属于 Vultro 的 API / 系统接口。 */
+/** Whether a request path belongs to Vultro's API / system endpoints. */
 export function shouldProxyToVultro(pathname: string, prefix: string): boolean {
   const normalized = prefix.trim().replace(/^\/+|\/+$/g, "");
   if (normalized) {
@@ -1241,9 +1313,9 @@ export function shouldProxyToVultro(pathname: string, prefix: string): boolean {
 }
 
 /**
- * 递归展开 Vite 的 plugins 数组（允许插件数组嵌套）。
+ * Recursively flattens Vite's plugins array (nesting is allowed).
  *//**
- * 递归展开 Vite 的 plugins 数组（允许插件数组嵌套）。
+ * Recursively flattens Vite's plugins array (nesting is allowed).
  */
 function flattenPlugins(input: unknown, output: unknown[] = []): unknown[] {
   if (!Array.isArray(input)) {
@@ -1255,13 +1327,14 @@ function flattenPlugins(input: unknown, output: unknown[] = []): unknown[] {
 }
 
 /**
- * 让 `@cloudflare/vite-plugin` 在非 Cloudflare 运行时失效。
+ * Disables `@cloudflare/vite-plugin` for non-Cloudflare runtimes.
  *
- * 为什么不是在 vite.config 里条件展开 `cloudflare()`：应用只写一份配置，
- * 运行时由 `vultro.config.ts` 决定。Vite 在运行 `config` 钩子之前就完成了
- * `apply` 过滤，因此这里直接删除插件对象上的全部 hook；后续阶段
- * （`configResolved` / `configureServer` / `buildStart` / transform ...）
- * 读取到的就是空对象，等价于插件不存在。
+ * Why not expand `cloudflare()` conditionally in vite.config: the app keeps a
+ * single config and `vultro.config.ts` decides the runtime. Vite finishes its
+ * `apply` filtering before the `config` hook runs, so this replaces every hook on
+ * the plugin object with a no-op; later phases (`configResolved` /
+ * `configureServer` / `buildStart` / transform, ...) see an inert object, which is
+ * equivalent to the plugin not existing.
  */
 export function disableCloudflarePlugins(plugins: unknown): void {
   for (const plugin of flattenPlugins(plugins)) {
@@ -1274,8 +1347,9 @@ export function disableCloudflarePlugins(plugins: unknown): void {
       if (key === "name" || key === "apply" || key === "enforce") continue;
       const value = record[key];
       if (typeof value === "function") {
-        // 不能直接 delete：Vite 在 config 钩子循环开始时就缓存了插件列表，
-        // 轮到它时会对 `undefined` 调 `.call()`。用 no-op 替换最安全。
+        // Do not delete outright: Vite caches the plugin list when the config hook
+        // loop starts and would call `.call()` on `undefined` for this plugin.
+        // Replacing it with a no-op is the safest option.
         record[key] = () => undefined;
       } else if (value && typeof value === "object" && "handler" in value) {
         record[key] = {
@@ -1288,12 +1362,13 @@ export function disableCloudflarePlugins(plugins: unknown): void {
 }
 
 /**
- * 让新增 / 删除的 `api.js`、`server.js` 在 Vite 模块图里失效。
+ * Invalidates added / removed `api.js` and `server.js` in Vite's module graph.
  *
- * 生成文件是「内容可能变化」的普通模块，Vite 自己的 watcher 也会捕获到；
- * 但我们在它之前就已经知道哪些文件变了，主动失效可以避免一次旧的
- * transform 结果被缓存。浏览器侧的完整刷新 / Worker 重启由
- * `@cloudflare/vite-plugin` 与 Vite 的 HMR 决定，这里不重复触发。
+ * The generated files are ordinary modules whose content may change, and Vite's
+ * own watcher catches them too; but we know which files changed before it does, so
+ * invalidating eagerly keeps one stale transform result from being cached. Full
+ * browser reloads / worker restarts are decided by `@cloudflare/vite-plugin` and
+ * Vite's HMR, so they are not triggered again here.
  */
 function invalidateRuntimeModules(
   server: ViteDevServer,
@@ -1304,7 +1379,7 @@ function invalidateRuntimeModules(
   for (const file of changed) {
     if (!RUNTIME_GENERATED_FILES.has(file.fileName)) continue;
     const absolute = join(generatedDir, file.fileName);
-    // Vite 在 Windows 上使用 `/` 作为模块 id 分隔符。
+    // Vite uses `/` as the module id separator on Windows.
     for (const id of [absolute, absolute.split(sep).join("/")]) {
       const module = server.moduleGraph.getModuleById(id);
       if (module) server.moduleGraph.invalidateModule(module);

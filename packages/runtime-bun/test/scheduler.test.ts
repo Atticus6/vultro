@@ -13,13 +13,14 @@ import { mutation, query } from "@vultro/core";
 import { createBunRuntime, type BunRuntime } from "../src/index.ts";
 
 /**
- * Bun 运行时的自动调度测试。
+ * Automatic scheduling tests for the Bun runtime.
  *
- * 之前的实现只把 `_vultro_scheduled_jobs` / `_vultro_crons` 落库，没有
- * 平台驱动器，测试也只能手动调用 `runDueScheduledJobs()`。现在
- * `createBunRuntime` 显式注入 `createTimeoutSchedulerDriver`，这里验证：
- * 1. `ctx.scheduler.runAfter` 到点自动执行；
- * 2. `convex/crons.ts` 的 interval cron 到点自动执行。
+ * The previous implementation only persisted `_vultro_scheduled_jobs` / `_vultro_crons`
+ * without a platform driver, so tests had to call `runDueScheduledJobs()` manually.
+ * `createBunRuntime` now injects `createTimeoutSchedulerDriver` explicitly, and these
+ * tests verify:
+ * 1. `ctx.scheduler.runAfter` runs automatically when due;
+ * 2. an interval cron from `convex/crons.ts` runs automatically when due.
  */
 
 const schema = defineSchema({
@@ -88,7 +89,7 @@ async function call(
   return body.value;
 }
 
-/** 轮询直到 predicate 为真；超时抛出日志方便排查。 */
+/** Polls until predicate is true; a timeout throws the collected log for debugging. */
 async function waitFor(
   runtime: BunRuntime,
   predicate: (effects: Array<{ label: string }>) => boolean,
@@ -103,11 +104,11 @@ async function waitFor(
     if (predicate(effects)) return effects;
     await Bun.sleep(20);
   }
-  throw new Error(`等待 ${label} 超时`);
+  throw new Error(`Timed out waiting for ${label}`);
 }
 
-describe("Bun 运行时自动调度", () => {
-  test("ctx.scheduler.runAfter 到点自动执行", async () => {
+describe("Bun runtime automatic scheduling", () => {
+  test("ctx.scheduler.runAfter runs automatically when due", async () => {
     const runtime = await setup();
     await call(runtime, "mutation", "jobs:schedule");
     const effects = await waitFor(
@@ -118,7 +119,7 @@ describe("Bun 运行时自动调度", () => {
     expect(effects.map((effect) => effect.label)).toContain("scheduled");
   });
 
-  test("convex/crons.ts 的 interval 到点自动执行", async () => {
+  test("an interval from convex/crons.ts runs automatically when due", async () => {
     const crons = cronJobs();
     crons.interval(
       "auto interval",

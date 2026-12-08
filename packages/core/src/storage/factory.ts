@@ -10,90 +10,92 @@ import {
 
 /**
  * ============================================================================
- * Storage 工厂与解析上下文
+ * Storage factory and resolution context
  * ============================================================================
  *
- * Runtime 的每个 namespace（app / 组件）都需要独立的 Storage 实例。存储后端
- * 包（`@vultro/storage-r2` / `-local` / `-s3`）只导出一个工厂：
+ * Every Runtime namespace (app / component) needs its own Storage instance. Storage backend
+ * packages (`@vultro/storage-r2` / `-local` / `-s3`) export only a factory:
  *
  * ```ts
  * const storage = createR2Storage({ binding: "VULTRO_R2" });
  * // storage(ctx) => Storage
  * ```
  *
- * `ctx` 由 Runtime 提供，包含当前 namespace、SQL 执行器、D1 绑定和 Worker
- * env。这样同一个工厂既能服务 DO SQLite，也能服务 D1 / 原生 SQLite，而不需要
- * 后端包知道运行时的装配细节。
+ * `ctx` is provided by the Runtime and contains the current namespace, SQL executor, D1
+ * binding, and Worker env. This lets the same factory serve DO SQLite, D1, and native
+ * SQLite without the backend package knowing runtime wiring details.
  */
 
-/** Runtime 解析 Storage 时提供的上下文。 */
+/** Context provided by the Runtime when resolving Storage. */
 export interface StorageContext {
-  /** 同步 SQL（DO SQLite / bun:sqlite / node:sqlite）。 */
+  /** Synchronous SQL (DO SQLite / bun:sqlite / node:sqlite). */
   sql?: StorageSql;
-  /** 异步 SQL（D1 / Bun / Node 适配器）；提供后优先于 `sql`。 */
+  /** Asynchronous SQL (D1 / Bun / Node adapters); takes precedence over `sql` when provided. */
   d1?: StorageD1DatabaseLike;
-  /** Worker env / 进程环境；R2 / S3 等后端从这里取绑定和凭据。 */
+  /** Worker env / process environment; R2 / S3 and other backends read bindings and
+   * credentials from here. */
   env: Record<string, unknown>;
-  /** 当前 namespace；空字符串表示 app。 */
+  /** Current namespace; an empty string means app. */
   namespace: string;
-  /** deployment 的公开地址。 */
+  /** Public URL of the deployment. */
   deploymentUrl?: string;
-  /** 路由前缀（`v1` / `/v1`）。 */
+  /** Route prefix (`v1` / `/v1`). */
   prefix?: string;
 }
 
-/** 按上下文创建 Storage 的工厂；Runtime 只依赖这个签名。 */
+/** Factory that creates Storage from a context; the Runtime depends only on this signature. */
 export type StorageFactory = (context: StorageContext) => Storage;
 
-/** 支持 Storage 后端的运行时。 */
+/** Runtime that supports a Storage backend. */
 export type StorageRuntime = "cloudflare" | "cloud" | "bun" | "node";
 
 /**
- * 配置层对存储后端的选择器。
+ * Storage backend selector at the config layer.
  *
- * `vultro.config.ts` 只保存可序列化的模块名 + 导出名 + 选项；生成的入口
- * （CF / Bun / Node）据此 import 对应包并调用工厂。这样配置里可以写
- * `storage: s3Storage()`，而 runtime 不需要静态依赖所有后端。
+ * `vultro.config.ts` stores only a serializable module name + export name + options; the
+ * generated entry (CF / Bun / Node) imports the corresponding package and calls the
+ * factory. This lets config write `storage: s3Storage()` without the runtime needing a
+ * static dependency on every backend.
  *
- * `runtimes` 用于启动 / 打包期的配置校验：例如 `local` 依赖 `node:fs`，
- * 在 Cloudflare 上必须在 `resolveVultroConfig()` 阶段直接报错，而不是等
- * 请求进来才失败。
+ * `runtimes` is used for startup / build-time config validation: for example, `local`
+ * depends on `node:fs`, so on Cloudflare it must fail immediately in
+ * `resolveVultroConfig()`, rather than waiting for a request to arrive.
  */
 export interface StorageBackend {
-  /** 后端名称（`r2` / `s3` / `local`），用于校验与日志。 */
+  /** Backend name (`r2` / `s3` / `local`), used for validation and logging. */
   readonly name: string;
-  /** 支持该后端的运行时列表。 */
+  /** List of runtimes that support this backend. */
   readonly runtimes: readonly StorageRuntime[];
-  /** 导出工厂的包名。 */
+  /** Package name that exports the factory. */
   readonly module: string;
-  /** 工厂导出名。 */
+  /** Factory export name. */
   readonly exportName: string;
-  /** 可序列化选项；凭据必须通过 env 读取，不能写进配置。 */
+  /** Serializable options; credentials must be read from env, not written to config. */
   readonly options?: Record<string, unknown>;
   /**
-   * 使用当前选项创建 Storage 工厂。
+   * Create a Storage factory with the current options.
    *
-   * 第一个参数是当前运行时，便于后端针对平台做校验；生成的入口则用
-   * module + exportName + options 重建同样的工厂。
+   * The first argument is the current runtime, so backends can validate the platform;
+   * generated entries rebuild the same factory from module + exportName + options.
    */
   create(runtime: StorageRuntime): StorageFactory;
 }
 
-/** `createStorageFactory` 的选项。 */
+/** Options for `createStorageFactory`. */
 export interface StorageFactoryOptions {
-  /** 同步 SQL 执行器；与 `persistence` 二选一。 */
+  /** Synchronous SQL executor; mutually exclusive with `persistence`. */
   sql?: StorageSql;
-  /** 按 namespace 创建异步持久化；D1 / Bun / Node 使用。 */
+  /** Creates async persistence per namespace; used by D1 / Bun / Node. */
   persistence?: (namespace: string) => StoragePersistence;
-  /** 文件字节后端。 */
+  /** File byte backend. */
   blobs?: BlobStore;
-  /** deployment 的公开地址。 */
+  /** Public URL of the deployment. */
   deploymentUrl?: string;
-  /** 路由前缀（`v1` / `/v1`）。 */
+  /** Route prefix (`v1` / `/v1`). */
   prefix?: string;
 }
 
-/** 用上下文里的 SQL / D1 构造 StorageService；后端包只负责选择 `blobs`。 */
+/** Builds a StorageService from the context SQL / D1; backend packages only pick `blobs`. */
 export function createStorageFromContext(
   context: StorageContext,
   blobs?: BlobStore,
@@ -117,10 +119,10 @@ export function createStorageFromContext(
 }
 
 /**
- * 创建通用 Storage 工厂。
+ * Create a generic Storage factory.
  *
- * 主要用于测试 / 嵌入式调用；生产后端包直接用
- * `createStorageFromContext` + 自己的 BlobStore。
+ * Mainly for tests / embedded use; production backend packages use
+ * `createStorageFromContext` + their own BlobStore.
  */
 export function createStorageFactory(options: StorageFactoryOptions): StorageFactory {
   return (context) =>
@@ -140,9 +142,9 @@ export function createStorageFactory(options: StorageFactoryOptions): StorageFac
     });
 }
 
-/** `createD1StorageFactory` 的选项。 */
+/** Options for `createD1StorageFactory`. */
 export interface D1StorageFactoryOptions {
-  /** 已经适配成 D1 形状的异步数据库（D1 / Bun SQL / node:sqlite 适配器）。 */
+  /** Async database already adapted to the D1 shape (D1 / Bun SQL / node:sqlite adapter). */
   database: StorageD1DatabaseLike;
   blobs?: BlobStore;
   deploymentUrl?: string;
@@ -150,10 +152,10 @@ export interface D1StorageFactoryOptions {
 }
 
 /**
- * 创建「异步 SQL 元数据 + 可选 BlobStore」的工厂。
+ * Create a factory for "async SQL metadata + optional BlobStore".
  *
- * 保留给直接持有数据库连接的调用方；运行时默认工厂一般通过
- * `StorageContext.d1` 拿到同一个数据库。
+ * Reserved for callers that hold a database connection directly; the default runtime
+ * factory normally obtains the same database via `StorageContext.d1`.
  */
 export function createD1StorageFactory(options: D1StorageFactoryOptions): StorageFactory {
   return createStorageFactory({

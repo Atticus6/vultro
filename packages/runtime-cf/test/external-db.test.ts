@@ -18,12 +18,14 @@ import {
 import { createRuntime } from "@vultro/runtime-cf";
 
 /**
- * Cloudflare 运行时 + Postgres / MySQL 外部 SQL 的真实数据库测试。
+ * Real-database tests for the Cloudflare runtime + Postgres / MySQL external SQL.
  *
- * Postgres 用 `pg` 建连，MySQL 用 `mysql2` 建连。这里用连接串直接测试 DO 是否
- * 真的把文档写进外部数据库，以及新 DO 冷启动能否恢复。
+ * Postgres connects with `pg` and MySQL with `mysql2`. The connection string is used
+ * directly to verify that the DO really writes documents into the external database and
+ * that a new DO can restore them on cold start.
  *
- * 连接串只从环境变量读取，默认跳过，避免 CI 依赖外部服务：
+ * The connection string is only read from the environment and the tests are skipped by
+ * default so CI never depends on external services:
  *
  * ```bash
  * VULTRO_TEST_POSTGRES_URL='postgresql://...' bun test
@@ -49,7 +51,7 @@ const modules = {
   },
 };
 
-/** 与 backends.test.ts 同款：用 bun:sqlite 模拟 DO storage.sql / 并发阻塞。 */
+/** Same as backends.test.ts: simulates DO storage.sql / concurrency blocking with bun:sqlite. */
 function createFakeDoState() {
   const db = new Database(":memory:");
   const pending: Promise<unknown>[] = [];
@@ -111,7 +113,7 @@ async function fetchDo(
   return { status: response.status, body: await response.json() };
 }
 
-/** Postgres：隔离 schema，结束后 DROP，不污染目标库的其他表。 */
+/** Postgres: isolated schema, DROPPED afterwards, so other tables in the target database stay untouched. */
 async function createPgFixture(url: string) {
   const pg = new Client({ connectionString: url });
   await pg.connect();
@@ -128,7 +130,7 @@ async function createPgFixture(url: string) {
   return {
     client,
     async directRows() {
-      // AsyncCachedDocumentStore 把所有表统一写进 _vultro_documents，data 是 JSON。
+      // AsyncCachedDocumentStore writes every table into _vultro_documents, with data as JSON.
       const result = await pg.query<{ data: string }>(
         "SELECT data FROM _vultro_documents",
       );
@@ -144,7 +146,7 @@ async function createPgFixture(url: string) {
   };
 }
 
-/** MySQL：隔离 database，结束后 DROP DATABASE。 */
+/** MySQL: isolated database, DROP DATABASE afterwards. */
 async function createMysqlFixture(url: string) {
   const connection = await mysql.createConnection({
     uri: url,
@@ -194,9 +196,9 @@ async function createMysqlFixture(url: string) {
 const postgresUrl = process.env.VULTRO_TEST_POSTGRES_URL;
 const mysqlUrl = process.env.VULTRO_TEST_MYSQL_URL;
 
-describe("Cloudflare 运行时 · Postgres / MySQL 文档存储", () => {
+describe("Cloudflare runtime: Postgres / MySQL document stores", () => {
   test.skipIf(!postgresUrl)(
-    "Postgres：写入落库且新 DO 可恢复",
+    "Postgres: writes are persisted and a new DO can restore them",
     async () => {
       const fixture = await createPgFixture(postgresUrl!);
       const runtime = createRuntime({
@@ -223,7 +225,7 @@ describe("Cloudflare 运行时 · Postgres / MySQL 文档存储", () => {
           expect.objectContaining({ text: "from postgres" }),
         ]);
 
-        // 全新 DO（空本地 SQLite）应只靠 Postgres 恢复同一条文档。
+        // A brand-new DO (empty local SQLite) must restore the same document from Postgres alone.
         const freshState = createFakeDoState();
         const fresh = new (runtime.VultroDO as any)(freshState, {});
         try {
@@ -242,7 +244,7 @@ describe("Cloudflare 运行时 · Postgres / MySQL 文档存储", () => {
   );
 
   test.skipIf(!mysqlUrl)(
-    "MySQL：写入落库且新 DO 可恢复",
+    "MySQL: writes are persisted and a new DO can restore them",
     async () => {
       const fixture = await createMysqlFixture(mysqlUrl!);
       const runtime = createRuntime({

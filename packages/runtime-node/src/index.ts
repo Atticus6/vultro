@@ -3,13 +3,14 @@
  * @vultro/runtime-node
  * ============================================================================
  *
- * `@vultro/core` 的 Node 适配层：
+ * Node adapter layer for `@vultro/core`:
  *
- * - `createNodeRuntime()`：`node:sqlite` + 与 Bun 相同的内核组合；
- * - `createNodeServer()`：`node:http` + `ws`，提供 Convex HTTP API、同步
- *   WebSocket 与 `dist/client` 静态托管。
+ * - `createNodeRuntime()`: `node:sqlite` plus the same kernel composition as Bun;
+ * - `createNodeServer()`: `node:http` + `ws`, providing the Convex HTTP API, sync
+ *   WebSocket and `dist/client` static hosting.
  *
- * 与 `@vultro/runtime-cf` / `@vultro/runtime-bun` 共享同一份 core，业务函数不需要任何改动。
+ * It shares the same core with `@vultro/runtime-cf` / `@vultro/runtime-bun`, so business
+ * functions need no changes.
  */
 export {
   createNodeRuntime,
@@ -18,7 +19,7 @@ export {
 } from "./runtime.ts";
 export { createNodeServer, type NodeServer, type NodeServerOptions } from "./server.ts";
 export { createNodeSql, type NodeSql } from "./sql.ts";
-// 默认定时任务驱动器：与 Bun 共用的进程内 setTimeout 实现。
+// Default scheduled job driver: the in-process setTimeout implementation shared with Bun.
 export { createTimeoutSchedulerDriver } from "@vultro/runtime-bun/scheduler";
-// 默认 Storage：原生 SQLite 元数据 + 本地文件夹字节。
+// Default Storage: native SQLite metadata + local folder bytes.
 export { createNodeStorage, type NodeStorageOptions } from "./storage.ts";

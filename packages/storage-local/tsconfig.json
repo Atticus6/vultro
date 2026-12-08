@@ -1,7 +1,8 @@
 {
-  // storage 是平台无关包：主入口只用 Web 标准类型（Request / Response /
-  // crypto.subtle），`./local` 子路径额外使用 node:fs / node:path。
-  // Bun 类型同时覆盖这两组 API；Cloudflare 侧不会导入 local 子路径。
+  // storage is a platform-agnostic package: the main entry only uses Web
+  // standard types (Request / Response / crypto.subtle) while the `./local`
+  // subpath additionally uses node:fs / node:path. Bun types cover both sets of
+  // APIs; the Cloudflare side never imports the local subpath.
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],

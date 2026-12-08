@@ -12,8 +12,9 @@ import {
 } from "../src/config.ts";
 
 /**
- * `defineConfig` 是构建期配置：不启动 Worker、不加载用户模块，只做
- * 「选项 → 运行时配置」的翻译。因此测试用系统临时目录即可。
+ * `defineConfig` is build-time configuration: it starts no Worker and loads no user
+ * modules, it only translates "options -> runtime config". System temp directories are
+ * therefore enough for the tests.
  */
 
 const created: string[] = [];
@@ -31,11 +32,11 @@ afterEach(() => {
 });
 
 describe("vultro defineConfig", () => {
-  test("defineConfig 是恒等函数，默认运行时在 resolver 里补全", () => {
+  test("defineConfig is the identity function and the resolver fills in defaults", () => {
     const input = { convexDir: "convex" };
     expect(defineConfig(input)).toBe(input);
     expect(resolveVultroConfig({ runtime: "bun" }).runtime).toBe("bun");
-    // 省略 runtime 时默认 node，不需要 cloudflare.worker。
+    // When runtime is omitted it defaults to node; cloudflare.worker is not needed.
     const defaults = resolveVultroConfig({});
     expect(defaults.runtime).toBe("node");
     expect(defaults.node).toEqual({
@@ -45,7 +46,7 @@ describe("vultro defineConfig", () => {
     });
   });
 
-  test("cloudflare 运行时生成 wrangler 配置并注入 DO / D1 / R2 / 同步绑定", () => {
+  test("the cloudflare runtime generates wrangler config and injects DO / D1 / R2 / sync bindings", () => {
     const root = createTempRoot();
 
     const config = resolveVultroConfig({
@@ -70,11 +71,11 @@ describe("vultro defineConfig", () => {
     });
 
     expect(config.runtime).toBe("cloudflare");
-    // Bun 分支不参与解析。
+    // The Bun branch is not resolved.
     expect(config.bun).toBeUndefined();
     const wrangler = config.wrangler!;
 
-    // 入口是 Vite 编译期注入的虚拟模块，不落盘。
+    // The entry is a virtual module injected at Vite compile time and never written to disk.
     expect(wrangler.account_id).toBe("account-123");
     expect(wrangler.main).toBe(VIRTUAL_ENTRY_ID);
     expect(wrangler.compatibility_date).toBe("2026-11-23");
@@ -85,7 +86,7 @@ describe("vultro defineConfig", () => {
     });
     expect(wrangler.placement).toEqual({ mode: "smart" });
 
-    // DO export + migrations 自动声明。
+    // DO exports + migrations are declared automatically.
     expect(wrangler.durable_objects).toEqual({
       bindings: [
         { name: "VULTRO_DO", class_name: "VultroDO" },
@@ -96,7 +97,7 @@ describe("vultro defineConfig", () => {
       { tag: "v1", new_sqlite_classes: ["VultroDO", "VultroSyncDO"] },
     ]);
 
-    // D1 / R2 / 同步绑定自动注入。
+    // D1 / R2 / sync bindings are injected automatically.
     expect(wrangler.d1_databases).toEqual([
       {
         binding: "VULTRO_D1",
@@ -113,10 +114,10 @@ describe("vultro defineConfig", () => {
       VULTRO_SYNC_REGIONS: "enam,weur,apac,eeur",
     });
 
-    // defineConfig 不写文件；wrangler 配置由插件在构建时注入。
+    // defineConfig writes no files; the wrangler config is injected by the plugin at build time.
     expect(existsSync(join(root, "wrangler.jsonc"))).toBe(false);
 
-    // 元数据不可枚举，但 Vite 插件能读到。
+    // The metadata is non-enumerable but readable by the Vite plugin.
     expect(Object.keys(config)).toContain("wrangler");
     const metadata = readVultroConfigMetadata(config);
     expect(metadata).toMatchObject({
@@ -131,11 +132,11 @@ describe("vultro defineConfig", () => {
       (config as unknown as Record<string, unknown>)[VULTRO_CONFIG_METADATA_KEY],
     ).toBe(metadata);
 
-    // `_generated/` 不新增任何入口文件，保持 Convex 标准结构。
+    // No entry file is added under `_generated/`, keeping the standard Convex layout.
     expect(existsSync(join(root, "convex/_generated/worker.ts"))).toBe(false);
   });
 
-  test("bun 运行时只解析 bun 配置，不生成 wrangler", () => {
+  test("the bun runtime resolves only bun config and generates no wrangler config", () => {
     const root = createTempRoot();
 
     const config = resolveVultroConfig({
@@ -144,7 +145,7 @@ describe("vultro defineConfig", () => {
       prefix: "/v1",
       bun: { port: 4000, hostname: "127.0.0.1", dataDir: "data" },
       cloudflare: {
-        // 即使同时写了 cloudflare 段，runtime 不是 cloudflare 时也不会解析。
+        // Even with a cloudflare section present, it is not resolved when runtime is not cloudflare.
         worker: { name: "play", compatibilityDate: "2026-11-23" },
       },
     });
@@ -162,7 +163,7 @@ describe("vultro defineConfig", () => {
     });
   });
 
-  test("node 运行时解析 node 配置，不生成 wrangler", () => {
+  test("the node runtime resolves node config and generates no wrangler config", () => {
     const root = createTempRoot();
 
     const config = resolveVultroConfig({
@@ -182,7 +183,7 @@ describe("vultro defineConfig", () => {
     expect(readVultroConfigMetadata(config)).toMatchObject({ runtime: "node" });
   });
 
-  test("bun 运行时使用默认端口 / 监听地址 / 数据目录", () => {
+  test("the bun runtime uses the default port / listen address / data directory", () => {
     const root = createTempRoot();
 
     const config = resolveVultroConfig({ root, runtime: "bun" });
@@ -194,21 +195,21 @@ describe("vultro defineConfig", () => {
     });
   });
 
-  test("cloudflare 运行时缺少 cloudflare 段时直接报错", () => {
+  test("the cloudflare runtime throws when the cloudflare section is missing", () => {
     const root = createTempRoot();
     expect(() => resolveVultroConfig({ root, runtime: "cloudflare" })).toThrow(
       /cloudflare\.worker/,
     );
   });
 
-  test("docstore d1 / sharded 必须配置 d1（类型 + 运行时）", () => {
+  test("docstore d1 / sharded requires d1 (types + runtime)", () => {
     const root = createTempRoot();
 
-    // 类型层面：docstore: "d1" 没有 d1 时不能通过编译。
+    // Type level: docstore: "d1" does not compile without d1.
     const invalid: VultroConfig = {
       root,
       runtime: "cloudflare",
-      // @ts-expect-error docstore: "d1" 必须同时配置 cloudflare.d1
+      // @ts-expect-error docstore: "d1" requires cloudflare.d1 as well
       cloudflare: {
         worker: { name: "play", compatibilityDate: "2026-11-23" },
         docstore: "d1",
@@ -216,7 +217,7 @@ describe("vultro defineConfig", () => {
     };
     void invalid;
 
-    // 运行时层面（JS 用户绕过类型）同样拒绝。
+    // The runtime level rejects it too (JS users bypassing the types).
     expect(() =>
       resolveVultroConfig({
         root,
@@ -226,10 +227,10 @@ describe("vultro defineConfig", () => {
           docstore: "d1",
         },
       } as unknown as VultroConfig),
-    ).toThrow(/需要同时配置 cloudflare\.d1/);
+    ).toThrow(/requires cloudflare\.d1/);
   });
 
-  test("分片 D1 生成多个 shard 绑定与 shard 数量", () => {
+  test("sharded D1 generates multiple shard bindings and a shard count", () => {
     const root = createTempRoot();
 
     const config = resolveVultroConfig({
@@ -256,7 +257,7 @@ describe("vultro defineConfig", () => {
     expect(config.wrangler?.vars?.VULTRO_D1_SHARD_COUNT).toBe("2");
   });
 
-  test("env 以纯文本写入 vars，vectorize 单独声明", () => {
+  test("env is written to vars as plain text and vectorize is declared separately", () => {
     const root = createTempRoot();
 
     const config = resolveVultroConfig({
@@ -278,7 +279,7 @@ describe("vultro defineConfig", () => {
     ]);
   });
 
-  test("entry 传字符串时使用自定义入口", () => {
+  test("a string entry uses the custom entry point", () => {
     const root = createTempRoot();
 
     const config = resolveVultroConfig({
@@ -298,10 +299,11 @@ describe("vultro defineConfig", () => {
     });
   });
 
-  test("frameworkEntry 必须同时配置 prefix，并写入元数据", () => {
+  test("frameworkEntry requires a prefix and is written into the metadata", () => {
     const root = createTempRoot();
 
-    // 缺少 prefix 直接报错：框架需要用它划分 Vultro 与自定义入口的路由边界。
+    // A missing prefix throws: the framework needs it to draw the routing boundary between
+    // Vultro and the custom entry.
     expect(() =>
       resolveVultroConfig({
         root,
@@ -313,8 +315,9 @@ describe("vultro defineConfig", () => {
       }),
     ).toThrow(/frameworkEntry/);
 
-    // "/" 和空白归一化后是空前缀，生成的分发器会拼出 "//"，
-    // 导致 Vultro 的 /api/* 全部漏给自定义入口，必须按归一化结果拒绝。
+    // "/" and whitespace normalize to an empty prefix, the generated dispatcher would then
+    // build "//" and every Vultro /api/* route would fall through to the custom entry, so it
+    // must be rejected based on the normalized result.
     for (const prefix of ["/", "///", "  "]) {
       expect(() =>
         resolveVultroConfig({
@@ -329,7 +332,7 @@ describe("vultro defineConfig", () => {
       ).toThrow(/frameworkEntry/);
     }
 
-    // 与顶层 entry 冲突也直接报错：两者都会影响 Worker 主入口。
+    // A conflict with the top-level entry also throws: both affect the Worker main entry.
     expect(() =>
       resolveVultroConfig({
         root,
@@ -343,7 +346,7 @@ describe("vultro defineConfig", () => {
       }),
     ).toThrow(/entry/);
 
-    // 正常配置：元数据带绝对路径，入口选项包含 prefix。
+    // Normal config: the metadata carries an absolute path and the entry options include prefix.
     const config = resolveVultroConfig({
       root,
       runtime: "cloudflare",
@@ -359,8 +362,9 @@ describe("vultro defineConfig", () => {
       generatedEntry: true,
     });
 
-    // 非规范前缀在解析阶段统一成 "/v1"：下游 wrangler 路由 / 生成入口
-    // 都只处理这一种形态，避免 "v1/" 拼出缺少前导斜杠的路由。
+    // Non-canonical prefixes normalize to "/v1" during resolution: downstream wrangler
+    // routes / generated entries only handle that single form, so "v1/" cannot produce a
+    // route without a leading slash.
     for (const prefix of ["v1", "v1/", "/v1/"]) {
       const normalized = resolveVultroConfig({
         root,
@@ -377,7 +381,7 @@ describe("vultro defineConfig", () => {
     }
   });
 
-  test("docstore: mysql 只声明 secret 变量名", () => {
+  test("docstore: mysql only declares the secret variable name", () => {
     const root = createTempRoot();
 
     const config = resolveVultroConfig({
@@ -399,7 +403,7 @@ describe("vultro defineConfig", () => {
     });
   });
 
-  test("外部 docstore 缺少对应配置时报错", () => {
+  test("an external docstore without its config throws", () => {
     const root = createTempRoot();
     const worker = { name: "play", compatibilityDate: "2026-11-23" };
 
@@ -409,10 +413,10 @@ describe("vultro defineConfig", () => {
         runtime: "cloudflare",
         cloudflare: { worker, docstore: "mysql" },
       } as unknown as VultroConfig),
-    ).toThrow(/需要 cloudflare\.mysql/);
+    ).toThrow(/requires cloudflare\.mysql/);
   });
 
-  test("storage / docStore 后端包选择器归一成入口选项", () => {
+  test("storage / docStore backend selectors normalize into entry options", () => {
     const root = createTempRoot();
     const config = resolveVultroConfig({
       root,
@@ -458,7 +462,7 @@ describe("vultro defineConfig", () => {
     });
   });
 
-  test("docStore 与 docstore 不能同时配置", () => {
+  test("docStore and docstore cannot be set together", () => {
     const root = createTempRoot();
     expect(() =>
       resolveVultroConfig({
@@ -478,10 +482,10 @@ describe("vultro defineConfig", () => {
           worker: { name: "play", compatibilityDate: "2026-11-23" },
         },
       }),
-    ).toThrow(/不能同时配置/);
+    ).toThrow(/cannot be set together/);
   });
 
-  test("Cloudflare 拒绝 local 文件存储", () => {
+  test("Cloudflare rejects local file storage", () => {
     const root = createTempRoot();
     expect(() =>
       resolveVultroConfig({
@@ -500,10 +504,10 @@ describe("vultro defineConfig", () => {
           worker: { name: "play", compatibilityDate: "2026-11-23" },
         },
       }),
-    ).toThrow(/不支持 runtime "cloudflare"/);
+    ).toThrow(/does not support runtime "cloudflare"/);
   });
 
-  test("Cloudflare 拒绝仅 Bun / Node 可用的 S3 文件存储", () => {
+  test("Cloudflare rejects S3 file storage that is only available to Bun / Node", () => {
     const root = createTempRoot();
     expect(() =>
       resolveVultroConfig({
@@ -522,6 +526,6 @@ describe("vultro defineConfig", () => {
           worker: { name: "play", compatibilityDate: "2026-11-23" },
         },
       }),
-    ).toThrow(/可用运行时：bun, node/);
+    ).toThrow(/available runtimes: bun, node/);
   });
 });

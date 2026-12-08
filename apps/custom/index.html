@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -9,10 +9,11 @@
   <body>
     <div id="root"></div>
     <!--
-      复用 `@vultro/play-shared` 的 React 前端源码。
+      Reuses the React frontend source of `@vultro/play-shared`.
 
-      这里用相对路径引用本应用的 `src/client.tsx`；它再 import 共享包的
-      App / route-prefix，并保留本应用自己的 Tailwind 入口。
+      This references the app's own `src/client.tsx` by relative path; that file
+      imports the shared App / route-prefix and keeps this app's own Tailwind
+      entry.
     -->
     <script type="module" src="./src/client.tsx"></script>
   </body>

@@ -55,7 +55,7 @@ describe("runtime-cloud workerd", () => {
     mkdirSync(assetsDir, { recursive: true });
     writeFileSync(join(assetsDir, "index.html"), "<html><body>Cloud OK</body></html>");
 
-    // 最小合法 Wasm 模块（magic + version），验证 workerd 原生 wasm 模块加载。
+    // Minimal valid Wasm module (magic + version) to verify workerd's native wasm module loading.
     writeFileSync(
       join(rootDir, "tiny.wasm"),
       new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]),
@@ -159,7 +159,7 @@ export default runtime.worker;
     })) as string;
     expect(await (await fetch(new URL(fileUrl, server1.url))).text()).toBe("blob-ok");
 
-    // 重启验证 DO SQLite 与 R2 持久化。
+    // Restart to verify DO SQLite and R2 persistence.
     await server1.stop();
     activeServers.pop();
 
@@ -228,7 +228,7 @@ export default {
     ).rejects.toThrow(/outDir/);
     expect(existsSync(entryFile)).toBe(true);
 
-    // 符号链接别名指向同一个项目目录时也必须拒绝清空。
+    // Emptying must also be refused when a symlink alias points at the same project directory.
     const aliasParent = makeTempDir("vultro-cloud-alias-");
     const aliasDir = join(aliasParent, "alias-root");
     symlinkSync(rootDir, aliasDir);
@@ -237,7 +237,8 @@ export default {
     ).rejects.toThrow(/outDir/);
     expect(existsSync(entryFile)).toBe(true);
 
-    // `..app` 位于 outDir 内部（非上层 `..`），应识别为包含关系并拒绝清空。
+    // `..app` lives inside outDir (it is not the parent `..`), so the containment must be
+    // detected and emptying refused.
     const nestedApp = join(rootDir, "..app");
     mkdirSync(nestedApp, { recursive: true });
     const nestedEntry = join(nestedApp, "entry.ts");
@@ -250,7 +251,8 @@ export default {
     ).rejects.toThrow(/outDir/);
     expect(existsSync(nestedEntry)).toBe(true);
 
-    // outDir 恰好等于入口文件本身的极端配置错误：必须拒绝而不是把入口删掉。
+    // Extreme misconfiguration: outDir equals the entry file itself — must be refused
+    // instead of deleting the entry.
     const fileAsOutDir = makeTempDir("vultro-cloud-file-");
     const entryPath = join(fileAsOutDir, "entry.ts");
     writeFileSync(
@@ -267,7 +269,7 @@ export default {
     expect(existsSync(entryPath)).toBe(true);
   });
 
-  test("并发 stop() 共享同一个 shutdown，全部等待进程退出", async () => {
+  test("concurrent stop() calls share one shutdown and all wait for the process to exit", async () => {
     const rootDir = makeTempDir("vultro-cloud-stop-");
     const outDir = join(rootDir, "dist");
     const bundled = await bundleCloudWorker({
@@ -286,13 +288,14 @@ export default {
       },
     });
 
-    // 记录子进程真实退出时间；每个 stop() 完成的时刻都必须晚于它——
-    // 如果某个 stop() 在进程退出前就提前 resolve，说明没有共享 shutdown。
+    // Record the child's real exit time; every stop() must complete at or after it — if one
+    // resolved before the process exited, the shutdown was not shared.
     let exitAt: number | undefined;
     const exitRecorded = server.exited.then(() => {
       exitAt = Date.now();
     });
-    // 逐个记录每个 stop() 的完成时刻（不用 Promise.all 直接等全部）。
+    // Record the completion time of each stop() individually (instead of awaiting them all
+    // through Promise.all).
     const stoppedAtList = await Promise.all([
       server.stop().then(() => Date.now()),
       server.stop().then(() => Date.now()),
@@ -303,10 +306,10 @@ export default {
     for (const stoppedAt of stoppedAtList) {
       expect(stoppedAt).toBeGreaterThanOrEqual(exitAt!);
     }
-    // 子进程被 SIGTERM / SIGKILL 结束时 exited 以 null（信号退出）resolve，
-    // 这里只断言「已退出」，不要求进程给出数字退出码。
+    // When the child is ended by SIGTERM / SIGKILL, exited resolves to null (signal exit),
+    // so this only asserts "has exited" and does not require a numeric exit code.
     await server.exited;
-    // shutdown 完成后再次调用应立即返回（幂等）。
+    // After the shutdown completes, another call must return immediately (idempotent).
     await server.stop();
   }, 30_000);
 });

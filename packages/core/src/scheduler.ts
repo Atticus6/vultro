@@ -2,18 +2,19 @@ import { convexToJson, jsonToConvex } from "convex/values";
 import type { SqlExecutor } from "./sql.ts";
 
 /**
- * 捕获 UUID 生成器。
+ * Capture the UUID generator.
  *
- * 官方 workflow 执行 handler 时会临时移除 `globalThis.crypto`；如果此时
- * 组件内部调用 scheduler，直接读全局 crypto 会失败。这里在模块加载时
- * 捕获函数引用，保证定时任务 ID 始终可用。
+ * The official workflow temporarily removes `globalThis.crypto` while executing a
+ * handler; if the component calls the scheduler at that time, reading global crypto
+ * directly will fail. Capture the function reference at module load so scheduled task IDs
+ * remain available.
  */
 const capturedCrypto: Crypto | undefined = globalThis.crypto;
 const randomUUID: () => string =
   typeof capturedCrypto?.randomUUID === "function"
     ? () => capturedCrypto.randomUUID()
     : () => {
-        // 兜底：非加密随机 UUID v4，仅用于本地极端环境。
+        // Fallback: non-cryptographic random UUID v4, only for extreme local environments.
         return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
           const value = Math.floor(Math.random() * 16);
           return (char === "x" ? value : (value & 0x3) | 0x8).toString(16);
@@ -22,45 +23,46 @@ const randomUUID: () => string =
 
 /**
  * ============================================================================
- * 计划任务（ctx.scheduler）
+ * Scheduled tasks (ctx.scheduler)
  * ============================================================================
  *
- * Convex 的 `ctx.scheduler` 让 mutation/action 把未来要执行的函数写进
- * `_scheduled_functions` 表，由后端在指定时间执行。这里用 Durable Object
- * 的 SQLite + alarm 实现同样的语义：
+ * Convex's `ctx.scheduler` lets mutations/actions write future function executions into
+ * the `_scheduled_functions` table, which the backend executes at the specified time.
+ * This uses Durable Object SQLite + alarms to implement the same semantics:
  *
- * - mutation 里调用 `runAfter` / `runAt` 时只记录到事务副作用，提交成功后才
- *   落库；mutation 失败不会留下「幽灵任务」；
- * - action 里调用则立即落库（action 本身没有事务）；
- * - 任务落库后通过 `onSchedule(runAt)` 设置 DO alarm，到点由 `alarm()` 执行；
- * - 同一个任务只会被 claim 一次，避免 alarm 重入导致重复执行；
- * - 失败的任务保留错误信息，dashboard 可以查看和重试。
+ * - Calling `runAfter` / `runAt` in a mutation only records a transaction side effect and
+ *   writes to the database after commit; a failed mutation does not leave "ghost tasks";
+ * - Calling in an action writes immediately (actions have no transaction);
+ * - After a task is persisted, `onSchedule(runAt)` sets a DO alarm, and `alarm()`
+ *   executes it when due;
+ * - A task is claimed only once, preventing re-entrant alarms from double-executing it;
+ * - Failed tasks preserve error details for the dashboard to inspect and retry.
  *
- * 当前支持 mutation / action；query 不能调度（和 Convex 一致）。cron 任务
- * 由 `crons.ts` 的 `CronService` 维护，与这里共用 `runDueScheduledJobs()`
- * 和平台的 `SchedulerDriver`。
+ * Currently supports mutation / action; queries cannot be scheduled (same as Convex).
+ * Cron tasks are maintained by `CronService` in `crons.ts` and share
+ * `runDueScheduledJobs()` and the platform's `SchedulerDriver` with this code.
  */
 
-/** 可以调度的函数类型。 */
+/** Function types that can be scheduled. */
 export type ScheduledJobKind = "mutation" | "action";
 
-/** 任务状态。`error` 保留错误文本，便于 dashboard 排查。 */
+/** Task status. `error` retains the error text for dashboard troubleshooting. */
 export type ScheduledJobState = "pending" | "running" | "success" | "error" | "cancelled";
 
-/** 一条计划任务。 */
+/** A scheduled task. */
 export interface ScheduledJob {
   id: string;
   path: string;
   args: Record<string, unknown>;
   kind: ScheduledJobKind;
-  /** 计划执行时间（Unix ms）。 */
+  /** Scheduled execution time (Unix ms). */
   runAt: number;
   state: ScheduledJobState;
   createdAt: number;
   startedAt?: number;
   finishedAt?: number;
   error?: string;
-  /** 已尝试执行次数（claim 时递增）。 */
+  /** Number of execution attempts (incremented on claim). */
   attempts: number;
 }
 
@@ -99,7 +101,8 @@ function rowToJob(row: ScheduledJobRow): ScheduledJob {
       args = parsed as Record<string, unknown>;
     }
   } catch {
-    // 历史数据损坏时保留空参数，dashboard 仍然能看到任务本身。
+    // Keep empty args when historical data is corrupted so the dashboard can still see
+    // the task itself.
   }
   return {
     id: row.id,
@@ -126,10 +129,10 @@ function normalizeState(value: string): ScheduledJobState {
 }
 
 /**
- * 计划任务存储。
+ * Scheduled task storage.
  *
- * 只负责持久化与状态流转；真正执行函数由 Runtime 负责，避免存储层依赖
- * 函数注册表。
+ * Only handles persistence and state transitions; Runtime handles actual function
+ * execution, avoiding a storage-layer dependency on the function registry.
  */
 export class SchedulerService {
   private readonly namespace: string;
@@ -175,9 +178,9 @@ export class SchedulerService {
   }
 
   /**
-   * 构造任务对象但不落库。
+   * Construct a task object without persisting it.
    *
-   * mutation 需要先拿到 id 返回给用户，提交成功后再调用 `insert`。
+   * A mutation needs the ID first to return to the user, then calls `insert` after commit.
    */
   create(
     path: string,
@@ -201,7 +204,7 @@ export class SchedulerService {
     };
   }
 
-  /** 落库一条任务；重复 id 视为已成功（remote scheduler 重试用）。 */
+  /** Persist a task; duplicate IDs count as success (for remote scheduler retries). */
   insert(job: ScheduledJob): void {
     if (this.get(job.id)) return;
     this.sql.exec(
@@ -210,8 +213,8 @@ export class SchedulerService {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       job.id,
       job.path,
-      // 用 Convex 的 JSON 编码，支持 bigint（官方 batch-worker 会调度
-      // `{ generation: 1n }` 这类参数）。
+      // Use Convex JSON encoding to support bigint (the official batch-worker schedules
+      // arguments like `{ generation: 1n }`).
       JSON.stringify(convexToJson((job.args ?? {}) as never)),
       job.kind,
       job.runAt,
@@ -222,7 +225,7 @@ export class SchedulerService {
     );
   }
 
-  /** 取消一个仍处于 pending 的任务；返回是否取消成功。 */
+  /** Cancel a task that is still pending; return whether the cancellation succeeded. */
   cancel(id: string): boolean {
     const job = this.get(id);
     if (!job || job.state !== "pending") return false;
@@ -237,7 +240,7 @@ export class SchedulerService {
     return true;
   }
 
-  /** 删除任务记录（dashboard 清理用）。 */
+  /** Delete a task record (for dashboard cleanup). */
   remove(id: string): boolean {
     const job = this.get(id);
     if (!job) return false;
@@ -259,7 +262,7 @@ export class SchedulerService {
     return row ? rowToJob(row) : null;
   }
 
-  /** 到点且仍 pending 的任务，按时间升序。 */
+  /** Due tasks that are still pending, in ascending time order. */
   listDue(now: number, limit = 10): ScheduledJob[] {
     const rows = this.sql.exec<ScheduledJobRow>(
       `SELECT * FROM _vultro_scheduled_jobs
@@ -274,10 +277,10 @@ export class SchedulerService {
   }
 
   /**
-   * 抢占任务：pending -> running。
+   * Claim a task: pending -> running.
    *
-   * DO 是单线程的，但任务执行里有 await；用一次条件更新保证同一个任务不会
-   * 被并发的 alarm 执行两次。
+   * DOs are single-threaded, but task execution contains awaits; a single conditional
+   * update ensures the same task is not executed twice by concurrent alarms.
    */
   claim(id: string, now = Date.now()): boolean {
     const job = this.get(id);
@@ -293,7 +296,7 @@ export class SchedulerService {
     return true;
   }
 
-  /** 结束任务：running -> success/error。 */
+  /** Finish a task: running -> success/error. */
   finish(id: string, state: "success" | "error", error?: string): void {
     this.sql.exec(
       `UPDATE _vultro_scheduled_jobs
@@ -307,7 +310,7 @@ export class SchedulerService {
     );
   }
 
-  /** Dashboard 列表。 */
+  /** Dashboard listing. */
   list(options: ScheduledJobListOptions = {}): ScheduledJobListResult {
     const state = options.state;
     const totalRows = state
@@ -355,7 +358,7 @@ export class SchedulerService {
     return Number(rows[0]?.total ?? 0);
   }
 
-  /** 最近一个待执行任务的时间，用于设置 alarm。 */
+  /** Time of the nearest pending task, used to set the alarm. */
   nextPendingAt(): number | null {
     const rows = this.sql.exec<{ run_at: number }>(
       `SELECT run_at FROM _vultro_scheduled_jobs

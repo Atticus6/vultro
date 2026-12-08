@@ -2,32 +2,35 @@ import type { BlobStore } from "./blob-store.ts";
 
 /**
  * ============================================================================
- * 文件存储（ctx.storage）
+ * File storage (ctx.storage)
  * ============================================================================
  *
- * Convex 的 `ctx.storage` 是「先拿上传地址，再上传文件，最后把 storageId 写进
- * 文档」的流程。`@vultro/core/storage` 把它抽象成平台无关的 `Storage` 接口，并提供
- * 一个默认实现 `StorageService`：
+ * Convex's `ctx.storage` works as "get an upload URL, upload the file, then write the
+ * storageId into the document". `@vultro/core/storage` abstracts that flow into a
+ * platform-agnostic `Storage` interface with a default implementation,
+ * `StorageService`:
  *
- * - **元数据**由 `StoragePersistence` 持久化：Cloudflare 是 DO SQLite / D1，
- *   Bun / Node 是原生 SQLite 适配器；
- * - **字节**由 `BlobStore` 持久化：Cloudflare 默认 R2，Bun / Node 默认本地
- *   文件夹；未配置时回退到元数据表里的 base64 副本；
- * - 上传 token 单独一张表，一次性使用并带过期时间，避免任意人往 deployment
- *   里写文件；
- * - 下载 URL 默认返回相对路径 `/_storage/file/<id>`，同源前端可以直接放进
- *   `<img src>`；如果配置了 `deploymentUrl`，则返回绝对地址。
+ * - **Metadata** is persisted by `StoragePersistence`: DO SQLite / D1 on Cloudflare,
+ *   a native SQLite adapter on Bun / Node;
+ * - **Bytes** are persisted by `BlobStore`: R2 by default on Cloudflare, local
+ *   folders on Bun / Node; when unset, bytes fall back to the base64 copy in the
+ *   metadata table;
+ * - Upload tokens get their own table, single-use and expiring, so nobody can write
+ *   files into a deployment;
+ * - Download URLs default to the relative path `/_storage/file/<id>`, which a
+ *   same-origin frontend can put straight into `<img src>`; with `deploymentUrl` set,
+ *   they are absolute instead.
  *
- * 各运行时只需要在启动时传一个 `StorageFactory`（见 `factory.ts`），
- * Runtime 会按 namespace 创建对应的 `Storage` 实例。
+ * Each runtime just passes a `StorageFactory` at startup (see `factory.ts`), and the
+ * Runtime creates the matching `Storage` instance per namespace.
  */
 
 /**
- * 存储层用到的最小同步 SQL 接口。
+ * Minimal synchronous SQL interface used by the storage layer.
  *
- * 这里不直接依赖 `@vultro/core` 的 `SqlExecutor`，保证 storage 包可以独立
- * 发布 / 复用；结构上二者完全兼容（DO SQLite、bun:sqlite、node:sqlite 都能
- * 直接传入）。
+ * It deliberately avoids depending on `@vultro/core`'s `SqlExecutor`, so the storage
+ * package can be published and reused on its own; the two are structurally compatible
+ * (DO SQLite, bun:sqlite and node:sqlite all work as-is).
  */
 export type StorageSqlValue = string | number | null;
 
@@ -36,13 +39,13 @@ export interface StorageSql {
   transactionSync?<T>(fn: () => T): T;
 }
 
-/** 单个文件的大小上限（25MB）。 */
+/** Max size of a single file (25MB). */
 export const MAX_STORAGE_BYTES = 25 * 1024 * 1024;
 
-/** 上传 token 的有效期（1 小时）。 */
+/** Upload token TTL (1 hour). */
 const UPLOAD_TOKEN_TTL_MS = 60 * 60 * 1000;
 
-/** `ctx.storage.getMetadata()` / dashboard 返回的文件元数据。 */
+/** File metadata returned by `ctx.storage.getMetadata()` / the dashboard. */
 export interface FileMetadata {
   _id: string;
   _creationTime: number;
@@ -51,7 +54,7 @@ export interface FileMetadata {
   size: number;
 }
 
-/** 文件列表项：元数据 + 可直接访问的 URL。 */
+/** File list entry: metadata plus a directly accessible URL. */
 export interface StorageFile extends FileMetadata {
   url: string;
 }
@@ -68,7 +71,7 @@ export interface StorageListResult {
   offset: number;
 }
 
-/** 快照中的文件内容（base64）。 */
+/** File contents in a snapshot (base64). */
 export interface StorageSnapshotFile {
   id: string;
   createdAt: number;
@@ -80,41 +83,45 @@ export interface StorageSnapshotFile {
 
 export interface StorageServiceOptions {
   /**
-   * 同步 SQL 执行器（DO SQLite / bun:sqlite / node:sqlite）。
+   * Synchronous SQL executor (DO SQLite / bun:sqlite / node:sqlite).
    *
-   * 与 `persistence` 二选一：普通运行时传 `sql`，由
-   * `SqlStoragePersistence` 直接读写元数据表；D1 等异步后端传
-   * `persistence`，`sql` 会被忽略。
+   * Mutually exclusive with `persistence`: regular runtimes pass `sql` and let
+   * `SqlStoragePersistence` read and write the metadata table directly; async backends
+   * like D1 pass `persistence`, and `sql` is ignored.
    */
   sql?: StorageSql;
   /**
-   * 自定义元数据持久化；D1 直连、内存镜像等异步后端使用。
+   * Custom metadata persistence; used by async backends such as D1 direct mode and
+   * in-memory mirrors.
    *
-   * 未配置时要求提供 `sql`，否则无法保存文件元数据。
+   * When omitted, `sql` is required, otherwise file metadata cannot be saved.
    */
   persistence?: StoragePersistence;
   /**
-   * deployment 的公开地址，例如 `https://play.example.workers.dev`。
+   * Public address of the deployment, e.g. `https://play.example.workers.dev`.
    *
-   * - 配置后 `getUrl` / `generateUploadUrl` 返回绝对地址；
-   * - 未配置时返回相对路径，适合同源前端与本地开发。
+   * - When set, `getUrl` / `generateUploadUrl` return absolute URLs;
+   * - When unset they return relative paths, which suits same-origin frontends and
+   *   local development.
    */
   deploymentUrl?: string;
   /**
-   * Worker 的路由前缀（例如 `"v1"` / `"/v1"`）。
+   * Worker route prefix (e.g. `"v1"` / `"/v1"`).
    *
-   * 未配置 `deploymentUrl` 时，`getUrl` / `generateUploadUrl` 会返回
-   * `/<prefix>/_storage/...` 这样的相对地址，保证同源前端请求先经过 Worker
-   * 的前缀剥离逻辑；否则 `fetch("/_storage/upload")` 会 404。
+   * Without `deploymentUrl`, `getUrl` / `generateUploadUrl` return
+   * relative URLs like `/<prefix>/_storage/...`, so same-origin requests go through
+   * the Worker's prefix-stripping logic first; otherwise `fetch("/_storage/upload")`
+   * would 404.
    */
   prefix?: string;
-  /** 组件命名空间；空字符串表示 app。 */
+  /** Component namespace; an empty string means the app. */
   namespace?: string;
   /**
-   * 文件字节的后端。配置后元数据仍留在 SQLite / D1，但字节双写到这里，
-   * 读取优先走它；后端不可用 / 对象被清理时回退到 SQLite 的 base64 副本。
+   * Backend for file bytes. When set, metadata stays in SQLite / D1 but bytes are
+   * dual-written here and reads prefer it; if the backend is down or the object is gone,
+   * reads fall back to the SQLite base64 copy.
    *
-   * 不同平台用不同实现：Cloudflare 传 R2，Bun 传本地磁盘或 S3。
+   * Each platform uses a different implementation: R2 on Cloudflare, local disk or S3 on Bun.
    */
   blobs?: BlobStore;
 }
@@ -127,17 +134,18 @@ export interface StorageRow {
   created_at: number;
 }
 
-/** 文件元数据 + 内容的持久化行。 */
+/** Persistence row holding file metadata + contents. */
 export interface StorageRowRecord extends StorageRow {
   data: string;
   namespace: string;
 }
 
 /**
- * StorageService 的持久化后端。
+ * Persistence backend for StorageService.
  *
- * SQLite 实现直接执行 SQL；D1 直连模式使用内存镜像 + 异步批量写入，
- * 这样 `list/getMetadata` 等同步 dashboard 方法不需要改成 async。
+ * The SQLite implementation executes SQL directly; D1 direct mode uses an in-memory
+ * mirror plus async batch writes, so synchronous dashboard methods like `list` /
+ * `getMetadata` don't need to become async.
  */
 export interface StoragePersistence {
   initialize(): void;
@@ -161,17 +169,17 @@ export interface StoragePersistence {
 }
 
 /**
- * 文件存储的高层接口（`ctx.storage` 的完整能力）。
+ * High-level file storage interface (the full `ctx.storage` surface).
  *
- * Runtime 只依赖这个接口，因此 Cloudflare 的 DO SQLite + R2、Bun / Node 的
- * 原生 SQLite + 本地文件夹，以及任何自定义实现都可以直接替换。
+ * The Runtime depends only on this interface, so Cloudflare's DO SQLite + R2, Bun / Node's
+ * native SQLite + local folder, and any custom implementation are drop-in replacements.
  */
 export interface Storage {
-  /** 当前实例所属的组件命名空间；空字符串表示 app。 */
+  /** Component namespace this instance belongs to; an empty string means the app. */
   readonly namespace: string;
-  /** 是否配置了外部字节后端（保留旧 dashboard 字段名）。 */
+  /** Whether an external bytes backend is configured (legacy dashboard field name). */
   readonly r2Enabled: boolean;
-  /** 当前字节后端类型（`r2` / `s3` / `local`）；未配置时是 `false`。 */
+  /** Current bytes backend type (`r2` / `s3` / `local`); `false` when unconfigured. */
   readonly blobstore: string | false;
   load(): Promise<void>;
   flush(): Promise<void>;
@@ -194,7 +202,7 @@ export interface Storage {
   count(): number;
 }
 
-/** 默认 SQLite 持久化实现，逻辑与旧版 StorageService 完全一致。 */
+/** Default SQLite persistence; identical in behavior to the old StorageService. */
 export class SqlStoragePersistence implements StoragePersistence {
   private readonly sql: StorageSql;
 
@@ -375,10 +383,10 @@ export class SqlStoragePersistence implements StoragePersistence {
 }
 
 /**
- * 纯 JS 的 base64 编码。
+ * Pure JS base64 encoding.
  *
- * `String.fromCharCode(...bytes)` 在文件较大时会超过调用栈参数上限，
- * 因此按 32KB 分块拼接；Bun 与 Cloudflare Workers 都提供 btoa。
+ * `String.fromCharCode(...bytes)` blows past the argument limit on larger files,
+ * so it encodes in 32KB chunks; both Bun and Cloudflare Workers provide btoa.
  */
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -398,7 +406,7 @@ function base64ToBytes(value: string): Uint8Array {
   return bytes;
 }
 
-/** 把 Blob / ArrayBuffer / Uint8Array 统一成字节数组，并保留可用的 contentType。 */
+/** Normalizes Blob / ArrayBuffer / Uint8Array into bytes, keeping a usable contentType. */
 async function readBytes(
   value: Blob | ArrayBuffer | Uint8Array,
 ): Promise<{ bytes: Uint8Array; contentType?: string }> {
@@ -417,7 +425,7 @@ async function readBytes(
   throw new Error("ctx.storage.store expects a Blob, ArrayBuffer or Uint8Array");
 }
 
-/** 计算 SHA-256，用于去重/校验和元数据展示。 */
+/** Computes SHA-256, used for dedupe/verification and metadata display. */
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
   return [...new Uint8Array(digest)]
@@ -426,18 +434,19 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
 }
 
 /**
- * 文件存储服务。
+ * File storage service.
  *
- * Runtime 持有一个实例；HTTP 层（上传 / 下载）和 dashboard API 都复用它，
- * 保证「ctx.storage 写入的文件」和「Dashboard 里看到的文件」是同一份数据。
+ * The Runtime holds one instance and the HTTP layer (upload / download) and the dashboard
+ * API share it, so files written through ctx.storage and files shown in the Dashboard are
+ * the same data.
  */
 export class StorageService implements Storage {
   private readonly deploymentUrl?: string;
-  /** 相对 URL 使用的路由前缀（已去掉首尾斜杠）；空表示不添加。 */
+  /** Route prefix for relative URLs (leading/trailing slashes stripped); empty means none. */
   private readonly routePrefix?: string;
-  /** 组件命名空间；空字符串表示 app。 */
+  /** Component namespace; an empty string means the app. */
   readonly namespace: string;
-  /** 字节后端；未配置时字节只存 SQLite 的 base64 副本。 */
+  /** Bytes backend; when unconfigured, bytes live only in the SQLite base64 copy. */
   private readonly blobs?: BlobStore;
   private readonly persistence: StoragePersistence;
 
@@ -455,36 +464,36 @@ export class StorageService implements Storage {
     this.persistence.initialize();
   }
 
-  /** D1 直连模式加载元数据；SQLite 模式是 no-op。 */
+  /** Loads metadata in D1 direct mode; a no-op in SQLite mode. */
   async load(): Promise<void> {
     await this.persistence.load?.();
   }
 
-  /** 等待异步持久化（D1 模式）完成。 */
+  /** Waits for async persistence (D1 mode) to complete. */
   async flush(): Promise<void> {
     await this.persistence.flush?.();
   }
 
   /**
-   * Dashboard / 运维脚本用于判断当前是否有外部字节后端。
+   * Lets the Dashboard / ops scripts tell whether an external bytes backend is in use.
    *
-   * 保留 `r2Enabled` 这个名字是为了不破坏已有的 dashboard 字段；它现在
-   * 表示「配置了任意 BlobStore」，`blobstore` 返回具体类型。
+   * The `r2Enabled` name is kept so existing dashboard fields don't break; it now
+   * means "any BlobStore is configured", while `blobstore` returns the concrete type.
    */
   get r2Enabled(): boolean {
     return this.blobs !== undefined;
   }
 
-  /** 当前字节后端类型（`r2` / `s3` / `local`）；未配置时是 `false`。 */
+  /** Current bytes backend type (`r2` / `s3` / `local`); `false` when unconfigured. */
   get blobstore(): string | false {
     return this.blobs?.kind ?? false;
   }
 
   /**
-   * 逻辑对象 key：`<namespace>/objects/<id>`。
+   * Logical object key: `<namespace>/objects/<id>`.
    *
-   * **不含前缀**——前缀由各 BlobStore 自己加（R2 / S3 的 prefix、本地磁盘的
-   * 根目录）。这样元数据可以在不同后端之间迁移而不需要改 key。
+   * **No prefix** — each BlobStore adds its own (the R2 / S3 prefix, the local disk
+   * root dir). That way metadata can move between backends without rewriting keys.
    */
   private objectKey(storageId: string): string {
     const namespace = this.namespace ? `${this.namespace}/` : "";
@@ -492,10 +501,10 @@ export class StorageService implements Storage {
   }
 
   /**
-   * 保存文件并返回 storageId。
+   * Saves a file and returns its storageId.
    *
-   * mutation / action 都可以调用；query 只能读取（Runtime 会在 context 层
-   * 拦截写操作）。
+   * Callable from mutations / actions; queries are read-only (the Runtime rejects
+   * writes at the context layer).
    */
   async store(
     value: Blob | ArrayBuffer | Uint8Array,
@@ -517,7 +526,8 @@ export class StorageService implements Storage {
     const sha256 = await sha256Hex(bytes);
     const dataBase64 = bytesToBase64(bytes);
 
-    // 先写字节后端，再写元数据；字节写成功后 SQL 失败会清理对象，避免孤儿文件。
+    // Write bytes first, then metadata; if SQL fails after the bytes land, clean up the
+    // object to avoid orphans.
     if (this.blobs) {
       await this.blobs.put(this.objectKey(id), bytes, {
         contentType: contentType ?? "application/octet-stream",
@@ -543,27 +553,28 @@ export class StorageService implements Storage {
     return id;
   }
 
-  /** 读取文件字节；优先字节后端，失败或对象不存在时回退 SQLite。 */
+  /** Reads file bytes; prefers the bytes backend, falling back to SQLite when missing. */
   async get(storageId: string): Promise<Uint8Array | null> {
     if (this.blobs) {
       try {
         const object = await this.blobs.get(this.objectKey(storageId));
         if (object) return object.bytes;
       } catch {
-        // 后端短暂不可用时继续尝试本地副本，保证文件仍可下载。
+        // Backend briefly unavailable: fall through to the local copy so the file stays
+        // downloadable.
       }
     }
     const row = this.persistence.getFile(storageId, this.namespace);
     return row ? base64ToBytes(row.data) : null;
   }
 
-  /** 读取元数据（不会加载文件内容）。 */
+  /** Reads metadata (does not load file contents). */
   getMetadata(storageId: string): FileMetadata | null {
     const row = this.persistence.getFile(storageId, this.namespace);
     return row ? rowToMetadata(row) : null;
   }
 
-  /** 删除文件；返回是否真的删掉了数据。 */
+  /** Deletes a file; returns whether data was actually removed. */
   async delete(storageId: string): Promise<boolean> {
     const deleted = this.persistence.deleteFile(storageId, this.namespace);
     if (!deleted) return false;
@@ -574,12 +585,12 @@ export class StorageService implements Storage {
   }
 
   /**
-   * 拼接存储 URL 的基地址。
+   * Builds the base address for storage URLs.
    *
-   * - 配置了 `deploymentUrl`：用绝对地址（适配层已经把前缀拼进去了）；
-   * - 未配置但配了 `prefix`：返回相对地址 `/v1/_storage/...`，让请求经过
-   *   Worker 的前缀路由；
-   * - 两者都没有：保持原来的纯相对路径。
+   * - With `deploymentUrl`: absolute URLs (the adapter layer already prepends the prefix);
+   * - Without it but with `prefix`: relative URLs like `/v1/_storage/...`, so requests hit
+   *   the Worker's prefix routing;
+   * - Neither: keep the plain relative path as before.
    */
   private withBase(path: string): string {
     if (this.deploymentUrl) return `${this.deploymentUrl}${path}`;
@@ -587,7 +598,7 @@ export class StorageService implements Storage {
     return path;
   }
 
-  /** 生成下载 URL；文件不存在时返回 null（与 Convex 行为一致）。 */
+  /** Builds a download URL; returns null when the file is missing (matching Convex). */
   getUrl(storageId: string): string | null {
     if (!this.getMetadata(storageId)) return null;
     return this.fileUrl(storageId);
@@ -601,17 +612,17 @@ export class StorageService implements Storage {
   }
 
   /**
-   * 生成一次性上传地址。
+   * Generates a one-shot upload URL.
    *
-   * Convex 的客户端会先调用 mutation 里的 `ctx.storage.generateUploadUrl()`，
-   * 然后 `fetch(url, { method: "POST", body: file })`，最后把返回的 storageId
-   * 写回文档。这里用随机 token + 过期时间实现同样的流程。
+   * Convex clients first call `ctx.storage.generateUploadUrl()` inside a mutation,
+   * then `fetch(url, { method: "POST", body: file })`, and finally write the returned
+   * storageId back into the document. A random token + expiry reproduces the same flow.
    */
   generateUploadUrl(): string {
     const token = crypto.randomUUID().replaceAll("-", "");
     const now = Date.now();
     this.persistence.insertUpload(token, now, now + UPLOAD_TOKEN_TTL_MS, this.namespace);
-    // 顺手清理过期 token，避免长期积累。
+    // Sweep expired tokens along the way so they don't pile up.
     this.persistence.cleanExpiredUploads(now);
 
     const path = `/_storage/upload?token=${encodeURIComponent(token)}`;
@@ -619,9 +630,10 @@ export class StorageService implements Storage {
   }
 
   /**
-   * 校验并消费上传 token；成功返回它所属的 namespace，失败返回 null。
+   * Validates and consumes an upload token; returns the namespace it belongs to, or null.
    *
-   * 父 Runtime 用这个返回值把 token 路由到对应组件的 StorageService。
+   * The parent Runtime uses that return value to route the token to the right
+   * component's StorageService.
    */
   consumeUploadToken(token: string): string | null {
     const row = this.persistence.consumeUpload(token, Date.now());
@@ -629,9 +641,9 @@ export class StorageService implements Storage {
   }
 
   /**
-   * 处理 `POST /_storage/upload?token=...`。
+   * Handles `POST /_storage/upload?token=...`.
    *
-   * 返回 JSON `{ storageId }`，与 Convex 的上传接口一致。
+   * Returns JSON `{ storageId }`, matching Convex's upload endpoint.
    */
   async handleUpload(request: Request, token: string): Promise<Response> {
     const namespace = token ? this.consumeUploadToken(token) : null;
@@ -648,9 +660,10 @@ export class StorageService implements Storage {
   }
 
   /**
-   * 已消费 token 后写入文件内容。
+   * Writes file contents after the token has been consumed.
    *
-   * Runtime 路由 token 时会先 consume，再调用目标 namespace 的这个方法。
+   * When routing a token the Runtime consumes it first, then calls this method on the
+   * target namespace.
    */
   async handleUploadBody(request: Request): Promise<Response> {
     const body = await request.arrayBuffer();
@@ -687,7 +700,7 @@ export class StorageService implements Storage {
     }
   }
 
-  /** 处理 `GET /_storage/file/<id>`。 */
+  /** Handles `GET /_storage/file/<id>`. */
   async handleDownload(storageId: string): Promise<Response> {
     const metadata = this.getMetadata(storageId);
     if (!metadata) {
@@ -721,7 +734,7 @@ export class StorageService implements Storage {
     });
   }
 
-  /** Dashboard 文件列表。 */
+  /** File listing for the Dashboard. */
   list(options: StorageListOptions = {}): StorageListResult {
     const total = this.persistence.countFiles(this.namespace);
     const limit = Math.max(1, Math.min(options.limit ?? 50, 200));
@@ -736,7 +749,7 @@ export class StorageService implements Storage {
     };
   }
 
-  /** 导出全部文件内容，供 deployment snapshot 使用。 */
+  /** Exports all file contents for deployment snapshots. */
   exportAll(): StorageSnapshotFile[] {
     const rows = this.persistence.allFiles(this.namespace);
     return rows.map((row) => ({
@@ -750,12 +763,14 @@ export class StorageService implements Storage {
   }
 
   /**
-   * 用快照替换全部文件。
+   * Replaces all files from a snapshot.
    *
-   * 和文档恢复一样，删除 + 插入在同一个 SQLite 事务里完成，避免恢复一半。
+   * Like document restore, delete + insert run in one SQLite transaction, so a restore
+   * can never stop halfway.
    */
   async replaceAll(files: StorageSnapshotFile[]): Promise<void> {
-    // 先把内容写入字节后端，再整体替换持久化元数据；这样恢复后下载 URL 立即有效。
+    // Write contents to the bytes backend first, then swap metadata wholesale, so
+    // download URLs work right after restore.
     if (this.blobs) {
       const existing = this.persistence.allFiles(this.namespace);
       for (const row of existing) {
@@ -770,7 +785,7 @@ export class StorageService implements Storage {
     await this.persistence.replaceAll(files, this.namespace);
   }
 
-  /** 文件总数，dashboard 概览用。 */
+  /** Total file count, for the dashboard overview. */
   count(): number {
     return this.persistence.countFiles(this.namespace);
   }

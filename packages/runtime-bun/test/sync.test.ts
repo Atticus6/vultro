@@ -8,14 +8,14 @@ import { mutation, query } from "@vultro/core";
 import { createBunHandler, createBunRuntime, isLocalPeer } from "../src/index.ts";
 
 /**
- * WebSocket 同步协议的端到端测试。
+ * End-to-end tests for the WebSocket sync protocol.
  *
- * 这里验证的是「Bun 运行时复用了 core 的 SyncEngine」这一关键假设：
- * 用真实 `Bun.serve` + 真实 WebSocket 客户端走一遍
- * 订阅 → mutation → 收到 Transition 的完整流程。
+ * These verify the key assumption that "the Bun runtime reuses core's SyncEngine": a real
+ * `Bun.serve` plus a real WebSocket client walk through the full
+ * subscribe -> mutation -> receive Transition flow.
  *
- * 如果同步引擎在抽离过程中丢了状态（版本号、订阅集合、广播顺序），
- * 这些断言会失败。
+ * If the sync engine lost state while being extracted (version numbers, subscription sets,
+ * broadcast order), these assertions fail.
  */
 
 const schema = defineSchema({
@@ -42,7 +42,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-/** 起一个真实的 Bun.serve，返回端口与关闭函数。 */
+/** Starts a real Bun.serve and returns the port and a close function. */
 async function startServer() {
   const dir = mkdtempSync(join(tmpdir(), "vultro-bun-ws-"));
   const runtime = await createBunRuntime({
@@ -50,7 +50,7 @@ async function startServer() {
     modules,
     dataDir: dir,
   });
-  // handler 由库提供，`Bun.serve` 由测试自己启动（与真实应用的用法一致）。
+  // The library provides the handler and the test starts `Bun.serve` itself (same as a real app).
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -64,7 +64,7 @@ async function startServer() {
   return { server, port: server.port!, runtime };
 }
 
-/** 等一条满足条件的 WebSocket 消息；超时则失败。 */
+/** Waits for a WebSocket message matching the predicate; a timeout fails the test. */
 function waitForMessage<T>(
   ws: WebSocket,
   predicate: (message: any) => boolean,
@@ -91,8 +91,8 @@ function waitForMessage<T>(
   });
 }
 
-describe("Bun 运行时 WebSocket 同步", () => {
-  test("订阅 → mutation → 收到带新数据的 Transition", async () => {
+describe("Bun runtime WebSocket sync", () => {
+  test("subscribe -> mutation -> receive a Transition with the new data", async () => {
     const { port } = await startServer();
     const ws = new WebSocket(`ws://127.0.0.1:${port}/api/1/sync`);
     cleanups.push(() => ws.close());
@@ -102,10 +102,10 @@ describe("Bun 运行时 WebSocket 同步", () => {
       ws.onerror = () => reject(new Error("WebSocket failed to open"));
     });
 
-    // 1) Connect：客户端把本地版本重置为 0/0/0。
+    // 1) Connect: the client resets its local version to 0/0/0.
     ws.send(JSON.stringify({ type: "Connect", sessionId: "test-session" }));
 
-    // 2) 订阅 notes:list。
+    // 2) Subscribe to notes:list.
     const firstUpdate = waitForMessage<{
       type: string;
       modifications: Array<{ type: string; queryId: number; value?: unknown }>;
@@ -134,7 +134,7 @@ describe("Bun 运行时 WebSocket 同步", () => {
     const initial = await firstUpdate;
     expect(initial.modifications[0]).toMatchObject({ queryId: 1, value: [] });
 
-    // 3) 通过同一个 WebSocket 提交 mutation，应触发一次新的 Transition。
+    // 3) Submit a mutation over the same WebSocket; it must trigger a new Transition.
     const nextUpdate = waitForMessage<{
       type: string;
       modifications: Array<{ queryId: number; value?: Array<{ text: string }> }>;
@@ -162,19 +162,21 @@ describe("Bun 运行时 WebSocket 同步", () => {
   });
 
   /**
-   * 回归：不能用 hostname 判断「是否本机」。
+   * Regression: the hostname must not be used to decide "is this local".
    *
-   * 之前的实现是 `attach({ local: isLocalHost(url.hostname) })`，而 hostname
-   * 来自请求的 Host 头——外部客户端发 `Host: localhost` 就能在没配置
-   * adminToken 时拿到系统 UDF 权限（已用真实 WebSocket 复现）。
+   * The previous implementation was `attach({ local: isLocalHost(url.hostname) })`, and
+   * the hostname comes from the request's Host header — an external client sending
+   * `Host: localhost` could obtain system UDF permissions without an adminToken
+   * (reproduced with a real WebSocket).
    *
-   * 修复后改用 `server.requestIP()` 的真实远端地址。这里直接测判定函数，
-   * 因为端到端测试只能从 loopback 发起，两种实现都会「受信」，测不出差别。
+   * The fix uses the real remote address from `server.requestIP()`. The predicate function
+   * is tested directly here because end-to-end tests can only originate from loopback,
+   * where both implementations count as "trusted" and no difference shows.
    */
-  test("isLocalPeer 只看真实远端地址，忽略可伪造的 Host 头", () => {
+  test("isLocalPeer only looks at the real remote address and ignores the forgeable Host header", () => {
     const request = (host: string) => new Request(`http://${host}/api/1/sync`);
 
-    // 外部地址 + 伪造 Host: localhost —— 必须拒绝。
+    // External address + forged Host: localhost — must be rejected.
     expect(
       isLocalPeer(
         { requestIP: () => ({ address: "203.0.113.9" }) },
@@ -182,11 +184,11 @@ describe("Bun 运行时 WebSocket 同步", () => {
       ),
     ).toBe(false);
 
-    // 真 loopback —— 受信。
+    // Real loopback — trusted.
     expect(
       isLocalPeer({ requestIP: () => ({ address: "127.0.0.1" }) }, request("localhost")),
     ).toBe(true);
-    // IPv4-mapped IPv6 也要认。
+    // IPv4-mapped IPv6 addresses must be recognized too.
     expect(
       isLocalPeer(
         { requestIP: () => ({ address: "::ffff:127.0.0.1" }) },
@@ -194,18 +196,19 @@ describe("Bun 运行时 WebSocket 同步", () => {
       ),
     ).toBe(true);
 
-    // 拿不到远端地址时按不受信处理（安全默认）。
+    // No remote address is treated as untrusted (secure default).
     expect(isLocalPeer({ requestIP: () => null }, request("localhost"))).toBe(false);
     expect(isLocalPeer({}, request("localhost"))).toBe(false);
   });
 
   /**
-   * dev 模式的 Bun / Node 后端监听 **Unix socket**（由 Vite 代理），只有
-   * 本机进程能连接。拿不到 peer 时 unix transport 按本机处理——否则
-   * Vite 代理带转发头的请求会被误判为外部，系统 UDF（agent / dashboard）
-   * 全部 403。TCP 不受此影响。
+   * In dev mode the Bun / Node backend listens on a **Unix socket** (behind the Vite
+   * proxy) that only local processes can connect to. With no peer, the unix transport is
+   * treated as local — otherwise requests arriving through the Vite proxy with forwarding
+   * headers would be misclassified as external and every system UDF (agent / dashboard)
+   * would return 403. TCP is unaffected.
    */
-  test("unix socket（dev 代理）按本机处理，转发头不影响", () => {
+  test("a unix socket (dev proxy) counts as local and forwarding headers do not change that", () => {
     const loopbackRequest = new Request("http://localhost/api/1/sync");
     expect(isLocalPeer({ requestIP: () => null }, loopbackRequest, "unix")).toBe(true);
     expect(
@@ -215,23 +218,26 @@ describe("Bun 运行时 WebSocket 同步", () => {
         "unix",
       ),
     ).toBe(true);
-    // 带 Vite 代理转发头的请求同样受信（来源仍是本机 unix socket）。
+    // Requests carrying the Vite proxy forwarding header are trusted too (the source is
+    // still the local unix socket).
     const forwarded = new Request("http://localhost/api/1/sync", {
       headers: { "x-forwarded-for": "203.0.113.9" },
     });
     expect(isLocalPeer({ requestIP: () => null }, forwarded, "unix")).toBe(true);
-    // TCP 语义不变：转发头 + 拿不到 peer 仍不受信。
+    // TCP semantics are unchanged: forwarding header + no peer is still untrusted.
     expect(isLocalPeer({ requestIP: () => null }, forwarded, "tcp")).toBe(false);
   });
 
   /**
-   * 回归：反向代理后的公网请求不能被判成本机。
+   * Regression: public requests coming through a reverse proxy must not be classified as
+   * local.
    *
-   * 同机 nginx / Caddy 转发后 socket 地址一律是 127.0.0.1。若只看 socket，
-   * 所有公网请求都会「来自本机」，从而在没配 adminToken 时白拿系统接口。
-   * 这里锁死「带转发头就不认本机」。
+   * Behind a same-host nginx / Caddy the socket address is always 127.0.0.1. Looking only
+   * at the socket would make every public request appear local, granting system endpoints
+   * for free when no adminToken is configured. This locks down "a forwarding header means
+   * not local".
    */
-  test("带转发头时即使 socket 是本机也不受信", () => {
+  test("with a forwarding header, even a local socket is untrusted", () => {
     const loopback = { requestIP: () => ({ address: "127.0.0.1" }) };
     for (const header of ["x-forwarded-for", "x-real-ip", "forwarded"]) {
       const request = new Request("http://localhost/api/1/sync", {
@@ -239,11 +245,11 @@ describe("Bun 运行时 WebSocket 同步", () => {
       });
       expect(isLocalPeer(loopback, request)).toBe(false);
     }
-    // 没有转发头时仍然按 socket 判定。
+    // Without a forwarding header the socket is still what decides.
     expect(isLocalPeer(loopback, new Request("http://localhost/api/1/sync"))).toBe(true);
   });
 
-  test("/health 反映连接数", async () => {
+  test("/health reflects the connection count", async () => {
     const { port } = await startServer();
     const ws = new WebSocket(`ws://127.0.0.1:${port}/api/1/sync`);
     cleanups.push(() => ws.close());
@@ -253,7 +259,8 @@ describe("Bun 运行时 WebSocket 同步", () => {
     });
     ws.send(JSON.stringify({ type: "Connect", sessionId: "s" }));
 
-    // 连接数由 SyncEngine 维护；给事件循环一点时间完成 open 回调。
+    // The connection count is maintained by SyncEngine; give the event loop a moment to
+    // finish the open callback.
     await new Promise((resolve) => setTimeout(resolve, 50));
     const response = await fetch(`http://127.0.0.1:${port}/health`);
     expect(response.status).toBe(200);

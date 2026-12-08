@@ -12,19 +12,22 @@ import schema from "../convex/schema";
 import * as users from "../convex/users";
 
 /**
- * 官方 `@convex-dev/auth`（v2）集成测试。
+ * Integration tests for the official `@convex-dev/auth` (v2).
  *
- * 使用真实组件模块（codegen 生成的 `components.ts`），不 mock 组件内部：
- * - `auth` 管会话与 access token；
- * - `authPassword` 做 Argon2id 哈希 / 校验（内部带 rate-limiter）；
- * - `authUsername` 维护用户名到用户 id 的映射。
+ * The real component modules are used (the codegen'd `components.ts`); component
+ * internals are never mocked:
+ * - `auth` manages sessions and access tokens;
+ * - `authPassword` does Argon2id hashing / verification (with a rate-limiter);
+ * - `authUsername` keeps the username-to-user-id mapping.
  *
- * access token 由 Vultro 的 `ctx.auth.signJwt()` 签发，测试通过
- * `runtime.authenticate()` 走真实验签，再注入身份执行受保护查询。
+ * Access tokens are signed by Vultro's `ctx.auth.signJwt()`, so the tests go
+ * through real signature verification via `runtime.authenticate()` and then
+ * inject the identity to run protected queries.
  */
 
-// Convex Auth 组件直接读 process.env.CONVEX_CLOUD_URL；测试后端没有生成入口，
-// 这里显式设置（与 createTestBackend 默认的 cloudUrl 一致）。
+// The Convex Auth component reads process.env.CONVEX_CLOUD_URL directly and the
+// test backend generates no entry, so it is set explicitly here (matching
+// createTestBackend's default cloudUrl).
 process.env.CONVEX_CLOUD_URL = "http://localhost";
 
 const PASSWORD = "correct horse battery staple";
@@ -76,7 +79,7 @@ async function signIn(
   });
 }
 
-/** 注册并返回可用的身份视图。 */
+/** Sign up and return a usable identity view. */
 async function signUpAndAuthenticate(
   t: TestBackend,
   username: string,
@@ -90,11 +93,12 @@ async function signUpAndAuthenticate(
 }
 
 afterEach(() => {
-  // 每个 test 自己 close；这里只做兜底，避免异常路径泄漏内存数据库。
+  // Each test closes its own backend; this is only a safety net against a leaked
+  // in-memory database on a throw path.
 });
 
-describe("Convex Auth：用户名 + 密码", () => {
-  test("注册成功后签发可验签的 access token，并创建 users 行", async () => {
+describe("Convex Auth: username + password", () => {
+  test("sign up issues a verifiable access token and creates the users row", async () => {
     const t = await setup();
     try {
       const { tokens, withIdentity } = await signUpAndAuthenticate(t, "alice");
@@ -102,14 +106,14 @@ describe("Convex Auth：用户名 + 密码", () => {
       expect(tokens.userId).toBeString();
       expect(tokens.refreshToken).toBeString();
 
-      // currentUser 通过 session → userId → username 组件解析。
+      // currentUser resolves through session -> userId -> the username component.
       const current = await withIdentity.query<{
         id: string;
         username: string;
       } | null>("currentUser:loggedInUser");
       expect(current).toEqual({ id: tokens.userId, username: "alice" });
 
-      // 用户行真实存在，且密码不会以明文保存。
+      // The user row really exists and the password is never stored in plain text.
       const user = await t.run(async (ctx) => ctx.db.get("users", tokens.userId));
       expect(user).not.toBeNull();
 
@@ -124,7 +128,7 @@ describe("Convex Auth：用户名 + 密码", () => {
     }
   });
 
-  test("未登录用户看不到 currentUser", async () => {
+  test("a signed-out user cannot see currentUser", async () => {
     const t = await setup();
     try {
       expect(await t.query("currentUser:loggedInUser")).toBeNull();
@@ -134,7 +138,7 @@ describe("Convex Auth：用户名 + 密码", () => {
     }
   });
 
-  test("重复用户名注册返回 USERNAME_TAKEN", async () => {
+  test("signing up with a taken username returns USERNAME_TAKEN", async () => {
     const t = await setup();
     try {
       await signUp(t, "bob");
@@ -146,7 +150,7 @@ describe("Convex Auth：用户名 + 密码", () => {
     }
   });
 
-  test("密码过短时返回 PASSWORD_TOO_SHORT 和最小长度", async () => {
+  test("a short password returns PASSWORD_TOO_SHORT with the minimum length", async () => {
     const t = await setup();
     try {
       const result = await signUp(t, "shorty", "123456789");
@@ -158,7 +162,7 @@ describe("Convex Auth：用户名 + 密码", () => {
     }
   });
 
-  test("正确密码可以登录，错误密码和未知用户返回对应错误", async () => {
+  test("the right password signs in; a wrong password and an unknown user return their errors", async () => {
     const t = await setup();
     try {
       await signUp(t, "carol");
@@ -179,7 +183,7 @@ describe("Convex Auth：用户名 + 密码", () => {
     }
   });
 
-  test("isAuthenticated 依赖 session 存活：登出后立即变为 false", async () => {
+  test("isAuthenticated depends on the session: it turns false right after sign-out", async () => {
     const t = await setup();
     try {
       const { tokens, withIdentity } = await signUpAndAuthenticate(t, "dave");
@@ -187,8 +191,8 @@ describe("Convex Auth：用户名 + 密码", () => {
 
       await t.mutation("auth:signOut", { refreshToken: tokens.refreshToken });
 
-      // access token 本身仍然能让 runtime 验签，但 session 已删除，
-      // isAuthenticated / currentUser 都会重新读取 session 后返回空。
+      // The access token still verifies in the runtime, but the session is gone, so
+      // isAuthenticated / currentUser re-read the session and return empty.
       expect(await withIdentity.query("auth:isAuthenticated")).toBe(false);
       expect(await withIdentity.query("currentUser:loggedInUser")).toBeNull();
     } finally {
@@ -196,7 +200,7 @@ describe("Convex Auth：用户名 + 密码", () => {
     }
   });
 
-  test("refreshSession 轮换 refresh token，未知 token 返回 noSession", async () => {
+  test("refreshSession rotates the refresh token and returns noSession for unknown tokens", async () => {
     const t = await setup();
     try {
       const { tokens } = await signUpAndAuthenticate(t, "erin");
@@ -210,7 +214,7 @@ describe("Convex Auth：用户名 + 密码", () => {
       expect(rotated.tokens?.refreshToken).not.toBe(tokens.refreshToken);
       expect(rotated.tokens?.userId).toBe(tokens.userId);
 
-      // 新 access token 同样可以验签。
+      // The new access token verifies as well.
       const identity = await t.runtime.authenticate(rotated.tokens!.accessToken);
       expect(identity).not.toBeNull();
       expect(await t.withIdentity(identity! as any).query("auth:isAuthenticated")).toBe(
@@ -226,11 +230,11 @@ describe("Convex Auth：用户名 + 密码", () => {
     }
   });
 
-  test("伪造的身份（不存在的 session）不能通过受保护查询", async () => {
+  test("a forged identity (nonexistent session) cannot pass protected queries", async () => {
     const t = await setup();
     try {
-      // 直接用测试身份注入，绕过签名；getAuthUserId 会去查 session，
-      // 查不到就必须返回 null，而不是信任 subject。
+      // Inject a test identity directly, bypassing the signature; getAuthUserId
+      // looks up the session and must return null instead of trusting the subject.
       const forged = t.withIdentity({
         subject: "0sessiondoesnotexist",
         issuer: "http://localhost/components/auth",
@@ -242,7 +246,7 @@ describe("Convex Auth：用户名 + 密码", () => {
     }
   });
 
-  test("JWKS 只暴露 ES256 公钥，不包含私钥字段", async () => {
+  test("JWKS exposes only the ES256 public key, with no private fields", async () => {
     const t = await setup();
     try {
       const jwks = await t.runtime.deploymentJwks();

@@ -1,13 +1,14 @@
 import { extname } from "node:path";
 
 /**
- * `convex/` 目录的文件过滤与 codegen 调度。
+ * File filtering for the `convex/` directory and codegen scheduling.
  *
- * 这里刻意不依赖 Vite 类型：过滤规则与「合并连续事件、串行执行」的调度
- * 都可以单独用 `bun:test` 验证，Vite 集成只负责把 watcher 事件喂进来。
+ * This deliberately has no Vite types: the filter rules and the "merge bursts of
+ * events, run serially" scheduling can be verified with `bun:test` alone, and the
+ * Vite integration only feeds watcher events in.
  */
 
-/** 会被当作 Convex 模块加载的源码扩展名，与 `@vultro/cli` 的扫描规则一致。 */
+/** Source extensions loaded as Convex modules, matching `@vultro/cli`'s scanning rules. */
 const SOURCE_EXTENSIONS = new Set([
   ".ts",
   ".tsx",
@@ -20,22 +21,25 @@ const SOURCE_EXTENSIONS = new Set([
 ]);
 
 /**
- * 判断一个相对 `convex/` 的路径发生变化时是否需要重新 codegen。
+ * Decides whether a change to a path relative to `convex/` requires a new codegen
+ * run.
  *
- * 规则与 CLI 扫描 `convex/` 时保持一致：
- * - 跳过 `_generated/`：它是 codegen 自己的产物，监听它会造成写文件 →
- *   再触发 codegen 的死循环；
- * - 跳过 `node_modules/`、点开头的隐藏目录 / 文件；
- * - 跳过声明文件与测试文件：它们既不是 Convex 模块，也不参与函数元数据；
- * - 只接受源码扩展名。
+ * The rules match the CLI when it scans `convex/`:
+ * - skip `_generated/`: it is codegen's own output, and watching it would create
+ *   a write file → trigger codegen → write file loop;
+ * - skip `node_modules/` and hidden directories / files starting with a dot;
+ * - skip declaration files and test files: they are neither Convex modules nor
+ *   part of the function metadata;
+ * - accept source extensions only.
  *
- * @param relativePath 相对于 `convex/` 的路径，允许使用 `/` 或 `\`。
+ * @param relativePath Path relative to `convex/`; `/` and `\` are both allowed.
  */
 export function shouldTriggerCodegen(relativePath: string): boolean {
   if (relativePath.length === 0) return false;
 
-  // Vite watcher 传进来的是相对项目根目录的路径，调用方已经换算过；
-  // 这里再防御一次「跑到 convex/ 外面」的情况（例如 `../schema.ts`）。
+  // The Vite watcher reports paths relative to the project root and the caller has
+  // already converted them; this is a second guard against escaping `convex/`
+  // (e.g. `../schema.ts`).
   const normalized = relativePath.split("\\").join("/");
   if (normalized.startsWith("../") || normalized.startsWith("/")) return false;
 
@@ -54,42 +58,44 @@ export function shouldTriggerCodegen(relativePath: string): boolean {
   return SOURCE_EXTENSIONS.has(extname(fileName));
 }
 
-/** 调度器需要的回调。 */
+/** Callbacks the scheduler needs. */
 export interface CodegenQueueOptions {
-  /** 事件合并窗口（毫秒）；编辑器保存一次通常会产生多个 watcher 事件。 */
+  /** Event coalescing window in milliseconds; one editor save usually produces several watcher events. */
   debounceMs: number;
-  /** 真正执行一次 codegen；抛出的错误交给 `onError`。 */
+  /** Actually runs one codegen; a thrown error goes to `onError`. */
   run: () => Promise<void>;
-  /** 透传错误，由插件决定打印还是中断构建。 */
+  /** Receives errors; the plugin decides whether to log or abort the build. */
   onError: (error: unknown) => void;
 }
 
 /**
- * 串行化 + 防抖的 codegen 调度器。
+ * A serializing, debounced codegen scheduler.
  *
- * 为什么需要它：
- * - 保存一个文件往往会触发 `change` 与随后的 `add` / `change` 多个事件，
- *   连续启动多个子进程既慢又可能让旧的生成结果覆盖新的；
- * - codegen 是异步子进程，同一时刻只允许一个在跑；运行期间来的事件只
- *   标记「还有一轮要跑」，等当前结束后再合并执行一次。
+ * Why it exists:
+ * - saving one file often fires a `change` plus several `add` / `change` events,
+ *   and starting a child process per event is both slow and can let an older
+ *   generation overwrite a newer one;
+ * - codegen runs in an async child process, so only one may run at a time; events
+ *   arriving while it runs merely mark "one more round needed", which is merged
+ *   into a single run once the current one finishes.
  */
 export class CodegenQueue {
   private readonly options: CodegenQueueOptions;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  /** 当前是否有 codegen 在运行。 */
+  /** Whether a codegen run is in progress. */
   private running = false;
-  /** 运行期间是否又收到了需要重跑的事件。 */
+  /** Whether another run was requested while one was in progress. */
   private pending = false;
-  /** 调度器是否已销毁（Vite dev server 关闭时）。 */
+  /** Whether the scheduler is disposed (the Vite dev server closed). */
   private disposed = false;
-  /** 等待「彻底空闲」的调用方。 */
+  /** Callers waiting for the scheduler to become completely idle. */
   private readonly idleWaiters: Array<() => void> = [];
 
   constructor(options: CodegenQueueOptions) {
     this.options = options;
   }
 
-  /** 收到文件变化事件：重置防抖计时器。 */
+  /** Receives a file change event and resets the debounce timer. */
   schedule(): void {
     if (this.disposed) return;
     if (this.timer !== undefined) clearTimeout(this.timer);
@@ -99,7 +105,7 @@ export class CodegenQueue {
     }, this.options.debounceMs);
   }
 
-  /** 启动一轮执行；如果已有任务在跑则只登记 pending。 */
+  /** Starts one round; if a run is already in progress it only marks `pending`. */
   private start(): void {
     if (this.disposed) return;
     if (this.running) {
@@ -115,7 +121,8 @@ export class CodegenQueue {
     try {
       await this.options.run();
     } catch (error) {
-      // 单次失败不应该让调度器停止工作：用户修好 schema 后仍要继续生成。
+      // One failure must not stop the scheduler: after the user fixes the schema,
+      // generation has to continue.
       this.options.onError(error);
     } finally {
       this.running = false;
@@ -124,17 +131,19 @@ export class CodegenQueue {
         this.start();
         return;
       }
-      // 运行期间收到的 `schedule()` 可能还只是挂在防抖计时器上，此时
-      // 不能提前把 `whenIdle()` 的等待者唤醒，否则调用方会在第二轮
-      // 生成开始前误以为已经空闲。
+      // A `schedule()` received during the run may still be sitting on the
+      // debounce timer; waking the `whenIdle()` waiters now would make callers
+      // believe the scheduler is idle before the second round even starts.
       if (this.timer === undefined) this.resolveIdle();
     }
   }
 
   /**
-   * 等待调度器空闲（用于测试和需要「启动时生成完成」的场景）。
+   * Waits until the scheduler is idle (for tests and for "generation finished at
+   * startup" scenarios).
    *
-   * 如果只挂着防抖计时器还没开始跑，也会等这一轮跑完再返回。
+   * When only a debounce timer is armed and nothing has started yet, it still waits
+   * for that round to complete before resolving.
    */
   whenIdle(): Promise<void> {
     if (!this.running && this.timer === undefined) return Promise.resolve();
@@ -143,7 +152,7 @@ export class CodegenQueue {
     });
   }
 
-  /** 关闭调度器：取消未开始的计时器，不再接受新事件。 */
+  /** Disposes the scheduler: cancels the not-yet-started timer and stops accepting events. */
   dispose(): void {
     this.disposed = true;
     if (this.timer !== undefined) {

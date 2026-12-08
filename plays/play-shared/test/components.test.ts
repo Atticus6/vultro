@@ -16,7 +16,7 @@ function setup() {
 }
 
 describe("play counter component", () => {
-  test("组件与 app 的表隔离", async () => {
+  test("component tables are isolated from the app's", async () => {
     const t = setup();
     try {
       await t.runtime.runComponentMutation("counter", "counter:add", {
@@ -40,7 +40,7 @@ describe("play counter component", () => {
     }
   });
 
-  test("组件可以清空自己的表", async () => {
+  test("a component can clear its own table", async () => {
     const t = setup();
     try {
       await t.runtime.runComponentMutation("counter", "counter:add", { text: "one" });

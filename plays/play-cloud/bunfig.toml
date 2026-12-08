@@ -1,4 +1,4 @@
-# 本包的 `bun fmt` 配置，与其它 play-* app 保持一致。
+# `bun fmt` configuration for this package, kept consistent with the other play-* apps.
 [fmt]
 printWidth = 90
 [[fmt.overrides]]

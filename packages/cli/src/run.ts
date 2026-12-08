@@ -5,40 +5,43 @@ import type { CliOptions } from "./args.ts";
 import { localize } from "./i18n.ts";
 
 /**
- * `vultro dev` / `vultro build` 的实现。
+ * Implementation of `vultro dev` / `vultro build`.
  *
- * 运行时差异（Cloudflare / Bun / Node）由 `vultro.config.ts` 和
- * `@vultro/vite-plugin` 决定，所以 CLI 只负责在应用根目录启动 Vite：
+ * Runtime differences (Cloudflare / Bun / Node) are decided by
+ * `vultro.config.ts` and `@vultro/vite-plugin`, so the CLI only has to start
+ * Vite in the app root:
  *
  * - `dev`   → `vite`
  * - `build` → `vite build`
  *
- * 默认使用项目本地安装的 `node_modules/.bin/vite`，其次 `npx --no-install
- * vite`；只有显式设置 `VULTRO_BUN` 时才退回 `bun x vite`。这样 CLI 不需要
- * 依赖 Bun，也避免 `bun x` 临时下载不同版本的 Vite。
+ * The project-local `node_modules/.bin/vite` is preferred, then
+ * `npx --no-install vite`; only an explicit `VULTRO_BUN` falls back to
+ * `bun x vite`. That keeps the CLI independent of Bun and avoids `bun x`
+ * temporarily downloading a different Vite version.
  */
 
-/** 构造 Vite 参数；`viaBun` 时保留 `bun x vite` 的写法。 */
+/** Builds the Vite arguments; `viaBun` keeps the `bun x vite` form. */
 export function viteArgs(
   mode: "dev" | "build",
   passthrough: string[] = [],
   viaBun = false,
 ): string[] {
   const base = mode === "build" ? ["build"] : [];
-  // `--bun` 强制 Vite 进程运行在 Bun 下；runtime: "bun" 的 dev 集成需要
-  // Bun.SQL / 原生 WebSocket，而不是 Node 的兼容层。
+  // `--bun` forces the Vite process to run on Bun; the runtime: "bun" dev
+  // integration needs Bun.SQL / native WebSocket rather than Node's compat layer.
   return viaBun
     ? ["--bun", "x", "vite", ...base, ...passthrough]
     : [...base, ...passthrough];
 }
 
 /**
- * 找到包含 Vite / Vultro 配置的应用根目录。
+ * Finds the app root that holds the Vite / Vultro config.
  *
- * 不能用 `findProjectDir`（它要求当前目录链上有 `convex/`）：拆分后的
- * play 应用把 `convex/` 放在共享包里，app 自己只有 `vite.config.ts` /
- * `vultro.config.ts`。这里从当前目录向上找这两个文件；找不到时退回
- * 起始目录，让 Vite 自己报错。
+ * `findProjectDir` cannot be used (it requires a `convex/` on the current
+ * directory chain): the split play apps keep `convex/` in the shared package
+ * and only have `vite.config.ts` / `vultro.config.ts` themselves. This searches
+ * upward for those two files; when neither exists it returns the starting
+ * directory and lets Vite report the error.
  */
 export function findAppDir(start = process.cwd()): string {
   const initial = resolve(start);
@@ -57,12 +60,12 @@ export function findAppDir(start = process.cwd()): string {
   }
 }
 
-/** 跨平台的可执行文件名后缀。 */
+/** Cross-platform executable name suffix. */
 function binaryName(name: string): string {
   return process.platform === "win32" ? `${name}.cmd` : name;
 }
 
-/** 从应用目录向上找本地安装的 Vite 可执行文件。 */
+/** Searches upward from the app directory for a locally installed Vite executable. */
 export function findLocalVite(startDir: string): string | undefined {
   const executable = binaryName("vite");
   let current = resolve(startDir);
@@ -75,22 +78,22 @@ export function findLocalVite(startDir: string): string | undefined {
   }
 }
 
-/** 解析出的 Vite 启动命令。 */
+/** A resolved Vite launch command. */
 export interface ViteCommand {
   command: string;
   args: string[];
   label: string;
 }
 
-/** 选择 Vite 启动方式：本地 bin → npx → 显式 Bun。 */
+/** Chooses how to launch Vite: local bin → npx → explicit Bun. */
 export function viteCommand(
   rootDir: string,
   mode: "dev" | "build",
   passthrough: string[],
   runtime?: "cloudflare" | "bun" | "node" | "cloud",
 ): ViteCommand {
-  // `--bun` 也直接选择 Bun 启动 Vite；否则 runtime: "bun" 的 dev 集成
-  // 会因为 Vite 跑在 Node 下而无法访问 Bun.SQL。
+  // `--bun` also launches Vite with Bun directly; otherwise the runtime: "bun"
+  // dev integration could not reach Bun.SQL while Vite runs on Node.
   const bun = process.env.VULTRO_BUN ?? (runtime === "bun" ? "bun" : undefined);
   if (bun) {
     return {
@@ -110,7 +113,7 @@ export function viteCommand(
   };
 }
 
-/** 在应用根目录启动 Vite，并返回退出码。 */
+/** Starts Vite in the app root and returns the exit code. */
 export function runVite(mode: "dev" | "build", options: CliOptions): Promise<number> {
   const rootDir = findAppDir(options.dir);
   const { command, args, label } = viteCommand(
@@ -126,7 +129,8 @@ export function runVite(mode: "dev" | "build", options: CliOptions): Promise<num
       stdio: "inherit",
       env: {
         ...process.env,
-        // 命令行覆盖优先于 vultro.config.ts；插件读取这个变量。
+        // The command line wins over vultro.config.ts; the plugin reads this
+        // variable.
         ...(options.runtime ? { VULTRO_RUNTIME: options.runtime } : {}),
       },
     });

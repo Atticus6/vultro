@@ -29,20 +29,20 @@ type TFunction = (
 /**
  * Settings → Integrations。
  *
- * provider 列表与顺序来自官方 dashboard-common 的
+ * The provider list and order come from the official dashboard-common's
  * `EXC_INTEGRATIONS` / `LOG_INTEGRATIONS` / `EXPORT_INTEGRATIONS` /
- * `IMPORT_INTEGRATIONS`。S3 Export 需要额外 entitlement，官方本地部署
- * 同样不显示，所以这里也不展示。
+ * `IMPORT_INTEGRATIONS`. S3 Export needs an extra entitlement and is hidden for local
+ * deployments in the official UI, so it is not shown here either.
  *
- * 自托管 Vultro 没有外部日志/异常上报后端；表单仍按官方 provider
- * 字段落库到 `_vultro_project_settings`，保证 Configure 流程可保存、
- * 刷新后仍能看到已配置状态。
+ * Self-hosted Vultro has no external logging / error reporting backend; the form still stores the
+ * official provider fields into `_vultro_project_settings`, so Configure can save and the
+ * configured state survives a refresh.
  */
 export const Route = createFileRoute("/settings/integrations")({
   component: IntegrationsSettings,
 });
 
-/** 官方 LogTopicsSelector 的 topic 列表（顺序保持一致）。 */
+/** Topic list of the official LogTopicsSelector (same order). */
 const LOG_TOPICS = [
   "function_execution",
   "console",
@@ -58,7 +58,7 @@ const LOG_TOPICS = [
   "custom_audit",
 ] as const;
 
-/** 官方 LogTopicsSelector 的 topic 说明（用于 ? 提示）。 */
+/** Topic descriptions of the official LogTopicsSelector (used for the ? hint). */
 const LOG_TOPIC_DESCRIPTIONS: Record<(typeof LOG_TOPICS)[number], TranslationKey> = {
   function_execution: "settings.integrations.topic.function_execution",
   console: "settings.integrations.topic.console",
@@ -91,11 +91,11 @@ type IntegrationSpec = {
   description: string;
   logo?: string;
   fields: Field[];
-  /** 官方 Log Stream 表单底部有 Cancel + Save；异常上报只有 Save。 */
+  /** The official Log Stream form has Cancel + Save at the bottom; error reporting only has Save. */
   hasCancel?: boolean;
 };
 
-/** 根据当前语言构建集成配置表单（品牌名保持原样）。 */
+/** Build the integration form for the current language (brand names unchanged). */
 function integrationSpecs(t: TFunction): IntegrationSpec[] {
   return [
     {
@@ -388,7 +388,7 @@ type SaveIntegration = (args: {
 
 type DeleteIntegration = (args: { kind: string }) => Promise<unknown>;
 
-/** 已配置集成菜单里的 provider 控制台地址。 */
+/** Provider console URL in the configured integrations menu. */
 function providerUrl(integration: IntegrationConfig): string | null {
   switch (integration.kind) {
     case "sentry":
@@ -407,7 +407,7 @@ function providerUrl(integration: IntegrationConfig): string | null {
   }
 }
 
-/** 新建集成时 Topics 默认全选（与官方 null = all topics 对齐）。 */
+/** Topics are all selected when creating an integration (matching the official null = all topics). */
 function defaultFieldValue(field: Field): string {
   if (field.type === "topics") {
     return LOG_TOPICS.filter((topic) => topic !== "custom_audit").join(",");

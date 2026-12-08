@@ -3,16 +3,19 @@
  * @vultro/core
  * ============================================================================
  *
- * 一个运行在 Cloudflare Durable Objects 上的 Convex 兼容后端运行时。
+ * A Convex-compatible backend runtime that runs on Cloudflare Durable Objects.
  *
- * 设计目标：
- * 1. 用户函数写法与 Convex 一致（`query` / `mutation` / `action` + `ctx.db`）；
- * 2. 官方 `convex` 客户端可以直连（HTTP API + WebSocket 同步协议）；
- * 3. 不依赖任何 `@concavejs/*` 包；
- * 4. 核心逻辑（存储、事务、查询、同步协议）全部在本包内，平台相关代码
- *    只有 Durable Object / Worker 的薄适配层。
+ * Design goals:
+ * 1. User functions are written just like in Convex (`query` / `mutation` / `action` +
+ *    `ctx.db`);
+ * 2. The official `convex` client can connect directly (HTTP API + WebSocket sync
+ *    protocol);
+ * 3. No dependency on any `@concavejs/*` package;
+ * 4. All core logic (storage, transactions, queries, sync protocol) lives in this
+ *    package; platform-specific code is limited to a thin Durable Object / Worker adapter
+ *    layer.
  *
- * 典型用法：
+ * Typical usage:
  *
  * ```ts
  * import { createRuntime } from "@vultro/core";
@@ -58,7 +61,7 @@ export {
   type SyncRegionHint,
 } from "./sync-topology.ts";
 
-// Convex HTTP API（含 /_storage 与自定义 httpRouter）
+// Convex HTTP API (including /_storage and custom httpRouter)
 export {
   createHttpApi,
   type HttpApi,
@@ -66,7 +69,7 @@ export {
   type HttpRequestContext,
 } from "./http.ts";
 
-// 身份（ctx.auth）
+// Identity (ctx.auth)
 export {
   createJwksVerifier,
   identityFromPayload,
@@ -74,7 +77,7 @@ export {
   type TokenVerifier,
   type UserIdentity,
 } from "./auth.ts";
-// deployment 本地 JWT（ctx.auth.signJwt / JWKS）
+// deployment-local JWT (ctx.auth.signJwt / JWKS)
 export {
   DeploymentJwtSigner,
   readDeploymentPrivateKey,
@@ -84,14 +87,17 @@ export {
   type VerifiedJwt,
 } from "./jwt.ts";
 
-// 云团队 / 账单与自定义域名配置（平台适配层读取环境变量时使用）
+// Cloud team / billing and custom domain config (used when the platform adapter layer
+// reads environment variables)
 export type { CloudAccountConfig, CloudflareDomainConfig } from "./project.ts";
 
-// 函数 console 日志捕获；测试默认不转发到真实 console（避免预期错误刷屏）。
+// Function console log capture; tests don't forward to the real console by default (keeps
+// expected errors from flooding output).
 export { setConsoleLogForwarding, type CapturedLogLine } from "./logging.ts";
 
-// 文件存储抽象位于 core 的 `@vultro/core/storage` 子路径；具体后端在
-// `@vultro/storage-r2` / `-local` / `-s3`，core 不再绑定任何对象存储实现。
+// The file storage abstraction lives at core's `@vultro/core/storage` subpath; concrete
+// backends live in `@vultro/storage-r2` / `-local` / `-s3`; core no longer bundles any
+// object storage implementation.
 export {
   StorageService,
   MAX_STORAGE_BYTES,
@@ -109,7 +115,7 @@ export {
   type StoragePersistence,
   type StorageSnapshotFile,
 } from "./storage/index.ts";
-// 文档存储后端选择器（sqlite / d1 / postgres / mysql）。
+// Document store backend selector (sqlite / d1 / postgres / mysql).
 export type {
   DocStoreBackend,
   DocStoreContext,
@@ -154,7 +160,7 @@ export {
   type SchedulerDriverFactory,
 } from "./scheduler-driver.ts";
 
-// Convex components（显式 schema + modules 注册）
+// Convex components (explicit schema + modules registration)
 export {
   createRuntimeGraph,
   listComponentInfo,
@@ -162,20 +168,21 @@ export {
   type RuntimeGraphOptions,
 } from "./components.ts";
 
-// 运行时核心（单元测试与高级用法可直接使用）
+// Runtime core (usable directly in unit tests and advanced use cases)
 export {
   Runtime,
   looksLikeValidator,
   type RuntimeOptions,
   type RunResult,
   type QueryResult,
-  // 平台适配层（`@vultro/runtime-cf` / `@vultro/runtime-bun`）需要的扩展点类型：
-  // 远程存储 / 调度器代理（isolated 执行时通过 RPC 代理到事务器）。
+  // Extension-point types required by the platform adapter layer (`@vultro/runtime-cf` /
+  // `@vultro/runtime-bun`): Remote storage / scheduler proxy (proxied to the transactor
+  // via RPC during isolated execution).
   type RemoteStorageLike,
   type RemoteSchedulerLike,
 } from "./runtime.ts";
 
-// 存储 / 事务 / 查询
+// Storage / transactions / queries
 export {
   type DocumentStore,
   ScopedDocumentStore,
@@ -191,7 +198,8 @@ export {
   type PendingWrite,
 } from "./database.ts";
 
-// SQL 抽象与适配器（平台层把 DO SqlStorage / Bun.SQL 适配成 SqlExecutor）
+// SQL abstraction and adapters (the platform layer adapts DO SqlStorage / Bun.SQL into a
+// SqlExecutor)
 export {
   createDurableObjectSqlExecutor,
   createSqlExecutorFromQueryable,
@@ -201,7 +209,8 @@ export {
   type SqlValue,
 } from "./sql.ts";
 
-// 同步引擎（平台无关；`@vultro/runtime-cf` 与 `@vultro/runtime-bun` 共用同一份协议实现）
+// Sync engine (platform-agnostic; `@vultro/runtime-cf` and `@vultro/runtime-bun` share
+// one protocol implementation)
 export {
   SyncEngine,
   isLocalHost,
@@ -213,7 +222,7 @@ export {
   type SyncTransactor,
 } from "./sync-engine.ts";
 
-// 函数构建器
+// Function builder
 export {
   query,
   internalQuery,
@@ -228,7 +237,7 @@ export {
   type FunctionKind,
 } from "./functions.ts";
 
-// 函数注册与 API 代理
+// Function registration and API proxy
 export {
   FunctionRegistry,
   api,
@@ -244,7 +253,7 @@ export {
   type ResolvedFunctionReference,
 } from "./registry.ts";
 
-// Schema 归一化
+// Schema normalization
 export {
   readSchema,
   getTable,
@@ -256,7 +265,7 @@ export {
   type VectorIndexInfo,
 } from "./schema.ts";
 
-// Convex 值工具（官方 convex/values 的再导出，不是 concavejs）
+// Convex value utilities (re-exports of the official convex/values, not concavejs)
 export {
   ConvexError,
   ValidationError,
@@ -270,7 +279,7 @@ export {
   type AnyValidator,
 } from "./values.ts";
 
-// Vultro schema 扩展：支持 `v.string().meta({ title, description })`
+// Vultro schema extension: supports `v.string().meta({ title, description })`
 export {
   v,
   validatorMeta,
@@ -279,7 +288,7 @@ export {
   type WithMeta,
 } from "./schema-values.ts";
 
-// Convex 兼容的文档 ID 编解码
+// Convex-compatible document ID codec
 export {
   encodeDocumentId,
   decodeDocumentId,
@@ -291,7 +300,7 @@ export {
   type DocumentIdParts,
 } from "./id-codec.ts";
 
-// 同步协议（供测试、调试与自定义客户端使用）
+// Sync protocol (for tests, debugging, and custom clients)
 export {
   encodeU64,
   decodeU64,
@@ -316,7 +325,7 @@ export {
   type PingMessage,
 } from "./sync-protocol.ts";
 
-// 类型别名：与 Convex 用户代码中常见的 `Id<"table">` 保持一致。
+// Type alias: matches the common `Id<"table">` used in Convex user code.
 export type Id<TableName extends string = string> = string & {
   readonly __tableName?: TableName;
 };

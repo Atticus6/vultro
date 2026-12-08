@@ -6,9 +6,10 @@ import { parseArgs } from "../src/args.ts";
 import { findAppDir, findLocalVite, viteArgs, viteCommand } from "../src/run.ts";
 
 /**
- * `vultro dev` / `vultro build` 的参数解析与应用目录发现。
+ * Argument parsing and app-directory discovery for `vultro dev` / `vultro build`.
  *
- * CLI 只解释自己的 `--dir` / `--help` 等选项，其余参数原样透传给 Vite。
+ * The CLI only interprets its own options such as `--dir` / `--help`; everything
+ * else is passed through to Vite unchanged.
  */
 
 const created: string[] = [];
@@ -26,7 +27,7 @@ function tempDir(): string {
 }
 
 describe("vultro dev / build", () => {
-  test("findAppDir 从子目录向上找到 vite.config.ts", () => {
+  test("findAppDir walks up from a subdirectory to vite.config.ts", () => {
     const root = tempDir();
     const app = join(root, "apps", "demo");
     mkdirSync(join(app, "src"), { recursive: true });
@@ -35,26 +36,26 @@ describe("vultro dev / build", () => {
     expect(findAppDir(join(app, "src"))).toBe(app);
   });
 
-  test("findAppDir 也接受只有 vultro.config.ts 的 app", () => {
+  test("findAppDir also accepts an app with only vultro.config.ts", () => {
     const app = tempDir();
     writeFileSync(join(app, "vultro.config.ts"), "export default {};");
 
     expect(findAppDir(app)).toBe(app);
   });
 
-  test("findAppDir 找不到配置时退回起始目录", () => {
+  test("findAppDir falls back to the start directory when no config exists", () => {
     const directory = tempDir();
 
     expect(findAppDir(directory)).toBe(directory);
   });
 
-  test("dev 透传 Vite 参数", () => {
+  test("dev passes Vite arguments through", () => {
     const options = parseArgs(["dev", "--port", "8787", "--host"]);
 
     expect(options.command).toBe("dev");
     expect(options.passthrough).toEqual(["--port", "8787", "--host"]);
     expect(viteArgs("dev", options.passthrough)).toEqual(["--port", "8787", "--host"]);
-    // 显式 Bun 模式用 `bun --bun x vite`，强制 Vite 跑在 Bun 运行时。
+    // Explicit Bun mode uses `bun --bun x vite` to force Vite onto the Bun runtime.
     expect(viteArgs("dev", options.passthrough, true)).toEqual([
       "--bun",
       "x",
@@ -65,7 +66,7 @@ describe("vultro dev / build", () => {
     ]);
   });
 
-  test("build 支持 --dir 且保留其它参数顺序", () => {
+  test("build supports --dir and keeps the order of other arguments", () => {
     const options = parseArgs([
       "build",
       "--dir",
@@ -96,29 +97,29 @@ describe("vultro dev / build", () => {
     ]);
   });
 
-  test("--cf / --bun / --node / --cloud 选择运行时，后写覆盖", () => {
+  test("--cf / --bun / --node / --cloud select the runtime, with later flags winning", () => {
     expect(parseArgs(["dev", "--bun"]).runtime).toBe("bun");
     expect(parseArgs(["build", "--cf"]).runtime).toBe("cloudflare");
     expect(parseArgs(["build", "--node"]).runtime).toBe("node");
     expect(parseArgs(["dev", "--cloud"]).runtime).toBe("cloud");
     expect(parseArgs(["dev", "--bun", "--node"]).runtime).toBe("node");
-    // 运行时旗标不进入 Vite 参数。
+    // Runtime flags never become Vite arguments.
     expect(parseArgs(["dev", "--bun", "--port", "8787"]).passthrough).toEqual([
       "--port",
       "8787",
     ]);
   });
 
-  test("`--` 之后的参数全部透传", () => {
+  test("everything after `--` is passed through", () => {
     const options = parseArgs(["dev", "--", "--port", "1234", "extra"]);
     expect(options.passthrough).toEqual(["--port", "1234", "extra"]);
   });
 
-  test("codegen 仍然拒绝未知选项", () => {
+  test("codegen still rejects unknown options", () => {
     expect(() => parseArgs(["codegen", "--port", "8787"])).toThrow(/未知选项/);
   });
 
-  test("优先使用项目本地 vite，找不到时回退 npx", () => {
+  test("prefers the project-local vite and falls back to npx", () => {
     const root = tempDir();
     mkdirSync(join(root, "node_modules", ".bin"), { recursive: true });
     const localVite = join(root, "node_modules", ".bin", "vite");
@@ -136,7 +137,8 @@ describe("vultro dev / build", () => {
     expect(findLocalVite(emptyRoot)).toBeUndefined();
     expect(viteCommand(emptyRoot, "build", []).command).toBe("npx");
 
-    // runtime: "bun" 直接用 `bun --bun x vite`，保证 dev runtime 能访问 Bun.SQL。
+    // runtime: "bun" uses `bun --bun x vite` directly so the dev runtime can
+    // reach Bun.SQL.
     expect(viteCommand(root, "dev", [], "bun")).toEqual({
       command: "bun",
       args: ["--bun", "x", "vite"],

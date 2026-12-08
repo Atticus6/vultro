@@ -4,11 +4,12 @@ import { cn } from "cn"
 import { X } from "lucide-react"
 
 /**
- * 模态对话框。
+ * Modal dialog.
  *
- * 基于 Base UI 的 Dialog：焦点捕获、Esc 关闭、滚动锁定都由 primitive
- * 处理。dashboard 用它编辑文档和显示函数运行结果，内容可能很长，所以
- * `DialogContent` 只限制最大高度并让内部区域自己滚动。
+ * Built on Base UI's Dialog: focus trapping, Escape-to-close and scroll locking
+ * are all handled by the primitive. The dashboard uses it to edit documents and
+ * show function run results, whose content can be long, so `DialogContent` only
+ * caps the maximum height and lets the inner region scroll on its own.
  */
 function Dialog(props: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />

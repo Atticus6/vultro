@@ -5,42 +5,48 @@ import { ROUTE_PREFIX } from "@vultro/play-shared/src/route-prefix";
 
 /**
  * ============================================================================
- * play · Cloudflare 运行时
+ * play · Cloudflare runtime
  * ============================================================================
  *
- * 业务函数和 React UI 都在 `plays/play-shared`；这个 app 只负责
- * Cloudflare 的部署结构（Worker 名、DO / R2 / 同步绑定）。
+ * Business functions and the React UI both live in `plays/play-shared`; this
+ * app only describes the Cloudflare deployment shape (worker name, DO / R2 /
+ * sync bindings).
  *
- * `convexDir` 指向共享包里的 `convex/`。Vite 插件会把它解析成绝对路径，
- * 生成虚拟入口时直接 import 共享模块；codegen 也会在共享包目录里运行。
+ * `convexDir` points at `convex/` inside the shared package. The Vite plugin
+ * resolves it to an absolute path and imports the shared modules directly when
+ * generating the virtual entry; codegen also runs in the shared package
+ * directory.
  */
 export default defineConfig({
   convexDir: "../play-shared/convex",
   runtime: "cloudflare",
   prefix: ROUTE_PREFIX,
   cloudflare: {
-    // 可选：Cloudflare account id。写进生成的 wrangler `account_id`；
-    // 不填时 `wrangler deploy` 会读取 CLOUDFLARE_ACCOUNT_ID 环境变量。
+    // Optional: Cloudflare account id. Emitted as the wrangler `account_id`;
+    // when omitted, `wrangler deploy` reads the CLOUDFLARE_ACCOUNT_ID env var.
     accountId: "your-account-id",
-    // 每种后端都是独立包，按需 import：
-    // - 文件存储：@vultro/storage-r2 / -local / -s3
-    // - 文档存储：@vultro/docstore-sqlite / -d1 / -postgres / -mysql
-    // 不写时使用运行时默认值（CF: DO SQLite + R2，Bun/Node: SQLite + 文件夹）。
+    // Every backend is its own package, imported on demand:
+    // - file storage: @vultro/storage-r2 / -local / -s3
+    // - document store: @vultro/docstore-sqlite / -d1 / -postgres / -mysql
+    // Leave them out to use the runtime defaults (CF: DO SQLite + R2,
+    // Bun/Node: SQLite + folder).
     storage: r2Storage(),
     docStore: sqliteStore(),
     worker: {
       name: "play",
       compatibilityDate: "2026-11-23",
-      // 浏览器端是 React SPA；API / WebSocket 路径由 `@vultro/vite-plugin`
-      // 自动加入 `run_worker_first`，应用不需要手写。
+      // The browser side is a React SPA; the API / WebSocket paths are added to
+      // `run_worker_first` automatically by `@vultro/vite-plugin`, so the app
+      // never has to write them.
       assets: {
         html_handling: "auto-trailing-slash",
         not_found_handling: "single-page-application",
       },
       placement: { mode: "smart" },
     },
-    // 不配置 d1：文档和 deployment 快照默认都在 Durable Object SQLite。
-    // 文件内容写入 R2；本地 `vite dev` 会自动启动 R2 模拟器。
+    // No d1 here: documents and deployment snapshots live in Durable Object
+    // SQLite by default. File contents go to R2, and local `vite dev` starts an
+    // R2 simulator automatically.
     r2: { name: "vultro-play-storage" },
     sync: { shards: 4, regions: "enam,weur,apac,eeur" },
   },

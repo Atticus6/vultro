@@ -10,10 +10,11 @@ import {
 } from "./helpers.ts";
 
 /**
- * `runCodegen` 的策略测试。
+ * Strategy tests for `runCodegen`.
  *
- * `bun:test` 本身运行在 Bun 上，所以默认走 `api` 策略；同时强制一次
- * `process` 策略，保证两条路径都真的能生成文件。
+ * `bun:test` itself runs on Bun, so the `api` strategy is the default here; the
+ * `process` strategy is forced once as well, to make sure both paths really
+ * produce files.
  */
 
 afterEach(() => {
@@ -25,7 +26,7 @@ function readGenerated(rootDir: string, fileName: string): string {
 }
 
 describe("runCodegen", () => {
-  test("Bun 下 auto 策略使用进程内 API", async () => {
+  test("the auto strategy uses the in-process API on Bun", async () => {
     expect(isBunRuntime()).toBe(true);
 
     const rootDir = createTempProject();
@@ -38,7 +39,7 @@ describe("runCodegen", () => {
     expect(readGenerated(rootDir, "api.d.ts")).toContain('"messages"');
   }, 20_000);
 
-  test("进程内 API 能读到改动后的模块（模块缓存已失效）", async () => {
+  test("the in-process API sees edited modules (module cache invalidated)", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
 
@@ -46,7 +47,8 @@ describe("runCodegen", () => {
     expect(first.strategy).toBe("api");
     expect(readGenerated(rootDir, "api.d.ts")).toContain('"send"');
 
-    // 改名并删除 send：如果模块缓存没清，第二次生成仍会看到 send。
+    // Rename and drop send: if the module cache were not cleared, the second run
+    // would still see send.
     writeProjectFile(
       rootDir,
       "convex/messages.ts",
@@ -65,7 +67,7 @@ export const listAll = query({
     expect(apiDts).not.toContain('"send"');
   }, 20_000);
 
-  test("process 策略通过子进程生成", async () => {
+  test("the process strategy generates through a child process", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
 

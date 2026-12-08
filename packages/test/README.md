@@ -1,14 +1,16 @@
 # @vultro/test
 
-`@vultro/core` 的内存测试后端，API 设计参考 `@concavejs/test` 的
-`createTestConcave`，但**不依赖任何 `@concavejs/*` 包**。
+In-memory test backend for `@vultro/core`, with an API modeled on
+`@concavejs/test`'s `createTestConcave` but with **no dependency on any
+`@concavejs/*` package**.
 
-- 使用 `bun:sqlite` 内存数据库；
-- 直接运行生产代码里的 `Runtime`、事务、查询引擎和 schema 校验；
-- 不需要启动 server / workerd / Cloudflare；
-- 适合 `bun test`、TDD 和函数级单元测试。
+- Uses an in-memory `bun:sqlite` database;
+- Runs the production `Runtime`, transactions, query engine and schema
+  validation directly;
+- Needs no server / workerd / Cloudflare process;
+- Suits `bun test`, TDD and function-level unit tests.
 
-## 快速开始
+## Quick start
 
 ```ts
 import { describe, expect, test } from "bun:test";
@@ -49,13 +51,14 @@ const t = createTestBackend({
 });
 ```
 
-- `modules`：与生产一致，key 可以是 `"messages.ts"`、`"../convex/messages.ts"`
-  或 `"messages"`；
-- `schema`：可选；不传时会自动从模块中查找 `schema.ts` / `schema`；
-- `identity`：默认测试身份；
-- `onCommit`：每次提交后的回调，用于断言版本号。
+- `modules`: matches production; keys can be `"messages.ts"`,
+  `"../convex/messages.ts"` or `"messages"`;
+- `schema`: optional; when omitted it is discovered from the modules via
+  `schema.ts` / `schema`;
+- `identity`: default test identity;
+- `onCommit`: called after every commit, for asserting version numbers.
 
-### 运行函数
+### Running functions
 
 ```ts
 await t.query(api.messages.list);
@@ -63,12 +66,12 @@ await t.mutation("messages:send", { body: "string path works too" });
 await t.action(api.emails.send, { to: "ada@example.com" });
 ```
 
-测试调用者受信，可以直接调用 `internalQuery` / `internalMutation` /
-`internalAction`。
+The test caller is trusted, so `internalQuery` / `internalMutation` /
+`internalAction` can be called directly.
 
 ### `t.run(handler)`
 
-在真实写事务里执行任意 handler：
+Runs an arbitrary handler inside a real write transaction:
 
 ```ts
 const id = await t.run(async (ctx) => {
@@ -76,46 +79,50 @@ const id = await t.run(async (ctx) => {
 });
 ```
 
-正常返回会提交；抛错会回滚整个事务。
+Returning normally commits; throwing rolls back the whole transaction.
 
 ### `t.withIdentity(identity)`
 
-返回同一后端、不同身份的视图：
+Returns a view over the same backend with a different identity:
 
 ```ts
 const asAda = t.withIdentity({ subject: "ada", email: "ada@example.com" });
 const identity = await asAda.query(api.users.me);
 ```
 
-缺省字段会自动补全：
+Missing fields are filled in automatically:
 
-- `issuer`：`https://vultro-test.example`
-- `subject`：`test-user-N`
-- `tokenIdentifier`：`${issuer}|${subject}`
+- `issuer`: `https://vultro-test.example`
+- `subject`: `test-user-N`
+- `tokenIdentifier`: `${issuer}|${subject}`
 
 ### `t.close()`
 
-关闭内存数据库；每个测试结束都应调用，可重复调用。
+Closes the in-memory database; call it at the end of every test. It is safe to
+call more than once.
 
-### 高级访问
+### Advanced access
 
-- `t.runtime`：底层 `Runtime`；
-- `t.db`：底层 `bun:sqlite` Database。
+- `t.runtime`: the underlying `Runtime`;
+- `t.db`: the underlying `bun:sqlite` Database.
 
-普通测试优先使用 `query` / `mutation` / `action` / `run` / `withIdentity`。
+Ordinary tests should prefer `query` / `mutation` / `action` / `run` /
+`withIdentity`.
 
-## 限制
+## Limitations
 
-当前 `@vultro/core` 尚未实现以下能力，因此测试包也不提供：
+`@vultro/core` does not implement the following yet, so the test package does
+not offer them either:
 
-- `ctx.scheduler`（计划任务）
-- `ctx.storage`（文件存储）
-- `httpRouter` / `httpAction` 的路由层
+- `ctx.scheduler` (scheduled jobs)
+- `ctx.storage` (file storage)
+- the `httpRouter` / `httpAction` routing layer
 
-HTTP + WebSocket 的完整链路请使用 `apps/play/scripts/e2e.ts` 里的官方
-Convex 客户端 E2E。
+For the full HTTP + WebSocket path, use the official Convex client E2E in
+`apps/play/scripts/e2e.ts`.
 
-## 为什么不是 `@concavejs/test`
+## Why not `@concavejs/test`
 
-本项目要求 **0 依赖 `@concavejs/*`**。`@vultro/test` 复用我们自己的
-`@vultro/core`，因此测试覆盖的是实际会部署的代码路径，而不是另一个模拟实现。
+This project requires **zero `@concavejs/*` dependencies**. `@vultro/test`
+reuses our own `@vultro/core`, so tests cover the code path that actually gets
+deployed instead of another mock implementation.

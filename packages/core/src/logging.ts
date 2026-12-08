@@ -1,51 +1,54 @@
 /**
  * ============================================================================
- * 函数 console 日志捕获
+ * Function console log capture
  * ============================================================================
  *
- * Convex 的函数执行会把 `console.log/info/warn/error/debug` 收集到这次调用
- * 的 `logLines` 里，官方 dashboard 的 Logs 页再按 level 展示。Vultro 之前
- * 只记录函数元数据，console 输出直接进入 Worker 日志，dashboard 看不到。
+ * Convex function execution collects `console.log/info/warn/error/debug` into the call's
+ * `logLines`, and the official dashboard's Logs page displays them by level. Previously,
+ * Vultro only recorded function metadata; console output went straight to Worker logs and
+ * was invisible in the dashboard.
  *
- * 这里用「安装一次 console 代理 + 按执行栈分发」的方式：
- * - 代理仍然调用原始 console，所以本地 dev 日志不会丢失；
- * - 每次函数执行 push 一个 sink，嵌套的 `ctx.runQuery` / `ctx.runMutation`
- *   产生的日志会同时写入外层 sink，便于一次调用看到完整日志；
- * - 执行结束 pop sink，避免泄漏到下一次调用。
+ * We install the console proxy once and dispatch by execution stack:
+ * - The proxy still calls the original console, so local dev logs are not lost;
+ * - Each function execution pushes a sink; logs from nested `ctx.runQuery` /
+ *   `ctx.runMutation` are also written to the outer sink, so a single call sees the
+ *   complete log;
+ * - The sink is popped when execution ends to avoid leaking into the next call.
  *
- * 选择模块级栈而不是 AsyncLocalStorage，是为了不要求 Worker 开启
- * `nodejs_compat`；Runtime 的 query / mutation 本身由互斥锁串行执行，
- * action 并发时极端情况下日志可能串到另一个 sink，但不会丢日志。
+ * A module-level stack is used instead of AsyncLocalStorage so Workers do not need to
+ * enable `nodejs_compat`; Runtime query / mutation execution is already serialized by a
+ * mutex, and under extreme action concurrency logs may cross into another sink, but none
+ * are lost.
  */
 
-/** 与官方 `system-udfs/convex/_system/frontend/common` 的 StructuredLogLine 对齐。 */
+/** Matches the official `system-udfs/convex/_system/frontend/common` StructuredLogLine. */
 export interface CapturedLogLine {
-  /** 每个 console 参数转成的字符串；dashboard 直接按行展示。 */
+  /** String form of each console argument; shown line by line in the dashboard. */
   messages: string[];
   level: "LOG" | "DEBUG" | "INFO" | "WARN" | "ERROR";
-  /** 毫秒时间戳；官方 dashboard 用它排序和显示时间。 */
+  /** Millisecond timestamp; the official dashboard uses it to sort and display time. */
   timestamp: number;
   isTruncated: boolean;
-  /** 日志来自哪个组件 / 函数；由 Runtime 在落库时补充。 */
+  /** Component / function that produced the log; filled in by Runtime when persisting. */
   componentPath?: string;
   udfPath?: string;
 }
 
-/** 单条日志最多保留的字符数，避免一次 console.log 巨大对象撑爆响应。 */
+/** Max characters per log entry, so one huge console.log cannot blow up the response. */
 const MAX_MESSAGE_CHARS = 16_000;
 
-/** 当前激活的日志收集器；栈顶是最近一次函数执行。 */
+/** Active log collectors; the top of the stack is the most recent function execution. */
 const sinks: CapturedLogLine[][] = [];
 let installed = false;
 /**
- * 是否把捕获到的日志继续转发到真实 console。
+ * Whether captured logs are also forwarded to the real console.
  *
- * 测试默认关闭（日志仍然进入 `logLines`），避免预期失败场景的堆栈刷屏；
- * 本地调试可设置 `VULTRO_TEST_LOGS=1` 重新打开。
+ * Disabled by default in tests (logs still go to `logLines`) to avoid noisy stacks from
+ * expected failures; set `VULTRO_TEST_LOGS=1` to re-enable it for local debugging.
  */
 let forwardToConsole = true;
 
-/** 控制日志是否继续打印到真实 console（测试用）。 */
+/** Controls whether logs are also printed to the real console (for tests). */
 export function setConsoleLogForwarding(enabled: boolean): void {
   forwardToConsole = enabled;
 }
@@ -58,7 +61,7 @@ function stringifyArg(value: unknown): string {
   if (typeof value === "bigint") return `${value}n`;
   if (typeof value === "symbol" || typeof value === "function") return String(value);
   try {
-    // BigInt / 循环引用都能安全回退到 String。
+    // BigInt / circular references fall back safely to String.
     return JSON.stringify(value, (_key, nested) =>
       typeof nested === "bigint" ? `${nested}n` : nested,
     );
@@ -89,7 +92,7 @@ function makeLine(level: CapturedLogLine["level"], args: unknown[]): CapturedLog
   return { messages, level, timestamp: Date.now(), isTruncated: truncated };
 }
 
-/** 只安装一次 console 代理；测试里多次创建 Runtime 也不会重复包装。 */
+/** Installs the console proxy once; extra test Runtimes will not wrap it again. */
 function installConsoleCapture(): void {
   if (installed) return;
   installed = true;
@@ -105,26 +108,29 @@ function installConsoleCapture(): void {
   for (const [method, level] of levels) {
     const original = (console[method] as (...args: unknown[]) => void).bind(console);
     (console as unknown as Record<string, unknown>)[method] = (...args: unknown[]) => {
-      // 静音只作用于「正在捕获 + 显式关闭转发」；capture 之外的输出永远可见。
+      // Muting only applies while capturing with forwarding explicitly disabled; output
+      // outside capture is always visible.
       if (sinks.length === 0) {
-        // 函数执行之外不做任何静音：测试框架 / 依赖库的诊断必须可见。
+        // No muting outside function execution: diagnostics from test frameworks /
+        // dependencies must remain visible.
         original(...args);
         return;
       }
-      // 捕获中：始终写入 sink；是否同时打印到终端由开关决定。
+      // Capturing: always write to the sink; whether to also print to the terminal
+      // depends on the flag.
       if (forwardToConsole) original(...args);
       const line = makeLine(level, args);
-      // 嵌套调用时写入所有活跃 sink，让外层调用也能看到子调用的日志。
+      // Nested calls write to all active sinks so outer calls also see child logs.
       for (const sink of sinks) sink.push(line);
     };
   }
 }
 
 /**
- * 在 console 捕获作用域内执行函数。
+ * Runs a function inside a console capture scope.
  *
- * 返回结构化日志行，Runtime 会把它写进 ExecutionLog，并转换成 Convex
- * 客户端兼容的 `[LEVEL] message` 字符串返回给 HTTP / WebSocket。
+ * Returns structured log lines; Runtime writes them to ExecutionLog and converts them to
+ * Convex client-compatible `[LEVEL] message` strings for HTTP / WebSocket responses.
  */
 export async function captureConsole<T>(
   fn: () => T | Promise<T>,
@@ -136,7 +142,8 @@ export async function captureConsole<T>(
     const result = await fn();
     return { result, logLines: sink };
   } catch (error) {
-    // 函数抛错时也要把已经产生的日志带回调用方，方便 dashboard 展示错误上下文。
+    // Even if the function throws, return logs produced so far so the dashboard can show
+    // error context.
     if (error && typeof error === "object") {
       (error as { __vultroLogLines?: CapturedLogLine[] }).__vultroLogLines = sink;
     }
@@ -147,7 +154,7 @@ export async function captureConsole<T>(
   }
 }
 
-/** 转成 Convex 客户端当前解析的旧格式：`[LOG] message`。 */
+/** Converts to the legacy format currently parsed by Convex clients: `[LOG] message`. */
 export function formatClientLogLine(line: CapturedLogLine): string {
   return `[${line.level}] ${line.messages.join(" ")}`;
 }

@@ -29,32 +29,40 @@ import type { SqlExecutor, SqlValue } from "./sql.ts";
 
 /**
  * ============================================================================
- * 文档存储 / 事务 / 查询执行器
+ * Document store / transactions / query executor
  * ============================================================================
  *
- * 这一层是整套运行时的“数据库内核”，职责与 Convex 服务端的文档存储保持一致：
+ * This layer is the "database kernel" of the whole runtime, and its
+ * responsibilities match the document store of the Convex server:
  *
- * 1. 文档以「表号 + 文档 ID」为主键存储在 SQLite 中；
- * 2. 每个文档都带有 Convex 的系统字段 `_id` 与 `_creationTime`；
- * 3. 索引以「索引名 + 文档 ID + 字段 + 编码后的值」的形式落地，便于做等值查找；
- * 4. 一次 mutation 产生的所有写入先进入内存 overlay，提交时再原子落库；
- * 5. 事务内可以读取到尚未提交的写入（read-your-writes），这与 Convex 的语义一致。
+ * 1. Documents are stored in SQLite keyed by "table number + document ID";
+ * 2. Every document carries the Convex system fields `_id` and `_creationTime`;
+ * 3. Indexes are materialized as "index name + document ID + field + encoded
+ *    value" so equality lookups are cheap;
+ * 4. All writes produced by one mutation first go into an in-memory overlay and
+ *    are persisted atomically on commit;
+ * 5. A transaction can read its own uncommitted writes (read-your-writes),
+ *    matching Convex semantics.
  *
- * 之所以采用「内存 overlay + 提交时统一落库」：
- * - 用户函数是异步的，直接开一个长事务会占用 SQLite 锁；
- * - Overlay 让 `ctx.db.insert/query/get` 在同一个 mutation 里看到一致的结果；
- * - 提交阶段只做同步 SQL，因此可以安全地使用 Durable Object 的
- *   `storage.transactionSync`，保证多条文档与索引的写入要么全部成功、要么全部回滚。
+ * Why "in-memory overlay + persist on commit":
+ * - User functions are asynchronous, so holding one long transaction would keep
+ *   SQLite locked;
+ * - The overlay lets `ctx.db.insert/query/get` observe consistent results within
+ *   a single mutation;
+ * - The commit phase performs synchronous SQL only, so Durable Object's
+ *   `storage.transactionSync` can be used safely and the document + index writes
+ *   either all succeed or all roll back.
  */
 
 /**
- * 文档存储由各 docstore 包实现；core 只保留查询 / 事务构建器、`DocumentStore`
- * 接口与字段读取辅助函数。
+ * The document store is implemented by each docstore package; core keeps only
+ * the query / transaction builders, the `DocumentStore` interface and field
+ * reading helpers.
  */
 import type { DocumentStore, Doc, HistoryEntry, PendingWrite } from "./document-store.ts";
 export type { DocumentStore, Doc, HistoryEntry, PendingWrite };
 
-/** 读取索引字段；系统字段直接从文档上取。 */
+/** Reads an index field; system fields are taken straight from the document. */
 export function fieldValue(doc: Doc, field: string): unknown {
   if (field === "_id") return doc._id;
   if (field === "_creationTime") return doc._creationTime;
@@ -67,18 +75,19 @@ export function fieldValue(doc: Doc, field: string): unknown {
 }
 
 /**
- * 写事务。
+ * A write transaction.
  *
- * - 所有写入先进入 `overlay`，读取时优先命中 overlay；
- * - `commit()` 时统一生成 SQL 写入，一次性落库；
- * - 事务失败时直接把对象丢弃即可，不需要显式回滚。
+ * - All writes first enter `overlay`, and reads hit the overlay first;
+ * - `commit()` turns everything into SQL writes and persists it in one go;
+ * - On failure the object can simply be discarded; no explicit rollback.
  */
 /**
- * 可共享的事务状态。
+ * Shareable transaction state.
  *
- * 跨组件调用必须和外层 mutation 共用 overlay / writes，才能做到
- * 「组件写入随顶层事务一起提交或回滚」。fork 出来的子事务只是把
- * `store` 换成组件的 scoped store，overlay / writes 仍然指向同一份数据。
+ * Cross-component calls must share the overlay / writes of the outer mutation
+ * so "component writes commit or roll back with the top-level transaction".
+ * Forked child transactions only swap `store` for the component's scoped store
+ * while overlay / writes keep pointing at the same data.
  */
 export interface TransactionSharedState {
   overlay: Map<
@@ -93,7 +102,7 @@ export class Transaction {
   private readonly overlay: TransactionSharedState["overlay"];
   private readonly writes: TransactionSharedState["writes"];
   readonly shared: TransactionSharedState;
-  /** 事务内读取 / 写入统计，供官方 dashboard 的 usageStats 展示。 */
+  /** Read / write counters for the transaction, shown by the official dashboard's usageStats. */
   private readDocuments = 0;
   private readBytes = 0;
   private writeDocuments = 0;
@@ -112,7 +121,7 @@ export class Transaction {
     this.writes = this.shared.writes;
   }
 
-  /** 把表名解析成表号，供 `v.id(...)` 校验使用。 */
+  /** Resolves a table name to its number, used by `v.id(...)` validation. */
   private get validationContext() {
     return {
       tableNumber: (tableName: string) => this.store.findTable(tableName)?.number,
@@ -123,7 +132,7 @@ export class Transaction {
     return `${tableNumber}:${id}`;
   }
 
-  /** 单条文档的近似序列化大小；返回 0 而不是抛错，统计不应该影响主流程。 */
+  /** Approximate serialized size of one document; returns 0 instead of throwing, stats must not break the main flow. */
   private documentBytes(doc: Doc | null): number {
     if (!doc) return 0;
     try {
@@ -139,7 +148,7 @@ export class Transaction {
     this.readBytes += this.documentBytes(doc);
   }
 
-  /** 当前事务的 usage 统计；Runtime 会把它写进 ExecutionLog。 */
+  /** Usage stats of the current transaction; the Runtime writes them into the ExecutionLog. */
   usageStats(): {
     readDocuments: number;
     readBytes: number;
@@ -158,7 +167,7 @@ export class Transaction {
     };
   }
 
-  /** 把 fork 子事务的用量合并回父事务，确保执行日志不会漏计组件读写。 */
+  /** Merges the usage of a forked child transaction so execution logs include component reads and writes. */
   mergeUsage(other: {
     usageStats(): {
       readDocuments: number;
@@ -178,17 +187,17 @@ export class Transaction {
     this.vectorIndexReadQueryBytes += usage.vectorIndexReadQueryBytes;
   }
 
-  /** 记录一次搜索查询实际读取的搜索字段字节数（供 searchQueryGb 计量）。 */
+  /** Records the search field bytes read by one search query (for searchQueryGb metering). */
   countTextIndexQuery(bytes: number): void {
     this.textIndexQueryBytes += bytes;
   }
 
-  /** 记录一次向量查询实际读取的向量字节数。 */
+  /** Records the vector bytes read by one vector query. */
   countVectorIndexQuery(bytes: number): void {
     this.vectorIndexReadQueryBytes += bytes;
   }
 
-  /** 读取文档（含未提交写入）。 */
+  /** Reads a document (including uncommitted writes). */
   get(tableName: string, id: string): Doc | null {
     const table = this.store.getTable(tableName);
     const pending = this.overlay.get(this.key(table.number, id));
@@ -201,7 +210,7 @@ export class Transaction {
     return doc;
   }
 
-  /** 通过 ID 反查表并读取。对应 `ctx.db.get(id)` 的新版 API。 */
+  /** Looks up the table by ID and reads the document. Backs the newer `ctx.db.get(id)` API. */
   getById(id: string): Doc | null {
     const decoded = decodeDocumentId(id);
     const table = this.store.getTableByNumber(decoded.tableNumber);
@@ -214,10 +223,10 @@ export class Transaction {
   }
 
   /**
-   * 扫描整张表并合并 overlay：
-   * - 已提交文档如果被覆盖，使用 overlay 中的版本；
-   * - overlay 中新增的文档需要补进来；
-   * - overlay 中删除的文档需要剔除。
+   * Scans the whole table and merges the overlay:
+   * - an overwritten committed document uses the overlay version;
+   * - documents added in the overlay are appended;
+   * - documents deleted in the overlay are removed.
    */
   scan(tableName: string): Doc[] {
     const table = this.store.getTable(tableName);
@@ -285,8 +294,9 @@ export class Transaction {
     this.setOverlay(table, id, next);
     const key = `${table.number}:${id}`;
     const previous = this.writes.get(key);
-    // 同一事务内 insert 后再 patch：保留最初的 before（undefined），
-    // 否则历史会把它记成 update 一条并不存在的已提交文档。
+    // Patch after insert in the same transaction: keep the original before
+    // (undefined), otherwise the history records it as an update of a committed
+    // document that never existed.
     const before = previous ? previous.before : current;
     this.writes.set(key, {
       kind: "put",
@@ -307,9 +317,10 @@ export class Transaction {
     if (!current) {
       throw new Error(`Document ${id} not found in table "${tableName}"`);
     }
-    // 与 Convex 对齐：`replace` 可能收到从 `ctx.db.get()` 直接传回的文档
-    // （带 `_id` / `_creationTime`）。系统字段由存储层维护，这里忽略调用方
-    // 传入的值，避免官方组件（例如 workflow / workpool）无法 replace。
+    // Aligned with Convex: `replace` may receive a document returned directly by
+    // `ctx.db.get()` (with `_id` / `_creationTime`). System fields are owned by
+    // the storage layer, so ignore the caller's values here; otherwise official
+    // components (workflow / workpool for example) cannot replace documents.
     const { _id: _ignoredId, _creationTime: _ignoredCreationTime, ...fields } = document;
     const next: Doc = {
       ...fields,
@@ -331,10 +342,11 @@ export class Transaction {
   }
 
   /**
-   * 还原一条快照文档：保留原始 `_id` / `_creationTime`。
+   * Restores a snapshot document, keeping the original `_id` / `_creationTime`.
    *
-   * 只用于 deployment snapshot restore；普通用户写入仍然走 insert，
-   * 由数据库生成 ID。会执行完整的 schema 校验。
+   * Only used by deployment snapshot restore; ordinary user writes still go
+   * through insert and let the database generate the ID. Full schema validation
+   * is performed.
    */
   restore(tableName: string, document: Record<string, unknown>): void {
     this.assertWritable();
@@ -375,11 +387,12 @@ export class Transaction {
     }
     const key = `${table.number}:${id}`;
     const previous = this.writes.get(key);
-    // 同一事务内 insert 后 delete：净效果就是没有这条文档。
+    // Delete after insert in the same transaction: the net effect is that the
+    // document never existed.
     if (previous?.kind === "put" && !previous.before) {
       this.writes.delete(key);
       this.overlay.delete(this.key(table.number, id));
-      // 净效果不落库，但 delete 调用本身仍算一次文档写入。
+      // Nothing is persisted, but the delete call still counts as one document write.
       this.writeDocuments += 1;
       return;
     }
@@ -393,10 +406,11 @@ export class Transaction {
   }
 
   /**
-   * 当前事务是否有未提交写入。
+   * Whether the current transaction has uncommitted writes.
    *
-   * 传入表名时只检查该表，避免「写 app 表」导致「读组件表」也放弃索引、
-   * 退化成全表扫描。
+   * When a table name is given only that table is checked, so "writing an app
+   * table" does not make "reading a component table" drop the index and fall
+   * back to a full scan.
    */
   hasPendingWrites(tableName?: string): boolean {
     if (!tableName) return this.overlay.size > 0;
@@ -407,16 +421,17 @@ export class Transaction {
     return false;
   }
 
-  /** 本次事务的写入集；提交后 Runtime 用它同步外部 Vectorize。 */
+  /** The write set of this transaction; after commit the Runtime uses it to sync external Vectorize. */
   pendingWrites(): PendingWrite[] {
     return [...this.writes.values()];
   }
 
-  /** 把 overlay 与写入集真正提交到 SQLite。 */
+  /** Persists the overlay and the write set to SQLite. */
   commit(): void {
     this.assertWritable();
     if (this.writes.size === 0) {
-      // 即使没有写入也推进版本号，避免同步协议出现“空提交”时版本停滞。
+      // Advance the version even without writes so the sync protocol does not
+      // stall on an "empty commit".
       this.store.commit([], this.commitTs);
       return;
     }
@@ -443,10 +458,10 @@ export class Transaction {
 
 /**
  * ============================================================================
- * 查询构建器
+ * Query builder
  * ============================================================================
  *
- * 对齐 Convex 的链式查询 API：
+ * Matches Convex's chainable query API:
  *
  * ```ts
  * await ctx.db
@@ -456,11 +471,13 @@ export class Transaction {
  *   .take(20);
  * ```
  *
- * 执行策略：
- * 1. 有索引时，先用索引做等值收窄；
- * 2. 合并事务 overlay 后，在 JS 里用 `compareValues` 完成范围条件和排序；
- * 3. 这样能保证 Convex 的值排序语义（null < boolean < number < string ...）
- *    与官方实现一致，同时避免为每个索引组合生成复杂 SQL。
+ * Execution strategy:
+ * 1. With an index, narrow by equality using the index first;
+ * 2. After merging the transaction overlay, finish range conditions and sorting
+ *    in JS with `compareValues`;
+ * 3. This preserves Convex value ordering semantics (null < boolean < number <
+ *    string ...) exactly like the official implementation, without generating
+ *    complex SQL per index combination.
  */
 
 export type ComparisonOp = "eq" | "neq" | "lt" | "lte" | "gt" | "gte";
@@ -479,7 +496,7 @@ export type Expression =
   | { kind: "or"; expressions: Expression[] }
   | { kind: "not"; expression: Expression };
 
-/** 索引范围构建器，对应 `withIndex(name, (q) => q.eq(...))` 里的 `q`。 */
+/** Index range builder, the `q` in `withIndex(name, (q) => q.eq(...))`. */
 export class IndexRangeBuilder {
   readonly constraints: Constraint[] = [];
 
@@ -524,7 +541,7 @@ export class IndexRangeBuilder {
   }
 }
 
-/** 过滤表达式构建器，对应 `.filter((q) => q.eq(q.field("x"), 1))` 里的 `q`。 */
+/** Filter expression builder, the `q` in `.filter((q) => q.eq(q.field("x"), 1))`. */
 export class FilterBuilder {
   field(path: string): Expression {
     return { kind: "field", path };
@@ -632,7 +649,7 @@ export function evaluateExpression(expression: Expression, doc: Doc): unknown {
   }
 }
 
-/** 分页参数，与 Convex 的 `PaginationOptions` 对齐。 */
+/** Pagination options, aligned with Convex's `PaginationOptions`. */
 export interface PaginationOptions {
   numItems: number;
   cursor: string | null;
@@ -644,7 +661,7 @@ export interface PaginationResult<T> {
   continueCursor: string;
 }
 
-/** 查询结果消费方式。 */
+/** Ways to consume query results. */
 export class QueryBuilder {
   private index?: IndexInfo;
   private search?: SearchQuery;
@@ -668,10 +685,11 @@ export class QueryBuilder {
   }
 
   /**
-   * 选择全文搜索索引。
+   * Selects a full-text search index.
    *
-   * 与 `withIndex` 互斥；调用后会清除普通索引范围条件。搜索条件由
-   * `SearchIndexBuilder` 校验，避免使用未声明的字段。
+   * Mutually exclusive with `withIndex`; calling it clears the ordinary index
+   * range conditions. Search conditions are validated by `SearchIndexBuilder`,
+   * so undeclared fields are rejected.
    */
   withSearchIndex(
     indexName: string,
@@ -689,9 +707,9 @@ export class QueryBuilder {
   }
 
   /**
-   * 选择索引并可选地构造范围条件。
+   * Selects an index and optionally builds range conditions.
    *
-   * 与 Convex 一致：多次调用 `withIndex` 会覆盖前一次选择。
+   * As in Convex, calling `withIndex` again replaces the previous selection.
    */
   withIndex(
     indexName: string,
@@ -710,14 +728,14 @@ export class QueryBuilder {
     return next;
   }
 
-  /** 设置排序方向。 */
+  /** Sets the sort direction. */
   order(direction: "asc" | "desc"): QueryBuilder {
     const next = this.clone();
     next.orderDirection = direction;
     return next;
   }
 
-  /** 添加一个后置过滤条件。 */
+  /** Adds a post-filter condition. */
   filter(predicate: (builder: FilterBuilder) => Expression | boolean): QueryBuilder {
     const next = this.clone();
     const result = predicate(new FilterBuilder());
@@ -729,12 +747,12 @@ export class QueryBuilder {
     return next;
   }
 
-  /** 返回全部结果。 */
+  /** Returns all results. */
   async collect(): Promise<Doc[]> {
     return this.execute();
   }
 
-  /** 返回前 n 条结果。 */
+  /** Returns the first n results. */
   async take(n: number): Promise<Doc[]> {
     if (!Number.isInteger(n) || n < 0) {
       throw new Error(`take(n) expects a non-negative integer, got ${n}`);
@@ -742,15 +760,16 @@ export class QueryBuilder {
     return this.execute().slice(0, n);
   }
 
-  /** 返回第一条结果，没有则返回 null。 */
+  /** Returns the first result, or null when there is none. */
   async first(): Promise<Doc | null> {
     return this.execute()[0] ?? null;
   }
 
   /**
-   * 返回唯一一条结果。
-   * - 0 条：返回 null（与 Convex 一致，方便"没有配置就创建默认值"）；
-   * - 多条：抛错。
+   * Returns the single result.
+   * - 0 rows: returns null (like Convex, so callers can "create a default when
+   *   nothing is configured");
+   * - multiple rows: throws.
    */
   async unique(): Promise<Doc | null> {
     const results = this.execute();
@@ -762,7 +781,7 @@ export class QueryBuilder {
     return results[0] ?? null;
   }
 
-  /** 分页读取。 */
+  /** Reads a page. */
   async paginate(options: PaginationOptions): Promise<PaginationResult<Doc>> {
     if (!Number.isInteger(options.numItems) || options.numItems <= 0) {
       throw new Error(
@@ -781,21 +800,22 @@ export class QueryBuilder {
     };
   }
 
-  /** 支持 `for await (const doc of query)`。 */
+  /** Supports `for await (const doc of query)`. */
   async *[Symbol.asyncIterator](): AsyncIterator<Doc> {
     for (const doc of this.execute()) yield doc;
   }
 
   // --------------------------------------------------------------------------
-  // 内部执行逻辑
+  // Internal execution logic
   // --------------------------------------------------------------------------
 
   private execute(): Doc[] {
     const table = this.tx.store.getTable(this.tableName);
     const index = this.index;
 
-    // 全文搜索：优先走持久化倒排索引；事务内有未提交写入时回退到
-    // 文档扫描，保证 read-your-writes。
+    // Full-text search: use the persisted inverted index when possible, and fall
+    // back to a document scan when the transaction has uncommitted writes so
+    // read-your-writes holds.
     if (this.search) {
       let candidates: Doc[];
       const indexed = this.tx.hasPendingWrites(this.tableName)
@@ -836,7 +856,8 @@ export class QueryBuilder {
     let candidates: Doc[];
 
     if (index && !index.virtual && !this.tx.hasPendingWrites(this.tableName)) {
-      // 只读查询：用索引做等值收窄。没有等值条件时退化为读取整个索引。
+      // Read-only query: narrow by equality with the index. Without equality
+      // conditions this degrades to reading the whole index.
       const equalityConstraints = this.constraints.filter((item) => item.op === "eq");
       let ids: Set<string> | null = null;
       for (const constraint of equalityConstraints) {
@@ -857,12 +878,13 @@ export class QueryBuilder {
       }
       candidates = [...byId.values()];
     } else {
-      // 事务内存在未提交写入时，索引条目可能已经过时。
-      // 直接扫描 overlay 合并后的完整表，保证 read-your-writes 语义正确。
+      // With uncommitted writes in the transaction the index entries may be
+      // stale. Scan the full table with the overlay merged in so the
+      // read-your-writes semantics stay correct.
       candidates = this.tx.scan(this.tableName);
     }
 
-    // 索引约束在 JS 侧统一求值，保证 Convex 值排序语义。
+    // Index constraints are evaluated in JS to preserve Convex value ordering.
     let results = candidates.filter((doc) =>
       this.constraints.every((constraint) =>
         compareConstraint(
@@ -890,8 +912,8 @@ export class QueryBuilder {
         const compared = compareValuesSafe(fieldValue(a, field), fieldValue(b, field));
         if (compared !== 0) return compared;
       }
-      // 与 Convex 一致：索引字段相同时用 `_creationTime` 做稳定 tiebreaker，
-      // 最后才比较文档 ID。
+      // Like Convex: when index fields tie, `_creationTime` is the stable
+      // tiebreaker, and the document ID is compared last.
       const byCreation = compareValuesSafe(a._creationTime, b._creationTime);
       if (byCreation !== 0) return byCreation;
     } else {
@@ -925,8 +947,9 @@ export class QueryBuilder {
     } catch {
       throw new Error("Invalid pagination cursor");
     }
-    // 搜索结果按相关度排序，游标不能按索引字段定位；直接按文档 ID
-    // 找回位置，保证 `.paginate()` 在 search 查询上也能正确翻页。
+    // Search results are ordered by relevance, so the cursor cannot be located
+    // by index fields; find the position by document ID instead, which keeps
+    // `.paginate()` working on search queries too.
     if (this.search) {
       const found = all.findIndex((doc) => doc._id === payload.id);
       return found === -1 ? all.length : found + 1;
@@ -947,8 +970,9 @@ export class QueryBuilder {
         : {}),
     } as Doc;
 
-    // `all` 已经按当前排序方向排好；游标定位必须把方向考虑进去，
-    // 否则 desc 查询的翻页会从错误的位置继续。
+    // `all` is already sorted in the current direction; cursor positioning must
+    // respect that direction, otherwise paging a desc query resumes from the
+    // wrong position.
     const direction = this.orderDirection === "desc" ? -1 : 1;
     const index = all.findIndex(
       (doc) => this.comparePosition(doc, cursorDoc) * direction > 0,
@@ -998,10 +1022,11 @@ export function compareConstraint(
 }
 
 /**
- * 使用标准 Base64 编解码分页游标。
+ * Encodes pagination cursors with standard Base64.
  *
- * `btoa` 只接受 Latin-1 字符，而游标里可能包含任意 Unicode 字符串，
- * 因此先按 UTF-8 编码再转 Base64，避免非 ASCII 文档字段导致翻页失败。
+ * `btoa` only accepts Latin-1 characters while cursors may contain arbitrary
+ * Unicode strings, so the value is encoded as UTF-8 first and then Base64,
+ * preventing non-ASCII document fields from breaking pagination.
  */
 function base64Encode(value: string): string {
   const bytes = new TextEncoder().encode(value);
@@ -1021,11 +1046,12 @@ function base64Decode(value: string): string {
 }
 
 /**
- * 组件作用域的 DocumentStore 包装器。
+ * Component-scoped wrapper around a DocumentStore.
  *
- * Convex component 有独立的表命名空间，但共享同一个 Durable Object SQLite。
- * 这里把组件内的表名映射成 `<component>/<table>`，实际读写仍然委托给父
- * DocumentStore，从而复用同一把事务锁、同一个提交版本号和同步通知。
+ * A Convex component has its own table namespace but shares the same Durable
+ * Object SQLite. This maps component table names to `<component>/<table>` and
+ * delegates the actual reads and writes to the parent DocumentStore, reusing the
+ * same transaction lock, commit version and sync notifications.
  */
 export class ScopedDocumentStore {
   constructor(
@@ -1034,7 +1060,8 @@ export class ScopedDocumentStore {
   ) {}
 
   private scopedName(name: string): string {
-    // `getTableByNumber` 返回的是已经带前缀的父表名；不要重复加前缀。
+    // `getTableByNumber` returns the parent table name that already carries the
+    // prefix; do not prefix it twice.
     return name.startsWith(`${this.componentName}/`)
       ? name
       : `${this.componentName}/${name}`;
@@ -1061,10 +1088,12 @@ export class ScopedDocumentStore {
   }
 
   /**
-   * 组件表的索引查询。
+   * Index lookups on component tables.
    *
-   * QueryBuilder 直接调用 store 的索引方法；ScopedDocumentStore 只负责把
-   * 表名映射到带组件前缀的物理表，索引条目本身仍然由父 store 维护。
+   * QueryBuilder calls the index methods of the store directly; the
+   * ScopedDocumentStore only maps table names to the physical, component-prefixed
+   * tables, while the index entries themselves are still maintained by the parent
+   * store.
    */
   findIndexDocIds(
     table: TableInfo,
@@ -1075,7 +1104,7 @@ export class ScopedDocumentStore {
     return this.parent.findIndexDocIds(table, index, field, value);
   }
 
-  /** 取出某个索引下的全部文档 ID（组件 scoped store 转发）。 */
+  /** Returns all document IDs under an index (forwarded by the scoped store). */
   allIndexDocIds(table: TableInfo, index: IndexInfo): Set<string> {
     return this.parent.allIndexDocIds(table, index);
   }
@@ -1102,7 +1131,7 @@ export class ScopedDocumentStore {
     this.parent.commit(writes, timestamp);
   }
 
-  /** 组件 D1 向量索引：转发给父 store 的持久化向量表。 */
+  /** Component vector index on D1: forwards to the persisted vector table of the parent store. */
   async vectorEntries(
     table: TableInfo,
     index: VectorIndexInfo,
@@ -1116,7 +1145,7 @@ export class ScopedDocumentStore {
     return loader.vectorEntries ? loader.vectorEntries(table, index) : null;
   }
 
-  /** 组件 D1 搜索索引：转发给父 store 的持久化倒排表。 */
+  /** Component search index on D1: forwards to the persisted inverted table of the parent store. */
   async searchDocIds(
     table: TableInfo,
     index: SearchIndexInfo,
@@ -1156,6 +1185,6 @@ export class ScopedDocumentStore {
     this.parent.commit(writes, timestamp);
   }
 
-  /** 父 store 已经初始化过；作用域包装器不需要重复建表。 */
+  /** The parent store is already initialized; the scoped wrapper needs no table creation of its own. */
   initialize(): void {}
 }

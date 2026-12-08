@@ -3,14 +3,16 @@
  * Self-hosted project metadata / custom domains
  * ============================================================================
  *
- * Convex Cloud 的 Project Settings / Custom Domains 依赖云端账号体系。自托管
- * Vultro 把等价能力存进 deployment 自己的 D1 / SQLite：
+ * Convex Cloud's Project Settings / Custom Domains rely on a cloud account system. For
+ * self-hosting, Vultro stores equivalent capabilities in the deployment's own D1 /
+ * SQLite:
  *
- * - `_vultro_project_settings`：project name、创建时间等元数据；
- * - `_vultro_custom_domains`：自定义域名、状态、创建时间；
+ * - `_vultro_project_settings`: project name, creation time, and other metadata;
+ * - `_vultro_custom_domains`: custom domains, status, and creation time;
  *
- * 域名验证仍需要用户在 DNS 侧把域名指向当前 Worker；这里负责保存配置并
- * 提供可读状态，不会伪造 Cloudflare 账号权限。
+ * Domain verification still requires the user to point the domain at the current Worker
+ * in DNS; this layer stores the configuration and exposes readable status. It does not
+ * fake Cloudflare account permissions.
  */
 
 import type { D1DatabaseLike } from "./d1.ts";
@@ -25,19 +27,19 @@ export interface ProjectSettings {
   updatedAt: number;
 }
 
-/** Dashboard 管理的 deployment 环境变量（name/value）。 */
+/** Deployment environment variables managed by the Dashboard (name/value). */
 export interface EnvironmentVariable {
   name: string;
   value: string;
 }
 
-/** Dashboard 配置的外部集成（kind + 名称 / endpoint / api key）。 */
+/** External integrations configured in the Dashboard (kind + name / endpoint / api key). */
 export interface IntegrationConfig {
   kind: string;
   name: string;
   endpoint: string;
   apiKey: string;
-  /** provider 专属字段（DSN / dataset / region / topics 等）。 */
+  /** Provider-specific fields (DSN / dataset / region / topics, etc.). */
   config?: Record<string, string>;
   configuredAt: number;
 }
@@ -47,9 +49,9 @@ export interface CustomDomain {
   status: "pending" | "active" | "error";
   createdAt: number;
   verifiedAt?: number;
-  /** 用户需要在 DNS 添加的目标；自托管使用 Worker host。 */
+  /** Target the user must add in DNS; self-hosted uses the Worker host. */
   target: string;
-  /** 用于 TXT 校验的随机 token。 */
+  /** Random token used for TXT verification. */
   verificationToken: string;
   lastCheckedAt?: number;
   error?: string;
@@ -64,25 +66,25 @@ export interface CloudAccountConfig {
 }
 
 export interface CloudflareDomainConfig {
-  /** Cloudflare API token，至少需要 Zone.DNS Read + Workers Custom Domains Edit。 */
+  /** Cloudflare API token; needs Zone.DNS Read and Workers Custom Domains Edit. */
   apiToken?: string;
   accountId?: string;
   zoneId?: string;
   workerName?: string;
-  /** D1 database id，用于 D1 I/O 指标。 */
+  /** D1 database ID, used for D1 I/O metrics. */
   databaseId?: string;
-  /** AI Gateway id，用于 AI Gateway 指标。 */
+  /** AI Gateway ID, used for AI Gateway metrics. */
   aiGatewayId?: string;
-  /** Cloudflare API base；测试 / 代理环境可覆盖。 */
+  /** Cloudflare API base; overridable in test / proxy environments. */
   apiBase?: string;
-  /** 测试注入；默认使用全局 fetch。 */
+  /** Test injection; defaults to global fetch. */
   fetchImpl?: typeof fetch;
 }
 
 export interface DomainVerificationResult {
   ok: boolean;
   domain: CustomDomain;
-  /** 未配置 Cloudflare token 时，返回用户需要完成的配置步骤。 */
+  /** Without a Cloudflare token, returns the setup steps the user still has to do. */
   required?: {
     apiTokenEnv: string;
     dns: { type: "TXT"; name: string; value: string };
@@ -266,12 +268,14 @@ export class ProjectService {
         }>(`SELECT * FROM ${DOMAINS_TABLE}`);
     this.domains.clear();
     if (settingsRows.length === 0) {
-      // 第一次启动也把默认元数据落到持久化存储，Project Settings 才有真实记录。
+      // Persist default metadata on first startup too, so Project Settings has a real
+      // record.
       await this.updateSettings({});
     }
     let backfilled = false;
     for (const row of domainRows) {
-      // 旧版本创建的域名没有 verification_token，启动时补一个，保证 TXT 指引可用。
+      // Domains created by older versions lack verification_token; add one at startup so
+      // the TXT guidance remains usable.
       const token =
         row.verification_token && row.verification_token !== ""
           ? row.verification_token
@@ -330,23 +334,24 @@ export class ProjectService {
     return { ...this.settings };
   }
 
-  /** Dashboard 环境变量列表（按名称排序）。 */
+  /** Dashboard environment variable list (sorted by name). */
   listEnvironmentVariables(): EnvironmentVariable[] {
     return [...this.environmentVariables].sort((a, b) => a.name.localeCompare(b.name));
   }
 
   /**
-   * 保存 Dashboard 环境变量。
+   * Save Dashboard environment variables.
    *
-   * 变量存放在 `_vultro_project_settings` 的 `environmentVariables` key 中；
-   * 真正的运行时注入仍由部署平台负责（wrangler vars / .dev.vars / 宿主 env）。
+   * Variables are stored under the `environmentVariables` key in
+   * `_vultro_project_settings`; actual runtime injection is still handled by the
+   * deployment platform (wrangler vars / .dev.vars / host env).
    */
-  /** Dashboard 外部集成配置列表。 */
+  /** Dashboard external integration configuration list. */
   listIntegrations(): IntegrationConfig[] {
     return [...this.integrations];
   }
 
-  /** 保存 / 覆盖一个 provider 的配置。 */
+  /** Save / overwrite a provider's configuration. */
   async setIntegration(input: {
     kind: string;
     name?: string;
@@ -356,7 +361,8 @@ export class ProjectService {
   }): Promise<IntegrationConfig[]> {
     const kind = String(input.kind ?? "").trim();
     if (!kind) return this.listIntegrations();
-    // 只持久化字符串字段，避免把任意结构化数据写进设置表后难以迁移。
+    // Persist only string fields to avoid hard-to-migrate arbitrary structured data in
+    // the settings table.
     const config: Record<string, string> = {};
     for (const [key, value] of Object.entries(input.config ?? {})) {
       if (value === undefined || value === null) continue;
@@ -385,7 +391,7 @@ export class ProjectService {
     return this.listIntegrations();
   }
 
-  /** 删除一个已配置的 provider。 */
+  /** Delete a configured provider. */
   async removeIntegration(kind: string): Promise<IntegrationConfig[]> {
     const normalized = String(kind ?? "").trim();
     if (!normalized) return this.listIntegrations();
@@ -492,7 +498,7 @@ export class ProjectService {
     return record;
   }
 
-  /** 通过 Cloudflare GraphQL Analytics 获取真实 Workers 请求指标。 */
+  /** Fetch real Workers request metrics via Cloudflare GraphQL Analytics. */
   async fetchCloudUsage(): Promise<{
     configured: boolean;
     source: "cloudflare" | "unavailable";
@@ -647,8 +653,9 @@ export class ProjectService {
         { requests: 0, errors: 0, subrequests: 0 },
       );
 
-      // D1 / egress / AI Gateway 需要各自账号资源 id；未配置时明确标为
-      // unsupported，而不是用估算值冒充真实账单。
+      // D1 / egress / AI Gateway require their own account resource IDs; when
+      // unconfigured, mark them unsupported rather than passing estimates off as real
+      // billing.
       const extraErrors: Array<{ metric: string; reason: string }> = [];
       let d1Rows: number | null = null;
       if (this.cloudflare.databaseId) {
@@ -780,14 +787,14 @@ export class ProjectService {
           );
           const groups =
             aiBody.data?.viewer?.accounts?.[0]?.aiGatewayRequestsAdaptiveGroups ?? [];
-          // AI Gateway 的请求数用 `count`，不是 `sum.requests`；真实
-          // GraphQL schema 里 sum 只有 cost 字段。
+          // AI Gateway request counts use `count`, not `sum.requests`; in the real
+          // GraphQL schema, sum only has a cost field.
           aiGatewayRequests = (groups as any[]).reduce(
             (sum: number, row: any) => sum + Number(row.count ?? 0),
             0,
           );
-          // Cloudflare 的 cost 是基于 token 的估算值，但它是 Cloudflare
-          // 官方 GraphQL 返回的真实计费口径，不是 Vultro 自造。
+          // Cloudflare's cost is a token-based estimate, but it is the real billing
+          // basis returned by Cloudflare's official GraphQL, not invented by Vultro.
           aiGatewayCostDollars = (groups as any[]).reduce(
             (sum: number, row: any) => sum + Number(row.sum?.cost ?? 0),
             0,
@@ -800,8 +807,9 @@ export class ProjectService {
         }
       }
 
-      // 已配置并成功拉取的指标从 unsupported 列表移除；拉取失败的
-      // 指标把真实错误原因带上，便于用户排查 token / 资源 id。
+      // Remove configured, successfully fetched metrics from the unsupported list; for
+      // failed metrics, include the real error reason so users can debug the token /
+      // resource ID.
       const resolvedUnsupported = baseUnsupported
         .filter((entry) => {
           if (entry.metric === "databaseIoGb" && d1Rows !== null) return false;
@@ -894,13 +902,14 @@ export class ProjectService {
   }
 
   /**
-   * 云团队 / 账单数据。
+   * Cloud team / billing data.
    *
-   * Convex Cloud 的团队与账单属于账号体系，自托管不能伪造。这里支持：
-   * - team/project 名称通过环境变量提供；
-   * - 配置 `VULTRO_CLOUD_BILLING_URL` + `VULTRO_CLOUD_BILLING_TOKEN` 后，
-   *   从用户自己的云账单服务读取 JSON；
-   * - 未配置时返回明确 required 指引和本地 project 信息。
+   * Convex Cloud's teams and billing belong to an account system and cannot be faked when
+   * self-hosting. This supports:
+   * - team/project names supplied via environment variables;
+   * - after configuring `VULTRO_CLOUD_BILLING_URL` + `VULTRO_CLOUD_BILLING_TOKEN`,
+   *   reading JSON from the user's own cloud billing service;
+   * - when unconfigured, returning clear required guidance and local project info.
    */
   async fetchCloudAccount(): Promise<{
     configured: boolean;
@@ -967,20 +976,20 @@ export class ProjectService {
     };
   }
 
-  /** TXT 校验名称；用户需要在 DNS 中添加这个 TXT 记录。 */
+  /** TXT verification name; the user must add this TXT record in DNS. */
   verificationName(domain: string): string {
     return `_vultro-verification.${domain}`;
   }
 
   /**
-   * 校验并绑定自定义域名。
+   * Verify and bind a custom domain.
    *
-   * 有 Cloudflare token 时：
-   * 1. 查询 `_vultro-verification.<domain>` TXT 是否匹配；
-   * 2. 调用 Workers Custom Domains API 绑定域名；
-   * 3. 成功后状态变为 active。
+   * With a Cloudflare token:
+   * 1. Check whether the `_vultro-verification.<domain>` TXT record matches;
+   * 2. Call the Workers Custom Domains API to bind the domain;
+   * 3. On success, set status to active.
    *
-   * 没有 token 时返回 pending + 完整配置步骤，不会伪造 active。
+   * Without a token, return pending + full setup steps; never fake active.
    */
   async verifyDomain(domain: string): Promise<DomainVerificationResult> {
     const normalized = domain.trim().toLowerCase();

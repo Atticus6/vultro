@@ -1,71 +1,76 @@
 /**
  * ============================================================================
- * Deployment JWT（ctx.auth.signJwt）
+ * Deployment JWT (ctx.auth.signJwt)
  * ============================================================================
  *
- * Convex 的 `ctx.auth.signJwt()` 让后端（尤其是 components）用 deployment
- * 自己的密钥签发短期访问令牌。Convex Auth v2 完全依赖这个能力：
+ * Convex's `ctx.auth.signJwt()` lets the backend (especially components) sign short-lived
+ * access tokens with the deployment's own key. Convex Auth v2 relies entirely on this
+ * capability:
  *
- * - core 组件在 sign-in mutation 里调用 `ctx.auth.signJwt()`；
- * - 令牌的 `iss` 是 deployment（或组件路径），`aud` 由调用方决定；
- * - 公钥通过 `/.well-known/jwks.json` 暴露，客户端 / 其他实例据此验签。
+ * - The core component calls `ctx.auth.signJwt()` in the sign-in mutation;
+ * - The token's `iss` is the deployment (or component path); `aud` is decided by the
+ *   caller;
+ * - The public key is exposed at `/.well-known/jwks.json`, letting clients / other
+ *   instances verify signatures.
  *
- * Vultro 自托管没有 Convex Cloud 的密钥托管服务，因此这里实现一个等价的
- * ES256 签发器：
+ * Vultro self-hosting has no Convex Cloud key custody service, so we implement an
+ * equivalent ES256 signer:
  *
- * - 默认在 Runtime 启动时用 WebCrypto 生成 P-256 密钥对（只存在内存）；
- * - 可以通过 `VULTRO_JWT_PRIVATE_KEY`（JWK JSON）注入固定密钥，让多实例 /
- *   重启后的 access token 仍然有效；
- * - 只导出公钥 JWK，私钥永远不离开进程。
+ * - By default, generate a P-256 key pair with WebCrypto at Runtime startup (in memory
+ *   only);
+ * - A fixed key can be injected via `VULTRO_JWT_PRIVATE_KEY` (JWK JSON) to keep access
+ *   tokens valid across multiple instances / restarts;
+ * - Only the public JWK is exported; the private key never leaves the process.
  *
- * 为什么默认不持久化：Convex 的 access token TTL 很短（默认 1 分钟），
- * 客户端会用 refresh token 续期；进程重启后旧 access token 失效只会触发
- * 一次刷新。需要跨实例共享时再显式注入固定密钥即可。
+ * Why not persist by default: Convex access token TTLs are short (1 minute by default),
+ * and clients renew with refresh tokens; after a restart, old access tokens becoming
+ * invalid only triggers one refresh. Inject a fixed key explicitly when sharing across
+ * instances.
  */
 
-/** JWT payload；只要求对象，具体 claim 由调用方决定。 */
+/** JWT payload; must be an object, with specific claims left to the caller. */
 export type JwtClaims = Record<string, unknown>;
 
-/** 签名选项。 */
+/** Signing options. */
 export interface SignJwtOptions {
-  /** 自定义 claim（不能覆盖 `iss` / `iat` / `exp` / `nbf`）。 */
+  /** Custom claims (cannot override `iss` / `iat` / `exp` / `nbf`). */
   claims: JwtClaims;
-  /** 有效期（秒）；Convex 限制最多 1 小时。 */
+  /** Lifetime in seconds; Convex caps it at 1 hour. */
   expiresInSeconds: number;
-  /** 签发者（deployment 或组件 URL）。 */
+  /** Issuer (deployment or component URL). */
   issuer: string;
 }
 
-/** JWKS 文档形状。 */
+/** JWKS document shape. */
 export interface JwksDocument {
   keys: JsonWebKey[];
 }
 
-/** 带 Convex / JWKS 常用元数据的公钥。 */
+/** Public key with the metadata commonly used by Convex / JWKS. */
 export interface PublicJwk extends JsonWebKey {
   kid?: string;
   alg?: string;
   use?: string;
 }
 
-/** 验签成功后的 payload。 */
+/** Payload after successful verification. */
 export interface VerifiedJwt {
   payload: JwtClaims;
 }
 
 const ALGORITHM = "ES256";
 const KID = "vultro-deployment";
-/** Convex 对 `expiresInSeconds` 的上限。 */
+/** Convex's upper bound for `expiresInSeconds`. */
 const MAX_TTL_SECONDS = 60 * 60;
 
-/** 把字节编码成 base64url（无 padding）。 */
+/** Encode bytes as base64url (no padding). */
 function base64UrlEncode(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-/** 解码 base64url；非法字符会让 atob 抛错，由调用方捕获。 */
+/** Decode base64url; invalid characters make atob throw, which the caller catches. */
 function base64UrlDecode(value: string): Uint8Array {
   const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
   const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
@@ -77,12 +82,12 @@ function base64UrlDecode(value: string): Uint8Array {
   return bytes;
 }
 
-/** 编码 JSON 为 base64url。 */
+/** Encode JSON as base64url. */
 function encodeSegment(value: unknown): string {
   return base64UrlEncode(new TextEncoder().encode(JSON.stringify(value)));
 }
 
-/** 解码 base64url JSON 对象。 */
+/** Decode a base64url JSON object. */
 function decodeSegment(segment: string): Record<string, unknown> {
   const value = JSON.parse(new TextDecoder().decode(base64UrlDecode(segment)));
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -92,23 +97,23 @@ function decodeSegment(segment: string): Record<string, unknown> {
 }
 
 /**
- * 判断一个 JWK 是否包含私钥（`d` 字段）。
+ * Determine whether a JWK contains a private key (the `d` field).
  *
- * 注入私钥时我们同时需要公钥用于验签；`importKey` 一次只能拿到一侧，
- * 所以私钥 JWK 要拆成两份分别导入。
+ * When injecting a private key we also need the public key for verification; `importKey`
+ * only imports one side at a time, so a private JWK must be split into two imports.
  */
 function publicJwkOf(jwk: JsonWebKey): PublicJwk {
-  // 私钥 JWK 的 `key_ops` 是 ["sign"]，直接拿去 import 成 verify key 会
-  // 触发 "Invalid keyData"；公钥只保留坐标和元数据。
+  // A private JWK's `key_ops` is ["sign"]; importing it directly as a verify key triggers
+  // "Invalid keyData". The public key keeps only the coordinates and metadata.
   const { d: _d, key_ops: _keyOps, ...publicPart } = jwk;
   return { ...publicPart, kid: KID, alg: ALGORITHM, use: "sig" };
 }
 
 /**
- * Deployment 级 JWT 签发 / 验签器。
+ * Deployment-level JWT signer / verifier.
  *
- * 懒加载密钥：第一次 `signJwt` / `jwks` / `verify` 时才生成或导入，
- * 避免每个 Runtime 构造时都做一次 WebCrypto 调用。
+ * Lazy key loading: generate or import only on the first `signJwt` / `jwks` / `verify`,
+ * avoiding a WebCrypto call on every Runtime construction.
  */
 export class DeploymentJwtSigner {
   private keyPair?: CryptoKeyPair;
@@ -117,12 +122,13 @@ export class DeploymentJwtSigner {
   private initializing?: Promise<void>;
 
   /**
-   * @param privateKeyJwk 可选的固定私钥（JWK）。多实例部署时应通过环境变量
-   *   注入同一把密钥；省略时每个进程各自生成临时密钥。
+   * @param privateKeyJwk Optional fixed private key (JWK). For multi-instance
+   * deployments, inject the same key via an environment variable; when omitted, each
+   * process generates its own ephemeral key.
    */
   constructor(private readonly privateKeyJwk?: JsonWebKey) {}
 
-  /** 确保密钥可用；并发调用共享同一个初始化 Promise。 */
+  /** Ensure keys are ready; concurrent calls share the same initialization promise. */
   private async ensureKeys(): Promise<void> {
     if (this.keyPair && this.publicKey && this.publicJwk) return;
     if (!this.initializing) {
@@ -132,7 +138,8 @@ export class DeploymentJwtSigner {
             "jwk",
             this.privateKeyJwk,
             { name: "ECDSA", namedCurve: "P-256" },
-            // 注入的 JWK 可能带 ext:false；请求 extractable:true 会被 WebCrypto 拒绝。
+            // Injected JWKs may have ext:false; requesting extractable:true is rejected
+            // by WebCrypto.
             false,
             ["sign"],
           );
@@ -163,9 +170,9 @@ export class DeploymentJwtSigner {
     await this.initializing;
   }
 
-  /** 签发一个 ES256 JWT。 */
+  /** Sign an ES256 JWT. */
   async signJwt(options: SignJwtOptions): Promise<string> {
-    // NaN / Infinity 会让 exp 序列化成 null，导致 token 永不过期。
+    // NaN / Infinity serialize exp to null, making the token never expire.
     if (
       typeof options.expiresInSeconds !== "number" ||
       !Number.isFinite(options.expiresInSeconds) ||
@@ -174,17 +181,18 @@ export class DeploymentJwtSigner {
       throw new Error("signJwt: expiresInSeconds must be a positive finite number");
     }
     if (options.expiresInSeconds < 1) {
-      // 小于 1 秒会被 Math.floor 截成 0，签发出来的 token 立刻过期。
+      // Values below 1 second are floored to 0 by Math.floor, so the issued token expires
+      // immediately.
       throw new Error("signJwt: expiresInSeconds must be at least 1 second");
     }
     if (options.expiresInSeconds > MAX_TTL_SECONDS) {
-      // 与 Convex 保持一致：access token 不允许超过 1 小时。
+      // Match Convex: access tokens must not exceed 1 hour.
       throw new Error("signJwt: expiresInSeconds cannot exceed 1 hour");
     }
     await this.ensureKeys();
     const now = Math.floor(Date.now() / 1000);
-    // 调用方可以提供任意业务 claim，但标准时间 / 签发者字段由这里掌控，
-    // 防止组件伪造过期时间或 issuer。
+    // Callers can supply arbitrary business claims, but standard time / issuer fields are
+    // controlled here, preventing components from forging expiry or issuer.
     const payload: JwtClaims = {
       ...options.claims,
       iss: options.issuer,
@@ -201,18 +209,18 @@ export class DeploymentJwtSigner {
     return `${data}.${base64UrlEncode(new Uint8Array(signature))}`;
   }
 
-  /** 返回公开 JWKS；私钥字段永远不会出现在结果里。 */
+  /** Return the public JWKS; private key fields never appear in the result. */
   async jwks(): Promise<JwksDocument> {
     await this.ensureKeys();
     return { keys: [{ ...this.publicJwk! }] };
   }
 
   /**
-   * 校验本 deployment 签发的令牌。
+   * Verify a token issued by this deployment.
    *
-   * 只校验签名和 `exp` / `nbf` 时间窗口；issuer / audience 的匹配由
-   * 上层（auth.config.ts 的 provider）决定，因为同一个 deployment 会为
-   * app 和各个组件签发不同 issuer 的令牌。
+   * Only the signature and `exp` / `nbf` time window are checked; issuer / audience
+   * matching is delegated to the layer above (the provider in auth.config.ts), because
+   * one deployment issues tokens with different issuers for the app and each component.
    */
   async verify(token: string): Promise<VerifiedJwt | null> {
     try {
@@ -244,10 +252,11 @@ export class DeploymentJwtSigner {
 }
 
 /**
- * 从环境变量读取固定的 deployment 私钥。
+ * Read the fixed deployment private key from an environment variable.
  *
- * 期望值是单个 JWK（JSON 字符串）；解析失败时抛错而不是静默忽略，
- * 否则生产环境会悄悄退回临时密钥，导致所有实例互相验签失败。
+ * Expects a single JWK (JSON string); parse failures throw instead of being silently
+ * ignored, otherwise production would quietly fall back to ephemeral keys and all
+ * instances would fail to verify each other's signatures.
  */
 export function readDeploymentPrivateKey(
   value: string | undefined,

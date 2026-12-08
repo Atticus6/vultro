@@ -64,17 +64,19 @@ import type { PostgresClientLike, MysqlClientLike } from "./docstore.ts";
 import type { DocStoreBackend, DocStoreRuntime } from "./docstore.ts";
 
 /**
- * 官方 Convex 组件（workflow / workpool 等）会通过 `convex/server` 的
- * `createFunctionHandle()` 请求函数句柄。Convex 后端用 syscall 实现，
- * Vultro 这边把「句柄」定义为可直接解析的函数路径字符串：
+ * Official Convex components (workflow / workpool and friends) request function
+ * handles through `createFunctionHandle()` from `convex/server`. The Convex
+ * backend implements it as a syscall; Vultro defines a "handle" as a directly
+ * resolvable function path string:
  *
- * - app 函数：`"workflows:myWorkflow"`
- * - 组件内函数：`"_reference/childComponent/<mount>/<module>/<export>"`，
- *   运行时已有组件引用解析逻辑。
+ * - app functions: `"workflows:myWorkflow"`
+ * - functions inside a component:
+ *   `"_reference/childComponent/<mount>/<module>/<export>"`, which the runtime
+ *   can already resolve as a component reference.
  *
- * 这里安装一个最小 syscall 兼容层，避免官方组件在 Vultro 上直接抛
- * "Convex is not defined"。只处理函数句柄；其它 syscall 仍然报错，
- * 避免静默行为不一致。
+ * A minimal syscall shim is installed here so official components do not throw
+ * "Convex is not defined" on Vultro. Only function handles are covered; other
+ * syscalls still throw, so behavior never diverges silently.
  */
 const globalConvex = globalThis as unknown as {
   Convex?: {
@@ -83,11 +85,13 @@ const globalConvex = globalThis as unknown as {
   };
 };
 /**
- * 当前执行上下文的 runtime namespace；用于把函数句柄编码成绝对路径。
+ * Runtime namespace of the current execution context; used to encode function
+ * handles into absolute paths.
  *
- * 用 `AsyncLocalStorage` 而不是全局栈：两个组件的 action 可能并发执行，
- * 全局栈会让 A 在 await 恢复后看到 B 的 namespace。ALS 把状态绑定到
- * 当前异步调用链，嵌套调用和并发调用都能正确隔离。
+ * `AsyncLocalStorage` is used instead of a global stack: actions of two
+ * components may run concurrently, and a global stack would let A observe B's
+ * namespace after an await resumes. ALS binds the state to the current async
+ * call chain, so nested and concurrent calls are isolated correctly.
  */
 const handleNamespaceStorage = new AsyncLocalStorage<string>();
 
@@ -95,7 +99,7 @@ function currentHandleNamespace(): string {
   return handleNamespaceStorage.getStore() ?? "";
 }
 
-/** 在一段 handler 执行期间记录 namespace，供 createFunctionHandle 使用。 */
+/** Records the namespace for the duration of a handler so createFunctionHandle can use it. */
 async function withHandleNamespace<T>(
   namespace: string,
   fn: () => T | Promise<T>,
@@ -103,7 +107,7 @@ async function withHandleNamespace<T>(
   return handleNamespaceStorage.run(namespace, async () => await fn());
 }
 
-/** 把 Convex 的函数地址编码成 Vultro 句柄。 */
+/** Encodes a Convex function address into a Vultro handle. */
 function encodeFunctionHandle(address: {
   name?: string;
   reference?: string;
@@ -111,8 +115,8 @@ function encodeFunctionHandle(address: {
 }): string {
   const namespace = currentHandleNamespace();
   if (address.name) {
-    // 已经是 Vultro 句柄（workpool 会把句柄再次传给 createFunctionHandle）
-    // 时直接复用，避免出现 vultro://a/vultro://b 的双重编码。
+    // Already a Vultro handle (workpool passes handles to createFunctionHandle
+    // again): reuse it as-is to avoid double encoding such as vultro://a/vultro://b.
     if (address.name.startsWith("vultro://")) return address.name;
     return `vultro://${namespace}/${address.name}`;
   }
@@ -171,21 +175,25 @@ import {
 
 /**
  * ============================================================================
- * 运行时：函数执行、事务边界、上下文注入
+ * Runtime: function execution, transaction boundaries, context injection
  * ============================================================================
  *
- * 这个文件把「存储层」和「函数注册表」组合成一个可执行的 Convex 后端：
+ * This file combines the "storage layer" and the "function registry" into an
+ * executable Convex backend:
  *
- * - `runQuery`    ：只读，串行执行，保证读到的是一致快照；
- * - `runMutation` ：在事务中执行，成功后原子提交并返回新版本号；
- * - `runAction`   ：可执行任意副作用，通过 ctx 间接调用 query/mutation。
+ * - `runQuery`    : read-only, serialized, guaranteeing a consistent snapshot;
+ * - `runMutation` : runs inside a transaction, then commits atomically and
+ *                   returns the new version;
+ * - `runAction`   : may perform arbitrary side effects and reaches query/mutation
+ *                   indirectly through ctx.
  *
- * 所有数据库访问都通过一把异步互斥锁串行化。Durable Object 本身是单线程的，
- * 但用户函数里可能出现 `await`，如果不加锁，两个 mutation 的 overlay 会
- * 交错，破坏事务语义。串行化换来了简单且可靠的正确性，适合当前单 DO 的规模。
+ * All database access is serialized through a single async mutex. A Durable
+ * Object is single-threaded, but user functions may `await`; without the lock the
+ * overlays of two mutations would interleave and break transaction semantics.
+ * Serialization buys simple, reliable correctness at the scale of a single DO.
  */
 
-/** 简单的异步互斥锁：保证同一时刻只有一个数据库任务在执行。 */
+/** A simple async mutex: only one database task runs at a time. */
 class Mutex {
   private tail: Promise<void> = Promise.resolve();
 
@@ -204,7 +212,7 @@ class Mutex {
   }
 }
 
-/** Health 页并发指标使用的函数类型。 */
+/** Function kinds used by the Health page concurrency metrics. */
 type ConcurrencyKind = "query" | "mutation" | "action";
 
 interface ConcurrencyState {
@@ -238,142 +246,153 @@ export interface RemoteSchedulerLike {
     path: string,
     args: Record<string, unknown>,
     kind: "mutation" | "action",
-    /** 调用方本地已生成的 job id；保证提交前后引用一致。 */
+    /** Job id already generated by the caller; keeps references stable across commit. */
     id?: string,
   ): Promise<string>;
   cancel(id: string): Promise<void>;
 }
 
 export interface RuntimeOptions {
-  /** SQL 执行器（Durable Object SQLite 或测试用 bun:sqlite）。 */
+  /** SQL executor (Durable Object SQLite or bun:sqlite in tests). */
   sql: SqlExecutor;
-  /** `defineSchema()` 的返回值；也可以直接传已归一化的 SchemaInfo。 */
+  /** The return value of `defineSchema()`; a normalized SchemaInfo also works. */
   schema?: unknown;
-  /** 模块映射：`{ messages: import * as messages }`。 */
+  /** Module map: `{ messages: import * as messages }`. */
   modules: Record<string, unknown>;
-  /** 每次成功提交后的回调，用于通知同步层。 */
+  /** Callback after every successful commit, used to notify the sync layer. */
   onCommit?: (version: number) => void;
   /**
-   * 最近一个计划任务的执行时间（Unix ms）。
+   * Execution time of the next scheduled job (Unix ms).
    *
-   * 平台适配层通过 `SchedulerDriver` 把它接到 DO alarm / setTimeout；
-   * 测试可以忽略，直接调用 `runDueScheduledJobs()`。
+   * Platform adapters wire it to a DO alarm / setTimeout through `SchedulerDriver`;
+   * tests may ignore it and call `runDueScheduledJobs()` directly.
    */
   onSchedule?: (runAt: number) => void;
   /**
-   * deployment 的公开地址，用于 `ctx.storage.getUrl()` /
-   * `generateUploadUrl()` 返回绝对 URL。未配置时返回相对路径。
+   * Public deployment URL, used by `ctx.storage.getUrl()` /
+   * `generateUploadUrl()` to return absolute URLs. Relative paths are returned
+   * when it is not configured.
    */
   deploymentUrl?: string;
   /**
-   * 集成投递使用的 fetch；测试可注入，生产默认 globalThis.fetch。
+   * fetch used for integration delivery; injectable in tests and defaults to
+   * globalThis.fetch in production.
    */
   integrationFetch?: IntegrationFetch;
   /**
-   * Worker 路由前缀（例如 `"/v1"`）。未配置 `deploymentUrl` 时，存储 URL 会
-   * 带上它，避免 `fetch("/_storage/upload")` 绕进静态资源 404。
+   * Worker route prefix (for example `"/v1"`). When `deploymentUrl` is not
+   * configured, storage URLs carry it so `fetch("/_storage/upload")` does not
+   * fall into a static asset 404.
    */
   prefix?: string;
-  /** 存储 / 调度器命名空间；组件 Runtime 使用组件名。 */
+  /** Storage / scheduler namespace; a component Runtime uses the component name. */
   namespace?: string;
-  /** 顶层 app Runtime；组件 Runtime 通过它解析绝对函数句柄。 */
+  /** Top-level app Runtime; component Runtimes resolve absolute handles through it. */
   root?: Runtime;
   /**
-   * 文件存储工厂（`@vultro/core/storage`）。
+   * File storage factory (`@vultro/core/storage`).
    *
-   * 每个运行时包都会提供一个默认实现：Cloudflare 是 DO SQLite + R2，
-   * Bun / Node 是原生 SQLite + 本地文件夹。Runtime 按 namespace 调用它，
-   * 因此组件会拿到隔离的元数据视图。
+   * Every runtime package supplies a default implementation: DO SQLite + R2 on
+   * Cloudflare, native SQLite + local folder on Bun / Node. The Runtime calls it
+   * per namespace, so components get an isolated metadata view.
    *
-   * 未配置时退回下面的 `blobs` / `r2` 便捷参数（测试与嵌入式用法）。
+   * When unset it falls back to the `blobs` / `r2` convenience fields below (for
+   * tests and embedded use).
    */
   storage?: StorageFactory;
   /**
-   * Worker env / 进程环境；传给 Storage 后端解析 R2 / S3 绑定与凭据。
+   * Worker env / process environment; passed to the storage backend to resolve
+   * R2 / S3 bindings and credentials.
    *
-   * 只应传递运行时可安全暴露给业务代码的绑定；不要把 admin token 等
-   * 凭据塞进来（Storage 本身只需要对象存储配置）。
+   * Only pass bindings that are safe to expose to business code; never put admin
+   * tokens and other credentials here (storage only needs object storage config).
    */
   env?: Record<string, unknown>;
   /**
-   * 文件字节后端（R2 / S3 / 本地磁盘）。
+   * File byte backend (R2 / S3 / local disk).
    *
-   * 仅在未提供 `storage` 时使用；未配置时字节只存在 DO SQLite 的 base64
-   * 副本里。配置后元数据仍留在 SQLite / D1，字节双写到这里并优先从这里读。
+   * Only used when `storage` is not provided. Without it, bytes live only in a
+   * base64 copy inside DO SQLite. With it, metadata stays in SQLite / D1 while
+   * bytes are written here as well and read from here first.
    */
   blobs?: BlobStore;
   /**
-   * 文档存储后端包选择器（`pgStore()` / `d1Store()` 等）。
+   * Document store backend package selector (`pgStore()` / `d1Store()` and so on).
    *
-   * 提供后由后端的 `create()` 构造 DocumentStore；未提供时按 `store` /
-   * `storeFactory` / SQL / D1 的既有规则选择。
+   * When provided, the backend's `create()` builds the DocumentStore; otherwise
+   * the existing rules over `store` / `storeFactory` / SQL / D1 apply.
    */
   docStore?: DocStoreBackend;
-  /** 当前运行时；传给后端包的 `create(runtime, context)` 做环境区分。 */
+  /** Current runtime; passed to the backend package's `create(runtime, context)` to pick an environment. */
   runtime?: DocStoreRuntime;
   /**
-   * 已初始化好的 DocumentStore。
+   * An already initialized DocumentStore.
    *
-   * 组件运行时用它来共享父 Runtime 的 SQLite/事务锁；普通运行时不需要传。
+   * Component runtimes use it to share the parent Runtime's SQLite / transaction
+   * lock; ordinary runtimes do not pass it.
    */
   store?: DocumentStore;
   /**
-   * 自定义 DocumentStore 工厂。
+   * Custom DocumentStore factory.
    *
-   * D1 直连模式用它把 schema 交给 `AsyncCachedDocumentStore`；普通模式不传，
-   * Runtime 会创建默认的 DO SQLite DocumentStore。
+   * D1 direct mode uses it to hand the schema to `AsyncCachedDocumentStore`;
+   * ordinary mode omits it and the Runtime creates the default DO SQLite
+   * DocumentStore.
    */
   storeFactory?: (schema: SchemaInfo) => DocumentStore;
   /**
-   * 内部服务后端。`d1` 时 scheduler / cron / storage / snapshot 也使用 D1，
-   * 不再依赖 DO SQLite；文档 store 仍由 `storeFactory` 决定。
+   * Internal service backend. With `d1`, scheduler / cron / storage / snapshot use
+   * D1 too instead of DO SQLite; the document store is still chosen by
+   * `storeFactory`.
    */
   backend?: "sqlite" | "d1";
-  /** D1 直连模式使用的数据库绑定。 */
+  /** Database binding used by D1 direct mode. */
   d1?: D1DatabaseLike;
-  /** Postgres 文档存储 client；由配置 / 自定义入口注入。 */
+  /** Postgres document store client; injected by the config / custom entry. */
   postgres?: {
     client: PostgresClientLike;
   };
-  /** MySQL / TiDB 文档存储 client；由配置 / 自定义入口注入。 */
+  /** MySQL / TiDB document store client; injected by the config / custom entry. */
   mysql?: {
     client: MysqlClientLike;
   };
-  /** isolated 执行时通过 DATA_SERVICE 代理 storage / scheduler。 */
+  /** Proxies storage / scheduler through DATA_SERVICE when running isolated. */
   remote?: {
     storage?: RemoteStorageLike;
     scheduler?: RemoteSchedulerLike;
   };
-  /** 外部 Cloudflare Vectorize 索引；配置后 ctx.vectorSearch 优先使用它。 */
+  /** External Cloudflare Vectorize index; when configured, ctx.vectorSearch prefers it. */
   vectorize?: {
     index: VectorizeIndexLike;
-    /** Vectorize namespace；默认 "vultro"。 */
+    /** Vectorize namespace; defaults to "vultro". */
     namespace?: string;
   };
-  /** 自定义域名验证 / Workers Custom Domains 绑定所需的 Cloudflare 配置。 */
+  /** Cloudflare config needed for custom domain validation / Workers Custom Domains. */
   cloudflare?: CloudflareDomainConfig;
-  /** 云团队 / 账单端点配置。 */
+  /** Cloud team / billing endpoint config. */
   cloudAccount?: CloudAccountConfig;
-  /** 共享的互斥锁；组件运行时必须和父 Runtime 共用同一把锁。 */
+  /** Shared mutex; a component runtime must reuse the parent Runtime's lock. */
   lock?: { run<T>(fn: () => Promise<T> | T): Promise<T> };
   /**
-   * JWT 校验器（例如 `createJwksVerifier`）。
+   * JWT verifier (for example `createJwksVerifier`).
    *
-   * 未配置时仍然可以校验本 deployment `ctx.auth.signJwt()` 签发的令牌；
-   * 这里配置的校验器用于外部身份提供方（Clerk / Auth0 / OIDC 等）。
+   * Without it, tokens issued by this deployment's `ctx.auth.signJwt()` can still
+   * be verified; the verifier configured here is for external identity providers
+   * (Clerk / Auth0 / OIDC and friends).
    */
   verifyToken?: TokenVerifier;
   /**
-   * deployment 的公开地址（含 API 前缀），例如 `https://example.com/v1`。
+   * Public deployment URL (including the API prefix), for example
+   * `https://example.com/v1`.
    *
-   * `ctx.auth.signJwt()` 用它生成 `iss`，`/.well-known/jwks.json` 也挂在
-   * 同一个地址下。省略时依次尝试 `CONVEX_CLOUD_URL`、
-   * `VULTRO_DEPLOYMENT_URL`，最后退回 `http://localhost` + prefix。
+   * `ctx.auth.signJwt()` uses it for `iss`, and `/.well-known/jwks.json` is
+   * mounted under the same address. When omitted it tries `CONVEX_CLOUD_URL`,
+   * then `VULTRO_DEPLOYMENT_URL`, and finally `http://localhost` + prefix.
    */
   cloudUrl?: string;
-  /** 本地 deployment JWT 签发器配置。 */
+  /** Local deployment JWT signer config. */
   jwt?: {
-    /** 固定私钥 JWK；多实例部署时用于共享签名密钥。 */
+    /** Fixed private key JWK; used to share the signing key across instances. */
     privateKey?: JsonWebKey;
   };
 }
@@ -390,29 +409,29 @@ export interface QueryResult<T = unknown> {
 }
 
 /**
- * 仪表盘使用的执行日志。
+ * Execution log used by the dashboard.
  *
- * 当前记录函数执行的元数据（路径、类型、耗时、成功/失败、版本号），
- * 不拦截 `console.log`；用户函数的 console 输出仍然进入 Worker 日志。
+ * It records the metadata of each function execution (path, kind, duration,
+ * success/failure, version) and does not intercept `console.log`; user console
+ * output still goes to the Worker log.
  */
-/** 单次执行的额外选项（测试身份等）。 */
+/** Extra options for a single execution (test identity and so on). */
 export interface RunOptions {
-  /** 测试 / 自定义调用方注入的身份，`ctx.auth.getUserIdentity()` 会返回它。 */
+  /** Identity injected by tests / custom callers; `ctx.auth.getUserIdentity()` returns it. */
   identity?: unknown;
   /**
-   * 是否允许调用 `_system/*` 系统 UDF。
+   * Whether `_system/*` system UDFs may be called.
    *
-   * 只有 dashboard 的 Admin 请求 / 本机 WebSocket 会设置它；普通客户端
-   * 仍然不能访问系统函数。
+   * Only dashboard admin requests / local WebSocket connections set it; ordinary
+   * clients still cannot reach system functions.
    */
   allowSystem?: boolean;
-  /** 目标组件路径（由组件函数引用解析而来）。 */
+  /** Target component path (resolved from a component function reference). */
   componentPath?: string;
-  /** `componentPath` 是否从 deployment 根开始（函数句柄使用）。 */
+  /** Whether `componentPath` is rooted at the deployment (used by function handles). */
   rootScoped?: boolean;
 }
 
-/** 与官方 dashboard `UsageStats` 对齐的资源使用统计。 */
 export interface ExecutionUsageStats {
   memoryUsedMb: number | null;
   databaseReadBytes: number;
@@ -420,7 +439,7 @@ export interface ExecutionUsageStats {
   databaseIoReadBytes: number;
   databaseIoWriteBytes: number;
   databaseReadDocuments: number;
-  /** Vultro 额外记录写入文档数；官方结构没有该字段，dashboard 会忽略。 */
+  /** Vultro also records written documents; the official shape lacks it and the dashboard ignores it. */
   databaseWriteDocuments: number;
   storageReadBytes: number;
   storageWriteBytes: number;
@@ -442,18 +461,18 @@ export interface ExecutionLog {
   durationMs: number;
   version?: number;
   error?: string;
-  /** 函数内部 `console.*` 产生的结构化日志。 */
+  /** Structured logs produced by `console.*` inside the function. */
   logLines: CapturedLogLine[];
-  /** 本次调用的资源使用估算。 */
+  /** Estimated resource usage of this call. */
   usageStats: ExecutionUsageStats;
-  /** 参数 / 返回值的近似大小，供 dashboard 的 drilldown 展示。 */
+  /** Approximate size of arguments / return value, shown in the dashboard drilldown. */
   args?: string[];
   returnBytes?: number;
   caller: string;
   identityType: string;
 }
 
-/** 全 0 的 usage 统计；没有事务的 action / 系统调用使用它。 */
+/** All-zero usage stats, used by actions / system calls without a transaction. */
 function emptyUsageStats(): ExecutionUsageStats {
   return {
     memoryUsedMb: null,
@@ -475,15 +494,15 @@ function emptyUsageStats(): ExecutionUsageStats {
   };
 }
 
-/** 批量 query 的输入；同步层一次广播会复用同一个只读事务。 */
+/** Input of a batched query; one sync broadcast reuses the same read-only transaction. */
 export interface BatchQuery {
   path: string;
   args: Record<string, unknown>;
-  /** 只允许公开函数（WebSocket 订阅必须开启）。 */
+  /** Only public functions are allowed (WebSocket subscriptions must enable it). */
   publicOnly?: boolean;
 }
 
-/** 批量 query 的单条结果。 */
+/** A single result of a batched query. */
 export interface BatchQueryResult {
   path: string;
   ok: boolean;
@@ -492,32 +511,35 @@ export interface BatchQueryResult {
 }
 
 /**
- * 运行时核心。
+ * Runtime core.
  *
- * 一个 Durable Object 实例持有一个 Runtime；测试里也可以直接创建。
+ * One Durable Object instance holds one Runtime; tests can also create one directly.
  */
 /**
- * mutation 执行期间收集的副作用。
+ * Side effects collected while a mutation runs.
  *
- * 只有事务提交成功后才把 schedule / cancel 真正写到 SQLite，保证
- * 「mutation 失败不会留下幽灵计划任务」。
+ * schedule / cancel are only written to SQLite after the transaction commits, so
+ * "a failed mutation never leaves ghost scheduled jobs".
  */
 interface MutationEffects {
-  /** 任务 + 发起它的 runtime；组件内部调度的任务必须写回组件 scheduler。 */
+  /** Job + the runtime that created it; jobs scheduled inside a component go back to the component scheduler. */
   schedules: Array<{ job: ScheduledJob; runtime: Runtime }>;
   cancels: Array<{ id: string; runtime: Runtime }>;
   /**
-   * 待删除的文件字节。
+   * File bytes waiting to be deleted.
    *
-   * **必须延迟到事务提交之后**才真正删：`ctx.storage` 的字节在事务之外，
-   * 如果 mutation 中途抛错回滚，文档会恢复但字节已经没了——那条记录就变成
-   * 「元数据还在、内容读不到」的坏数据（已实测复现）。
+   * The delete **must** be deferred until after the transaction commits:
+   * `ctx.storage` bytes live outside the transaction, so if the mutation throws
+   * halfway and rolls back, the documents return but the bytes are already gone —
+   * the record becomes bad data with metadata but unreadable content (reproduced
+   * in practice).
    *
-   * 反过来的代价是：提交成功但删除失败时留下孤儿字节。这是更安全的取舍——
-   * 孤儿文件只浪费空间，不会破坏可见数据。
+   * The cost of the opposite order is orphaned bytes when a committed delete
+   * fails. That is the safer trade-off: orphans only waste space and never break
+   * visible data.
    */
   storageDeletes: Array<{ id: string; runtime: Runtime }>;
-  /** 参与本次事务、且需要同步 Vectorize 的组件 runtime。 */
+  /** Component runtimes participating in this transaction whose Vectorize must be synced. */
   vectorizeRuntimes: Set<Runtime>;
 }
 
@@ -530,87 +552,88 @@ function createEffects(): MutationEffects {
   };
 }
 
-/** 官方 `httpRouter()` 返回对象的最小结构。 */
+/** Minimal structure of the object returned by the official `httpRouter()`. */
 interface HttpRouterLike {
   isRouter: true;
   lookup(path: string, method: string): [unknown, string, string] | null;
   getRoutes(): Array<[string, string, unknown]>;
 }
 
-/** 一条 HTTP action 路由匹配结果。 */
+/** One HTTP action route match. */
 export interface HttpActionMatch {
   handler: unknown;
   method: string;
   routePath: string;
-  /** 实际用于执行 handler 的请求路径（去掉 /_http 前缀）。 */
+  /** Request path actually used to run the handler (with the /_http prefix removed). */
   requestPath: string;
 }
 
 export class Runtime {
-  /** 当前 runtime 的组件路径（app 为空字符串），用于生成函数句柄。 */
+  /** Component path of the current runtime (empty string for app), used to build function handles. */
   private readonly handleNamespace: string;
-  /** 顶层 app Runtime；自身为 app 时为 undefined。 */
+  /** Top-level app Runtime; undefined when this runtime is the app itself. */
   private readonly parentRoot?: Runtime;
-  /** isolated 模式 remote scheduler 调用失败、等待重试的任务。 */
+  /** Jobs whose remote scheduler call failed in isolated mode and are waiting for a retry. */
   private remoteScheduleRetries: Array<{ runtime: Runtime; job: ScheduledJob }> = [];
-  /** 已经取消、但可能仍在重试队列里的 remote job id。 */
+  /** Cancelled remote job ids that may still sit in the retry queue. */
   private remoteScheduleCancellations = new Set<string>();
   readonly store: DocumentStore;
   readonly schema: SchemaInfo;
   readonly registry: FunctionRegistry;
-  /** 文件存储服务（`ctx.storage` 与 dashboard 文件页共用）。 */
+  /** File storage service (shared by `ctx.storage` and the dashboard file page). */
   readonly storage: Storage;
-  /** 计划任务存储（`ctx.scheduler` 与 dashboard 计划任务页共用）。 */
+  /** Scheduled job store (shared by `ctx.scheduler` and the dashboard scheduled jobs page). */
   readonly scheduler: SchedulerService | D1SchedulerService;
-  /** crons.ts 声明的周期任务。 */
+  /** Periodic jobs declared in crons.ts. */
   readonly crons: CronStore;
-  /** Deployment 快照 / 恢复。 */
+  /** Deployment snapshot / restore. */
   readonly snapshots: SnapshotService;
-  /** 自托管 usage limits；D1 / SQLite 自动选择。 */
+  /** Self-hosted usage limits; D1 / SQLite chosen automatically. */
   readonly usageLimits: UsageLimitService;
-  /** 自托管 project 元数据 / 自定义域名。 */
+  /** Self-hosted project metadata / custom domains. */
   readonly project: ProjectService;
-  /** deployment 的公开地址；Dashboard 链接 / 集成页使用。 */
+  /** Public deployment URL; used by dashboard links and the integrations page. */
   readonly deploymentUrl?: string;
   private readonly integrationFetch: IntegrationFetch;
   private integrationQueue: IntegrationLogEvent[] = [];
   private integrationDrain?: Promise<void>;
-  /** 已挂载的 Convex components（名称 -> 子 Runtime）。 */
+  /** Mounted Convex components (name -> child Runtime). */
   readonly components = new Map<string, Runtime>();
-  /** convex/http.ts 导出的 httpRouter。 */
+  /** The httpRouter exported by convex/http.ts. */
   private readonly httpRouters: HttpRouterLike[] = [];
   private readonly mutex: { run<T>(fn: () => Promise<T> | T): Promise<T> };
   private readonly schedulerMutex = new Mutex();
-  /** 当前 query / mutation / action 的 running / queued 计数。 */
+  /** running / queued counters of the current query / mutation / action calls. */
   private readonly concurrency: Record<ConcurrencyKind, ConcurrencyState> = {
     query: { running: 0, queued: 0 },
     mutation: { running: 0, queued: 0 },
     action: { running: 0, queued: 0 },
   };
-  /** 最近一小时的并发采样，用于 Health 的 Rolling/Queued 图表。 */
+  /** Concurrency samples of the last hour, used by the Health Rolling/Queued charts. */
   private readonly concurrencySamples: Record<ConcurrencyKind, ConcurrencySample[]> = {
     query: [],
     mutation: [],
     action: [],
   };
   /**
-   * 提交监听器。
+   * Commit listener.
    *
-   * 构造时可以传，也可以在运行时通过 `setCommitListener()` 后置注册——
-   * Bun 运行时需要先建好 `SyncEngine` 才能把提交转发给它，顺序上晚于
-   * Runtime 构造，因此这里不能是 `readonly`。
+   * It can be passed at construction time or registered later through
+   * `setCommitListener()` — the Bun runtime can only forward commits after its
+   * `SyncEngine` exists, which happens after Runtime construction, so this cannot
+   * be `readonly`.
    */
   private onCommit?: (version: number) => void;
   private readonly onSchedule?: (runAt: number) => void;
   private readonly verifyToken?: TokenVerifier;
-  /** 外部身份提供方的校验器；本地签发的 token 由 deploymentJwt 校验。 */
+  /** Verifier for external identity providers; locally issued tokens are verified by deploymentJwt. */
   private readonly externalVerifyToken?: TokenVerifier;
-  /** deployment 的公开地址（含 API 前缀），作为本地 JWT 的 issuer。 */
+  /** Public deployment URL (with the API prefix), used as the local JWT issuer. */
   private readonly cloudUrlValue: string;
   private readonly jwtPrivateKey?: JsonWebKey;
   private jwtSigner?: DeploymentJwtSigner;
   private readonly modules: Record<string, unknown>;
-  /** D1 全异步查询路径；SQLite 模式为 undefined。 */
+  /** Fully asynchronous D1 query path; undefined in SQLite mode. */
   private readonly asyncStore?: D1AsyncStoreLike;
   private readonly executionLogs: ExecutionLog[] = [];
   private readonly executionLogStore: ExecutionLogStore;
@@ -633,7 +656,8 @@ export class Runtime {
       (options.schema as { tables?: unknown }).tables instanceof Map
         ? (options.schema as SchemaInfo)
         : readSchema(options.schema as Parameters<typeof readSchema>[0]);
-    // 系统模块需要回调 Runtime；用 holder 打破构造顺序上的循环。
+    // System modules need to call back into the Runtime; a holder breaks the
+    // construction-order cycle.
     const runtimeHolder: { runtime?: Runtime } = {};
     const systemModules = createSystemModules(() => {
       if (!runtimeHolder.runtime) throw new Error("Runtime is not initialized");
@@ -659,7 +683,8 @@ export class Runtime {
     this.asyncStore = (this.store as unknown as { isAsync?: boolean }).isAsync
       ? (this.store as unknown as D1AsyncStoreLike)
       : undefined;
-    // 执行日志持久化：SQLite 构造时同步恢复，D1 在 loadBackends() 异步恢复。
+    // Execution log persistence: SQLite restores synchronously in the constructor,
+    // D1 restores asynchronously in loadBackends().
     this.executionLogStore = new ExecutionLogStore(
       options.sql,
       options.namespace ?? "",
@@ -668,8 +693,9 @@ export class Runtime {
     if (!d1Backend) {
       this.restoreExecutionLogs(this.executionLogStore.loadSync());
     }
-    // 运行时包会注入默认 StorageFactory；测试 / 嵌入式调用没有工厂时，
-    // 仍按旧参数现场组合一个（SQLite 元数据 + 可选 BlobStore）。
+    // Runtime packages inject a default StorageFactory; when tests / embedded calls
+    // have no factory, compose one on the spot from the legacy arguments (SQLite
+    // metadata + optional BlobStore).
     this.storage = options.storage
       ? options.storage({
           ...(options.sql ? { sql: options.sql } : {}),
@@ -725,19 +751,22 @@ export class Runtime {
       options.jwt?.privateKey ??
       readDeploymentPrivateKey(readEnv("VULTRO_JWT_PRIVATE_KEY"));
     this.externalVerifyToken = options.verifyToken;
-    // 本地签发的 access token 必须能被同一个 deployment 验签；外部
-    // provider（Clerk / OIDC）的校验器仍然优先，两者互不影响。
+    // Locally issued access tokens must verify within the same deployment; external
+    // provider (Clerk / OIDC) verifiers still take precedence and neither affects
+    // the other.
     this.verifyToken = (token) => this.verifyAnyToken(token);
-    // 注意：不在 Runtime 里写 process.env.CONVEX_CLOUD_URL。同一个进程里
-    // 可能有多个 Runtime（测试、嵌入式部署），全局赋值会让后一个覆盖前一个。
-    // 生成入口会在 Runtime 创建前按自己的 deploymentUrl / prefix 初始化它。
-    // D1 cron 表需要在 ready 阶段先 load，再把 crons.ts 声明同步进去。
+    // Note: the Runtime never writes process.env.CONVEX_CLOUD_URL. One process may
+    // host several Runtimes (tests, embedded deployments) and a global assignment
+    // would let the later one overwrite the earlier one. The generated entry
+    // initializes it from its own deploymentUrl / prefix before creating the Runtime.
+    // The D1 cron table must be loaded in the ready phase before the crons.ts
+    // declarations are synced into it.
     if (!d1Backend) this.syncCronSpecs(options.modules);
     this.collectHttpRouters(options.modules);
     runtimeHolder.runtime = this;
   }
 
-  /** 收集模块里的 httpRouter（默认导出）。 */
+  /** Collects the httpRouter of each module (its default export). */
   private collectHttpRouters(modules: Record<string, unknown>): void {
     const seen = new Set<unknown>();
     for (const moduleValue of Object.values(modules)) {
@@ -756,10 +785,10 @@ export class Runtime {
   }
 
   /**
-   * 把 crons.ts 的声明同步到数据库，并校验目标函数。
+   * Syncs the crons.ts declarations into the database and validates the target functions.
    *
-   * 和 Convex 一样，cron 只能调度 mutation / action；配置错误应该在启动时
-   * 直接报错，而不是等到某个时间点静默失败。
+   * As in Convex, crons can only schedule mutations / actions; a misconfiguration
+   * should fail at startup rather than silently failing at some later time.
    */
   private syncCronSpecs(modules: Record<string, unknown>): void {
     const specs: CronSpec[] = [];
@@ -806,38 +835,41 @@ export class Runtime {
         }
       }
     }
-    // 即使 specs 为空也要 sync：代码里删掉 crons.ts 或删掉最后一个 cron 时，
-    // 数据库里的旧记录必须一起清理，否则会继续执行已经删除的任务。
+    // Sync even when specs is empty: when crons.ts or the last cron is deleted from
+    // the code, the stale database rows must be removed too, otherwise deleted jobs
+    // keep running.
     this.crons.sync(specs);
   }
 
-  /** 共享的事务锁，组件 Runtime 需要复用。 */
+  /** Shared transaction lock; component Runtimes must reuse it. */
   get lock(): { run<T>(fn: () => Promise<T> | T): Promise<T> } {
     return this.mutex;
   }
 
-  /** 当前最新提交版本号。 */
+  /** Current latest commit version. */
   get version(): number {
     return this.store.commitTs;
   }
 
   /**
-   * 注册提交监听器。
+   * Registers the commit listener.
    *
-   * 每次成功提交（mutation / dashboard 写操作）后回调提交版本号，用于把
-   * 变更广播给 WebSocket 订阅者。后注册会覆盖之前的监听器。
+   * Every successful commit (mutation / dashboard write) invokes it with the commit
+   * version so changes can be broadcast to WebSocket subscribers. Registering again
+   * replaces the previous listener.
    *
-   * 为什么需要后置注册：Bun 运行时要先装配好 `SyncEngine` 才能把提交转发
-   * 给它，而 `SyncEngine` 依赖 `createHttpApi`（又依赖 Runtime），存在
-   * 构造顺序上的环。CF 版没有这个问题，因为 VultroDO 构造时就能闭包引用
-   * `this.notifySync`。
+   * Why late registration is needed: the Bun runtime must assemble its `SyncEngine`
+   * before it can forward commits, and `SyncEngine` depends on `createHttpApi`
+   * (which depends on the Runtime), forming a construction-order cycle. CF does not
+   * have this problem because VultroDO can close over `this.notifySync` while it is
+   * constructed.
    */
   setCommitListener(listener: (version: number) => void): void {
     this.onCommit = listener;
   }
 
   /**
-   * 执行公开 query。HTTP 入口只允许调用公开函数。
+   * Runs a public query. The HTTP entry point only allows public functions.
    */
   async runPublicQuery(
     path: string,
@@ -851,7 +883,7 @@ export class Runtime {
     return target.runQuery(path, args, rest);
   }
 
-  /** 执行公开 mutation。 */
+  /** Runs a public mutation. */
   async runPublicMutation(
     path: string,
     args: Record<string, unknown>,
@@ -870,7 +902,7 @@ export class Runtime {
     return target.runMutation(path, args, rest);
   }
 
-  /** 执行公开 action。 */
+  /** Runs a public action. */
   async runPublicAction(
     path: string,
     args: Record<string, unknown>,
@@ -884,7 +916,8 @@ export class Runtime {
   }
 
   /**
-   * 处理上传 URL：token 里记录了 namespace，路由到对应组件或 app 的存储。
+   * Handles the upload URL: the token records the namespace, so the request is
+   * routed to the matching component or app storage.
    */
   async handleStorageUpload(request: Request, token: string): Promise<Response> {
     const namespace = token ? this.storage.consumeUploadToken(token) : null;
@@ -906,7 +939,7 @@ export class Runtime {
     return target.handleUploadBody(request);
   }
 
-  /** 处理下载 URL：组件文件通过 `?component=` 路由到对应 StorageService。 */
+  /** Handles the download URL: component files are routed through `?component=` to the matching StorageService. */
   async handleStorageDownload(
     storageId: string,
     componentName?: string,
@@ -928,10 +961,11 @@ export class Runtime {
   }
 
   /**
-   * 按路径取组件 Runtime。
+   * Looks up a component Runtime by path.
    *
-   * 支持 `parent.child`（推荐，和 `componentPath` / Dashboard 一致），也
-   * 兼容 `parent/child`，方便内部直接使用物理表前缀查找。
+   * Supports `parent.child` (preferred, consistent with `componentPath` / the
+   * dashboard) and also `parent/child` so internals can look tables up directly by
+   * their physical prefix.
    */
   component(name: string): Runtime | undefined {
     const parts = name.split(/[./]/).filter(Boolean);
@@ -945,7 +979,7 @@ export class Runtime {
     return current === this ? undefined : current;
   }
 
-  /** 在指定组件里执行 query。 */
+  /** Runs a query inside the given component. */
   async runComponentQuery(
     componentName: string,
     path: string,
@@ -957,7 +991,7 @@ export class Runtime {
     return component.runPublicQuery(path, args, options);
   }
 
-  /** 在指定组件里执行 mutation。 */
+  /** Runs a mutation inside the given component. */
   async runComponentMutation(
     componentName: string,
     path: string,
@@ -969,7 +1003,7 @@ export class Runtime {
     return component.runPublicMutation(path, args, options);
   }
 
-  /** 在指定组件里执行 action。 */
+  /** Runs an action inside the given component. */
   async runComponentAction(
     componentName: string,
     path: string,
@@ -981,21 +1015,22 @@ export class Runtime {
     return component.runPublicAction(path, args, options);
   }
 
-  /** 顶层 app Runtime；组件 runtime 通过它解析绝对函数句柄。 */
+  /** Top-level app Runtime; component runtimes resolve absolute function handles through it. */
   get root(): Runtime {
     return this.parentRoot ?? this;
   }
 
-  /** deployment 的公开地址（含 API 前缀）。 */
+  /** Public deployment URL (including the API prefix). */
   get cloudUrl(): string {
     return this.cloudUrlValue;
   }
 
   /**
-   * 本地 deployment JWT 签发器。
+   * Local deployment JWT signer.
    *
-   * 组件 Runtime 也有 `ctx.auth.signJwt`，所有组件共用顶层 Runtime 的
-   * 密钥，这样客户端拿到的 token 在 app 与所有组件里都能验签。
+   * Component Runtimes also expose `ctx.auth.signJwt`, and all components share the
+   * top-level Runtime's keys, so a client token verifies in the app and in every
+   * component.
    */
   get deploymentJwtSigner(): DeploymentJwtSigner {
     if (this.parentRoot) return this.parentRoot.deploymentJwtSigner;
@@ -1005,21 +1040,22 @@ export class Runtime {
     return this.jwtSigner;
   }
 
-  /** 当前 deployment 的公开 JWKS（用于 `/.well-known/jwks.json`）。 */
+  /** Public JWKS of the current deployment (for `/.well-known/jwks.json`). */
   deploymentJwks(): Promise<JwksDocument> {
     return this.deploymentJwtSigner.jwks();
   }
 
-  /** 当前 namespace（app 为空）。 */
+  /** Current namespace (empty for the app). */
   get namespace(): string {
     return this.handleNamespace;
   }
 
   /**
-   * 解析组件的目标 runtime。
+   * Resolves the target runtime of a component reference.
    *
-   * - 普通组件引用：从当前 runtime 向下查找；
-   * - 函数句柄（rootScoped）：从顶层 app 开始查找，空路径表示 app 本身。
+   * - ordinary component references: looked up downwards from the current runtime;
+   * - function handles (rootScoped): looked up from the top-level app, where an
+   *   empty path means the app itself.
    */
   private resolveRuntimeTarget(
     componentPath: string | undefined,
@@ -1034,12 +1070,12 @@ export class Runtime {
     return target;
   }
 
-  /** 是否配置了 JWT verifier。 */
+  /** Whether a JWT verifier is configured. */
   get authEnabled(): boolean {
     return this.verifyToken !== undefined;
   }
 
-  /** 校验 Bearer token；没有配置 verifier 或 token 无效时返回 null。 */
+  /** Verifies a Bearer token; returns null when no verifier is configured or the token is invalid. */
   async authenticate(token: string | undefined): Promise<UserIdentity | null> {
     if (!token || !this.verifyToken) return null;
     try {
@@ -1050,20 +1086,23 @@ export class Runtime {
   }
 
   /**
-   * 官方 dashboard 的系统 UDF 用 `componentId` 指定目标组件。
+   * System UDFs of the official dashboard select the target component with
+   * `componentId`.
    *
-   * 直接在父 Runtime 里执行会让 `ctx.db` 指向 app 的表；这里在获取事务锁
-   * 之前把整个调用转发给组件 Runtime，让 getSchemas / paginatedTableDocuments
-   * / addDocument 等天然使用组件的 scoped store 和独立事务。
+   * Running them on the parent Runtime would make `ctx.db` point at the app tables;
+   * this forwards the whole call to the component Runtime before the transaction
+   * lock is taken, so getSchemas / paginatedTableDocuments / addDocument naturally
+   * use the component's scoped store and its own transaction.
    */
   private systemComponentTarget(
     path: string,
     args: Record<string, unknown>,
   ): Runtime | undefined {
     if (!path.startsWith("_system/")) return undefined;
-    // 只有「按组件浏览/编辑数据」的系统 UDF 需要切换到组件 Runtime。
-    // 文件、计划任务、cron、历史和 modules 列表由父 Runtime 聚合，
-    // 父实现本身已经会读取 args.componentId，不能在这里被转发掉。
+    // Only system UDFs that browse / edit data per component need to switch to the
+    // component Runtime. Files, scheduled jobs, crons, history and module lists are
+    // aggregated by the parent Runtime, whose implementation already reads
+    // args.componentId and must not be forwarded away here.
     const dataPaths = new Set([
       "_system/frontend/getSchemas",
       "_system/frontend/schemaValidationProgress",
@@ -1079,7 +1118,8 @@ export class Runtime {
       "_system/frontend/replaceDocument",
       "_system/frontend/deleteDocuments",
       "_system/frontend/clearTablePage",
-      // 调度：组件自己的 scheduler / registry 才能校验组件函数路径。
+      // Scheduling: only the component's own scheduler / registry can validate
+      // component function paths.
       "_system/frontend/scheduler",
     ]);
     if (!dataPaths.has(path.split(":")[0]!)) return undefined;
@@ -1089,16 +1129,16 @@ export class Runtime {
   }
 
   /**
-   * 执行 query。
+   * Runs a query.
    *
-   * 查询必须是只读的；如果用户在 query 里调用写方法，会在
-   * `Transaction.assertWritable` 处直接报错。
+   * A query must be read-only; calling a write method inside one fails directly in
+   * `Transaction.assertWritable`.
    */
   /**
-   * 串行执行 query / mutation，并记录 running / queued 指标。
+   * Serializes query / mutation execution and records the running / queued metrics.
    *
-   * Runtime 用 Mutex 保证事务串行；`queued` 是等待 Mutex 的请求数，
-   * `running` 是已经进入事务的请求数。
+   * The Runtime uses a Mutex to serialize transactions; `queued` counts requests
+   * waiting for the Mutex and `running` counts requests already inside a transaction.
    */
   private async runSerialized<T>(
     kind: ConcurrencyKind,
@@ -1122,7 +1162,8 @@ export class Runtime {
         }
       });
     } finally {
-      // Mutex 在进入回调前抛错时，排队数还没有减过。
+      // The Mutex threw before entering the callback, so the queued count was never
+      // decremented.
       if (!acquired) {
         state.queued = Math.max(0, state.queued - 1);
         this.recordConcurrencySample(kind);
@@ -1149,8 +1190,9 @@ export class Runtime {
   }
 
   /**
-   * 生成官方 `/api/app_metrics/function_concurrency` 需要的分桶序列。
-   * 返回 `running` / `queued` 两组，每组按函数类型拆成多条序列。
+   * Builds the bucketed series required by the official
+   * `/api/app_metrics/function_concurrency`.
+   * Returns `running` / `queued` groups, each split into one series per function kind.
    */
   getConcurrencyTimeseries(
     start: number,
@@ -1167,7 +1209,8 @@ export class Runtime {
     ];
     for (const [kind, label] of kinds) {
       const samples = this.concurrencySamples[kind];
-      // 没有任何采样时返回空序列，让官方 / 本地 Health 继续保持空状态。
+      // Without any sample return an empty series so the official / local Health page
+      // stays in its empty state.
       if (samples.length === 0) continue;
       for (const stateName of ["running", "queued"] as const) {
         const points: ConcurrencyTimeseriesPoint[] = [];
@@ -1259,11 +1302,13 @@ export class Runtime {
   }
 
   /**
-   * 在一个一致的只读快照里批量执行 query。
+   * Runs a batch of queries over one consistent read-only snapshot.
    *
-   * WebSocket 广播会同时刷新一个连接的所有订阅。如果每条 query 都单独
-   * 获取锁，提交可能插在两条 query 之间，客户端会看到“半个事务”的结果。
-   * 这里只获取一次锁、只创建一个只读事务，保证同一批结果对应同一个版本。
+   * A WebSocket broadcast refreshes all subscriptions of a connection at once. If
+   * each query acquired the lock separately, a commit could land between two of
+   * them and the client would see the result of "half a transaction". The lock is
+   * therefore acquired once and a single read-only transaction covers the batch, so
+   * all results correspond to the same version.
    */
   async runQueryBatch(
     queries: BatchQuery[],
@@ -1281,8 +1326,9 @@ export class Runtime {
             );
           }
           const args = this.prepareArgs(fn, query.args);
-          // 系统 UDF 的 `componentId` 需要切换到组件 Runtime。这里复用父事务
-          // 的 commitTs，但读取组件自己的 scoped store，避免把组件表当成 app 表。
+          // The system UDF `componentId` must switch to the component Runtime. Reuse
+          // the parent transaction's commitTs but read the component's own scoped
+          // store, so component tables are never mistaken for app tables.
           const target = this.systemComponentTarget(fn.path, args);
           if (target && target !== this) {
             const targetFn = target.registry.require(query.path, "query");
@@ -1315,11 +1361,11 @@ export class Runtime {
   }
 
   /**
-   * 执行 mutation。
+   * Runs a mutation.
    *
-   * - 在互斥锁内分配提交时间戳并创建写事务；
-   * - 用户函数成功结束后统一提交；
-   * - 用户函数抛错时事务对象直接丢弃，数据库不会留下任何写入。
+   * - allocate the commit timestamp and create the write transaction inside the mutex;
+   * - commit once the user function returns successfully;
+   * - if the user function throws, drop the transaction object and leave no writes behind.
    */
   async runMutation(
     path: string,
@@ -1368,7 +1414,8 @@ export class Runtime {
         );
         const writes = tx.pendingWrites();
         await tx.commit();
-        // 在事务锁内按提交顺序入队 Vectorize，避免后提交的旧写入覆盖新值。
+        // Queue Vectorize writes in commit order inside the transaction lock, so a
+        // later commit cannot be overwritten by an older write.
         this.queueVectorizeWrites(writes);
         for (const runtime of effects.vectorizeRuntimes) {
           if (runtime !== this) runtime.queueVectorizeWrites(writes);
@@ -1424,10 +1471,11 @@ export class Runtime {
   }
 
   /**
-   * 执行 action。
+   * Runs an action.
    *
-   * Action 不持有事务，也不保证原子性；它通过 ctx.runMutation 触发
-   * 一个或多个独立事务。这与 Convex 的 action 语义一致。
+   * Actions hold no transaction and give no atomicity guarantee; they trigger one or
+   * more independent transactions through ctx.runMutation. This matches Convex's
+   * action semantics.
    */
   async runAction(
     path: string,
@@ -1505,12 +1553,12 @@ export class Runtime {
   }
 
   /**
-   * 直接在一个写事务里执行回调。
+   * Runs a callback directly inside a write transaction.
    *
-   * 这是测试包 `@vultro/test` 的 `t.run()` 的底层实现：
-   * - 回调收到真实的 mutation ctx（含 `db` / `auth` / `runQuery` 等）；
-   * - 正常返回则提交，抛错则整个事务回滚；
-   * - 返回 `{ result, version }`。
+   * This backs `t.run()` in the `@vultro/test` package:
+   * - the callback receives a real mutation ctx (with `db` / `auth` / `runQuery` and so on);
+   * - a normal return commits, a throw rolls back the whole transaction;
+   * - returns `{ result, version }`.
    */
   async runDirect<T>(
     handler: (ctx: any) => T | Promise<T>,
@@ -1555,7 +1603,7 @@ export class Runtime {
   // Deployment snapshot / restore
   // --------------------------------------------------------------------------
 
-  /** 异步扫描一张表；D1 模式直接读 D1，不经过 mirror。 */
+  /** Scans a table asynchronously; D1 mode reads D1 directly without a mirror. */
   async scanTableAsync(tableName: string): Promise<Doc[]> {
     const table = this.store.getTable(tableName);
     return this.asyncStore
@@ -1567,7 +1615,7 @@ export class Runtime {
     return (await this.scanTableAsync(tableName)).length;
   }
 
-  /** 导出当前 Runtime 的所有表（组件 Runtime 只导出自己的表）。 */
+  /** Exports every table of the current Runtime (a component Runtime only exports its own). */
   async exportTables(): Promise<Array<{ name: string; docs: unknown[] }>> {
     const result: Array<{ name: string; docs: unknown[] }> = [];
     for (const name of this.schema.order) {
@@ -1579,7 +1627,7 @@ export class Runtime {
     return result;
   }
 
-  /** 异步历史查询；D1 模式直接读取 `_vultro_history`。 */
+  /** Asynchronous history query; D1 mode reads `_vultro_history` directly. */
   async listHistoryAsync(options: Parameters<DocumentStore["listHistory"]>[0] = {}) {
     const store = this.asyncStore as unknown as
       | {
@@ -1602,11 +1650,11 @@ export class Runtime {
   }
 
   /**
-   * 用快照替换当前 Runtime 的全部表。
+   * Replaces every table of the current Runtime with a snapshot.
    *
-   * - 先校验所有表名和文档，再开启事务；
-   * - 清空现有表后按原始 ID / _creationTime 恢复；
-   * - 任何一个文档 schema 校验失败都会回滚整个事务。
+   * - validate all table names and documents before opening the transaction;
+   * - clear the existing tables and restore with the original ID / _creationTime;
+   * - any document failing schema validation rolls back the whole transaction.
    */
   async restoreTables(
     tables: Array<{ name: string; docs: unknown[] }>,
@@ -1673,20 +1721,22 @@ export class Runtime {
   }
 
   // --------------------------------------------------------------------------
-  // Dashboard 数据访问
+  // --------------------------------------------------------------------------
+  // Dashboard data access
   // --------------------------------------------------------------------------
 
-  /** 最近的执行日志，最新在前。 */
+  /** Most recent execution logs, newest first. */
   getExecutionLogs(limit = 100): ExecutionLog[] {
     const count = Math.max(1, Math.min(limit, 500));
     return this.executionLogs.slice(-count).reverse();
   }
 
   /**
-   * 聚合 app + 组件的执行日志，供官方 dashboard Logs 流使用。
+   * Aggregates the execution logs of the app + components for the official dashboard
+   * Logs stream.
    *
-   * 组件日志带 `component` 字段；系统 UDF / dashboard 写操作本身不作为
-   * 用户日志展示，避免 Logs 页被系统调用淹没。
+   * Component logs carry a `component` field; system UDFs / dashboard writes are not
+   * shown as user logs, so the Logs page is not flooded with system calls.
    */
   getAllExecutionLogs(limit = 1000): Array<ExecutionLog & { component?: string }> {
     const collect = (
@@ -1717,11 +1767,11 @@ export class Runtime {
   }
 
   /**
-   * 聚合最近执行日志的 usage 统计。
+   * Aggregates usage stats from recent execution logs.
    *
-   * 官方 dashboard 的单次调用详情直接使用 `log.usageStats`；这个汇总接口
-   * 供 `/api/usage` 提供「函数调用次数 / 错误数 / 耗时 / 读写文档数」等
-   * 可读指标。
+   * The dashboard's single-call details use `log.usageStats` directly; this summary
+   * feeds `/api/usage` with readable metrics such as "function calls / errors /
+   * duration / documents read and written".
    */
   usageStats(limit = 500): {
     totals: {
@@ -1818,7 +1868,7 @@ export class Runtime {
     return { totals, functions };
   }
 
-  /** 清空 dashboard 的执行日志。 */
+  /** Clears the dashboard execution logs. */
   clearExecutionLogs(): void {
     this.executionLogs.length = 0;
     this.executionLogStore.clear();
@@ -1826,10 +1876,11 @@ export class Runtime {
   }
 
   /**
-   * 把持久化日志合并回内存。
+   * Merges persisted logs back into memory.
    *
-   * 恢复时可能已经有新日志写入（例如 D1 冷启动期间），用 id 去重后按时间
-   * 排序，再保留最近 500 条；`nextLogId` 取最大 id + 1，避免重启后主键冲突。
+   * New logs may already have been written during recovery (for example while D1
+   * cold-starts), so deduplicate by id, sort by time and keep the latest 500;
+   * `nextLogId` becomes max id + 1 to avoid primary key conflicts after a restart.
    */
   private restoreExecutionLogs(persisted: ExecutionLog[]): void {
     if (persisted.length === 0) return;
@@ -1842,7 +1893,7 @@ export class Runtime {
     this.nextLogId = Math.max(this.nextLogId, maxId + 1);
   }
 
-  /** 等待执行日志写入完成（D1 异步队列）。 */
+  /** Waits for execution log writes to finish (the D1 async queue). */
   async flushExecutionLogs(): Promise<void> {
     await this.executionLogStore.flush();
     for (const component of this.components.values()) {
@@ -1851,10 +1902,11 @@ export class Runtime {
   }
 
   /**
-   * 动态创建表（官方 dashboard Create Table）。
+   * Creates a table dynamically (the official dashboard's Create Table).
    *
-   * SQLite / D1 store 各自负责持久化表号；Runtime 再把它补进自己的 schema，
-   * 让 Dashboard API / snapshot / API 树能立即看到。
+   * The SQLite / D1 stores persist table numbers themselves; the Runtime then adds
+   * the table to its schema so the Dashboard API / snapshot / API tree see it
+   * immediately.
    */
   async createTable(name: string): Promise<void> {
     const store = this.store as unknown as {
@@ -1876,12 +1928,12 @@ export class Runtime {
     await this.flushBackends();
   }
 
-  /** 表内文档数量。 */
+  /** Number of documents in a table. */
   countDocuments(tableName: string): number {
     return this.store.count(this.store.getTable(tableName));
   }
 
-  /** 当前 Runtime 所有表的文档总数；D1 冷启动判断本地是否为空。 */
+  /** Total document count of all tables; D1 uses it at cold start to see whether local data is empty. */
   documentCount(): number {
     return this.schema.order.reduce(
       (total, tableName) => total + this.countDocuments(tableName),
@@ -1890,10 +1942,11 @@ export class Runtime {
   }
 
   /**
-   * 读取表数据供 dashboard 展示。
+   * Reads table data for dashboard display.
    *
-   * 目前实现为“扫描 + JS 过滤”。play 数据量很小，这样可以让搜索覆盖
-   * 所有字段；后续可以替换成 SQL LIKE / FTS 而不影响 dashboard API。
+   * Currently implemented as "scan + JS filter". Play data is tiny, so this lets
+   * search cover every field; it can later be replaced by SQL LIKE / FTS without
+   * changing the dashboard API.
    */
   async listDocuments(
     tableName: string,
@@ -1913,7 +1966,7 @@ export class Runtime {
     return { docs: docs.slice(offset, offset + limit), total, limit, offset };
   }
 
-  /** Dashboard 插入文档：走与 mutation 相同的事务和 schema 校验。 */
+  /** Dashboard insert: goes through the same transaction and schema validation as a mutation. */
   async insertDocument(
     tableName: string,
     document: Record<string, unknown>,
@@ -1924,7 +1977,7 @@ export class Runtime {
     });
   }
 
-  /** Dashboard 更新文档（浅合并）。 */
+  /** Dashboard update of a document (shallow merge). */
   async patchDocument(
     tableName: string,
     id: string,
@@ -1936,7 +1989,7 @@ export class Runtime {
     });
   }
 
-  /** Dashboard 删除文档。 */
+  /** Dashboard delete of a document. */
   async deleteDocument(tableName: string, id: string): Promise<{ version: number }> {
     return this.dashboardWrite(`dashboard:delete:${tableName}`, async (tx, commitTs) => {
       await tx.delete(tableName, id);
@@ -1944,7 +1997,7 @@ export class Runtime {
     });
   }
 
-  /** Dashboard 清空整张表。 */
+  /** Dashboard clear of an entire table. */
   async clearTable(tableName: string): Promise<{ deleted: number; version: number }> {
     return this.dashboardWrite(`dashboard:clear:${tableName}`, async (tx, commitTs) => {
       const docs = await tx.scan(tableName);
@@ -1956,7 +2009,7 @@ export class Runtime {
     });
   }
 
-  /** Dashboard 可以运行 internal 函数，便于调试。 */
+  /** Dashboard can run internal functions for easier debugging. */
   async runDashboardFunction(
     path: string,
     args: Record<string, unknown>,
@@ -1980,7 +2033,7 @@ export class Runtime {
     );
   }
 
-  /** Dashboard 写操作的共同事务逻辑。 */
+  /** Shared transaction logic of dashboard writes. */
   private async dashboardWrite<T>(
     logPath: string,
     fn: (
@@ -2019,14 +2072,16 @@ export class Runtime {
     }
   }
 
-  /** D1 冷启动时加载文档与内部服务。 */
+  /** Loads documents and internal services when D1 cold-starts. */
   async loadBackends(): Promise<void> {
     await (this.store as unknown as { load?: () => Promise<void> }).load?.();
-    // D1 store 可能在 load 时从 _vultro_tables 恢复动态表；同步到 Runtime schema。
+    // The D1 store may restore dynamic tables from _vultro_tables while loading;
+    // sync them into the Runtime schema.
     const storeSchema = (this.store as unknown as { schema?: SchemaInfo }).schema;
     if (storeSchema && storeSchema !== this.schema) {
       for (const table of storeSchema.tables.values()) {
-        // 只同步 app 层动态表；`counter/items` 这类组件物理表属于子 Runtime。
+        // Only sync app-level dynamic tables; component physical tables such as
+        // `counter/items` belong to the child Runtime.
         if (table.name.includes("/")) continue;
         if (this.schema.tables.has(table.name)) continue;
         this.schema.tables.set(table.name, table);
@@ -2050,7 +2105,7 @@ export class Runtime {
     }
   }
 
-  /** 等待 D1 文档 / scheduler / cron / storage / snapshot 写入完成。 */
+  /** Waits for D1 document / scheduler / cron / storage / snapshot writes to finish. */
   async flushBackends(): Promise<void> {
     await this.flushStore();
     await this.storage.flush();
@@ -2065,13 +2120,13 @@ export class Runtime {
     }
   }
 
-  /** D1 直连 store 的写入是异步的；提交后等待批量写入完成。 */
+  /** Writes of the D1 direct store are asynchronous; wait for the batch to finish after commit. */
   private async flushStore(): Promise<void> {
     const store = this.store as unknown as { flush?: () => Promise<void> };
     if (typeof store.flush === "function") await store.flush();
   }
 
-  /** 从 Transaction 读取本次事务的读写统计，映射成官方 UsageStats。 */
+  /** Reads the read/write counters of a transaction and maps them to the official UsageStats. */
   private usageFromTransaction(
     tx: Transaction | D1AsyncTransaction,
   ): ExecutionUsageStats {
@@ -2090,7 +2145,7 @@ export class Runtime {
     };
   }
 
-  /** 把参数转成 dashboard 可展示的字符串；编码失败时不影响调用。 */
+  /** Turns arguments into strings the dashboard can display; an encoding failure does not affect the call. */
   private argsForLog(args: Record<string, unknown>): string[] {
     try {
       return [JSON.stringify(convexToJson(args))];
@@ -2099,7 +2154,7 @@ export class Runtime {
     }
   }
 
-  /** 返回值的近似字节数；循环引用等异常值回退为 0。 */
+  /** Approximate byte size of the return value; cyclic or otherwise odd values fall back to 0. */
   private resultBytes(value: unknown): number {
     try {
       return JSON.stringify(convexToJson(value)).length;
@@ -2108,7 +2163,7 @@ export class Runtime {
     }
   }
 
-  /** captureConsole 在抛错时把日志挂到 error 上，这里取回来。 */
+  /** captureConsole attaches logs to the error on failure; retrieve them here. */
   private logLinesFromError(error: unknown): CapturedLogLine[] {
     return (
       (error as { __vultroLogLines?: CapturedLogLine[] } | null)?.__vultroLogLines ?? []
@@ -2135,7 +2190,8 @@ export class Runtime {
     if (this.executionLogs.length > 500) {
       this.executionLogs.splice(0, this.executionLogs.length - 500);
     }
-    // 先写内存再持久化：即使存储失败，Dashboard 仍能立即看到本次调用。
+    // Write to memory before persisting: the dashboard sees the call immediately even
+    // if storage fails.
     this.executionLogStore.append(log);
     this.enqueueIntegrationLog(log);
   }
@@ -2176,7 +2232,7 @@ export class Runtime {
     }
   }
 
-  /** 测试 / 优雅停机时等待所有集成投递完成。 */
+  /** Waits for all integration deliveries (tests / graceful shutdown). */
   async flushIntegrationLogs(): Promise<void> {
     for (;;) {
       if (this.integrationDrain) {
@@ -2194,12 +2250,13 @@ export class Runtime {
   }
 
   // --------------------------------------------------------------------------
-  // 事务内部的嵌套调用
+  // --------------------------------------------------------------------------
+  // Nested calls inside a transaction
   // --------------------------------------------------------------------------
 
   /**
-   * mutation 内部调用 query：复用同一个事务，因此能看到未提交的写入。
-   * 不重新获取互斥锁，避免死锁。
+   * Calls a query from inside a mutation: reuses the same transaction, so
+   * uncommitted writes are visible. The mutex is not re-acquired, avoiding deadlock.
    */
   async runQueryInTransaction(
     tx: Transaction | D1AsyncTransaction,
@@ -2210,24 +2267,26 @@ export class Runtime {
   ): Promise<unknown> {
     const fn = this.registry.require(path, "query");
     const decodedArgs = this.prepareArgs(fn, args);
-    // 嵌套 query 的 `ctx.meta.getFunctionName()` 应该返回它自己的路径，
-    // 而不是调用者的路径。
+    // A nested query's `ctx.meta.getFunctionName()` must return its own path, not
+    // the caller's.
     return this.executeQueryHandler(fn, tx, decodedArgs, fn.path, identity);
   }
 
   /**
-   * 为另一个 runtime（组件 / app）创建事务视图。
+   * Creates a transaction view for another runtime (component / app).
    *
-   * overlay 与 writes 与调用方共享，因此组件写入会随顶层 mutation 一起
-   * 提交或回滚；只是表名解析换成目标 runtime 的 scoped store。
+   * overlay and writes are shared with the caller, so component writes commit or
+   * roll back together with the top-level mutation; only table name resolution
+   * switches to the target runtime's scoped store.
    */
   private forkTransaction(
     tx: Transaction | D1AsyncTransaction,
     target: Runtime,
     readOnly: boolean,
   ): Transaction | D1AsyncTransaction {
-    // 写事务必须复制一层 overlay / writes：子 mutation 失败时直接丢弃
-    // 自己的副本即可，不会碰到父事务或并发兄弟的已成功写入。
+    // A write transaction must copy its overlay / writes: when a child mutation fails
+    // its copy is simply dropped, leaving the parent transaction and already
+    // successful concurrent siblings untouched.
     const shared: TransactionSharedState = readOnly
       ? tx.shared
       : {
@@ -2244,10 +2303,11 @@ export class Runtime {
   }
 
   /**
-   * 在已持有事务锁的上下文里读取组件数据。
+   * Reads component data while the transaction lock is already held.
    *
-   * 复用调用方事务的 overlay / writes，保证「先写组件再读」能看到未提交
-   * 数据；不能再调用 public `runQuery`，否则会重复获取同一把锁而死锁。
+   * It reuses the caller's overlay / writes so "write a component, then read it"
+   * sees uncommitted data; calling the public `runQuery` would deadlock on
+   * re-acquiring the same lock.
    */
   private async runQueryWithSharedTransaction(
     tx: Transaction | D1AsyncTransaction,
@@ -2272,11 +2332,12 @@ export class Runtime {
   }
 
   /**
-   * 在父 mutation 持有锁时执行组件 mutation。
+   * Runs a component mutation while the parent mutation holds the lock.
    *
-   * 组件写入进入父事务共享的 overlay / writes，由父 mutation 统一 commit；
-   * 父事务抛错时组件写入自然回滚。scheduler / storage 副作用也共享同一个
-   * effects，提交后由对应 owner runtime 应用。
+   * Component writes go into the parent transaction's shared overlay / writes and
+   * are committed by the parent mutation; if the parent throws, component writes
+   * roll back naturally. Scheduler / storage side effects share the same effects
+   * and are applied by their owner runtime after commit.
    */
   private async runMutationWithSharedTransaction(
     tx: Transaction | D1AsyncTransaction,
@@ -2288,8 +2349,10 @@ export class Runtime {
     effects: MutationEffects,
   ): Promise<unknown> {
     const target = this.resolveRuntimeTarget(componentPath, rootScoped);
-    // 每个子 mutation 拥有独立的写入副本和 effects；成功后才合并回父事务，
-    // 失败直接丢弃。这样并发兄弟不会互相覆盖回滚，父事务也能保持原子提交。
+    // Each child mutation has its own write copy and effects; they merge back into
+    // the parent only on success and are dropped on failure. Concurrent siblings
+    // therefore never clobber each other's rollback, and the parent still commits
+    // atomically.
     const childTx = target.forkTransaction(tx, target, false);
     const childEffects = createEffects();
     const baseWrites = new Map(childTx.shared.writes);
@@ -2306,8 +2369,9 @@ export class Runtime {
         childEffects,
       );
 
-      // 只把子事务真正修改过的条目合并回父事务；继承来的旧值不能覆盖
-      // 并发兄弟写入的新值。子事务显式删除的条目也要传播删除。
+      // Merge only the entries the child transaction really changed back into the
+      // parent; inherited old values must not overwrite values written by concurrent
+      // siblings. Entries the child explicitly deleted propagate the deletion too.
       for (const [key, value] of childTx.shared.writes) {
         if (baseWrites.get(key) !== value) tx.shared.writes.set(key, value);
       }
@@ -2326,18 +2390,19 @@ export class Runtime {
       for (const runtime of childEffects.vectorizeRuntimes) {
         effects.vectorizeRuntimes.add(runtime);
       }
-      // 组件可能配置了自己的 Vectorize index；提交后需要由它同步，
-      // 不能只依赖顶层 runtime 的配置。
+      // A component may configure its own Vectorize index; it has to sync after commit
+      // and cannot rely solely on the top-level runtime's configuration.
       if (target.vectorizeIndex) effects.vectorizeRuntimes.add(target);
       return result;
     } finally {
-      // 即使子 mutation 抛错，失败前已发生的读写也要计入执行日志。
+      // Even when the child mutation throws, reads and writes that happened before
+      // the failure must still count in the execution log.
       tx.mergeUsage(childTx);
     }
   }
 
   /**
-   * mutation 内部调用 mutation：共享事务，最终一起提交。
+   * Calls a mutation from inside a mutation: shares the transaction and commits together.
    */
   async runMutationInTransaction(
     tx: Transaction | D1AsyncTransaction,
@@ -2353,10 +2418,11 @@ export class Runtime {
   }
 
   // --------------------------------------------------------------------------
-  // 执行器细节
+  // --------------------------------------------------------------------------
+  // Executor details
   // --------------------------------------------------------------------------
 
-  /** 创建只读事务；D1 模式返回全异步事务。 */
+  /** Creates a read-only transaction; D1 mode returns a fully asynchronous transaction. */
   private createReadTransaction(
     commitTs = this.store.commitTs,
   ): Transaction | D1AsyncTransaction {
@@ -2365,7 +2431,7 @@ export class Runtime {
       : new Transaction(this.store, commitTs, true);
   }
 
-  /** 创建写事务；D1 模式返回全异步事务。 */
+  /** Creates a write transaction; D1 mode returns a fully asynchronous transaction. */
   private createWriteTransaction(commitTs: number): Transaction | D1AsyncTransaction {
     return this.asyncStore
       ? new D1AsyncTransaction(this.asyncStore, commitTs, false)
@@ -2409,7 +2475,7 @@ export class Runtime {
     return result;
   }
 
-  /** 供 `v.id(tableName)` 校验使用：把表名解析成稳定表号。 */
+  /** Used by `v.id(tableName)` validation: resolves a table name to a stable table number. */
   private get validationContext() {
     return {
       tableNumber: (tableName: string) => this.store.findTable(tableName)?.number,
@@ -2435,7 +2501,7 @@ export class Runtime {
 
   private validateReturn(fn: RegisteredFunction, result: unknown): void {
     if (!fn.returnsValidator) return;
-    // `v.any()` 是最常见的返回类型；跳过它避免无意义的遍历。
+    // `v.any()` is the most common return type; skip it to avoid pointless traversal.
     if (isValidator(fn.returnsValidator) && fn.returnsValidator.kind === "any") {
       return;
     }
@@ -2464,14 +2530,15 @@ export class Runtime {
   }
 
   // --------------------------------------------------------------------------
-  // Context 构造
+  // --------------------------------------------------------------------------
+  // Context construction
   // --------------------------------------------------------------------------
 
   /**
-   * query 上下文。
+   * The query context.
    *
-   * query 只能读取 storage 元数据/URL；scheduler 完全不可用，
-   * 避免在只读函数里产生副作用。
+   * A query can only read storage metadata / URLs; the scheduler is unavailable so a
+   * read-only function can never produce side effects.
    */
   private createQueryContext(
     tx: Transaction | D1AsyncTransaction,
@@ -2501,15 +2568,16 @@ export class Runtime {
           identity,
         );
       },
-      // Convex 的 query ctx 没有 runMutation，这里显式报错，帮助用户尽早发现问题。
+      // Convex query contexts have no runMutation; throw explicitly so users notice early.
       runMutation: () => {
         throw new Error("Mutations cannot be called from a query");
       },
       meta: {
         getFunctionName: () => callerPath,
-        // 官方组件（workflow 的 workflowMutation）通过它拿当前函数名。
+        // Official components (workflow's workflowMutation) read the current function
+        // name through it.
         getFunctionMetadata: async () => ({ name: callerPath }),
-        // batch-worker 用它给队列批次打快照时间戳。
+        // batch-worker uses it to snapshot the queue batch timestamp.
         getSnapshotTs: () => BigInt(tx.commitTs) * 1_000_000n,
         getTransactionMetrics: async () => emptyTransactionMetrics(),
       },
@@ -2528,10 +2596,11 @@ export class Runtime {
   }
 
   /**
-   * mutation 上下文。
+   * The mutation context.
    *
-   * schedule / cancel 先收集到 `effects`，事务提交后再落库；storage 写操作
-   * 直接生效（文件存储独立于文档事务，和 Convex 的语义接近）。
+   * schedule / cancel are collected into `effects` and persisted after the
+   * transaction commits; storage writes take effect immediately (file storage is
+   * independent of the document transaction, close to Convex semantics).
    */
   private createMutationContext(
     tx: Transaction | D1AsyncTransaction,
@@ -2564,7 +2633,8 @@ export class Runtime {
       },
       runMutation: async (reference: unknown, args?: Record<string, unknown>) => {
         const resolved = resolveFunctionReference(reference);
-        // 所有嵌套 mutation 都走子事务副本；成功才合并写入与副作用。
+        // Every nested mutation goes through a child transaction copy; writes and side
+        // effects merge only on success.
         return this.runMutationWithSharedTransaction(
           tx,
           resolved.componentPath,
@@ -2581,7 +2651,7 @@ export class Runtime {
         getSnapshotTs: () => BigInt(tx.commitTs) * 1_000_000n,
         getTransactionMetrics: async () => emptyTransactionMetrics(),
       },
-      // 传 effects：`ctx.storage.delete` 延迟到事务提交后执行。
+      // Pass effects so `ctx.storage.delete` is deferred until after the transaction commits.
       storage: this.createStorageContext("write", effects),
       scheduler: this.createMutationScheduler(effects),
       vectorSearch: (
@@ -2596,14 +2666,15 @@ export class Runtime {
     };
   }
 
-  /** action 上下文：没有事务，storage / scheduler 都直接生效。 */
+  /** The action context: no transaction, storage / scheduler take effect directly. */
   private createActionContext(
     path: string,
     _args: Record<string, unknown>,
     identity?: unknown,
   ) {
     return {
-      // Action 不能直接访问数据库，只能通过 runQuery / runMutation 间接访问。
+      // An action cannot touch the database directly; it only reaches it through
+      // runQuery / runMutation.
       auth: this.createAuthContext(identity),
       runQuery: async (reference: unknown, args?: Record<string, unknown>) => {
         const resolved = resolveFunctionReference(reference);
@@ -2643,7 +2714,7 @@ export class Runtime {
       },
       storage: this.createStorageContext("write"),
       scheduler: this.createActionScheduler(),
-      // Convex 的 vectorSearch 位于 ActionCtx；每次调用创建一个只读快照。
+      // Convex's vectorSearch lives on ActionCtx; each call creates one read-only snapshot.
       vectorSearch: (
         tableName: string,
         indexName: string,
@@ -2657,9 +2728,10 @@ export class Runtime {
   }
 
   /**
-   * `ctx.storage` 适配器。
+   * `ctx.storage` adapter.
    *
-   * `mode = "read"` 用于 query：只允许 getUrl / getMetadata；其余方法抛错。
+   * `mode = "read"` is used by queries: only getUrl / getMetadata are allowed and
+   * every other method throws.
    */
   private createStorageContext(mode: "read" | "write", effects?: MutationEffects) {
     const writable = mode === "write";
@@ -2668,7 +2740,7 @@ export class Runtime {
     };
     const remote = this.remoteStorage;
     return {
-      /** 读取文件内容；不存在返回 null。与 Convex 一样返回 Blob。 */
+      /** Reads file contents; returns null when missing. Returns a Blob, as Convex does. */
       get: async (storageId: string) => {
         const bytes = remote
           ? await remote.get(storageId)
@@ -2691,8 +2763,9 @@ export class Runtime {
         : () => deny(),
       delete: writable
         ? async (storageId: string) => {
-            // 在 mutation 里（有 effects）延迟到提交后删，避免回滚后元数据
-            // 还在但字节已丢；action 没有事务，直接删即可。
+            // Inside a mutation (with effects) defer the delete until after commit, so a
+            // rollback cannot leave metadata whose bytes are already gone; actions have no
+            // transaction and delete right away.
             if (effects) {
               effects.storageDeletes.push({ id: storageId, runtime: this });
               return;
@@ -2720,7 +2793,7 @@ export class Runtime {
     };
   }
 
-  /** query 里禁止调度。 */
+  /** Scheduling is forbidden in queries. */
   private createQueryScheduler() {
     const fail = () => {
       throw new Error("ctx.scheduler is not available in queries");
@@ -2729,10 +2802,11 @@ export class Runtime {
   }
 
   /**
-   * mutation 的 scheduler：把任务放进事务副作用，提交后统一落库。
+   * The mutation scheduler: collects jobs into the transaction side effects and
+   * persists them after commit.
    *
-   * `runAfter` / `runAt` 会立即校验函数类型与参数，错误在 mutation 阶段
-   * 就能暴露，而不是等到未来执行时才失败。
+   * `runAfter` / `runAt` validate the function kind and arguments immediately, so a
+   * mistake surfaces during the mutation instead of failing at some future run.
    */
   private createMutationScheduler(effects: MutationEffects) {
     return {
@@ -2747,8 +2821,9 @@ export class Runtime {
           );
         }
         const job = this.buildScheduledJob(reference, args, Date.now() + delayMs);
-        // isolated 模式的 remote scheduler 也要延迟到事务提交后再落库；
-        // 否则外层 mutation 回滚时会出现「文档没了但任务还在」。
+        // The isolated-mode remote scheduler must also persist after the transaction
+        // commits; otherwise a rolled-back outer mutation leaves a "document gone but
+        // job still there" state.
         effects.schedules.push({ job, runtime: this });
         return job.id;
       },
@@ -2770,7 +2845,7 @@ export class Runtime {
     };
   }
 
-  /** action 的 scheduler：没有事务，直接落库并设置 alarm。 */
+  /** The action scheduler: no transaction, persist directly and set the alarm. */
   private createActionScheduler() {
     const remote = this.remoteScheduler;
     return {
@@ -2816,7 +2891,7 @@ export class Runtime {
     };
   }
 
-  /** 校验被调度的函数，并构造待落库的任务。 */
+  /** Validates the scheduled function and builds the job to persist. */
   private buildScheduledJob(
     reference: unknown,
     args: Record<string, unknown> | undefined,
@@ -2826,7 +2901,8 @@ export class Runtime {
     let target: Runtime = this;
     let storedPath = resolved.path;
     if (resolved.componentPath || resolved.rootScoped) {
-      // 组件函数 / 函数句柄：统一存成绝对句柄，执行时再从 root 解析。
+      // Component functions / handles: always store an absolute handle and resolve it
+      // from the root at execution time.
       const absoluteComponent = resolved.rootScoped
         ? (resolved.componentPath ?? "")
         : [this.namespace, resolved.componentPath].filter(Boolean).join(".");
@@ -2847,7 +2923,7 @@ export class Runtime {
     return this.scheduler.create(storedPath, decodedArgs, runAt, fn.kind);
   }
 
-  /** 供 isolated 数据服务调用的按路径调度入口。 */
+  /** Path-based scheduling entry used by the isolated data service. */
   async cancelRemoteJob(id: string): Promise<void> {
     this.scheduler.cancel(id);
     await this.flushBackends();
@@ -2901,9 +2977,10 @@ export class Runtime {
     return job.id;
   }
 
-  /** mutation 提交后应用 scheduler 副作用。 */
+  /** Applies scheduler side effects after a mutation commits. */
   private async applyEffects(effects: MutationEffects): Promise<void> {
-    // 文件字节的删除放在最前面：它独立于事务，失败也不应阻止 schedule / cancel。
+    // File byte deletion goes first: it is independent of the transaction and a
+    // failure must not block schedule / cancel.
     for (const effect of effects.storageDeletes) {
       try {
         if (effect.runtime.remoteStorage) {
@@ -2912,7 +2989,8 @@ export class Runtime {
           await effect.runtime.storage.delete(effect.id);
         }
       } catch (error) {
-        // 事务已提交，字节删不掉只会留下孤儿文件，不影响可见数据。
+        // The transaction already committed; failing to delete bytes only leaves orphan
+        // files and never affects visible data.
         effect.runtime.recordExecution({
           path: "storage:delete",
           kind: "dashboard",
@@ -2923,8 +3001,8 @@ export class Runtime {
       }
     }
 
-    // 按 onSchedule 回调聚合最早时间：app 与组件共享同一个 deployment
-    // alarm 时，后设置的较晚时间不能覆盖更早的任务。
+    // Aggregate the earliest time per onSchedule callback: when the app and components
+    // share one deployment alarm, a later time must not overwrite an earlier job.
     const earliestByCallback = new Map<(runAt: number) => void, number>();
     for (const effect of effects.schedules) {
       try {
@@ -2938,7 +3016,8 @@ export class Runtime {
               effect.job.id,
             );
           } catch (error) {
-            // 文档事务已经提交；保留 stable job id，稍后重试 remote scheduler。
+            // The document transaction has committed; keep the stable job id and retry
+            // the remote scheduler later.
             this.remoteScheduleRetries.push({
               runtime: effect.runtime,
               job: effect.job,
@@ -2960,7 +3039,8 @@ export class Runtime {
         }
         await effect.runtime.flushBackends();
       } catch (error) {
-        // 事务已经提交；这里只能记录错误，不能把 mutation 判为失败。
+        // The transaction has committed; only log the error, the mutation cannot be
+        // marked as failed.
         effect.runtime.recordExecution({
           path: `scheduler:${effect.job.path}`,
           kind: "dashboard",
@@ -2971,13 +3051,14 @@ export class Runtime {
       }
     }
 
-    // 先 insert 再 cancel：同一个 mutation 里「先 schedule 后 cancel」是合法用法，
-    // 如果反过来处理，cancel 会找不到刚创建的任务。
+    // Insert before cancel: "schedule then cancel" in the same mutation is valid usage,
+    // and the reverse order would leave cancel unable to find the job just created.
     for (const effect of effects.cancels) {
       try {
         if (effect.runtime.remoteScheduler) {
           await effect.runtime.remoteScheduler.cancel(effect.id);
-          // 如果这个 job 还在失败重试队列里，保留取消状态，避免重试后复活。
+          // If the job is still in the failed-retry queue, keep the cancellation so a
+          // retry does not resurrect it.
           if (this.remoteScheduleRetries.some((entry) => entry.job.id === effect.id)) {
             this.remoteScheduleCancellations.add(effect.id);
           }
@@ -2996,12 +3077,13 @@ export class Runtime {
       }
     }
 
-    // 每个 onSchedule 回调只设置一次 alarm，取最早的时间。
+    // Each onSchedule callback is set once, with the earliest time.
     for (const [callback, runAt] of earliestByCallback) {
       try {
         callback(runAt);
       } catch (error) {
-        // 任务已经落库；alarm 设置失败不能把已提交的 mutation 判为失败。
+        // The job is already persisted; a failing alarm must not mark the committed
+        // mutation as failed.
         this.recordExecution({
           path: "scheduler:onSchedule",
           kind: "dashboard",
@@ -3016,10 +3098,11 @@ export class Runtime {
   }
 
   /**
-   * 重试提交后失败的 remote scheduler 调用。
+   * Retries remote scheduler calls that failed after commit.
    *
-   * 使用同一个稳定 job id，服务端 insert 是幂等的；即使首次 RPC 实际成功但
-   * 响应丢失，重试也不会产生重复任务。
+   * The same stable job id is used and the server-side insert is idempotent, so even
+   * if the first RPC actually succeeded but its response was lost, a retry never
+   * creates a duplicate job.
    */
   private async retryRemoteSchedules(): Promise<void> {
     if (this.remoteScheduleRetries.length === 0) return;
@@ -3044,16 +3127,17 @@ export class Runtime {
   }
 
   // --------------------------------------------------------------------------
-  // HTTP actions（convex/http.ts）
+  // HTTP actions (convex/http.ts)
   // --------------------------------------------------------------------------
 
   /**
-   * 查找 HTTP action。
+   * Looks up an HTTP action.
    *
-   * 单 Worker 部署里 SPA / API 已经占用了根路径，因此自定义 HTTP 路由同时
-   * 支持两种访问方式：
-   * - 路由本身能到达 Worker 时（例如独立 site worker）直接匹配；
-   * - 在 play 这类单 Worker 应用中通过 `/_http<path>` 访问。
+   * In a single Worker deployment the SPA / API already own the root path, so custom
+   * HTTP routes support two access styles:
+   * - matched directly when the route itself can reach the Worker (a standalone site
+   *   worker, for example);
+   * - reached through `/_http<path>` in single-Worker apps such as play.
    */
   lookupHttpAction(pathname: string, method: string): HttpActionMatch | null {
     if (this.httpRouters.length === 0) return null;
@@ -3081,14 +3165,14 @@ export class Runtime {
             requestPath: candidate.requestPath,
           };
         } catch {
-          // 某个 router 解析失败不影响其它 router。
+          // One router failing to parse does not affect the others.
         }
       }
     }
     return null;
   }
 
-  /** 执行一条 HTTP action，并把返回值规范化为 Response。 */
+  /** Runs one HTTP action and normalizes its return value into a Response. */
   async runHttpAction(match: HttpActionMatch, request: Request): Promise<Response> {
     const started = Date.now();
     const url = new URL(request.url);
@@ -3116,7 +3200,7 @@ export class Runtime {
         status: "success",
         durationMs: Date.now() - started,
       });
-      // HEAD 复用 GET handler，但按 HTTP 语义去掉响应体。
+      // HEAD reuses the GET handler but drops the response body per HTTP semantics.
       if (request.method === "HEAD") {
         return new Response(null, {
           status: response.status,
@@ -3137,7 +3221,7 @@ export class Runtime {
     }
   }
 
-  /** Dashboard / 诊断：列出所有 HTTP 路由。 */
+  /** Dashboard / diagnostics: lists all HTTP routes. */
   listHttpRoutes(): Array<{ path: string; method: string }> {
     return this.httpRouters.flatMap((router) =>
       router.getRoutes().map(([path, method]) => ({ path, method })),
@@ -3145,10 +3229,11 @@ export class Runtime {
   }
 
   // --------------------------------------------------------------------------
-  // 计划任务执行
+  // --------------------------------------------------------------------------
+  // Scheduled job execution
   // --------------------------------------------------------------------------
 
-  /** 最近一个待执行任务的时间（任务 / cron / 组件），供 DO 恢复 alarm。 */
+  /** Time of the next pending job (jobs / crons / components), used by the DO to restore its alarm. */
   nextScheduledRun(): number | null {
     const values: number[] = [];
     const jobAt = this.scheduler.nextPendingAt();
@@ -3162,22 +3247,23 @@ export class Runtime {
     return values.length > 0 ? Math.min(...values) : null;
   }
 
-  /** Dashboard 计划任务列表。 */
+  /** Dashboard scheduled job list. */
   listScheduledJobs(
     options: Parameters<SchedulerService["list"]>[0] = {},
   ): ReturnType<SchedulerService["list"]> {
     return this.scheduler.list(options);
   }
 
-  /** Dashboard cron 列表。 */
+  /** Dashboard cron list. */
   listCrons(): CronJob[] {
     return this.crons.list();
   }
 
   /**
-   * 聚合 app + 所有组件的计划任务。
+   * Aggregates scheduled jobs of the app and all components.
    *
-   * 组件任务带 `component` 字段，Dashboard 和系统 UDF 用它展示/过滤。
+   * Component jobs carry a `component` field, which the dashboard and the system UDFs
+   * use for display / filtering.
    */
   listAllScheduledJobs(options: Parameters<SchedulerService["list"]>[0] = {}): {
     jobs: Array<ReturnType<SchedulerService["get"]> & { component?: string }>;
@@ -3209,7 +3295,7 @@ export class Runtime {
     return { jobs: all.slice(offset, offset + limit), total, limit, offset };
   }
 
-  /** 按 id 找到任务所在的 Runtime（app 或组件）。 */
+  /** Finds the Runtime (app or component) that owns a job id. */
   private findScheduledJobRuntime(id: string): Runtime | undefined {
     if (this.scheduler.get(id)) return this;
     for (const component of this.components.values()) {
@@ -3219,7 +3305,7 @@ export class Runtime {
     return undefined;
   }
 
-  /** 取消任务（自动路由到组件）。 */
+  /** Cancels a job (routed to the component automatically). */
   async cancelScheduledJob(id: string): Promise<boolean> {
     const target = this.findScheduledJobRuntime(id);
     if (!target) return false;
@@ -3228,7 +3314,7 @@ export class Runtime {
     return cancelled;
   }
 
-  /** 删除任务（自动路由到组件）。 */
+  /** Removes a job (routed to the component automatically). */
   async removeScheduledJob(id: string): Promise<boolean> {
     const target = this.findScheduledJobRuntime(id);
     if (!target) return false;
@@ -3238,10 +3324,10 @@ export class Runtime {
   }
 
   /**
-   * 执行所有到点的任务。
+   * Runs every due job.
    *
-   * Durable Object 的 `alarm()` 与测试都调用这个入口。返回执行数量和下一个
-   * 待执行时间，方便调用方重新设置 alarm。
+   * The Durable Object `alarm()` and tests both call this entry point. It returns the
+   * number of executed jobs and the next due time so callers can re-arm the alarm.
    */
   async runDueScheduledJobs(
     now = Date.now(),
@@ -3263,7 +3349,7 @@ export class Runtime {
         executed += 1;
       }
 
-      // 组件有独立的 scheduler namespace，逐个运行它们自己的到期任务。
+      // Components have their own scheduler namespace; run their due jobs one by one.
       for (const component of this.components.values()) {
         const child = await component.runDueScheduledJobs(now, limit);
         executed += child.executed;
@@ -3300,7 +3386,7 @@ export class Runtime {
     throw new Error(`Cron function "${job.path}" is a ${fn.kind}, not a mutation/action`);
   }
 
-  /** Dashboard 上「立即执行」一个 pending 任务。 */
+  /** The dashboard's "run now" for a pending job. */
   async runScheduledJobNow(id: string): Promise<ScheduledJob> {
     const target = this.findScheduledJobRuntime(id);
     if (!target) throw new Error(`Scheduled job "${id}" not found`);
@@ -3369,17 +3455,17 @@ export class Runtime {
     );
   }
 
-  /** 外部 Vectorize 中一个向量索引的稳定前缀。 */
+  /** Stable prefix of a vector index in external Vectorize. */
   private vectorizeKey(table: TableInfo, index: VectorIndexInfo): string {
     return `${table.name}/${index.name}`;
   }
 
-  /** Vectorize 向量 ID：表 / 索引 / 文档 ID，避免不同索引互相覆盖。 */
+  /** Vectorize vector ID: table / index / document ID, so different indexes never overwrite each other. */
   private vectorizeId(table: TableInfo, index: VectorIndexInfo, docId: string): string {
     return `${this.vectorizeKey(table, index)}:${docId}`;
   }
 
-  /** 从 Vectorize metadata 中恢复文档 ID。 */
+  /** Restores the document ID from Vectorize metadata. */
   private vectorizeDocId(
     table: TableInfo,
     index: VectorIndexInfo,
@@ -3389,7 +3475,7 @@ export class Runtime {
     return id.startsWith(prefix) ? id.slice(prefix.length) : null;
   }
 
-  /** filterFields 中可写入 Vectorize metadata 的简单值。 */
+  /** Simple filterFields values that can be written into Vectorize metadata. */
   private vectorizeMetadata(
     table: TableInfo,
     index: VectorIndexInfo,
@@ -3412,10 +3498,11 @@ export class Runtime {
   }
 
   /**
-   * 把 `q.eq(...)` 表达式翻译成 Vectorize metadata filter。
+   * Translates a `q.eq(...)` expression into a Vectorize metadata filter.
    *
-   * 目前只支持 eq 与 and；遇到 or/not/范围比较时返回 null，调用方回退到
-   * 本地向量索引，保证语义正确而不是悄悄丢过滤条件。
+   * Only eq and and are supported for now; or/not/range comparisons return null and
+   * the caller falls back to the local vector index, keeping semantics correct
+   * instead of silently dropping filter conditions.
    */
   private vectorizeFilter(
     expression: Expression | undefined,
@@ -3443,7 +3530,7 @@ export class Runtime {
     return null;
   }
 
-  /** 把 mutation 写入同步到外部 Vectorize；失败只记日志，不阻塞业务事务。 */
+  /** Syncs mutation writes to external Vectorize; failures are only logged and never block the business transaction. */
   private queueVectorizeWrites(writes: PendingWrite[]): void {
     if (!this.vectorizeIndex || writes.length === 0) return;
     const upserts: Array<{
@@ -3484,10 +3571,11 @@ export class Runtime {
   }
 
   /**
-   * 启动时把已有文档全量同步到 Vectorize。
+   * Fully syncs existing documents to Vectorize at startup.
    *
-   * 这是外部索引的首次填充 / 修复路径；之后每次 mutation 只增量 upsert /
-   * delete。向量索引不改变时重复 upsert 是幂等的。
+   * This is the first fill / repair path of the external index; afterwards each
+   * mutation only upserts / deletes incrementally. Repeated upserts are idempotent as
+   * long as the vector index does not change.
    */
   private async syncVectorizeAll(): Promise<void> {
     if (!this.vectorizeIndex) return;
@@ -3526,7 +3614,7 @@ export class Runtime {
     }
   }
 
-  /** 等待所有 Vectorize 增量写入完成。 */
+  /** Waits for all Vectorize incremental writes to finish. */
   async flushVectorize(): Promise<void> {
     await this.vectorizePending;
     for (const component of this.components.values()) {
@@ -3535,10 +3623,11 @@ export class Runtime {
   }
 
   /**
-   * Dashboard / Custom Query 使用的向量搜索入口。
+   * Vector search entry used by the dashboard / Custom Query.
    *
-   * 系统 UDF 本身已经在 Mutex 内，这里直接创建只读事务读取真实向量索引，
-   * 不再走 guest 侧的全表 cosine 近似。
+   * The system UDF already runs inside the Mutex, so this creates a read-only
+   * transaction and reads the real vector index instead of the guest-side
+   * full-table cosine approximation.
    */
   async vectorSearchForDashboard(
     tableName: string,
@@ -3569,10 +3658,11 @@ export class Runtime {
   }
 
   /**
-   * 实现 `ctx.vectorSearch(table, index, { vector, limit, filter })`。
+   * Implements `ctx.vectorSearch(table, index, { vector, limit, filter })`.
    *
-   * 默认读取本地持久化向量索引；没有索引元数据时回退到文档扫描。
-   * 返回 Convex 形状的 `{ _id, _score }`，按 cosine similarity 降序。
+   * Reads the local persisted vector index by default and falls back to a document
+   * scan when there is no index metadata. Returns Convex-shaped `{ _id, _score }`
+   * sorted by descending cosine similarity.
    */
   private async vectorSearch(
     tx: Transaction | D1AsyncTransaction,
@@ -3608,8 +3698,9 @@ export class Runtime {
     const matchesFilter = (doc: Doc) =>
       !filterExpression || Boolean(evaluateExpression(filterExpression, doc));
 
-    // 配置了外部 Vectorize 时优先使用它；filter 无法翻译成 Vectorize
-    // metadata filter 时回退到本地索引，避免语义变化。
+    // Prefer external Vectorize when configured; if the filter cannot be translated
+    // into a Vectorize metadata filter, fall back to the local index so semantics do
+    // not change.
     if (this.vectorizeIndex && !tx.hasPendingWrites(tableName)) {
       const userFilter = this.vectorizeFilter(filterExpression);
       if (userFilter) {
@@ -3692,12 +3783,13 @@ export class Runtime {
   }
 
   /**
-   * `ctx.db.system.get("_scheduled_functions", id)` 兼容层。
+   * Compatibility layer for `ctx.db.system.get("_scheduled_functions", id)`.
    *
-   * 官方 batch-worker / workpool 用系统表判断循环任务是否仍处于 pending，
-   * 并据此决定是否需要重新调度。Vultro 的任务存在
-   * `_vultro_scheduled_jobs`，这里转换成 Convex 的 `_scheduled_functions`
-   * 文档形状（至少包含 batch-worker 依赖的 `state.kind` 与 `scheduledTime`）。
+   * Official batch-worker / workpool read the system table to tell whether a looping
+   * job is still pending and decide whether to reschedule. Vultro keeps jobs in
+   * `_vultro_scheduled_jobs`, converted here into the Convex
+   * `_scheduled_functions` document shape (at least `state.kind` and `scheduledTime`,
+   * which batch-worker depends on).
    */
   private systemScheduledFunction(id: string): Promise<Record<string, unknown> | null> {
     const job = this.scheduler.get(id);
@@ -3732,7 +3824,7 @@ export class Runtime {
       return {
         get,
         query: (tableName: string) => new D1AsyncQueryBuilder(asyncTx, tableName),
-        // 官方组件（workpool）用它给文档写入 commit 时间戳。
+        // Official components (workpool) use it to stamp the document commit time.
         vars: { commitTs: BigInt(asyncTx.commitTs) * 1_000_000n },
         normalizeId: (tableName: string, id: string) => {
           try {
@@ -3765,7 +3857,7 @@ export class Runtime {
     return {
       get,
       query: (tableName: string) => new QueryBuilder(syncTx, tableName),
-      // 官方组件（workpool）用它给文档写入 commit 时间戳。
+      // Official components (workpool) use it to stamp the document commit time.
       vars: { commitTs: BigInt(syncTx.commitTs) * 1_000_000n },
       normalizeId: (tableName: string, id: string) => {
         try {
@@ -3793,7 +3885,7 @@ export class Runtime {
     const insert = async (tableName: string, document: Record<string, unknown>) =>
       tx.insert(tableName, document);
 
-    // 同时支持 Convex 新版 `patch(id, patch)` 与旧版 `patch(table, id, patch)`。
+    // Supports both the newer Convex `patch(id, patch)` and the older `patch(table, id, patch)`.
     const patch = async (
       tableOrId: string,
       idOrPatch: string | Record<string, unknown>,
@@ -3851,15 +3943,16 @@ export class Runtime {
 
   private createAuthContext(identity?: unknown) {
     return {
-      // 生产 HTTP 路径目前不做 JWT 验签，默认返回 null；
-      // 测试包 / 自定义调用方可以通过 RunOptions.identity 注入身份。
+      // The production HTTP path does not verify JWTs yet and returns null by
+      // default; the test package / custom callers can inject an identity through
+      // RunOptions.identity.
       getUserIdentity: async () => identity ?? null,
       /**
-       * 用 deployment 自己的密钥签发短期 access token。
+       * Issues a short-lived access token with the deployment's own key.
        *
-       * Convex Auth v2 在 component mutation 里调用它；issuer 按调用方
-       * 是否位于组件里自动区分：app 是 deployment 地址，组件是
-       * `<cloudUrl>/components/<组件路径>`。
+       * Convex Auth v2 calls it inside component mutations; the issuer is derived
+       * from whether the caller sits in a component: the deployment URL for the app,
+       * `<cloudUrl>/components/<component path>` for a component.
        */
       signJwt: async (input: {
         claims: Record<string, unknown>;
@@ -3878,10 +3971,10 @@ export class Runtime {
   }
 
   /**
-   * 依次尝试外部 provider 与本地 deployment 校验器。
+   * Tries the external provider first, then the local deployment verifier.
    *
-   * 外部校验器失败（返回 null）不应阻止本地 token；两边都失败才是无效
-   * token，由 HTTP 层返回 401。
+   * An external verifier failure (null) must not block local tokens; only when both
+   * fail is the token invalid, and the HTTP layer then returns 401.
    */
   private async verifyAnyToken(token: string): Promise<UserIdentity | null> {
     if (this.externalVerifyToken) {
@@ -3889,7 +3982,7 @@ export class Runtime {
         const external = await this.externalVerifyToken(token);
         if (external) return external;
       } catch {
-        // 继续尝试本地校验器。
+        // Try the local verifier next.
       }
     }
     const local = await this.deploymentJwtSigner.verify(token);
@@ -3898,22 +3991,23 @@ export class Runtime {
   }
 }
 
-/** 供测试或上层工具使用的文档/校验器类型别名。 */
+/** Document / validator type aliases for tests and higher-level tools. */
 export type { Doc, AnyValidator, SchemaInfo };
 
-/** 判断一个值是否看起来像 Convex validator（供上层做参数检查）。 */
+/** Whether a value looks like a Convex validator (used by higher layers for argument checks). */
 export function looksLikeValidator(value: unknown): value is AnyValidator {
   return isValidator(value);
 }
 
-/** 重新导出文档校验函数，方便单元测试直接验证 schema。 */
+/** Re-exports the document validation function so unit tests can verify schemas directly. */
 export { validateDocument };
 
 /**
- * Convex `ctx.meta.getTransactionMetrics()` 的最小兼容实现。
+ * Minimal compatibility implementation of Convex `ctx.meta.getTransactionMetrics()`.
  *
- * 官方 workflow / workpool 只在清理大批量数据时用它判断是否要继续分批。
- * Vultro 的事务没有硬性配额，返回全部“非常充足”的额度即可。
+ * Official workflow / workpool only use it to decide whether to keep deleting in
+ * batches. Vultro transactions have no hard quota, so reporting a plentiful budget
+ * is enough.
  */
 function emptyTransactionMetrics() {
   const unlimited = { used: 0, remaining: Number.MAX_SAFE_INTEGER };
@@ -3928,12 +4022,12 @@ function emptyTransactionMetrics() {
   };
 }
 
-/** 把未知错误转成可读消息。 */
+/** Turns an unknown error into a readable message. */
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** 安全读取环境变量；Workers / 测试环境可能没有 `process`。 */
+/** Reads an environment variable safely; Workers / test environments may have no `process`. */
 function readEnv(name: string): string | undefined {
   try {
     if (typeof process === "undefined" || !process.env) return undefined;
@@ -3945,12 +4039,13 @@ function readEnv(name: string): string | undefined {
 }
 
 /**
- * 决定 deployment 的公开地址。
+ * Decides the public URL of the deployment.
  *
- * 优先级：显式 `cloudUrl` → `CONVEX_CLOUD_URL` → `VULTRO_DEPLOYMENT_URL`
- * → `deploymentUrl` → `http://localhost`。除显式 `cloudUrl` 和
- * `CONVEX_CLOUD_URL`（用户已经写全）外，其余来源都补上 API 前缀，
- * 因为 Convex Auth 的 issuer / JWKS 必须和客户端实际访问的地址一致。
+ * Priority: explicit `cloudUrl` → `CONVEX_CLOUD_URL` → `VULTRO_DEPLOYMENT_URL`
+ * → `deploymentUrl` → `http://localhost`. Apart from an explicit `cloudUrl` and
+ * `CONVEX_CLOUD_URL` (which the user already writes in full), every source gets the
+ * API prefix appended, because Convex Auth's issuer / JWKS must match the address
+ * clients actually use.
  */
 function resolveCloudUrl(options: RuntimeOptions): string {
   const explicit = options.cloudUrl ?? readEnv("CONVEX_CLOUD_URL");
@@ -3965,7 +4060,7 @@ function resolveCloudUrl(options: RuntimeOptions): string {
   return `${base}${prefix}`;
 }
 
-/** 把 Custom Query 传来的过滤 clause 转成核心 FilterBuilder 表达式。 */
+/** Converts a filter clause from Custom Query into a core FilterBuilder expression. */
 function vectorClauseExpression(
   clause: { op: string; field?: string; value?: unknown; clauses?: unknown[] },
   builder: FilterBuilder,

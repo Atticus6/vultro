@@ -19,11 +19,11 @@ import { useI18n } from "@/lib/i18n";
 import { parseComponentModules } from "@/lib/system-types";
 
 /**
- * 官方 dashboard 右下角的 “Run functions” 快捷入口。
+ * The official dashboard's "Run functions" shortcut in the bottom-right corner.
  *
- * `⌘/Ctrl + \`` 打开，列出全部组件 / 模块下的 query / mutation / action；
- * 参数以 JSON 输入，运行结果直接显示在弹窗里。它复用与 Functions 页相同
- * 的动态 FunctionReference（字符串路径 + componentPath）。
+ * Opens with `⌘/Ctrl + \``, listing every query / mutation / action across components / modules;
+ * arguments are JSON and results show in the dialog. It reuses the same dynamic
+ * FunctionReference (string path + componentPath) as the Functions page.
  */
 export function RunFunctionButton() {
   const client = useConvex();

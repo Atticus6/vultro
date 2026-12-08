@@ -32,7 +32,7 @@ const rawSchema = defineSchema({
     }),
 });
 
-/** 把 adapter 生成的 MySQL SQL 再转回 SQLite，用于无 MySQL 环境的流程测试。 */
+/** Re-translates the adapter's MySQL SQL back to SQLite, for flow tests without a MySQL server. */
 function mysqlToSqlite(sql: string): string {
   return (
     sql
@@ -43,7 +43,8 @@ function mysqlToSqlite(sql: string): string {
         "INTEGER PRIMARY KEY AUTOINCREMENT",
       )
       .replace(/\bDOUBLE\b/g, "REAL")
-      // MySQL 给 TEXT 键列补的前缀长度，SQLite 不支持，转回去时去掉。
+      // The prefix length MySQL adds to TEXT key columns is unsupported by SQLite, so
+      // it is stripped when translating back.
       .replace(/\b(\w+)\(191\)/gi, "$1")
       .replace(/CREATE\s+INDEX\s+(?!IF\s+NOT\s+EXISTS)/gi, "CREATE INDEX IF NOT EXISTS ")
       .replace(/START TRANSACTION/gi, "BEGIN")
@@ -82,8 +83,8 @@ async function insertDocs(
   return ids;
 }
 
-describe("MySQL 文档存储", () => {
-  test("方言翻译：AUTO_INCREMENT / REPLACE / INSERT IGNORE", () => {
+describe("MySQL document store", () => {
+  test("dialect translation: AUTO_INCREMENT / REPLACE / INSERT IGNORE", () => {
     expect(
       translateMysqlSql(
         "CREATE TABLE h (seq INTEGER PRIMARY KEY AUTOINCREMENT, at REAL)",
@@ -105,7 +106,7 @@ describe("MySQL 文档存储", () => {
     );
   });
 
-  test("写入 / search / vector / 重启恢复", async () => {
+  test("writes / search / vector / restart recovery", async () => {
     const client = createFakeMysql();
     const store = createMysqlDocumentStore(readSchema(rawSchema), client);
     await store.load();
@@ -143,7 +144,7 @@ describe("MySQL 文档存储", () => {
     expect(await restarted.scanAsync(restarted.getTable("docs"))).toHaveLength(3);
   });
 
-  test("Runtime 使用 MySQL store 完成 mutation / query / restart", async () => {
+  test("the Runtime completes mutation / query / restart on the MySQL store", async () => {
     const sqlDb = new Database(":memory:");
     const sql = createSqlExecutorFromQueryable({
       query: (text: string) => sqlDb.query(text),
@@ -195,7 +196,7 @@ describe("MySQL 文档存储", () => {
     sqlDb.close();
   });
 
-  test("update / delete / history 持久化", async () => {
+  test("update / delete / history persistence", async () => {
     const client = createFakeMysql();
     const store = createMysqlDocumentStore(readSchema(rawSchema), client);
     await store.load();

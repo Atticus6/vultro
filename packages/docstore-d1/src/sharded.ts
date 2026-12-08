@@ -1,19 +1,21 @@
 /**
  * ============================================================================
- * Sharded D1 文档存储
+ * Sharded D1 document store
  * ============================================================================
  *
- * `runtime-cf` 支持 sharded docstore；这里实现一个与 `AsyncCachedDocumentStore`
- * 兼容的分片层：
+ * `runtime-cf` supports a sharded docstore; this module implements a sharding
+ * layer compatible with `AsyncCachedDocumentStore`:
  *
- * - 每个 shard 是独立的 D1 database；
- * - 文档按 ID 的稳定哈希路由到某个 shard；
- * - 单文档 get / 写入只命中一个 shard；
- * - 全表 scan / search / vector 查询合并所有 shard；
- * - 跨 shard 的 mutation 不是原子事务（分片存储的固有限制），提交按 shard
- *   并行执行；需要强原子的写入应留在单个 shard。
+ * - each shard is a separate D1 database;
+ * - documents are routed to a shard by a stable hash of their ID;
+ * - single-document get / write touches exactly one shard;
+ * - full-table scan / search / vector queries merge all shards;
+ * - cross-shard mutations are not atomic transactions (an inherent limit of
+ *   sharded storage), so commits run per shard in parallel; writes that need
+ *   strong atomicity should stay within a single shard.
  *
- * schema 会为每个 shard 克隆一份，保证每个 D1 独立完成建表和编号。
+ * The schema is cloned for every shard so each D1 database can create tables
+ * and allocate table numbers independently.
  */
 
 import type { D1DatabaseLike } from "@vultro/core/d1";
@@ -27,7 +29,7 @@ import type {
   VectorIndexInfo,
 } from "@vultro/core/schema-info";
 
-/** 稳定 FNV-1a 哈希；同一文档 ID 永远落到同一 shard。 */
+/** Stable FNV-1a hash; the same document ID always maps to the same shard. */
 function hashShard(id: string, shards: number): number {
   let hash = 0x811c9dc5;
   for (let i = 0; i < id.length; i++) {
@@ -37,7 +39,7 @@ function hashShard(id: string, shards: number): number {
   return hash % shards;
 }
 
-/** 深拷贝 schema 的索引 Map，避免各 shard 共享可变元数据。 */
+/** Deep-copy the schema index maps so shards never share mutable metadata. */
 function cloneSchema(schema: SchemaInfo): SchemaInfo {
   const tables = new Map<string, TableInfo>();
   for (const [name, table] of schema.tables) {
@@ -51,7 +53,7 @@ function cloneSchema(schema: SchemaInfo): SchemaInfo {
   return { tables, order: [...schema.order] };
 }
 
-/** 与 D1AsyncStoreLike 对齐的分片文档存储。 */
+/** Sharded document store that matches the D1AsyncStoreLike surface. */
 export class ShardedAsyncDocumentStore {
   readonly isAsync = true;
   private readonly stores: AsyncCachedDocumentStore[];
@@ -65,17 +67,17 @@ export class ShardedAsyncDocumentStore {
     );
   }
 
-  /** shard 数量，供 dashboard / 测试观察。 */
+  /** Number of shards, exposed for the dashboard and tests. */
   get shardCount(): number {
     return this.stores.length;
   }
 
-  /** 某个 shard 的文档数量。 */
+  /** Document count of a single shard. */
   shardSize(shard: number): number {
     return this.stores[shard]?.documentCount() ?? 0;
   }
 
-  /** 根据文档 ID 选择 shard。 */
+  /** Pick the shard for a document ID. */
   shardForId(id: string): number {
     return hashShard(id, this.stores.length);
   }
@@ -108,7 +110,7 @@ export class ShardedAsyncDocumentStore {
     return this.stores.flatMap((store) => store.scan(table));
   }
 
-  /** 当前所有 shard 中某张表的文档数。 */
+  /** Document count of one table across all shards. */
   count(table: TableInfo): number {
     return this.stores.reduce((sum, store) => sum + store.count(table), 0);
   }
@@ -146,7 +148,8 @@ export class ShardedAsyncDocumentStore {
     const results = await Promise.all(
       this.stores.map((store) => store.searchDocIds(table, index, tokens, filters)),
     );
-    // 任一 shard 尚未建立索引就回退到扫描，避免返回不完整结果。
+    // Fall back to a scan when any shard has no index yet, so we never return
+    // incomplete results.
     if (results.some((result) => result === null)) return null;
     const union = new Set<string>();
     for (const result of results) {
@@ -190,7 +193,8 @@ export class ShardedAsyncDocumentStore {
   }
 
   createTable(name: string): TableInfo {
-    // 每个 shard 各自持有 schema 克隆；必须逐个建表并持久化表号。
+    // Each shard owns its own schema clone, so create the table on every shard
+    // to persist the allocated table number.
     const tables = this.stores.map((store) => store.createTable(name));
     return tables[0]!;
   }

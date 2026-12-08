@@ -3,9 +3,10 @@
  * Worker RPC entrypoints
  * ============================================================================
  *
- * Cloudflare Workers RPC 要求 entrypoint 类继承 `WorkerEntrypoint`。核心包不能
- * 直接 import `cloudflare:workers`（Bun 测试环境没有该模块），因此 RPC 类由
- * 工厂创建，并允许调用方传入 WorkerEntrypoint 基类：
+ * Cloudflare Workers RPC requires entrypoint classes to extend `WorkerEntrypoint`.
+ * The core package cannot import `cloudflare:workers` directly (that module does not
+ * exist in the Bun test environment), so the RPC classes are created by factories and
+ * the caller may pass in the WorkerEntrypoint base class:
  *
  * ```ts
  * import { WorkerEntrypoint } from "cloudflare:workers";
@@ -15,18 +16,19 @@
  * });
  * ```
  *
- * 未传入基类时使用普通类，便于单元测试和非 Worker 环境使用。
+ * When no base class is passed, a plain class is used so unit tests and non-Worker
+ * environments work too.
  *
- * 这三个 entrypoint 的职责：
- * - DataService：让 isolated UDF 通过 service binding 读写数据；
- * - UdfExecutorRpc：执行 query / mutation / action 的 RPC 入口；
- * - SyncTransportRpc：把提交版本广播到 SyncDO。
+ * Responsibilities of the three entrypoints:
+ * - DataService: lets isolated UDFs read and write data through the service binding;
+ * - UdfExecutorRpc: the RPC entry point for running query / mutation / action;
+ * - SyncTransportRpc: broadcasts committed versions to the SyncDO.
  */
 
 import type { DurableObjectNamespaceLike, RuntimeEnv } from "./platform.ts";
 import { syncShardNames } from "@vultro/core";
 
-/** 默认 RPC 基类；生产环境应由调用方传入 WorkerEntrypoint。 */
+/** Default RPC base class; production should pass WorkerEntrypoint from the caller. */
 export class PlainRpcEntrypoint {
   constructor(
     public readonly ctx: unknown,
@@ -105,14 +107,15 @@ function dataRequestBody(
 }
 
 /**
- * DataService RPC entrypoint 对外的公开契约。
+ * Public contract of the DataService RPC entrypoint.
  *
- * 工厂返回的是匿名 class，直接推导返回类型会把 `private` 字段带进 `.d.ts`，
- * TypeScript 会报 TS4094（无法为含私有成员的匿名类型生成声明）。这里显式
- * 声明公开方法，既解决声明生成，也让发布包的类型只暴露稳定接口。
+ * The factory returns an anonymous class, and inferring its return type would drag
+ * `private` fields into `.d.ts`; TypeScript then reports TS4094 (cannot generate a
+ * declaration for an anonymous type with private members). Declaring the public methods
+ * explicitly both fixes declaration emit and keeps the published types to a stable API.
  */
 export interface DataServiceRpcInstance {
-  /** 自定义 WorkerEntrypoint 基类可能暴露的字段。 */
+  /** Fields that a custom WorkerEntrypoint base class may expose. */
   ctx?: unknown;
   env?: unknown;
   query(path: string, argsJson?: string, identityJson?: string): Promise<unknown>;
@@ -148,9 +151,9 @@ export interface DataServiceRpcInstance {
   runAction(path: string, argsJson?: string, identityJson?: string): Promise<unknown>;
 }
 
-/** UdfExecutorRpc 对外的公开契约（见 `DataServiceRpcInstance` 的声明说明）。 */
+/** Public contract of UdfExecutorRpc (see the declaration notes on `DataServiceRpcInstance`). */
 export interface UdfExecutorRpcInstance {
-  /** 自定义 WorkerEntrypoint 基类可能暴露的字段。 */
+  /** Fields that a custom WorkerEntrypoint base class may expose. */
   ctx?: unknown;
   env?: unknown;
   query(path: string, argsJson?: string, identityJson?: string): Promise<unknown>;
@@ -164,16 +167,16 @@ export interface UdfExecutorRpcInstance {
   ): Promise<unknown>;
 }
 
-/** SyncTransportRpc 对外的公开契约（见 `DataServiceRpcInstance` 的声明说明）。 */
+/** Public contract of SyncTransportRpc (see the declaration notes on `DataServiceRpcInstance`). */
 export interface SyncTransportRpcInstance {
-  /** 自定义 WorkerEntrypoint 基类可能暴露的字段。 */
+  /** Fields that a custom WorkerEntrypoint base class may expose. */
   ctx?: unknown;
   env?: unknown;
   notify(version: number, shard?: number): Promise<unknown>;
   broadcast(version: number): Promise<unknown>;
 }
 
-/** 创建 DataService RPC entrypoint。 */
+/** Creates the DataService RPC entrypoint. */
 export function createDataServiceRpc(
   options: RpcEntrypointOptions = {},
 ): new (ctx: unknown, env: RuntimeEnv) => DataServiceRpcInstance {
@@ -220,7 +223,7 @@ export function createDataServiceRpc(
       );
     }
 
-    /** isolated UDF worker 的远程存储接口。 */
+    /** Remote storage interface for the isolated UDF worker. */
     async storeGet(table: string, id: string) {
       const body = (await fetchBinding(
         this.runtimeEnv,
@@ -394,7 +397,7 @@ export function createDataServiceRpc(
   };
 }
 
-/** 创建 UdfExecutorRpc RPC entrypoint。 */
+/** Creates the UdfExecutorRpc RPC entrypoint. */
 export function createUdfExecutorRpc(
   options: RpcEntrypointOptions = {},
 ): new (ctx: unknown, env: RuntimeEnv) => UdfExecutorRpcInstance {
@@ -441,7 +444,7 @@ export function createUdfExecutorRpc(
       );
     }
 
-    /** 统一入口；kind 决定调用 query / mutation / action。 */
+    /** Single entry point; `kind` selects query / mutation / action. */
     async execute(
       kind: "query" | "mutation" | "action",
       path: string,
@@ -453,7 +456,7 @@ export function createUdfExecutorRpc(
   };
 }
 
-/** 创建 SyncTransportRpc RPC entrypoint。 */
+/** Creates the SyncTransportRpc RPC entrypoint. */
 export function createSyncTransportRpc(
   options: RpcEntrypointOptions = {},
 ): new (ctx: unknown, env: RuntimeEnv) => SyncTransportRpcInstance {
@@ -470,7 +473,7 @@ export function createSyncTransportRpc(
       return readEnv(this);
     }
 
-    /** 通知单个 shard；默认第一个 shard。 */
+    /** Notifies a single shard; the first shard by default. */
     async notify(version: number, shard = 0) {
       const env = this.runtimeEnv;
       const shardCount = Number(env.VULTRO_SYNC_SHARDS ?? 1) || 1;
@@ -479,7 +482,7 @@ export function createSyncTransportRpc(
       return fetchBinding(env, binding, name, "/notify", { version });
     }
 
-    /** 向所有 shard 广播同一个提交版本。 */
+    /** Broadcasts the same committed version to every shard. */
     async broadcast(version: number) {
       const env = this.runtimeEnv;
       const shardCount = Number(env.VULTRO_SYNC_SHARDS ?? 1) || 1;

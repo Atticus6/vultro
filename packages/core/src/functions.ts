@@ -3,10 +3,10 @@ import type { AnyValidator } from "./values.ts";
 
 /**
  * ============================================================================
- * Convex 风格的函数构建器
+ * Convex-style function builders
  * ============================================================================
  *
- * 目标：让用户代码保持与 Convex 完全一致的写法：
+ * Goal: user code keeps exactly the same shape as Convex:
  *
  * ```ts
  * import { mutation, query } from "./_generated/server";
@@ -18,13 +18,14 @@ import type { AnyValidator } from "./values.ts";
  * });
  * ```
  *
- * 我们只复用 `convex/values` 的校验器（这是 Convex 官方客户端包，不是
- * `@concavejs/*`），函数描述、执行上下文和事务全部由本包实现。
+ * We only reuse the validators from `convex/values` (the official Convex client package,
+ * not `@concavejs/*`); function descriptors, execution context and transactions are all
+ * implemented here.
  */
 
 export type FunctionKind = "query" | "mutation" | "action" | "httpAction";
 
-/** 用户函数接收的第一个参数（由运行时注入）。 */
+/** The first argument a user function receives (injected by the runtime). */
 export interface GenericCtx {
   [key: string]: unknown;
 }
@@ -39,22 +40,22 @@ export interface FunctionDefinition<
   handler: (ctx: Ctx, args: Args) => Result | Promise<Result>;
 }
 
-/** Convex 函数对象上附带的运行时元数据。 */
+/** Runtime metadata attached to a Convex function object. */
 export interface AnyFunction {
   (ctx: unknown, args: unknown): unknown;
-  /** 函数类型标记，供注册表识别。 */
+  /** Function type marker used by the registry for identification. */
   isQuery?: boolean;
   isMutation?: boolean;
   isAction?: boolean;
   isHttpAction?: boolean;
-  /** 与 Convex `PublicHttpAction` 对齐，便于直接传给 `httpRouter.route`。 */
+  /** Matches Convex `PublicHttpAction`, so it can go straight into `httpRouter.route`. */
   isHttp?: boolean;
   isPublic?: boolean;
   isInternal?: boolean;
   /**
-   * 与 Convex `FunctionReference` 对齐的“幻影字段”：
-   * 运行时不使用，但让 `api.messages.send` 这类引用能直接传给官方
-   * `ConvexHttpClient` / `ConvexClient` 的类型签名。
+   * "Phantom fields" aligned with Convex `FunctionReference`: Not used at runtime, but
+   * they let references like `api.messages.send` be passed directly to the official
+   * `ConvexHttpClient` / `ConvexClient` type signatures.
    */
   _type: FunctionKind;
   _visibility: "public" | "internal";
@@ -69,7 +70,7 @@ export interface AnyFunction {
   exportReturns: () => string;
 }
 
-/** 带类型的 Convex 函数引用。 */
+/** Typed Convex function reference. */
 export type ConvexFunctionRef<
   Type extends "query" | "mutation" | "action",
   Args = any,
@@ -84,11 +85,11 @@ export type ConvexFunctionRef<
 };
 
 /**
- * 统一的函数构建逻辑。
+ * Unified function-building logic.
  *
- * @param kind       函数类型
- * @param visibility public：可被客户端调用；internal：只能被其他函数调用
- * @param definition 用户提供的 `{ args, returns, handler }`
+ * @param kind       Function kind
+ * @param visibility public: callable by clients; internal: callable only by other functions
+ * @param definition the user-supplied `{ args, returns, handler }`
  */
 function defineFunction(
   kind: FunctionKind,
@@ -118,7 +119,7 @@ function defineFunction(
   callable.handler = definition.handler as AnyFunction["handler"];
   callable._handler = definition.handler as AnyFunction["_handler"];
 
-  // 与 Convex 一致：这些标记用于运行时识别函数类型。
+  // Matches Convex: these markers let the runtime identify function types.
   if (kind === "query") callable.isQuery = true;
   if (kind === "mutation") callable.isMutation = true;
   if (kind === "action") callable.isAction = true;
@@ -127,14 +128,14 @@ function defineFunction(
     callable.isHttp = true;
   }
 
-  // 允许外部工具（例如未来的 codegen）读取参数/返回值校验器。
+  // Allow external tools (e.g. future codegen) to read the argument/return validators.
   callable.exportArgs = () => JSON.stringify(argsValidator);
   callable.exportReturns = () => JSON.stringify(returnsValidator ?? null);
 
   return callable;
 }
 
-/** 定义公开 query。 */
+/** Defines a public query. */
 export function query<Ctx = GenericCtx, Args = any, Result = any>(
   definition: FunctionDefinition<Ctx, Args, Result>,
 ): ConvexFunctionRef<"query", Args, Result> {
@@ -145,7 +146,7 @@ export function query<Ctx = GenericCtx, Args = any, Result = any>(
   ) as ConvexFunctionRef<"query", Args, Result>;
 }
 
-/** 定义内部 query，只能通过 `ctx.runQuery(internal.xxx, ...)` 调用。 */
+/** Defines an internal query, callable only via `ctx.runQuery(internal.xxx, ...)`. */
 export function internalQuery<Ctx = GenericCtx, Args = any, Result = any>(
   definition: FunctionDefinition<Ctx, Args, Result>,
 ): ConvexFunctionRef<"query", Args, Result, "internal"> {
@@ -156,7 +157,7 @@ export function internalQuery<Ctx = GenericCtx, Args = any, Result = any>(
   ) as ConvexFunctionRef<"query", Args, Result, "internal">;
 }
 
-/** 定义公开 mutation。 */
+/** Defines a public mutation. */
 export function mutation<Ctx = GenericCtx, Args = any, Result = any>(
   definition: FunctionDefinition<Ctx, Args, Result>,
 ): ConvexFunctionRef<"mutation", Args, Result> {
@@ -167,7 +168,7 @@ export function mutation<Ctx = GenericCtx, Args = any, Result = any>(
   ) as ConvexFunctionRef<"mutation", Args, Result>;
 }
 
-/** 定义内部 mutation。 */
+/** Defines an internal mutation. */
 export function internalMutation<Ctx = GenericCtx, Args = any, Result = any>(
   definition: FunctionDefinition<Ctx, Args, Result>,
 ): ConvexFunctionRef<"mutation", Args, Result, "internal"> {
@@ -178,7 +179,7 @@ export function internalMutation<Ctx = GenericCtx, Args = any, Result = any>(
   ) as ConvexFunctionRef<"mutation", Args, Result, "internal">;
 }
 
-/** 定义公开 action。Action 可以执行任意副作用代码，并通过 ctx 调用 query/mutation。 */
+/** Defines a public action: arbitrary side effects, plus queries/mutations via ctx. */
 export function action<Ctx = GenericCtx, Args = any, Result = any>(
   definition: FunctionDefinition<Ctx, Args, Result>,
 ): ConvexFunctionRef<"action", Args, Result> {
@@ -189,7 +190,7 @@ export function action<Ctx = GenericCtx, Args = any, Result = any>(
   ) as ConvexFunctionRef<"action", Args, Result>;
 }
 
-/** 定义内部 action。 */
+/** Defines an internal action. */
 export function internalAction<Ctx = GenericCtx, Args = any, Result = any>(
   definition: FunctionDefinition<Ctx, Args, Result>,
 ): ConvexFunctionRef<"action", Args, Result, "internal"> {
@@ -201,10 +202,10 @@ export function internalAction<Ctx = GenericCtx, Args = any, Result = any>(
 }
 
 /**
- * HTTP action 的上下文。
+ * Context for HTTP actions.
  *
- * `convex/http.ts` 里的 handler 通过它调用 query / mutation / action、
- * 读取身份或使用 storage / scheduler（action 语义，独立事务）。
+ * Handlers in `convex/http.ts` use it to call queries / mutations / actions,
+ * read identity, or use storage / scheduler (action semantics, isolated transaction).
  */
 export interface HttpActionCtx extends GenericCtx {
   runQuery: (reference: unknown, args?: Record<string, unknown>) => Promise<any>;
@@ -216,10 +217,10 @@ export interface HttpActionCtx extends GenericCtx {
 }
 
 /**
- * HTTP action 构建器。
+ * HTTP action builder.
  *
- * 返回值带有 `isHttp: true`，可以直接传给官方 `httpRouter().route(...)`；
- * Runtime 的 `lookupHttpAction` 会执行它。
+ * The returned value has `isHttp: true` and can be passed directly to the official
+ * `httpRouter().route(...)`. The runtime's `lookupHttpAction` will execute it.
  */
 export function httpAction<Ctx extends GenericCtx = HttpActionCtx>(
   handler: (ctx: Ctx, request: Request) => Response | Promise<Response>,

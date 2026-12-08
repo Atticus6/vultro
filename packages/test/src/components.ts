@@ -4,11 +4,14 @@ import { pathToFileURL } from "node:url";
 import type { ComponentDefinitionInput } from "@vultro/core";
 
 /**
- * 从 codegen 生成的 `components.manifest.json`（`node_modules/.vultro/`）加载组件注册对象。
+ * Loads the component registry from codegen's `components.manifest.json` (in
+ * `node_modules/.vultro/`).
  *
- * 参考 `@concavejs/cli`：_generated 里只保存组件清单，运行时按清单动态
- * import 组件模块并组装成 `createRuntime({ components })` 需要的结构。
- * 这个函数用于不经过 Vite 插件的 Bun 入口（例如 apps/custom）。
+ * Following `@concavejs/cli`: `_generated` only stores the component manifest,
+ * and at runtime the manifest is used to import component modules dynamically
+ * and assemble the structure `createRuntime({ components })` expects. This
+ * function serves Bun entry points that bypass the Vite plugin (e.g.
+ * apps/custom).
  */
 export interface ComponentManifestEntry {
   componentPath: string;
@@ -19,25 +22,26 @@ export interface ComponentManifestEntry {
   modules: Array<{ name: string; filePath: string }>;
 }
 
-/** 组件 manifest 位置：convex 项目根目录的 `node_modules/.vultro/`。 */
+/** Component manifest location: `node_modules/.vultro/` next to the convex project root. */
 export function componentsManifestPath(convexDir: string): string {
   return join(resolve(convexDir, ".."), "node_modules", ".vultro", "components.manifest.json");
 }
 
-/** 加载 manifest 并返回 `createRuntime({ components })` 可直接使用的对象。 */
+/** Loads the manifest and returns an object `createRuntime({ components })` can use directly. */
 export async function loadComponentsFromManifest(
   convexDir: string,
 ): Promise<Record<string, ComponentDefinitionInput>> {
   const manifestPath = componentsManifestPath(convexDir);
   if (!existsSync(manifestPath)) {
     throw new Error(
-      `组件 manifest 不存在：${manifestPath}。请先运行 \`vultro codegen\`（或 \`bun run codegen\`）生成。`,
+      `Component manifest not found: ${manifestPath}. Run \`vultro codegen\` (or \`bun run codegen\`) first.`,
     );
   }
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
     entries: ComponentManifestEntry[];
   };
-  // manifest 里的路径相对 `convex/_generated/`（与生成时的基准一致）。
+  // Paths in the manifest are relative to `convex/_generated/`, matching the
+  // base used when the manifest was generated.
   const baseDir = join(convexDir, "_generated");
   const nodes = new Map<string, ComponentDefinitionInput>();
 

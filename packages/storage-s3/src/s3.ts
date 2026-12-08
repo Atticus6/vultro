@@ -1,24 +1,26 @@
 /**
  * ============================================================================
- * S3 存储后端（`@vultro/storage-s3`，Bun 原生实现）
+ * S3 storage backend (`@vultro/storage-s3`, native Bun implementation)
  * ============================================================================
  *
- * 直接使用 Bun 内置的 `Bun.S3Client`，不再手写 SigV4：
+ * Uses Bun's built-in `Bun.S3Client` directly, so SigV4 is never hand-written:
  *
- * - 签名、重试、分片、并发全部由 Bun 的原生实现负责；
- * - 支持 AWS S3 以及 MinIO / Cloudflare R2 的 S3 网关等兼容服务；
- * - 零额外依赖（不需要 `@aws-sdk/*`）。
+ * - signing, retries, multipart uploads and concurrency are all handled by the
+ *   native Bun implementation;
+ * - works with AWS S3 and compatible services such as MinIO / the S3 gateway of
+ *   Cloudflare R2;
+ * - zero extra dependencies (no `@aws-sdk/*`).
  *
- * 配置里可以写：
+ * The configuration looks like:
  *
  * ```ts
  * import { s3Storage } from "@vultro/storage-s3";
  * export default defineConfig({ storage: s3Storage() });
  * ```
  *
- * 凭据通过 env（`S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`）读取，不写进
- * 配置文件。`Bun.S3Client` 只存在于 Bun 进程；Cloudflare Worker 请使用
- * `@vultro/storage-r2`。
+ * Credentials are read from env (`S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`)
+ * and never written into the config file. `Bun.S3Client` only exists in a Bun
+ * process; Cloudflare Workers should use `@vultro/storage-r2`.
  */
 
 import {
@@ -31,10 +33,11 @@ import {
 } from "@vultro/core/storage";
 
 /**
- * `Bun.S3Client` 的最小结构化类型。
+ * Minimal structural type for `Bun.S3Client`.
  *
- * 只声明本适配器用到的方法，避免直接依赖 `bun-types` 的完整定义——
- * 这样即使 Bun 升级调整了类型签名，这里也不会跟着碎掉。
+ * Declares only the methods this adapter uses instead of depending on the full
+ * `bun-types` definitions, so a Bun upgrade that changes signatures does not
+ * break this file.
  */
 interface S3ClientLike {
   write(
@@ -48,7 +51,7 @@ interface S3ClientLike {
   exists(path: string, options?: Record<string, unknown>): Promise<boolean>;
 }
 
-/** `Bun.S3Client` 返回的 `S3File` 中我们用到的那部分。 */
+/** The subset of the `S3File` returned by `Bun.S3Client` that we use. */
 interface S3FileLike {
   arrayBuffer(): Promise<ArrayBuffer>;
   text(): Promise<string>;
@@ -57,51 +60,55 @@ interface S3FileLike {
   delete(): Promise<void>;
 }
 
-/** `stat()` 的返回形状。 */
+/** Shape returned by `stat()`. */
 interface S3StatsLike {
   size: number;
   type?: string;
 }
 
-/** `Bun.S3Client` 构造函数的形状。 */
+/** Shape of the `Bun.S3Client` constructor. */
 type S3ClientConstructor = new (options?: Record<string, unknown>) => S3ClientLike;
 
 /**
- * S3（及兼容实现，如 MinIO / R2 的 S3 网关）的配置。
+ * Configuration for S3 (and compatible implementations such as MinIO / the R2
+ * S3 gateway).
  *
- * 字段名与 `Bun.S3Client` 的选项保持一致，方便对照官方文档；`prefix` 是本
- * 适配器额外加的概念（同一 bucket 放多个 deployment）。
+ * Field names match the `Bun.S3Client` options so they can be cross-checked
+ * against the official docs; `prefix` is an extra concept of this adapter (one
+ * bucket hosting several deployments).
  */
 export interface S3BlobStoreOptions {
-  /** bucket 名称。 */
+  /** Bucket name. */
   bucket: string;
   /**
-   * 区域，例如 `us-east-1`。
+   * Region, for example `us-east-1`.
    *
-   * MinIO 等私有部署通常用 `us-east-1` 占位——多数实现不校验这个值，
-   * 但签名算法需要它。
+   * Private deployments such as MinIO usually use `us-east-1` as a placeholder:
+   * most implementations do not validate it, but the signing algorithm needs
+   * it.
    */
   region: string;
   accessKeyId: string;
   secretAccessKey: string;
   /**
-   * 自定义 endpoint，例如 `https://s3.us-east-1.amazonaws.com` 或
-   * `http://127.0.0.1:9000`（MinIO）。省略时 `Bun.S3Client` 会按 AWS
-   * 官方域名拼接。
+   * Custom endpoint, for example `https://s3.us-east-1.amazonaws.com` or
+   * `http://127.0.0.1:9000` (MinIO). When omitted, `Bun.S3Client` builds the
+   * official AWS hostname.
    */
   endpoint?: string;
-  /** 对象 key 前缀，便于同一 bucket 放多个 deployment。 */
+  /** Object key prefix so one bucket can host several deployments. */
   prefix?: string;
-  /** 临时凭据的 session token。 */
+  /** Session token for temporary credentials. */
   sessionToken?: string;
 }
 
 /**
- * 创建基于 `Bun.S3Client` 的字节后端。
+ * Create a bytes backend backed by `Bun.S3Client`.
  *
- * 所有对象操作都交给 Bun 原生实现；这里只做两件事：
- * 1. 把逻辑 key（`objects/<id>`）加上配置的前缀；
- * 2. 把 `S3File` 的形状适配成 `BlobStore` 的 `{ bytes, contentType }`。
+ * Every object operation is delegated to the native Bun implementation; all
+ * this does is:
+ * 1. prefix logical keys (`objects/<id>`) with the configured prefix;
+ * 2. adapt the `S3File` shape to the `BlobStore` `{ bytes, contentType }`.
  *
  * ```ts
  * const blobs = createS3BlobStore({
@@ -117,17 +124,18 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
   const S3Client = (globalThis as { Bun?: { S3Client?: S3ClientConstructor } }).Bun
     ?.S3Client;
   if (!S3Client) {
-    // 明确报错而不是静默降级：用户既然配了 S3，就希望文件真的进 S3。
+    // Fail loudly instead of degrading silently: configuring S3 means the
+    // files are expected to actually land in S3.
     throw new Error(
-      "Bun.S3Client is not available in this runtime; @vultro/runtime-bun 的 S3 适配器需要 Bun",
+      "Bun.S3Client is not available in this runtime; the @vultro/storage-s3 adapter requires Bun",
     );
   }
 
   const prefix = options.prefix?.replace(/^\/+|\/+$/g, "");
-  /** 逻辑 key → bucket 内的实际 key。 */
+  /** Logical key → actual key inside the bucket. */
   const keyOf = (key: string) => (prefix ? `${prefix}/${key}` : key);
 
-  // 凭据在构造时交给 Bun，后续每次调用不再重复传。
+  // Credentials are handed to Bun at construction time and never passed again.
   const client = new S3Client({
     bucket: options.bucket,
     region: options.region,
@@ -147,12 +155,13 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
     async get(key): Promise<BlobStoreObject | null> {
       const target = keyOf(key);
       const file = client.file(target);
-      // 先判存在：`arrayBuffer()` 在对象缺失时会抛错，而我们希望把
-      // 「不存在」表达成 null，让 StorageService 回退到 SQLite 副本。
+      // Check existence first: `arrayBuffer()` throws when the object is
+      // missing, but "missing" should be expressed as null so StorageService
+      // falls back to the SQLite copy.
       if (!(await file.exists())) return null;
       const bytes = new Uint8Array(await file.arrayBuffer());
-      // `S3File.type` 是惰性的，永远是空字符串（不会发请求），所以 MIME
-      // 类型要从 `stat()` 的响应头里取。
+      // `S3File.type` is lazy and always an empty string (it never issues a
+      // request), so the MIME type has to come from the `stat()` response.
       const stats = await client.stat(target);
       return {
         bytes,
@@ -162,7 +171,7 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
       };
     },
     async delete(key) {
-      // Bun 的 delete 对不存在的对象不报错，语义与 S3 一致（幂等）。
+      // Bun's delete does not fail for a missing object, matching S3 (idempotent).
       await client.delete(keyOf(key));
     },
     async head(key) {
@@ -179,7 +188,7 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
   };
 }
 
-/** 创建 S3 Storage 工厂的选项；未提供的字段从 env 读取。 */
+/** Options for creating the S3 storage factory; missing fields are read from env. */
 export interface CreateS3StorageOptions {
   bucket?: string;
   region?: string;
@@ -188,12 +197,12 @@ export interface CreateS3StorageOptions {
   accessKeyId?: string;
   secretAccessKey?: string;
   sessionToken?: string;
-  /** 读取凭据的环境变量名；默认 `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`。 */
+  /** Env var names for the credentials; default to `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`. */
   accessKeyEnv?: string;
   secretKeyEnv?: string;
 }
 
-/** 从 StorageContext.env 或 Bun / Node 的 process.env 读取配置。 */
+/** Read configuration from StorageContext.env or from Bun / Node process.env. */
 function readEnv(
   context: { env: Record<string, unknown> },
   key: string,
@@ -208,10 +217,11 @@ function readEnv(
 }
 
 /**
- * 创建 S3 Storage 工厂。
+ * Create the S3 storage factory.
  *
- * 配置优先取 `options`，其次取 `context.env`，最后取 `process.env`。缺少
- * bucket / region / 凭据时直接抛错，避免把文件静默写进 SQLite 副本。
+ * Configuration is taken from `options` first, then `context.env`, then
+ * `process.env`. A missing bucket / region / credential throws instead of
+ * silently writing files into the SQLite copy.
  */
 export function createS3Storage(options: CreateS3StorageOptions = {}): StorageFactory {
   return (context) => {
@@ -241,7 +251,7 @@ export function createS3Storage(options: CreateS3StorageOptions = {}): StorageFa
   };
 }
 
-/** 配置层选择器：`storage: s3Storage()`。 */
+/** Config-level selector: `storage: s3Storage()`. */
 export function s3Storage(options: CreateS3StorageOptions = {}): StorageBackend {
   return {
     name: "s3",

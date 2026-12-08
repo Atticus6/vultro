@@ -3,11 +3,12 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 /**
- * `node:sqlite` → `@vultro/runtime-bun` 的 `BunSqlLike` 适配器。
+ * Adapter from `node:sqlite` to `@vultro/runtime-bun`'s `BunSqlLike`.
  *
- * 内核的异步存储路径（`AsyncCachedDocumentStore` + `D1AsyncTransaction`）只依赖
- * `unsafe(sql, params)` 这一个方法，所以 Node 运行时可以完全复用 Bun 适配层，
- * 只需要把底层驱动从 `Bun.SQL` 换成 Node 内置的 `node:sqlite`。
+ * The kernel's async storage path (`AsyncCachedDocumentStore` + `D1AsyncTransaction`)
+ * only depends on the single `unsafe(sql, params)` method, so the Node runtime can reuse
+ * the Bun adapter layer entirely and only swap the underlying driver from `Bun.SQL` to
+ * Node's built-in `node:sqlite`.
  */
 export interface NodeSql {
   unsafe(sql: string, params?: unknown[]): Promise<unknown>;
@@ -15,10 +16,11 @@ export interface NodeSql {
 }
 
 /**
- * 打开一个 SQLite 文件并返回最小异步接口。
+ * Opens a SQLite file and returns the minimal async interface.
  *
- * 判断读 / 写语句：`node:sqlite` 的 `StatementSync.columns()` 对 SELECT 返回
- * 列信息，对 INSERT / UPDATE / DDL 返回空数组；读走 `all()`，写走 `run()`。
+ * Reads are told apart from writes as follows: `node:sqlite`'s
+ * `StatementSync.columns()` returns column information for SELECT and an empty array for
+ * INSERT / UPDATE / DDL, so reads use `all()` and writes use `run()`.
  */
 export function createNodeSql(databasePath: string): NodeSql {
   mkdirSync(dirname(databasePath), { recursive: true });

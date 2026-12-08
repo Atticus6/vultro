@@ -1,39 +1,39 @@
 /**
  * ============================================================================
- * Convex 同步协议（WebSocket）的最小实现
+ * Minimal implementation of the Convex sync protocol (WebSocket)
  * ============================================================================
  *
- * 官方 `convex` 客户端连接地址是：
+ * The official `convex` client connects to:
  *
  *   ws(s)://<host>/api/<clientVersion>/sync
  *
- * 连接建立后，客户端会发送：
- *   1. `Connect`         —— 携带 sessionId / maxObservedTimestamp；
- *   2. `ModifyQuerySet`  —— 增删订阅的 query；
- *   3. `Mutation`        —— 通过 WebSocket 提交 mutation；
- *   4. `Action`          —— 通过 WebSocket 执行 action；
- *   5. `Authenticate`    —— 认证（当前实现接受但不验签）。
+ * Once connected the client sends:
+ *   1. `Connect`         -- carries sessionId / maxObservedTimestamp;
+ *   2. `ModifyQuerySet`  -- adds or removes subscribed queries;
+ *   3. `Mutation`        -- submits mutations over WebSocket;
+ *   4. `Action`          -- executes actions over WebSocket;
+ *   5. `Authenticate`    -- authentication (accepted without signature checks for now).
  *
- * 服务端返回：
- *   - `Transition`        —— query 结果变化 + 版本推进；
- *   - `MutationResponse`  —— mutation 结果；
- *   - `ActionResponse`    —— action 结果；
- *   - `Ping`              —— 保活。
+ * The server returns:
+ *   - `Transition`        -- query result changes + version advancement;
+ *   - `MutationResponse`  -- mutation result;
+ *   - `ActionResponse`    -- action result;
+ *   - `Ping`              -- keepalive.
  *
- * 版本号由三部分组成：
+ * A version number has three parts:
  *   `{ querySet, ts, identity }`
- *   - querySet：客户端订阅集合的版本，由客户端自己的 ModifyQuerySet 驱动；
- *   - ts      ：数据库提交时间戳（u64，base64 编码）；
- *   - identity：认证身份版本。
+ *   - querySet: version of the client's subscription set, driven by its own ModifyQuerySet;
+ *   - ts      : database commit timestamp (u64, base64-encoded);
+ *   - identity: authenticated identity version.
  *
- * 客户端会严格校验每次 Transition 的 `startVersion` 与本地版本一致，
- * 因此服务端必须按顺序维护每个连接的版本。
+ * The client strictly verifies that each Transition's `startVersion` matches its local
+ * version, so the server must maintain each connection's version in order.
  */
 
-/** 协议版本对象。 */
+/** Protocol version object. */
 export interface SyncVersion {
   querySet: number;
-  /** u64 的 Base64 表示，与 Convex 客户端保持一致。 */
+  /** Base64 representation of a u64, matching the Convex client. */
   ts: string;
   identity: number;
 }
@@ -132,7 +132,7 @@ export interface MutationResponseMessage {
   result?: unknown;
   errorData?: unknown;
   logLines: string[];
-  /** 仅成功时存在，表示这次 mutation 的提交时间戳。 */
+  /** Present only on success; the commit timestamp of this mutation. */
   ts?: string;
 }
 
@@ -170,10 +170,10 @@ export type ServerMessage =
   | PingMessage;
 
 /**
- * 把普通数值编码成 Convex 协议的 u64 Base64。
+ * Encode a plain number as a u64 Base64 value in the Convex protocol.
  *
- * Convex 使用 8 字节小端有符号/无符号整数（时间戳远小于 2^63，
- * 因此两者等价）。这里用 `setBigUint64(..., true)`。
+ * Convex uses 8-byte little-endian signed/unsigned integers (timestamps are far below 2^63,
+ * so the two are equivalent). We use `setBigUint64(..., true)` here.
  */
 export function encodeU64(value: number): string {
   if (!Number.isFinite(value) || value < 0) {
@@ -184,7 +184,7 @@ export function encodeU64(value: number): string {
   return base64EncodeBytes(new Uint8Array(buffer));
 }
 
-/** 解码 Convex 协议的 u64 Base64。 */
+/** Decode a Convex protocol u64 from Base64. */
 export function decodeU64(value: string | undefined | null): number {
   if (!value) return 0;
   const bytes = base64DecodeBytes(value);
@@ -194,12 +194,12 @@ export function decodeU64(value: string | undefined | null): number {
   return Number(new DataView(bytes.buffer).getBigUint64(0, true));
 }
 
-/** 创建初始版本（新连接时客户端本地版本总是 0/0/0）。 */
+/** Initial version; a fresh connection's local version is always 0/0/0. */
 export function initialVersion(): SyncVersion {
   return { querySet: 0, ts: encodeU64(0), identity: 0 };
 }
 
-/** 基于当前版本创建“只推进 ts”的新版本。 */
+/** Creates a new version from the current one that only advances ts. */
 export function versionWithTimestamp(
   version: SyncVersion,
   timestamp: number,

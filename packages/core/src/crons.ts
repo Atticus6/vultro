@@ -2,23 +2,26 @@ import type { SqlExecutor } from "./sql.ts";
 
 /**
  * ============================================================================
- * Cron 任务（convex/crons.ts）
+ * Cron jobs (convex/crons.ts)
  * ============================================================================
  *
- * Convex 用 `convex/crons.ts` 的 `cronJobs()` 声明周期任务。这里把
- * `Crons` 对象里的声明同步到 `_vultro_crons` 表，并由平台的
- * `SchedulerDriver`（Cloudflare: DO alarm，Bun / Node: setTimeout）到点执行。
+ * Convex uses `cronJobs()` in `convex/crons.ts` to declare periodic jobs. Here we sync
+ * the declarations in the `Crons` object to the `_vultro_crons` table, and the platform's
+ * `SchedulerDriver` (Cloudflare: DO alarm, Bun / Node: setTimeout) executes them when
+ * due.
  *
- * 支持的 schedule 与官方一致：
- * - `interval`：每 N 秒 / 分钟 / 小时；
- * - `hourly` / `daily` / `weekly` / `monthly`（UTC）；
- * - 5 段 cron 表达式（分 时 日 月 周）。
+ * Supported schedules match the official ones:
+ * - `interval`: every N seconds / minutes / hours;
+ * - `hourly` / `daily` / `weekly` / `monthly` (UTC);
+ * - 5-field cron expression (minute hour day month weekday).
  *
- * 实现取舍：
- * - 下一次执行时间在写入时计算并持久化，alarm 只做「到点执行 + 重算」；
- * - 修改代码后重新部署会 upsert 同名 cron，并删除已删除的条目；
- * - cron 表达式使用逐分钟扫描（最多一年），足够覆盖常见表达式，避免引入
- *   第三方 cron 解析器。
+ * Implementation trade-offs:
+ * - Next execution time is computed and persisted on write; alarm only does 'run when due
+ *   + recompute';
+ * - Redeploying after code changes upserts same-named cron entries and deletes removed
+ *   entries;
+ * - cron expressions use minute-by-minute scanning (up to one year), enough to cover
+ *   common expressions, avoiding a third-party cron parser.
  */
 
 export type CronSchedule =
@@ -65,12 +68,13 @@ function rowToCron(row: CronRow): CronJob {
       args = parsed as Record<string, unknown>;
     }
   } catch {
-    // 损坏的数据保持空参数，dashboard 仍能展示任务本身。
+    // Corrupted data keeps empty parameters, so the dashboard can still display the task
+    // itself.
   }
   try {
     schedule = JSON.parse(row.schedule_json) as CronSchedule;
   } catch {
-    // 同上。
+    // Same as above.
   }
   return {
     name: row.name,
@@ -83,25 +87,25 @@ function rowToCron(row: CronRow): CronJob {
   };
 }
 
-/** Cron 任务持久化与下一次执行时间计算。 */
+/** Cron task persistence and next execution time calculation. */
 export interface CronStore {
   /**
-   * 同步 `crons.ts` 声明。
+   * Sync `crons.ts` declarations.
    *
-   * `now` 只在测试 / 迁移时显式传入；生产使用当前时间。
+   * `now` is only passed explicitly in tests / migrations; production uses current time.
    */
   sync(specs: CronSpec[], now?: number): void;
   list(): CronJob[];
   listDue(now: number, limit?: number): CronJob[];
   finish(job: CronJob, now?: number, error?: string): number;
   nextRun(): number | null;
-  /** 异步后端（D1）从数据库恢复记录；同步实现没有这个方法。 */
+  /** Async backend (D1) restores records from the DB; sync backends lack this method. */
   load?(): Promise<void>;
-  /** 异步后端把排队写入刷到数据库；同步实现没有这个方法。 */
+  /** Async backend flushes queued writes to the DB; sync backends lack this method. */
   flush?(): Promise<void>;
 }
 
-/** 同步 SQLite 的 `CronStore` 实现（DO SQLite / 本地 SQLite）。 */
+/** SQLite-backed `CronStore` implementation (DO SQLite / local SQLite). */
 export class CronService implements CronStore {
   private readonly namespace: string;
 
@@ -139,10 +143,11 @@ export class CronService implements CronStore {
   }
 
   /**
-   * 同步 crons.ts 里的声明。
+   * Sync the declarations in `crons.ts`.
    *
-   * 同名但 schedule / 函数 / 参数变化时重新计算 next_run；代码里删掉的
-   * cron 会从表里删除，避免旧任务继续执行。
+   * Recompute `next_run` when the schedule / function / args change for the same name;
+   * crons removed from the code are deleted from the table, so old jobs don't keep
+   * executing.
    */
   sync(specs: CronSpec[], now = Date.now()): void {
     const names = new Set(specs.map((spec) => spec.name));
@@ -214,7 +219,7 @@ export class CronService implements CronStore {
     return rows.map(rowToCron);
   }
 
-  /** 记录执行结果并计算下一次执行时间。 */
+  /** Records the execution result and computes the next execution time. */
   finish(job: CronJob, now = Date.now(), error?: string): number {
     const nextRun = computeNextRun(job.schedule, Math.max(now, job.nextRun + 1));
     this.sql.exec(
@@ -240,12 +245,12 @@ export class CronService implements CronStore {
 }
 
 /**
- * 计算下一次执行时间。
+ * Calculate the next execution time.
  *
- * 所有 named schedule 都按 UTC 计算，与 Convex 文档一致。
+ * All named schedules are computed in UTC, consistent with the Convex documentation.
  */
 export function computeNextRun(schedule: CronSchedule, from: number): number {
-  // 由调用方传入「从什么时候开始算」；保持纯函数，测试可以自由指定时间。
+  // Caller supplies 'when to start counting'; stays pure so tests can set time freely.
   const base = from;
 
   if (schedule.type === "interval") {
@@ -315,7 +320,8 @@ export function computeNextRun(schedule: CronSchedule, from: number): number {
       const month = date.getUTCMonth() + monthOffset;
       const candidate = Date.UTC(year, month, day, hour, minute);
       const candidateDate = new Date(candidate);
-      // Date.UTC 会把 2 月 31 日滚到 3 月；只有日期完全匹配才是有效月份。
+      // Date.UTC rolls Feb 31 over into March; only an exact date match means a valid
+      // month.
       if (candidateDate.getUTCDate() !== day) continue;
       if (candidate > base) return candidate;
     }
@@ -365,10 +371,11 @@ interface ParsedCron {
 }
 
 /**
- * 解析 5 段 cron 表达式。
+ * Parse a 5-field cron expression.
  *
- * 支持星号、数字、`a-b`、步长（星号/n）、`a-b/n` 与逗号列表；周字段支持 0-7
- * （0 和 7 都表示周日）。不支持 `L` / `W` / `#` 等扩展语法。
+ * Supports asterisk, numbers, `a-b`, steps (asterisk/n), `a-b/n` and comma lists; weekday
+ * field supports 0-7 (both 0 and 7 mean Sunday); extended syntax such as `L` / `W` / `#`
+ * is not supported.
  */
 export function parseCron(expression: string): ParsedCron {
   const fields = expression.trim().split(/\s+/);
@@ -429,7 +436,7 @@ function parseField(field: string, min: number, max: number): Set<number> {
   return values;
 }
 
-/** 逐分钟查找下一个匹配的 cron 时间，最多扫描一年。 */
+/** Find the next matching cron time minute by minute, scanning at most one year. */
 function nextCronMatch(expression: string, base: number): number {
   const cron = parseCron(expression);
   const start = Math.floor(base / 60_000) * 60_000 + 60_000;

@@ -1,11 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * Cloudflare 运行时 app 的 Playwright 配置。
+ * Playwright config for the Cloudflare runtime app.
  *
- * - `webServer` 启动 `vultro dev`（Vite + Cloudflare 插件 + Durable Object）；
- * - 测试文件在 `plays/play-shared/e2e`，三个运行时 app 共用同一组用例；
- * - 端口 8787 是 Cloudflare app 专用，避免和 Bun / Node app 复用错误服务。
+ * - `webServer` starts `vultro dev` (Vite + Cloudflare plugin + Durable Object);
+ * - the specs live in `plays/play-shared/e2e` and are shared by all three
+ *   runtime apps;
+ * - port 8787 belongs to the Cloudflare app alone so it never reuses a wrong
+ *   server from the Bun / Node apps.
  */
 export default defineConfig({
   testDir: "../play-shared/e2e",
@@ -24,8 +26,8 @@ export default defineConfig({
   },
   webServer: {
     command: "bun run dev",
-    // 等后端健康检查，而不是只等 Vite 首页：Cloudflare Worker 就绪后
-    // `/v1/health` 才会返回 200。
+    // Wait for the backend health check instead of just the Vite landing page:
+    // `/v1/health` only returns 200 once the Cloudflare Worker is ready.
     url: "http://localhost:8787/v1/health",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

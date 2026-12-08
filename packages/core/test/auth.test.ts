@@ -48,7 +48,7 @@ async function keyMaterial() {
 }
 
 describe("createJwksVerifier", () => {
-  test("验签通过并映射 Convex UserIdentity", async () => {
+  test("verifies the signature and maps a Convex UserIdentity", async () => {
     const { privateKey, publicJwk } = await keyMaterial();
     let fetchCount = 0;
     const verifier = createJwksVerifier({
@@ -88,12 +88,12 @@ describe("createJwksVerifier", () => {
       customClaims: { org: "acme" },
     });
 
-    // 第二次校验命中 JWKS 缓存。
+    // The second verification hits the JWKS cache.
     await verifier(token);
     expect(fetchCount).toBe(1);
   });
 
-  test("过期 / 错误 audience / 坏签名返回 null", async () => {
+  test("an expired token / wrong audience / bad signature returns null", async () => {
     const { privateKey, publicJwk } = await keyMaterial();
     const verifier = createJwksVerifier({
       jwksUri: "https://auth.example/jwks",
@@ -142,7 +142,7 @@ describe("createJwksVerifier", () => {
   });
 });
 
-describe("HTTP API 身份", () => {
+describe("HTTP API identity", () => {
   const schema = defineSchema({
     notes: defineTable({ text: v.string() }),
   });
@@ -163,7 +163,7 @@ describe("HTTP API 身份", () => {
     email: "a@example.com",
   };
 
-  test("合法 Bearer token 注入 ctx.auth，非法 token 返回 401", async () => {
+  test("a valid Bearer token is injected into ctx.auth and an invalid one returns 401", async () => {
     const { runtime, db } = createTestRuntime({
       schema,
       modules,

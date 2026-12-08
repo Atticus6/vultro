@@ -1,8 +1,10 @@
-# 本包的 `bun fmt` 配置。
+# `bun fmt` configuration for this package.
 #
-# `bunfig.toml` 按运行时当前目录解析，只在 `cd packages/storage && bun fmt`
-# 或 Turbo 在包目录内执行 `format` 任务时生效。统一入口见根目录
-# `bun run format`。
+# `bunfig.toml` is resolved from the runtime's current directory, so it only
+# applies when running `cd packages/storage && bun fmt` or when Turbo runs the
+# `format` task inside the package directory. The unified entry point is
+# `bun run format` at the repo root.
 [fmt]
-# 与 core / 其他运行时包保持 90 列，便于在包之间搬移代码。
+# Stay at 90 columns like core / the other runtime packages so code can move
+# between packages unchanged.
 printWidth = 90

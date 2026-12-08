@@ -1,9 +1,10 @@
 import { defineComponent } from "convex/server";
 
 /**
- * Counter 的子组件：演示 nested component（`counter.notes`）。
+ * Sub-component of Counter: demonstrates a nested component (`counter.notes`).
  *
- * 子组件拥有独立的 `notes` 表和 storage / scheduler / cron 命名空间；
- * 运行时路径由父组件的 `convex.config.ts` 自动生成。
+ * The sub-component owns a separate `notes` table plus its own storage /
+ * scheduler / cron namespaces; the runtime path is generated automatically from
+ * the parent component's `convex.config.ts`.
  */
 export default defineComponent("notes");

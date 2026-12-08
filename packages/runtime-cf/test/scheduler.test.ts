@@ -3,10 +3,11 @@ import { createAlarmSchedulerDriver } from "../src/scheduler.ts";
 import type { DurableObjectStorageLike } from "../src/platform.ts";
 
 /**
- * Cloudflare DO alarm 驱动器测试。
+ * Tests for the Cloudflare DO alarm driver.
  *
- * 用假的 `storage` 验证 alarm 的提前 / 推迟规则，以及启动恢复、fire 调用
- * 和 dispose 不删除 alarm 的约定；不需要真的启动 workerd。
+ * A fake `storage` verifies the alarm advance / postpone rules as well as startup
+ * restore, the `fire` call and the convention that `dispose` does not delete the alarm;
+ * workerd does not need to be started.
  */
 
 function createStorage() {
@@ -29,7 +30,7 @@ function createStorage() {
 }
 
 describe("createAlarmSchedulerDriver", () => {
-  test("start 用 nextRun 设置 alarm；更早的 schedule 会提前", async () => {
+  test("start sets the alarm from nextRun; an earlier schedule moves it forward", async () => {
     const fake = createStorage();
     const pending: Promise<unknown>[] = [];
     const base = Date.now() + 10_000;
@@ -43,18 +44,18 @@ describe("createAlarmSchedulerDriver", () => {
     await Promise.all(pending);
     expect(fake.alarm).toBe(base);
 
-    // 更晚的时间不能推迟已设置的 alarm。
+    // A later time must not postpone an alarm that is already set.
     driver.schedule(base + 10_000);
     await Promise.all(pending.splice(0));
     expect(fake.alarm).toBe(base);
 
-    // 更早的时间要立即提前。
+    // An earlier time must be moved forward immediately.
     driver.schedule(base - 5_000);
     await Promise.all(pending.splice(0));
     expect(fake.alarm).toBe(base - 5_000);
   });
 
-  test("fire 调用 runDue；dispose 不删除 alarm", async () => {
+  test("fire calls runDue; dispose does not delete the alarm", async () => {
     const fake = createStorage();
     const base = Date.now() + 10_000;
     let runs = 0;
@@ -75,7 +76,7 @@ describe("createAlarmSchedulerDriver", () => {
     expect(runs).toBe(1);
 
     await driver.dispose?.();
-    // DO 被回收后 alarm 仍需保留，等待下次平台唤醒。
+    // The alarm must survive DO eviction and wait for the platform to wake it again.
     expect(fake.alarm).toBe(base);
   });
 });

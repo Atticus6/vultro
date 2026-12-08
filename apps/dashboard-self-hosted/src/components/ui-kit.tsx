@@ -5,12 +5,12 @@ import { stringifyJson } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
 /**
- * 一组跨页面复用的小组件。
+ * A set of small components reused across pages.
  *
- * 它们只负责展示，不含业务请求；页面自己管理 cursor / 选中项等状态。
+ * They only render and never fetch; pages own cursor / selection state themselves.
  */
 
-/** 斑马纹 JSON 展示块；长内容内部滚动，不撑破布局。 */
+/** Zebra-striped JSON block; long content scrolls inside so the layout is not broken. */
 export function JsonBlock({
   value,
   className = "",
@@ -30,7 +30,7 @@ export function JsonBlock({
   );
 }
 
-/** 指标卡片。 */
+/** Metric card. */
 export function StatCard({
   label,
   value,
@@ -49,7 +49,7 @@ export function StatCard({
   );
 }
 
-/** 分页控件：cursor 是偏移量字符串，这里只关心Previous / Next。 */
+/** Pagination control: cursor is an offset string; only Previous / Next matter here. */
 export function Pagination({
   page,
   hasPrevious,
@@ -88,7 +88,7 @@ export function Pagination({
   );
 }
 
-/** 表格首屏占位。 */
+/** Table skeleton for first load. */
 export function TableSkeleton({ rows = 8 }: { rows?: number }) {
   return (
     <div className="flex flex-col gap-2">
@@ -99,7 +99,7 @@ export function TableSkeleton({ rows = 8 }: { rows?: number }) {
   );
 }
 
-/** 页面级加载占位。 */
+/** Page-level loading placeholder. */
 export function PageSkeleton() {
   return (
     <div className="flex flex-col gap-4 p-4 sm:p-6">

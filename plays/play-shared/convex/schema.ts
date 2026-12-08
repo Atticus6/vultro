@@ -2,20 +2,21 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "@vultro/core";
 
 /**
- * 应用 schema。
+ * Application schema.
  *
- * 与 Convex 一样，schema 定义表结构、文档校验规则和索引；运行时会在
- * Durable Object 启动时读取它并完成建表 / 索引补建。
+ * As in Convex, the schema defines table shapes, document validation rules and
+ * indexes; the runtime reads it when the Durable Object starts and creates or
+ * backfills tables and indexes accordingly.
  */
 export default defineSchema({
   messages: defineTable({
     body: v.string().meta({
-      title: "消息体",
-      description: "消息正文；全文搜索索引 search_body 使用该字段。",
+      title: "Message body",
+      description: "The message text; the search_body full-text index uses this field.",
     }),
     author: v.optional(v.string()).meta({
-      title: "发送者",
-      description: "发送者名称，可选；也是 search_body 的过滤字段。",
+      title: "Author",
+      description: "Optional author name; also a filter field of search_body.",
     }),
   })
     .index("by_body", ["body"])
@@ -24,7 +25,7 @@ export default defineSchema({
       filterFields: ["author"],
     }),
 
-  // 向量搜索示例表。
+  // Table for the vector search example.
   documents: defineTable({
     text: v.string(),
     channel: v.string(),
@@ -35,27 +36,29 @@ export default defineSchema({
     filterFields: ["channel"],
   }),
 
-  // React todo list 使用的表。
-  // `by_createdAt` 让列表按创建时间稳定排序；默认 query 也支持
-  // `by_creation_time` 虚拟索引。
+  // Table used by the React todo list.
+  // `by_createdAt` gives the list a stable chronological order; the default
+  // query also supports the `by_creation_time` virtual index.
   todos: defineTable({
     text: v.string(),
     completed: v.boolean(),
     createdAt: v.number(),
   }).index("by_createdAt", ["createdAt"]),
 
-  // Convex Auth 的用户表。
+  // User table for Convex Auth.
   //
-  // username 由 authUsername 组件保存，这里只存应用自己的资料；示例不写
-  // 额外字段，但保留表让 `createUser` 返回真实的 `Id<"users">`。
+  // The username is stored by the authUsername component; this table only holds
+  // application profile data. The example adds no extra fields, but keeps the
+  // table so `createUser` can return a real `Id<"users">`.
   users: defineTable({}),
 
-  // 文件管理示例。
+  // File management example.
   //
-  // `ctx.storage` 只存字节和系统元数据（size / sha256 / contentType），
-  // 业务字段（标题、描述）必须放在普通表里，再用 `storageId` 引用。
-  // `size` / `contentType` 在这里冗余存一份：列表页不必为每个文件调用
-  // `ctx.storage.getMetadata()`，省掉 N 次存储查询。
+  // `ctx.storage` only holds bytes and system metadata (size / sha256 /
+  // contentType), so business fields (title, description) must live in a regular
+  // table that references them by `storageId`. `size` / `contentType` are stored
+  // redundantly here so the list page does not call `ctx.storage.getMetadata()`
+  // for every file, saving N storage lookups.
   files: defineTable({
     storageId: v.string(),
     title: v.string(),
@@ -65,6 +68,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_createdAt", ["createdAt"])
-    // 防止两条记录共用同一个 storageId：删除其中一条会连带删掉另一条的字节。
+    // Prevent two records from sharing one storageId: deleting either would also
+    // delete the other one's bytes.
     .index("by_storageId", ["storageId"]),
 });

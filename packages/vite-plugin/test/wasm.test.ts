@@ -12,11 +12,11 @@ afterEach(() => {
   cleanupTempProjects();
 });
 
-/** 最小的合法 WASM 模块：magic + version，没有任何导出。 */
+/** Smallest valid WASM module: magic + version, no exports at all. */
 const EMPTY_WASM = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
 
 describe("vultro:wasm-module", () => {
-  test("把 .wasm 解析成虚拟模块并生成 WebAssembly.Module 默认导出", async () => {
+  test("resolves .wasm into a virtual module with a WebAssembly.Module default export", async () => {
     const rootDir = createTempProject();
     const pkgDir = join(rootDir, "node_modules", "pkg");
     mkdirSync(pkgDir, { recursive: true });
@@ -32,7 +32,7 @@ describe("vultro:wasm-module", () => {
     expect(readdirSync(pkgDir)).toContain("empty.wasm");
   });
 
-  test("裸包 wasm 导入交给 Vite 解析器，不按 importer 目录瞎拼", async () => {
+  test("a bare package wasm import goes to Vite's resolver instead of being glued to the importer directory", async () => {
     const rootDir = createTempProject();
     const expected = join(rootDir, "node_modules", "pkg", "empty.wasm");
     const id = await resolveWasmModuleId(
@@ -42,19 +42,19 @@ describe("vultro:wasm-module", () => {
     );
     expect(id).toBe(`\0vultro-wasm:${expected}`);
 
-    // 解析器找不到时返回 null，不生成无效的虚拟 id。
+    // When the resolver finds nothing it returns null, never an invalid virtual id.
     expect(
       await resolveWasmModuleId("missing/empty.wasm", "/tmp/entry.ts", async () => null),
     ).toBeNull();
   });
 
-  test("应用自己的相对 wasm 导入同样被转换（default = WebAssembly.Module）", async () => {
+  test("the app's own relative wasm imports are converted too (default = WebAssembly.Module)", async () => {
     expect(await resolveWasmModuleId("./add.wasm", "/tmp/src/entry.ts")).toBe(
       "\0vultro-wasm:/tmp/src/add.wasm",
     );
   });
 
-  test("非 .wasm 模块不受影响", async () => {
+  test("non-.wasm modules are unaffected", async () => {
     expect(await resolveWasmModuleId("./messages.ts", "/tmp/entry.ts")).toBeNull();
     expect(loadWasmModuleCode("/tmp/messages.ts")).toBeNull();
     expect(wasmModulePlugin().name).toBe("vultro:wasm-module");

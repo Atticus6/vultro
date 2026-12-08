@@ -9,9 +9,10 @@
     "allowJs": true,
     "types": ["bun"],
 
-    // `apps/dashboard-self-hosted` 使用 `@/` 指向自己的 src；根配置也需要
-    // 这条映射，否则从仓库根执行 `bun check` 时找不到这些模块。应用自己的
-    // tsconfig.json 里还有一份等价的相对路径映射。
+    // `apps/dashboard-self-hosted` uses `@/` to point at its own src; the root
+    // config needs this mapping as well, otherwise `bun check` from the
+    // repository root cannot resolve those modules. The app's own
+    // tsconfig.json also contains an equivalent relative-path mapping.
     "paths": {
       "@/*": ["./apps/dashboard-self-hosted/src/*"]
     },

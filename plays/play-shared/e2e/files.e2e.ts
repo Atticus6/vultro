@@ -2,31 +2,34 @@ import { expect, test } from "@playwright/test";
 import { resetFiles, waitForAppReady } from "./helpers";
 
 /**
- * 文件管理页端到端测试。
+ * End-to-end tests for the file management page.
  *
- * 覆盖 `ctx.storage` 的完整链路：
- * 1. 选择文件 → `generateUploadUrl` → POST 字节 → `saveFile`；
- * 2. 编辑标题 / 描述；
- * 3. 替换文件内容（换字节，不换标题）；
- * 4. 删除单个文件与清空全部。
+ * Covers the whole `ctx.storage` chain:
+ * 1. pick a file -> `generateUploadUrl` -> POST the bytes -> `saveFile`;
+ * 2. edit the title / description;
+ * 3. replace file content (new bytes, same title);
+ * 4. delete a single file and clear all files.
  *
- * 文件通过 Playwright 的 `filechooser` 事件设置，走的是页面真实的
- * 「选择文件」按钮和隐藏 `<input type="file">`，而不是直接调用后端。
+ * Files are supplied through Playwright's `filechooser` event, which exercises
+ * the page's real "choose file" button and hidden `<input type="file">` instead of
+ * calling the backend directly.
  */
-test.describe("文件管理", () => {
+test.describe("File management", () => {
   test.beforeEach(async ({ baseURL }) => {
     await resetFiles(baseURL!);
   });
 
-  test("上传、编辑、替换和删除", async ({ page }) => {
+  test("upload, edit, replace, and delete", async ({ page }) => {
     await page.goto("/");
     await waitForAppReady(page);
-    await page.getByRole("tab", { name: "文件" }).click();
-    await expect(page.getByText("还没有文件，先上传一个试试。")).toBeVisible();
+    await page.getByRole("tab", { name: "Files" }).click();
+    await expect(
+      page.getByText("No files yet — upload one to get started."),
+    ).toBeVisible();
 
-    // 上传：不填标题时使用原始文件名
+    // Upload: the original file name is used when no title is given
     const createChooser = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: "选择文件并上传" }).click();
+    await page.getByRole("button", { name: "Choose a file and upload" }).click();
     await (
       await createChooser
     ).setFiles({
@@ -40,19 +43,21 @@ test.describe("文件管理", () => {
     await expect(fileRow.getByText("5 B")).toBeVisible();
     await expect(fileRow.getByText("text/plain")).toBeVisible();
 
-    // 编辑标题和描述
-    await page.getByRole("button", { name: "编辑" }).click();
-    await page.getByRole("textbox", { name: "编辑文件名" }).fill("renamed.txt");
-    await page.getByRole("textbox", { name: "编辑文件描述" }).fill("更新后的描述");
-    await page.getByRole("button", { name: "保存" }).click();
+    // Edit the title and description
+    await page.getByRole("button", { name: "Edit" }).click();
+    await page.getByRole("textbox", { name: "Edit file title" }).fill("renamed.txt");
+    await page
+      .getByRole("textbox", { name: "Edit file description" })
+      .fill("Updated description");
+    await page.getByRole("button", { name: "Save" }).click();
 
     await expect(page.getByText("renamed.txt")).toBeVisible();
-    await expect(page.getByText("更新后的描述")).toBeVisible();
+    await expect(page.getByText("Updated description")).toBeVisible();
     await expect(page.getByText("hello.txt")).toBeHidden();
 
-    // 替换内容：标题不变，字节大小从 5 B 变成 11 B
+    // Replace content: the title stays, the byte size grows from 5 B to 11 B
     const replaceChooser = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: "换内容" }).click();
+    await page.getByRole("button", { name: "Replace content" }).click();
     await (
       await replaceChooser
     ).setFiles({
@@ -64,22 +69,27 @@ test.describe("文件管理", () => {
     const renamedRow = page.getByRole("listitem").filter({ hasText: "renamed.txt" });
     await expect(renamedRow.getByText("11 B")).toBeVisible();
 
-    // 删除
-    await page.getByRole("button", { name: "删除" }).click();
-    await expect(page.getByText("还没有文件，先上传一个试试。")).toBeVisible();
+    // Delete
+    await page.getByRole("button", { name: "Delete" }).click();
+    await expect(
+      page.getByText("No files yet — upload one to get started."),
+    ).toBeVisible();
   });
 
-  test("自定义标题 / 描述并清空全部文件", async ({ page }) => {
+  test("custom title / description, then clear all files", async ({ page }) => {
     await page.goto("/");
     await waitForAppReady(page);
-    await page.getByRole("tab", { name: "文件" }).click();
+    await page.getByRole("tab", { name: "Files" }).click();
 
-    // 上传前填写标题和描述，验证 create 表单字段会写进 files 表。
-    await page.getByRole("textbox", { name: "文件名" }).fill("自定义标题");
-    await page.getByRole("textbox", { name: "文件描述" }).fill("这是描述");
+    // Fill in a title and description before uploading to verify the create form
+    // fields are written to the files table.
+    await page.getByRole("textbox", { name: "File title" }).fill("Custom title");
+    await page
+      .getByRole("textbox", { name: "File description" })
+      .fill("This is a description");
 
     const chooser = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: "选择文件并上传" }).click();
+    await page.getByRole("button", { name: "Choose a file and upload" }).click();
     await (
       await chooser
     ).setFiles({
@@ -88,10 +98,12 @@ test.describe("文件管理", () => {
       buffer: Buffer.from("a"),
     });
 
-    await expect(page.getByText("自定义标题")).toBeVisible();
-    await expect(page.getByText("这是描述")).toBeVisible();
+    await expect(page.getByText("Custom title")).toBeVisible();
+    await expect(page.getByText("This is a description")).toBeVisible();
 
-    await page.getByRole("button", { name: "清空全部" }).click();
-    await expect(page.getByText("还没有文件，先上传一个试试。")).toBeVisible();
+    await page.getByRole("button", { name: "Clear all" }).click();
+    await expect(
+      page.getByText("No files yet — upload one to get started."),
+    ).toBeVisible();
   });
 });

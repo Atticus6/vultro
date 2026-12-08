@@ -4,26 +4,28 @@ import { components, internal } from "./_generated/api";
 
 /**
  * ============================================================================
- * Convex Auth（用户名 + 密码）
+ * Convex Auth (username + password)
  * ============================================================================
  *
- * 官方 `@convex-dev/auth` 的组件全部在 `convex.config.ts` 里 mount：
+ * The official `@convex-dev/auth` components are all mounted in
+ * `convex.config.ts`:
  *
- * - `auth`：会话 / refresh token，签发 access token；
- * - `authPassword`：Argon2id 密码哈希与校验（内部还 mount 了 rate-limiter）；
- * - `authUsername`：用户名 → app 用户 id 的唯一映射。
+ * - `auth`: sessions / refresh tokens, issues access tokens;
+ * - `authPassword`: Argon2id password hashing and verification (it also mounts a
+ *   rate-limiter internally);
+ * - `authUsername`: the unique username -> app user id mapping.
  *
- * 这个文件只暴露客户端需要的公开函数：
+ * This file only exposes the public functions a client needs:
  *
- * - `signOut` / `refreshSession` / `isAuthenticated`：`ConvexAuthProvider`
- *   用它维护登录态；
- * - `signUpWithUsernamePassword` / `signInWithUsernamePassword`：注册与登录；
- * - `changePassword`：登录后修改密码（示例 UI 暂未使用，但保留导出方便
- *   后续接入设置页）。
+ * - `signOut` / `refreshSession` / `isAuthenticated`: used by
+ *   `ConvexAuthProvider` to track the sign-in state;
+ * - `signUpWithUsernamePassword` / `signInWithUsernamePassword`: sign up and sign in;
+ * - `changePassword`: change the password while signed in (the example UI does
+ *   not use it yet, but it stays exported for a future settings page).
  *
- * access token 由 deployment 自己的密钥签发（`ctx.auth.signJwt()`），
- * 公钥在 `<deploymentUrl>/.well-known/jwks.json`，客户端不需要任何外部
- * 认证服务或密钥配置。
+ * Access tokens are signed with the deployment's own key (`ctx.auth.signJwt()`);
+ * the public key lives at `<deploymentUrl>/.well-known/jwks.json`, so clients
+ * need no external auth service or key configuration.
  */
 const auth = setupConvexAuth({ component: components.auth });
 
@@ -34,6 +36,7 @@ export const { signUpWithUsernamePassword, signInWithUsernamePassword, changePas
     component: components.authPassword,
     usernameComponent: components.authUsername,
   }).attachUserCallbacks({
-    // 新账号第一次登录时创建 `users` 行；返回的 id 必须属于 `users` 表。
+    // Create the `users` row the first time an account signs in; the returned id
+    // must belong to the `users` table.
     createUser: internal.users.createUser,
   });

@@ -1,14 +1,15 @@
 import { localize, resolveLocale, setLocale, type Locale } from "./i18n.ts";
 
 /**
- * 极简 CLI 参数解析。
+ * Minimal CLI argument parsing.
  *
- * 这里刻意不引入 commander / yargs：
- * - Vultro CLI 的命令和选项都很少；
- * - 依赖越少，`vultro` 启动越快；
- * - 参数错误时我们希望能输出项目自己的中文提示，而不是框架默认文案。
+ * commander / yargs are deliberately avoided:
+ * - The Vultro CLI has very few commands and options;
+ * - Fewer dependencies mean a faster `vultro` startup;
+ * - Argument errors should print our own localized messages instead of a
+ *   framework's default wording.
  *
- * 支持的写法：
+ * Supported forms:
  * - `vultro codegen`
  * - `vultro codegen --static-api --static-data-model`
  * - `vultro check --json --no-typecheck`
@@ -16,7 +17,7 @@ import { localize, resolveLocale, setLocale, type Locale } from "./i18n.ts";
  * - `vultro codegen --typecheck=enable`
  */
 
-/** 当前 CLI 支持的命令。 */
+/** Commands the CLI currently supports. */
 export type Command =
   | "create"
   | "init"
@@ -28,24 +29,24 @@ export type Command =
   | "help"
   | "version";
 
-/** `create` 支持的项目模板。 */
+/** Project templates supported by `create`. */
 export type ScaffoldTemplate = "minimal" | "todo";
 
-/** `create` / `init` 支持的运行时。 */
+/** Runtimes supported by `create` / `init`. */
 export type ScaffoldRuntime = "node" | "bun" | "cloudflare";
 
-/** `create` / `init` 支持的包管理器。 */
+/** Package managers supported by `create` / `init`. */
 export type PackageManager = "bun" | "npm" | "pnpm" | "yarn";
 
-/** codegen 的 TypeScript 检查策略，与 Concave 的 `--typecheck` 保持一致。 */
+/** TypeScript check policy for codegen, matching Concave's `--typecheck`. */
 export type TypecheckMode = "enable" | "try" | "disable";
 
-/** 解析后的参数。 */
+/** Parsed arguments. */
 export interface CliOptions {
   command: Command;
-  /** 项目目录；未指定时使用当前工作目录，并自动向上查找 `convex/`。 */
+  /** Project directory; defaults to the cwd and searches upward for `convex/`. */
   dir?: string;
-  /** 当命令带有 `--help` 时，记录要展示帮助的命令（而不是立即退出）。 */
+  /** With `--help`, records which command's help to show (instead of exiting immediately). */
   helpFor?: Command;
   staticApi: boolean;
   staticDataModel: boolean;
@@ -55,52 +56,52 @@ export interface CliOptions {
   fix: boolean;
   strict: boolean;
   /**
-   * `dev` / `build` 的运行时覆盖（`--cf` / `--bun` / `--node` / `--cloud`）。
+   * Runtime override for `dev` / `build` (`--cf` / `--bun` / `--node` / `--cloud`).
    *
-   * 优先级：命令行 > vultro.config.ts > 默认 `"node"`。
+   * Precedence: command line > vultro.config.ts > default `"node"`.
    */
   runtime?: "cloudflare" | "bun" | "node" | "cloud";
   /**
-   * `dev` / `build` 透传给 Vite 的参数。
+   * Arguments passed through to Vite by `dev` / `build`.
    *
-   * 例如 `vultro dev --port 8787 --host` 会把 `--port 8787 --host` 原样
-   * 交给 `vite`，CLI 本身不解释端口 / host 等选项。
+   * For example `vultro dev --port 8787 --host` hands `--port 8787 --host` to
+   * `vite` unchanged; the CLI does not interpret options such as port / host.
    */
   passthrough: string[];
   /**
-   * `vultro mcp`：dev server 端口。缺省时优先从 `.vultro/agent/status.json`
-   * 自动发现运行中的后端。
+   * `vultro mcp`: dev server port. When omitted, a running backend is
+   * auto-discovered from `.vultro/agent/status.json` first.
    */
   mcpPort?: number;
-  /** `vultro mcp`：后端地址（含路由前缀），覆盖 `--port`。 */
+  /** `vultro mcp`: backend URL (including the route prefix); overrides `--port`. */
   mcpUrl?: string;
-  /** `vultro mcp`：是否暴露 `run_mutation` / `run_action` 写工具。 */
+  /** `vultro mcp`: whether to expose the `run_mutation` / `run_action` write tools. */
   mcpWrites?: boolean;
-  /** `vultro mcp`：是否允许调用 internal 函数。 */
+  /** `vultro mcp`: whether internal functions may be called. */
   mcpAllowInternal?: boolean;
-  /** `vultro mcp`：函数路径白名单（glob / 前缀）。 */
+  /** `vultro mcp`: function path allowlist (glob / prefix). */
   mcpAllow?: string[];
-  /** `create` 的模板；`init` 忽略。 */
+  /** Template for `create`; ignored by `init`. */
   template?: ScaffoldTemplate;
   /**
-   * 是否在 create / init 后安装依赖。
+   * Whether to install dependencies after create / init.
    *
-   * 未显式传入时：`create` 默认不安装，`init` 默认安装。用
-   * `--install` / `--no-install` 覆盖。
+   * When not given explicitly: `create` does not install, `init` does.
+   * Override with `--install` / `--no-install`.
    */
   install?: boolean;
-  /** `create` / `init`：允许覆盖生成的配置文件。 */
+  /** `create` / `init`: allow overwriting generated config files. */
   force: boolean;
-  /** `create` / `init`：包管理器；缺省时自动检测。 */
+  /** `create` / `init`: package manager; auto-detected when omitted. */
   packageManager?: PackageManager;
-  /** 界面语言；缺省时读取 `VULTRO_LANG`，最终回退英文。 */
+  /** UI language; falls back to `VULTRO_LANG`, then English. */
   lang?: Locale;
 }
 
-/** 参数错误；入口层会把它转成中文提示和退出码 2。 */
+/** Argument error; the entry point turns it into a localized message and exit code 2. */
 export class UsageError extends Error {}
 
-/** 默认参数。 */
+/** Default arguments. */
 export function defaultOptions(): CliOptions {
   return {
     command: "help",
@@ -117,21 +118,22 @@ export function defaultOptions(): CliOptions {
 }
 
 /**
- * 解析 `process.argv.slice(2)`。
+ * Parses `process.argv.slice(2)`.
  *
- * 约定：
- * - 第一个非选项参数是命令；
- * - 第二个位置参数是项目目录（等价于 `--dir`）；
- * - 布尔选项支持 `--flag`，也支持 `--flag=true/false`；
- * - 需要取值的选项支持 `--typecheck enable` 与 `--typecheck=enable`。
+ * Conventions:
+ * - The first non-option argument is the command;
+ * - The second positional argument is the project directory (same as `--dir`);
+ * - Boolean options accept both `--flag` and `--flag=true/false`;
+ * - Options with a value accept `--typecheck enable` and `--typecheck=enable`.
  */
 export function parseArgs(argv: string[]): CliOptions {
   const options = defaultOptions();
   const positionals: string[] = [];
   let hasCommand = false;
 
-  // 先扫描 --lang，保证 `vultro --help --lang zh` 这种参数顺序也能输出
-  // 中文帮助；正式的 --lang 处理仍在下面的 switch 里（负责校验和写 options）。
+  // Scan for --lang first so `vultro --help --lang zh` still prints Chinese
+  // help regardless of argument order; the real --lang handling stays in the
+  // switch below (validation and writing options).
   for (let index = 0; index < argv.length; index++) {
     const token = argv[index]!;
     if (token === "--") break;
@@ -154,7 +156,7 @@ export function parseArgs(argv: string[]): CliOptions {
     const token = argv[index]!;
 
     if (token === "--") {
-      // `--` 之后的全部参数透传给 dev / build。
+      // Everything after `--` is passed through to dev / build.
       options.passthrough.push(...argv.slice(index + 1));
       break;
     }
@@ -175,7 +177,7 @@ export function parseArgs(argv: string[]): CliOptions {
         options.command = parseCommand(token);
         hasCommand = true;
       } else if (options.command === "dev" || options.command === "build") {
-        // dev / build 的位置参数全部交给 Vite（例如 `vultro dev 5173`）。
+        // Positional arguments for dev / build go to Vite (e.g. `vultro dev 5173`).
         options.passthrough.push(token);
       } else if (options.dir === undefined) {
         options.dir = token;
@@ -224,7 +226,8 @@ export function parseArgs(argv: string[]): CliOptions {
           );
         }
         options.lang = locale;
-        // 立即生效：后续参数错误也使用用户选择的语言。
+        // Takes effect immediately so later argument errors use the chosen
+        // locale too.
         setLocale(locale);
         break;
       }
@@ -312,8 +315,9 @@ export function parseArgs(argv: string[]): CliOptions {
       }
       case "--port":
       case "--url": {
-        // 这两个名字与 dev / build 的 Vite 透传参数重名：只有 mcp 把它们
-        // 当自己的选项，dev / build 原样透传（含值），其余命令报未知选项。
+        // Both names collide with Vite passthrough arguments of dev / build:
+        // only mcp treats them as its own options; dev / build pass them
+        // through unchanged (with their value) and other commands reject them.
         if (options.command === "dev" || options.command === "build") {
           if (inlineValue !== undefined) {
             options.passthrough.push(`${name}=${inlineValue}`);
@@ -356,7 +360,8 @@ export function parseArgs(argv: string[]): CliOptions {
         break;
       }
       case "--no-typecheck":
-        // 显式传 `--no-typecheck=false` 时仍保持默认的 try；只有 true 才关闭。
+        // An explicit `--no-typecheck=false` keeps the default try; only true
+        // disables typechecking.
         if (inlineValue === undefined || parseBoolean(name, inlineValue, true)) {
           options.typecheck = "disable";
         }
@@ -386,7 +391,7 @@ export function parseArgs(argv: string[]): CliOptions {
       }
       default:
         if (options.command === "dev" || options.command === "build") {
-          // Vite 的选项由 Vite 自己解析，CLI 只负责透传。
+          // Vite parses its own options; the CLI only passes them through.
           options.passthrough.push(token);
           break;
         }
@@ -397,7 +402,7 @@ export function parseArgs(argv: string[]): CliOptions {
   return options;
 }
 
-/** 把字符串转成命令枚举。 */
+/** Converts a string into the command enum. */
 function parseCommand(value: string): Command {
   if (
     value === "create" ||
@@ -418,14 +423,14 @@ function parseCommand(value: string): Command {
   );
 }
 
-/** 拆分 `--flag=value`。 */
+/** Splits `--flag=value`. */
 function splitOption(token: string): [string, string | undefined] {
   const equals = token.indexOf("=");
   if (equals === -1) return [token, undefined];
   return [token.slice(0, equals), token.slice(equals + 1)];
 }
 
-/** 解析布尔选项；显式值便于脚本和测试传 `--json=false`。 */
+/** Parses a boolean option; the explicit form lets scripts and tests pass `--json=false`. */
 function parseBoolean(
   name: string,
   value: string | undefined,
@@ -434,5 +439,7 @@ function parseBoolean(
   if (value === undefined) return defaultValue;
   if (value === "true" || value === "1") return true;
   if (value === "false" || value === "0") return false;
-  throw new UsageError(`${name} 只接受 true/false`);
+  throw new UsageError(
+    localize(`${name} accepts only true/false`, `${name} 只接受 true/false`),
+  );
 }

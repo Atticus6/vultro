@@ -3,15 +3,17 @@
  * global-auto SyncCoordinator
  * ============================================================================
  *
- * `global-auto` 拓扑由一个独立的 Durable Object 汇总各 SyncDO shard 的
- * 连接数，并生成持久化 shard map：
+ * The `global-auto` topology uses a dedicated Durable Object to aggregate the
+ * connection counts reported by each SyncDO shard and to produce a persisted shard map:
  *
- * - SyncDO / 运维脚本通过 `POST /report` 上报 `{ shard, connections, region }`；
- * - Coordinator 把报告写入自己的 SQLite；
- * - 重新计算 shard map，写入 `VULTRO_SYNC_SHARD_MAP` KV；
- * - Worker 每个请求优先读 KV；没有 KV 时通过 `GET /map` 读取 Coordinator。
+ * - SyncDOs / ops scripts report `{ shard, connections, region }` via `POST /report`;
+ * - the Coordinator stores the report in its own SQLite;
+ * - it recomputes the shard map and writes it to the `VULTRO_SYNC_SHARD_MAP` KV;
+ * - the Worker prefers KV on every request; when KV is absent it reads the
+ *   Coordinator through `GET /map`.
  *
- * 连接数超过阈值时自动增加 shard；报告是幂等的，重复上报不会重复扩容。
+ * When the connection count crosses the threshold a shard is added automatically; the
+ * report is idempotent, so repeated reports do not scale out twice.
  */
 
 import type {
@@ -51,12 +53,12 @@ export interface SyncCoordinatorOptions {
   kvBinding?: string;
 }
 
-/** SyncCoordinatorDO 对外的公开契约（只暴露 fetch）。 */
+/** Public contract of SyncCoordinatorDO (only `fetch` is exposed). */
 export interface SyncCoordinatorInstance {
   fetch(request: Request): Promise<Response>;
 }
 
-/** 创建 SyncCoordinatorDO 类；测试可传入 fake state / env。 */
+/** Creates the SyncCoordinatorDO class; tests may pass a fake state / env. */
 export function createSyncCoordinatorDO(
   options: SyncCoordinatorOptions = {},
 ): new (state: DurableObjectStateLike, env: RuntimeEnv) => SyncCoordinatorInstance {

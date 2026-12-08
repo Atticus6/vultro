@@ -13,35 +13,39 @@ import { validatorMeta } from "./schema-values.ts";
 
 /**
  * ============================================================================
- * Convex 自托管 dashboard 的 `_system/frontend/*` 兼容层
+ * `_system/frontend/*` compatibility layer for the Convex self-hosted dashboard
  * ============================================================================
  *
- * 官方 dashboard（dashboard-embedded.convex.dev / dashboard-self-hosted）不是
- * 走自定义 HTTP API，而是通过 Convex 客户端查询一组系统 UDF。这里把其中
- * 与 Vultro 已有能力对应的部分实现出来：
+ * The official dashboard (dashboard-embedded.convex.dev / dashboard-self-hosted)
+ * does not use a custom HTTP API; it queries a set of system UDFs through the
+ * Convex client. This file implements the parts that map onto existing Vultro
+ * capabilities:
  *
- * - 模块 / 函数：modules:listForAllComponents、modules:argsValidator
- * - schema：getSchemas、getTableMapping、indexes
- * - 数据：paginatedTableDocuments、getById、listById、addDocument、
- *   patchDocumentsFields、replaceDocument、deleteDocuments、clearTablePage、
+ * - Modules / functions: modules:listForAllComponents, modules:argsValidator
+ * - Schema: getSchemas, getTableMapping, indexes
+ * - Data: paginatedTableDocuments, getById, listById, addDocument,
+ *   patchDocumentsFields, replaceDocument, deleteDocuments, clearTablePage,
  *   tableSize
- * - 部署信息：backendState、deploymentState、getVersion
- * - 文件：fileStorageV2.numFiles / fileMetadata
+ * - Deployment info: backendState, deploymentState, getVersion
+ * - Files: fileStorageV2.numFiles / fileMetadata
  *
- * 这些函数都是 internal，只有带 `Authorization: Convex <admin key>` 的
- * dashboard 请求（或本机 Admin WebSocket 连接）可以调用，普通客户端仍然
- * 只能访问用户自己的 public 函数。
+ * These functions are internal: only dashboard requests carrying
+ * `Authorization: Convex <admin key>` (or a local admin WebSocket connection) may
+ * call them, while ordinary clients can still only reach the user's own public
+ * functions.
  *
- * 未实现的托管平台能力（组件市场、部署快照、集成配置等）返回空数据，
- * 让官方 dashboard 至少可以打开并浏览数据，而不是直接报错。
+ * Hosted-platform capabilities that are not implemented (component marketplace,
+ * deployment snapshots, integration config, ...) return empty data so the
+ * official dashboard can at least open and browse data instead of erroring out.
  */
 
 type SystemContext = any;
 
 /**
- * 系统 UDF 直接接收官方 dashboard 传来的参数对象（结构随页面变化），
- * 因此把 argsValidator 设为 `v.any()`，避免因为多一个 componentId 就拒绝请求。
- * 真正的权限控制由 `isSystem` + Admin 请求完成。
+ * System UDFs receive the argument object sent by the official dashboard
+ * directly (its shape changes per page), so argsValidator is `v.any()` to avoid
+ * rejecting a request just because it carries an extra componentId. Actual access
+ * control is enforced by `isSystem` plus an admin request.
  */
 function systemQuery(definition: any): any {
   const fn = internalQuery(definition);
@@ -98,8 +102,9 @@ export function validatorJson(validator: AnyValidator | undefined): unknown {
         type: "object",
         value: Object.fromEntries(
           Object.entries(validator.fields ?? {}).map(([name, field]) => {
-            // 字段描述是 Vultro 扩展（类似 PostgreSQL COMMENT），放在
-            // field 条目上而不是 validator JSON 内部，dashboard 直接读取。
+            // Field descriptions are a Vultro extension (similar to PostgreSQL
+            // COMMENT); they live on the field entry rather than inside the
+            // validator JSON, and the dashboard reads them directly.
             const meta = validatorMeta(field);
             return [
               name,
@@ -123,19 +128,22 @@ export function validatorJson(validator: AnyValidator | undefined): unknown {
 }
 
 /**
- * 把 Convex validator 转成官方 dashboard `/api/shapes2` 的 Shape。
+ * Converts a Convex validator into the official dashboard's `/api/shapes2` Shape.
  *
- * dashboard 用 zod 对响应做严格校验（`z.discriminatedUnion("type", ...)`），
- * 任何字段缺失都会让整份 schema 解析失败、页面显示
- * “Couldn't load the schema.”。因此这里必须逐字匹配官方 Shape：
+ * The dashboard validates the response strictly with zod
+ * (`z.discriminatedUnion("type", ...)`), and a single missing field makes the
+ * whole schema fail to parse and the page show
+ * "Couldn't load the schema.". The official Shape must therefore be matched
+ * exactly:
  *
- * - `Float64` 必须带 `float64Range`（`{ hasSpecialValues?: boolean }`）；
- * - `Record` 的 `valueShape` 是 `{ optional, shape }` 而不是裸 Shape；
- * - 不认识的 validator 退化成 `Unknown`，dashboard 会显示 `v.any()`。
+ * - `Float64` must include `float64Range` (`{ hasSpecialValues?: boolean }`);
+ * - `Record`'s `valueShape` is `{ optional, shape }`, not a bare Shape;
+ * - unknown validators degrade to `Unknown`, which the dashboard shows as `v.any()`.
  *
- * dashboard 的 Data / Schema 页用这个结构生成 “Generated schema” 和建议的
- * `defineTable()` 代码。缺失的 `_id`、`_creationTime` 由 `shapesJson` 补齐，
- * 这样 `displaySchemaFromShapes` 过滤后能得到正确的字段列表。
+ * The Data / Schema pages use this structure to render the "Generated schema" and
+ * the suggested `defineTable()` code. The missing `_id` / `_creationTime` are
+ * added by `shapesJson` so `displaySchemaFromShapes` filters down to the correct
+ * field list.
  */
 function validatorToShape(validator: AnyValidator | undefined): unknown {
   if (!validator) return { type: "Unknown" };
@@ -144,8 +152,8 @@ function validatorToShape(validator: AnyValidator | undefined): unknown {
       return { type: "Null" };
     case "float64":
     case "number":
-      // 官方 Shape 的 Float64 变体把 float64Range 声明为必填字段；
-      // 省略它会让 dashboard 的 zod 校验直接失败。
+      // The official Shape's Float64 variant declares float64Range as required;
+      // omitting it makes the dashboard's zod validation fail outright.
       return { type: "Float64", float64Range: {} };
     case "int64":
       return { type: "Int64" };
@@ -182,18 +190,20 @@ function validatorToShape(validator: AnyValidator | undefined): unknown {
           shape: validatorToShape(field),
         })),
       };
-    // literal / function / commitTs 等没有对应的 Shape 变体；用 Unknown
-    // 让 dashboard 回退成 `v.any()`，不要在展示层崩溃。
+    // literal / function / commitTs and friends have no Shape variant; use
+    // Unknown so the dashboard falls back to `v.any()` instead of crashing the
+    // display layer.
     default:
       return { type: "Unknown" };
   }
 }
 
 /**
- * 生成 `/api/shapes2` 的响应：表名 -> 文档 Shape。
+ * Builds the `/api/shapes2` response: table name -> document Shape.
  *
- * 组件 Runtime 的 schema 使用组件本地表名（例如 `items`），因此调用方
- * 只需要传入目标 Runtime，不需要自己处理 `<component>/<table>` 前缀。
+ * A component Runtime's schema uses local component table names (for example
+ * `items`), so the caller only passes the target Runtime and does not deal with
+ * the `<component>/<table>` prefix itself.
  */
 export function shapesJson(runtime: Runtime): Record<string, unknown> {
   const shapes: Record<string, unknown> = {};
@@ -210,7 +220,7 @@ export function shapesJson(runtime: Runtime): Record<string, unknown> {
             {
               fieldName: "_creationTime",
               optional: false,
-              // 与 validatorToShape 保持一致：Float64 必须带 float64Range。
+              // Consistent with validatorToShape: Float64 must carry float64Range.
               shape: { type: "Float64", float64Range: {} },
             },
           ]
@@ -229,7 +239,7 @@ export function shapesJson(runtime: Runtime): Record<string, unknown> {
   return shapes;
 }
 
-/** 把 Vultro schema 映射成 dashboard 期望的 SchemaJson。 */
+/** Maps a Vultro schema into the SchemaJson expected by the dashboard. */
 function schemaJson(runtime: Runtime) {
   return {
     schemaValidation: true,
@@ -242,9 +252,10 @@ function schemaJson(runtime: Runtime) {
           indexDescriptor: index.name,
           fields: index.fields,
         })),
-      // 官方 dashboard 的 Schema 图按 `searchIndexes` / `vectorIndexes`
-      // 画出搜索索引与向量索引节点；之前固定返回空数组会让官方兼容层
-      // 丢掉这两类索引，属于与 Convex 云端行为不一致的隐藏差异。
+      // The dashboard's Schema graph draws search and vector index nodes from
+      // `searchIndexes` / `vectorIndexes`; the previous hardcoded empty arrays
+      // silently dropped those two index kinds, which diverged from Convex Cloud
+      // behavior.
       searchIndexes: [...(table.searchIndexes?.values() ?? [])].map((index) => ({
         indexDescriptor: index.name,
         searchField: index.searchField,
@@ -265,12 +276,14 @@ function tableNames(runtime: Runtime): string[] {
 }
 
 /**
- * 把文档字段的运行时值映射成 dashboard “is type” 过滤器里的类型名。
+ * Maps the runtime value of a document field to the type name used by the
+ * dashboard's "is type" filter.
  *
- * 官方 dashboard 暴露的类型集合是 string / boolean / number / bigint /
- * null / object / array / id / bytes / unset。Vultro 存储层把 Convex 的
- * Id 与普通字符串都保存为 string，因此只能靠字段名区分：`_id` 视为 id。
- * 其余类型按 JS 运行时值判断，保持和官方过滤结果一致。
+ * The official dashboard exposes string / boolean / number / bigint / null /
+ * object / array / id / bytes / unset. Vultro's storage layer keeps both Convex Id
+ * values and plain strings as strings, so only the field name distinguishes them:
+ * `_id` counts as id. Everything else is classified by the JS runtime value, which
+ * matches the official filter results.
  */
 function dashboardValueType(value: unknown, field: string): string {
   if (value === undefined) return "unset";
@@ -289,14 +302,16 @@ function cloneDoc<T>(value: T): T {
 }
 
 /**
- * 去掉文档里的系统字段（`_id` / `_creationTime`）。
+ * Removes a document's system fields (`_id` / `_creationTime`).
  *
- * 官方 dashboard 的「编辑文档」面板会把整条文档原样回传（包含 `_id` 与
- * `_creationTime`），而数据库的 `insert / patch / replace` 都禁止写入系统
- * 字段。这里统一剔除，保留数据库对 ID 与创建时间的唯一控制权。
+ * The dashboard's "edit document" panel sends the whole document back (including
+ * `_id` and `_creationTime`), while the database's `insert / patch / replace` all
+ * reject system fields. Stripping them here keeps the database in sole control of
+ * IDs and creation times.
  *
- * 注意：`replace` 仍会保留原有 `_creationTime`，所以剔除后语义与 Convex
- * dashboard 一致——编辑内容不会改变文档身份。
+ * Note: `replace` still keeps the existing `_creationTime`, so after stripping the
+ * semantics match the Convex dashboard — editing content never changes document
+ * identity.
  */
 function stripSystemFields(document: unknown): Record<string, unknown> {
   if (!document || typeof document !== "object" || Array.isArray(document)) return {};
@@ -317,10 +332,10 @@ function compareDocs(
 }
 
 /**
- * 创建系统模块映射。
+ * Creates the system module map.
  *
- * 使用 `internalQuery` / `internalMutation`，因此 `isSystem` 为 true；
- * Runtime 只会在 dashboard 管理请求里放行它们。
+ * It uses `internalQuery` / `internalMutation`, so `isSystem` is true; the Runtime
+ * only allows them on dashboard admin requests.
  */
 export function createSystemModules(getRuntime: () => Runtime): Record<string, unknown> {
   const runtime = () => getRuntime();
@@ -519,9 +534,10 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
           let filters: any = null;
           if (typeof args?.filters === "string" && args.filters) {
             try {
-              // 官方 dashboard 先把 JSON 编成 UTF-8 字节，再做 base64；直接
-              // atob 会把多字节字符解成乱码。这里按同样的字节语义解码，
-              // 保证中文 / emoji 过滤值也能正常工作。
+              // The official dashboard encodes the JSON as UTF-8 bytes first and
+              // then base64; a plain atob would turn multi-byte characters into
+              // mojibake. Decode with the same byte semantics so filter values
+              // with CJK characters / emoji also work.
               const binary = atob(args.filters);
               const bytes = new Uint8Array(binary.length);
               for (let index = 0; index < binary.length; index++) {
@@ -533,10 +549,11 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
             }
           }
           const order = filters?.order === "asc" ? "asc" : "desc";
-          // 官方 dashboard 的索引下拉不只是排序按钮：切到某个索引后，
-          // 文档按该索引的字段顺序排序（字段值相同再按 `_creationTime`
-          // 兜底），分页游标也基于这个顺序。这里在服务端对全表排序后
-          // 再切片，避免只在当前页内重排造成跨页顺序不一致。
+          // The dashboard's index dropdown is not just a sort toggle: after
+          // switching to an index, documents are ordered by that index's field
+          // order (ties broken by `_creationTime`) and the pagination cursor
+          // follows that order. Sort the full table server-side before slicing so
+          // the order stays consistent across pages.
           const requestedIndex =
             typeof args?.index === "string" && args.index
               ? args.index
@@ -549,14 +566,16 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
                 ? ["_id"]
                 : tableInfo?.indexes.get(requestedIndex)?.fields;
           const indexFields = declaredFields?.length ? declaredFields : ["_creationTime"];
-          // 列头菜单的显式排序优先于索引；其余情况按索引字段排序。
+          // An explicit sort from the column header menu wins over the index;
+          // otherwise sort by the index fields.
           const requestedSortField =
             typeof args?.sortField === "string" && args.sortField
               ? args.sortField
               : undefined;
           const baseFields = requestedSortField ? [requestedSortField] : indexFields;
-          // Convex 普通索引隐式按 `_creationTime` 追加排序；声明索引时
-          // 即使字段里没有创建时间，也要用它保证同值文档的顺序稳定。
+          // Ordinary Convex indexes implicitly append `_creationTime`; even when a
+          // declared index lacks it, it is needed to keep the order of documents
+          // with equal values stable.
           const sortFields = baseFields.includes("_creationTime")
             ? baseFields
             : [...baseFields, "_creationTime"];
@@ -571,16 +590,18 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
               const actual = (doc as Record<string, unknown>)[clause.field];
               if (op === "anyOf" && Array.isArray(value)) return value.includes(actual);
               if (op === "noneOf" && Array.isArray(value)) return !value.includes(actual);
-              // 官方过滤器的数值 / 时间字段提供 “is between”，语义是闭区间：
-              // 两个边界都包含，因此用 >= / <= 而不是 > / <。
+              // The dashboard's numeric / time filters provide "is between" with
+              // closed-interval semantics: both bounds are included, hence >= / <=
+              // rather than > / <.
               if (op === "between" && Array.isArray(value) && value.length >= 2) {
                 return (
                   compareValues(actual, value[0]) >= 0 &&
                   compareValues(actual, value[1]) <= 0
                 );
               }
-              // “is type” / “is not type” 按运行时值的实际类型匹配；`_id`
-              // 在 Convex 里是 Id 类型而不是普通字符串，需要单独标记。
+              // "is type" / "is not type" match the actual runtime type of the
+              // value; `_id` is an Id type in Convex rather than a plain string and
+              // needs its own marker.
               if (op === "type" || op === "notType") {
                 const matches = dashboardValueType(actual, clause.field) === value;
                 return op === "type" ? matches : !matches;
@@ -619,10 +640,11 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
       default: systemMutation({
         args: {},
         handler: async (ctx: SystemContext, args: any) => {
-          // Custom Query 不再执行任意源码。和 Concave 一样，运行时只允许
-          // 执行已经 codegen / 构建好的 query；Dashboard / CLI 传函数路径
-          // 和参数即可。`ctx.runQuery` 会强制目标是 query，不能借这里
-          // 执行 mutation / action。
+          // Custom Query no longer executes arbitrary source. As in Concave, the
+          // runtime only runs already generated / built queries; the Dashboard /
+          // CLI just passes a function path and arguments. `ctx.runQuery` enforces
+          // that the target is a query, so mutations / actions cannot be smuggled
+          // in here.
           const path = typeof args?.path === "string" ? args.path.trim() : "";
           if (!path) {
             throw new Error(
@@ -690,7 +712,7 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
         args: {},
         handler: () => null,
       }),
-      /** 立即取消一条等待中的调度任务。 */
+      /** Cancels a waiting scheduled job immediately. */
       cancel: systemMutation({
         args: {},
         handler: async (_ctx: SystemContext, args: any) => {
@@ -700,7 +722,7 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
           return { success: true };
         },
       }),
-      /** 取消当前所有 pending / running 任务（dashboard 的 Cancel All）。 */
+      /** Cancels all pending / running jobs (the dashboard's Cancel All). */
       cancelAll: systemMutation({
         args: {},
         handler: async () => {
@@ -715,10 +737,11 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
         },
       }),
       /**
-       * 从 dashboard 手动排一个 mutation / action。
+       * Schedules a mutation / action manually from the dashboard.
        *
-       * 和 `ctx.scheduler.runAt` 使用同一条 `scheduleRemoteJob` 路径，
-       * 因此参数校验 / 函数类型的限制与业务代码完全一致。
+       * It uses the same `scheduleRemoteJob` path as `ctx.scheduler.runAt`, so
+       * argument validation and function type restrictions are identical to
+       * business code.
        */
       schedule: systemMutation({
         args: {},
@@ -879,8 +902,9 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
         handler: async (ctx: SystemContext, args: any) => {
           try {
             for (const document of args?.documents ?? []) {
-              // dashboard 的 JSON 编辑器可能把 `_id` / `_creationTime` 一起回传；
-              // 这两个字段由数据库管理，直接 insert 会被拒绝，因此先剔除。
+              // The dashboard's JSON editor may send `_id` / `_creationTime` back;
+              // those fields are managed by the database and a plain insert would
+              // be rejected, so strip them first.
               ctx.db.insert(args.table, stripSystemFields(document));
             }
             return { success: true };
@@ -900,8 +924,9 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
             : ((await ctx.db.query(args?.table).collect()) as Array<{ _id: string }>).map(
                 (doc) => doc._id,
               );
-          // 必须 await：D1 模式下 `patch` 返回 Promise，漏掉 await 会让写入
-          // 在事务提交之后才执行，表现为「保存成功但数据没变」。
+          // Must await: under D1 `patch` returns a Promise, and a missing await
+          // runs the write after the transaction commits, which looks like
+          // "saved successfully but the data did not change".
           for (const id of ids) {
             await ctx.db.patch(id, stripSystemFields(args?.fields ?? {}));
           }
@@ -915,8 +940,9 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
         args: {},
         handler: async (ctx: SystemContext, args: any) => {
           if (!args?.id) return { success: false, error: "Missing id" };
-          // 编辑文档面板回传的是完整文档（含 `_id` / `_creationTime`），
-          // 而 replace 要求用户字段；系统字段由数据库保留，这里剔除。
+          // The edit panel sends the full document back (including `_id` /
+          // `_creationTime`), while replace expects user fields; the database keeps
+          // system fields, so strip them here.
           await ctx.db.replace(args.id, stripSystemFields(args.document ?? {}));
           return { success: true };
         },
@@ -928,7 +954,8 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
         args: {},
         handler: async (ctx: SystemContext, args: any) => {
           for (const entry of args?.toDelete ?? []) {
-            // 同 patch：D1 异步事务的 delete 必须 await 才会真正落库。
+            // Same as patch: under D1 asynchronous transactions, delete must be
+            // awaited to actually persist.
             await ctx.db.delete(entry.id);
           }
           return { success: true };
@@ -944,8 +971,9 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
           if (!runtime().schema.tables.has(table)) {
             return { deleted: 0, hasMore: false, continueCursor: "" };
           }
-          // `take` 在 D1 异步事务下返回 Promise；漏掉 await 会得到 `{}`，
-          // 既无法遍历也无法删除（历史 bug：报 "docs is not iterable"）。
+          // Under D1 asynchronous transactions `take` returns a Promise; a missing
+          // await yields `{}`, which can be neither iterated nor deleted (a past
+          // bug: "docs is not iterable").
           const docs = await ctx.db.query(table).take(4000);
           for (const doc of docs) await ctx.db.delete(doc._id);
           return { deleted: docs.length, hasMore: false, continueCursor: "" };
@@ -1100,7 +1128,8 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
     "_system/frontend/getVersion": {
       default: systemQuery({
         args: {},
-        // dashboard 用 semver 解析这个值；返回一个合法版本而不是自定义字符串。
+        // The dashboard parses this with semver; return a valid version rather
+        // than a custom string.
         handler: () => "1.49.0",
       }),
     },
@@ -1126,13 +1155,15 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
     },
 
     "_system/frontend/listConfiguredSinks": {
-      // 官方 dashboard 期望 `_log_sinks` 文档结构（config.type 等）。
-      // 自托管 Vultro 还没有对应的 sink 存储，必须返回空数组，
-      // 否则官方 Integrations 页面会因读取 `config.type` 崩溃。
+      // The official dashboard expects `_log_sinks` document shapes (config.type
+      // and friends). Self-hosted Vultro has no sink storage yet, so this must
+      // return an empty array; otherwise the official Integrations page crashes
+      // while reading `config.type`.
       default: systemQuery({ args: {}, handler: () => [] }),
     },
-    // Vultro 自托管 dashboard 自己的集成配置读写入口。
-    // 与官方的 listConfiguredSinks 分开，避免把自定义结构暴露给官方页面。
+    // Read / write endpoint for the Vultro self-hosted dashboard's own
+    // integration config. Kept separate from the official listConfiguredSinks so
+    // the custom shape is not exposed to official pages.
     "_system/frontend/dashboardIntegrations": {
       default: systemQuery({
         args: {},
@@ -1168,9 +1199,10 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
     },
 
     "_system/frontend/fileStorageV2": {
-      // 生成一次性的上传地址。官方 dashboard 的 Upload Files 会先拿到
-      // URL，再把原始字节 POST 到 `/_storage/upload?token=...`；使用
-      // mutation 是因为它会在数据库里写入一条带 TTL 的 upload token。
+      // Generates a one-off upload URL. The dashboard's Upload Files first obtains
+      // the URL and then POSTs the raw bytes to `/_storage/upload?token=...`; a
+      // mutation is used because it writes an upload token with a TTL to the
+      // database.
       generateUploadUrl: systemMutation({
         args: {},
         handler: (ctx: SystemContext, args: any) => {
@@ -1181,12 +1213,13 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
           const storage = componentId
             ? runtime().component(componentId)?.storage
             : runtime().storage;
-          if (!storage) throw new Error(`组件 ${componentId} 没有 storage`);
+          if (!storage) throw new Error(`Component ${componentId} has no storage`);
           return storage.generateUploadUrl();
         },
       }),
-      // 批量删除文件；dashboard 的多选删除走这里。删除是幂等的：
-      // 已不存在的 ID 只记入 missing，不让整批操作失败。
+      // Bulk delete of files; the dashboard's multi-select delete goes here.
+      // Deleting is idempotent: IDs that no longer exist are only reported in
+      // `missing` and do not fail the whole batch.
       deleteFiles: systemMutation({
         args: {},
         handler: async (ctx: SystemContext, args: any) => {
@@ -1340,7 +1373,7 @@ function cronScheduleJson(schedule: {
   return { type: "cron", cronExpr: schedule.cron ?? "* * * * *" };
 }
 
-/** 从文档 ID 中解析表名，供 system UDF 的审计/映射使用。 */
+/** Resolves the table name from a document ID, used by the system UDFs for auditing / mapping. */
 export function tableNameForDocument(runtime: Runtime, id: string): string | undefined {
   try {
     const decoded = decodeDocumentId(id);

@@ -43,14 +43,14 @@ import { useI18n } from "@/lib/i18n";
 import { useAsyncResource } from "@/lib/use-async";
 
 /**
- * Functions 页。
+ * Functions page.
  *
- * 对应官方 dashboard 的 FunctionsView：
- * - 左侧按组件 / 模块折叠的函数树，支持搜索；
- * - 右侧详情分 Runner / Statistics / Logs 三个标签页；
- * - Runner 里读取参数 validator，并允许直接运行 query / mutation / action；
- * - Statistics 复用 `/api/usage` 的按函数聚合；
- * - Logs 复用 `/api/app_metrics/stream_function_logs` 并过滤当前函数。
+ * Mirrors the official dashboard's FunctionsView:
+ * - left: function tree collapsed by component / module, with search;
+ * - right: details split into Runner / Statistics / Logs tabs;
+ * - Runner reads the arg validator and runs queries / mutations / actions directly;
+ * - Statistics reuses the per-function aggregation from `/api/usage`;
+ * - Logs reuses `/api/app_metrics/stream_function_logs` filtered to the current function.
  */
 export const Route = createFileRoute("/functions")({
   validateSearch: (
@@ -106,8 +106,8 @@ function FunctionsPage() {
     return entries.sort((a, b) => a.path.localeCompare(b.path));
   }, [components]);
 
-  // 官方通过 `/functions?function=demo:logDemo&component=...` 深链到具体函数，
-  // 这里在模块列表加载完成后从 URL 还原选中项；直接打开链接也能落到详情。
+  // The official UI deep-links to a function via `/functions?function=demo:logDemo&component=...`;
+  // here the selection is restored from the URL once the module list loads, so opening a link lands on the details.
   useEffect(() => {
     const path = routeSearch.function;
     if (!path) {

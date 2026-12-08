@@ -11,14 +11,14 @@ import { timestampToMillis, type MetricSeries } from "@/lib/metrics";
 import { useI18n } from "@/lib/i18n";
 
 /**
- * 基于 shadcn 官方 Chart 组件的时间序列图。
+ * Time series chart built on the official shadcn Chart components.
  *
- * `@vultro/ui/components/chart` 是 shadcn `base-nova` 的 ChartContainer
- * 实现，底层使用 Recharts；主题色、legend 都走 shadcn 的 `ChartConfig`。
+ * `@vultro/ui/components/chart` is the shadcn `base-nova` ChartContainer implementation,
+ * backed by Recharts; theme colours and the legend use shadcn's `ChartConfig`.
  *
- * Tooltip 没有用 Recharts 的 `<Tooltip>`：它在每次 mousemove 时都会让整张
- * 图重新计算 path / activeDot，多条 series 时能到 200ms。这里用一个独立的
- * `HoverLayer` 覆盖层，只更新 tooltip 自身；图表节点保持稳定。
+ * The tooltip does not use Recharts' `<Tooltip>`: it makes the whole chart recompute
+ * path / activeDot on every mousemove, reaching 200ms with several series. A separate
+ * `HoverLayer` overlay updates only the tooltip itself, keeping the chart nodes stable.
  */
 
 export const CHART_COLORS = [
@@ -60,7 +60,7 @@ export function TimeSeriesChart({
   hiddenSeries?: Set<string>;
   onToggleSeries?: (name: string) => void;
   variant?: "line" | "heatmap";
-  /** 是否在无数据时显示居中的空状态文案。 */
+  /** Whether to show the centred empty-state label when there is no data. */
   showEmptyLabel?: boolean;
 }) {
   const { locale, t } = useI18n();
@@ -111,8 +111,8 @@ export function TimeSeriesChart({
 
   const now = Date.now();
   const data = rows.length > 0 ? rows : [{ time: now - 60 * 60 * 1000 }, { time: now }];
-  // 官方在没有实际数据点时只保留空状态文案，不画坐标轴；Function
-  // Statistics 需要坐标轴骨架，因此 showEmptyLabel=false 时仍渲染图表。
+  // The official UI keeps only the empty label and draws no axes without data points;
+  // Functions → Statistics needs the axis skeleton, so the chart still renders when showEmptyLabel=false.
   const showChart = rows.length > 0 && (hasData || !showEmptyLabel);
 
   if (!showChart) {
@@ -216,10 +216,10 @@ interface HoverState {
 }
 
 /**
- * 轻量 hover 覆盖层。
+ * Lightweight hover overlay.
  *
- * 只在覆盖层内部更新 state，不触碰 Recharts 的图表节点；tooltip 位置用
- * 百分比/像素计算，避免触发整张图重排。
+ * Updates state only inside the overlay, never touching Recharts' chart nodes; the tooltip
+ * position is computed in percentages / pixels to avoid re-laying out the whole chart.
  */
 function HoverLayer({
   rows,
@@ -236,8 +236,8 @@ function HoverLayer({
   const { locale } = useI18n();
   const container = useRef<HTMLDivElement>(null);
 
-  // Chart 的绘图区：左侧 Y 轴约 52px，右侧 margin 12px，底部 X 轴 / legend
-  // 不参与横向计算。
+  // Chart plot area: roughly 52px Y axis on the left, 12px right margin; the bottom X axis / legend
+  // do not participate in the horizontal calculation.
   const plotLeft = 52;
   const plotRight = 12;
 
@@ -309,7 +309,7 @@ function HoverLayer({
   );
 }
 
-/** 把顶 K 的命名序列转成图表输入；颜色按顺序分配。 */
+/** Turn the top-K named series into chart input; colours are assigned in order. */
 export function toChartSeries(
   named: Array<[string, MetricSeries]>,
   offset = 0,

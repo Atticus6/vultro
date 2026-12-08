@@ -10,10 +10,11 @@ import { DEFAULT_LOCALE, resolveLocale, localize, setLocale } from "./i18n.ts";
 import { readVersion } from "./version.ts";
 
 /**
- * Vultro CLI 入口。
+ * Vultro CLI entry point.
  *
- * 负责解析参数并分发到 create / init / codegen / check / dev / build / mcp；
- * 具体逻辑都在各自模块里，方便单元测试直接调用。
+ * Parses arguments and dispatches to create / init / codegen / check / dev /
+ * build / mcp; the actual logic lives in each module so unit tests can call it
+ * directly.
  */
 
 async function main(argv: string[]): Promise<number> {
@@ -31,8 +32,8 @@ async function main(argv: string[]): Promise<number> {
     throw error;
   }
 
-  // --lang 已在 parseArgs 中生效；这里再按 env 兜底，确保直接调用
-  // main() 时也能得到正确语言。
+  // --lang already took effect in parseArgs; this env fallback makes sure the
+  // locale is right when main() is called directly.
   setLocale(options.lang ?? resolveLocale(process.env.VULTRO_LANG) ?? DEFAULT_LOCALE);
 
   if (options.command === "version") {

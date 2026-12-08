@@ -3,28 +3,28 @@ import { createLocalStorage } from "@vultro/storage-local";
 
 /**
  * ============================================================================
- * Node 默认 Storage
+ * Default Node Storage
  * ============================================================================
  *
- * Node 运行时的 `ctx.storage` 默认组合：
+ * The default `ctx.storage` composition for the Node runtime:
  *
- * - 元数据：`node:sqlite` 打开的原生 SQLite（Runtime 通过 `StorageContext.d1`
- *   传入）；
- * - 字节：`<dataDir>/blobs` 本地文件夹。
+ * - metadata: the native SQLite opened by `node:sqlite` (passed in by the Runtime through
+ *   `StorageContext.d1`);
+ * - bytes: the local `<dataDir>/blobs` folder.
  *
- * 与 Bun 版语义完全一致；差异只在 SQLite 驱动，因此共享
- * `@vultro/storage-local` 的组合逻辑。
+ * Semantically identical to the Bun version; only the SQLite driver differs, so the
+ * composition logic of `@vultro/storage-local` is shared.
  */
 export interface NodeStorageOptions {
-  /** 数据目录，默认 `.vultro`。 */
+  /** Data directory; defaults to `.vultro`. */
   dataDir?: string;
-  /** 本地字节目录；默认 `<dataDir>/blobs`。 */
+  /** Local byte directory; defaults to `<dataDir>/blobs`. */
   blobDir?: string;
-  /** `"none"` 关闭本地文件夹；或传自定义 BlobStore。 */
+  /** `"none"` disables the local folder; or pass a custom BlobStore. */
   blobs?: "none" | BlobStore;
 }
 
-/** 创建 Node 运行时的默认 Storage 工厂。 */
+/** Creates the default Storage factory for the Node runtime. */
 export function createNodeStorage(options: NodeStorageOptions = {}): StorageFactory {
   return createLocalStorage({
     root: options.blobDir ?? `${options.dataDir ?? ".vultro"}/blobs`,

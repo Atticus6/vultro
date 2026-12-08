@@ -3,16 +3,18 @@
  * Deployment usage limits
  * ============================================================================
  *
- * 官方 dashboard 的 Usage Limits 页会调用 `list/create/update/delete_usage_limit`
- * 和 `get_current_usage`。自托管版本把限额持久化到 deployment 自己的存储：
+ * The official dashboard's Usage Limits page calls
+ * `list/create/update/delete_usage_limit` and `get_current_usage`. The self-hosted
+ * version persists limits in the deployment's own storage:
  *
- * - D1 直连模式写入 `_vultro_usage_limits`；
- * - 默认模式写入 DO SQLite 的同名表；
- * - `get_current_usage` 从 Runtime 的执行日志汇总函数调用、compute、
- *   database I/O 和 egress，供 Dashboard 展示当前值。
+ * - D1 direct mode writes to `_vultro_usage_limits`;
+ * - Default mode writes to a table of the same name in DO SQLite;
+ * - `get_current_usage` aggregates function calls, compute, database I/O and egress from
+ *   Runtime execution logs to show current values in the Dashboard.
  *
- * `disable` 类型的限额会在 mutation / action 执行前检查；超过阈值时直接
- * 拒绝执行，形成真实的自托管用量保护。
+ * `disable`-type limits are checked before a mutation / action runs; once the threshold
+ * is exceeded, execution is rejected outright, providing real self-hosted usage
+ * protection.
  */
 
 import type { D1DatabaseLike } from "./d1.ts";
@@ -67,7 +69,7 @@ function rowToLimit(row: UsageLimitRow): UsageLimit {
   };
 }
 
-/** 从执行日志汇总当前 day / month 用量。 */
+/** Aggregate current day / month usage from execution logs. */
 export function currentUsageFromLogs(
   logs: ExecutionLog[],
   now = Date.now(),
@@ -106,7 +108,7 @@ export function currentUsageFromLogs(
   for (const log of logs) {
     if (log.kind === "dashboard") continue;
     add("functionCalls", 1, log.at);
-    const gbHours = (log.durationMs / 3_600_000) * 0.128; // 128MB 估算
+    const gbHours = (log.durationMs / 3_600_000) * 0.128; // 128MB estimate
     if (log.kind === "query" || log.kind === "mutation") {
       add("queryMutationComputeGbHours", gbHours, log.at);
     } else if (log.kind === "action") {
@@ -118,14 +120,15 @@ export function currentUsageFromLogs(
       log.at,
     );
     add("dataEgressGb", log.usageStats.networkEgressBytes / 1024 ** 3, log.at);
-    // 全文搜索读取的索引字段字节数。当前搜索实现会扫描 searchField，
-    // 因此这里能给出真实读取量，而不是固定 0。
+    // Number of index field bytes read by full-text search. The current search
+    // implementation scans searchField, so it can report actual bytes read rather than a
+    // fixed 0.
     add("searchQueryGb", (log.usageStats.textIndexQueryBytes ?? 0) / 1024 ** 3, log.at);
   }
   return result;
 }
 
-/** 用量限额存储；D1 / SQLite 两种后端共用同一套异步 API。 */
+/** Usage quota store; the D1 and SQLite backends share the same async API. */
 export class UsageLimitService {
   private readonly limits = new Map<string, UsageLimit>();
   private pending: Promise<void> = Promise.resolve();
@@ -134,7 +137,8 @@ export class UsageLimitService {
     private readonly sql: SqlExecutor,
     private readonly d1?: D1DatabaseLike,
   ) {
-    // SQLite 模式构造时即可建表；D1 模式必须等 load()，不能阻塞构造函数。
+    // SQLite mode can create tables at construction; D1 mode must wait for load() and
+    // can't block the constructor.
     if (!d1) this.sql.exec(this.ddl());
   }
 
@@ -254,7 +258,7 @@ export class UsageLimitService {
     return true;
   }
 
-  /** 返回第一个超过 disable 阈值的限额。 */
+  /** Returns the first limit that exceeds the disable threshold. */
   checkDisabled(logs: ExecutionLog[], now = Date.now()): UsageLimit | null {
     const usage = currentUsageFromLogs(logs, now);
     for (const limit of this.limits.values()) {

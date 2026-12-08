@@ -9,13 +9,14 @@ import type {
 import { localize } from "./i18n.ts";
 
 /**
- * 生成 `convex/_generated/` 下的文件内容。
+ * Renders the contents of the files under `convex/_generated/`.
  *
- * 所有渲染函数都是纯函数：不读写文件，方便在测试里直接断言字符串，
- * 也方便 check 在内存中比较“磁盘上的生成文件是否过期”。
+ * Every render function is pure: it neither reads nor writes files, so tests
+ * can assert on strings directly and check can compare in memory whether the
+ * generated files on disk are stale.
  */
 
-/** 生成文件统一使用的免责声明。 */
+/** Disclaimer shared by every generated file. */
 function generatedHeader(): string {
   return `/* eslint-disable */
 /**
@@ -29,12 +30,12 @@ function generatedHeader(): string {
 }
 
 export interface GeneratedFile {
-  /** 相对 `convex/_generated/` 的文件名。 */
+  /** File name relative to `convex/_generated/`. */
   fileName: string;
   content: string;
 }
 
-/** 生成 server.js：把函数构建器指向 @vultro/core 的运行时实现。 */
+/** Renders server.js: points the function builders at @vultro/core's runtime implementation. */
 export function renderServerJs(): string {
   return `${generatedHeader()}
 import {
@@ -76,7 +77,7 @@ export const env =
 `;
 }
 
-/** 生成 server.d.ts：直接复用官方 Convex 的 builder / ctx 类型。 */
+/** Renders server.d.ts: reuses the official Convex builder / ctx types directly. */
 export function renderServerDts(): string {
   return `${generatedHeader()}
 import type {
@@ -128,29 +129,31 @@ export type DatabaseWriter = GenericDatabaseWriter<DataModel>;
 `;
 }
 
-/** 组件引用路径。 */
+/** Component reference path. */
 function componentReferencePath(component: ProjectComponent): string {
-  // 嵌套组件路径用 `.`：core 的 `Runtime.component()` 会按 `.` / `/` 逐段
-  // 查找子组件，而 `parseReferencePath()` 把第一段当作组件名。用点号可以让
-  // `components.workflow.workpool.complete` 这类引用直接落到子组件。
+  // Nested component paths use `.`: core's `Runtime.component()` walks children
+  // segment by segment on `.` / `/`, while `parseReferencePath()` treats the
+  // first segment as the component name. Dots let a reference such as
+  // `components.workflow.workpool.complete` land directly on the child.
   return `_reference/childComponent/${component.path}`;
 }
 
 /**
- * 组件引用树节点。
+ * A node in the component reference tree.
  *
- * `leaf` 表示这个节点本身是一个可调用的函数引用（`makeComponentReference`），
- * 同时还可以携带子节点——处理 `items.ts` 导出 `get`、`items/get.ts` 导出
- * `list` 这种「函数名与模块路径冲突」的情况，两个访问路径都保留。
+ * `leaf` marks a node that is itself a callable function reference
+ * (`makeComponentReference`) and may still carry children — this handles the
+ * "function name clashes with module path" case where `items.ts` exports `get`
+ * while `items/get.ts` exports `list`, keeping both access paths.
  */
 interface ComponentRefNode {
-  /** 该节点对应的引用路径（叶子节点是完整的函数引用路径）。 */
+  /** Reference path for this node (a full function reference path for leaves). */
   path: string;
   children: Map<string, ComponentRefNode>;
   leaf?: { kind: FunctionExport["kind"]; referencePath: string };
 }
 
-/** 把一个函数模块的导出插入引用树。 */
+/** Inserts one function module's exports into the reference tree. */
 function insertModuleFunctions(
   node: ComponentRefNode,
   module: { name: string; functions: FunctionExport[] },
@@ -167,8 +170,9 @@ function insertModuleFunctions(
     current = next;
   }
   for (const fn of module.functions) {
-    // 组件引用树里不包含 httpAction：它不是可调用的 FunctionReference，
-    // 也不能通过 ctx.runQuery / runMutation 调用（HTTP 路由仍会注册）。
+    // httpAction is not part of the component reference tree: it is not a
+    // callable FunctionReference and cannot be called via ctx.runQuery /
+    // runMutation (HTTP routes are still registered).
     if (fn.kind === "httpAction") continue;
     const referencePath = `${path}/${fn.name}`;
     let leafNode = current.children.get(fn.name);
@@ -180,15 +184,16 @@ function insertModuleFunctions(
   }
 }
 
-/** 把组件（含递归子组件）的全部函数模块插入引用树。 */
+/** Inserts every function module of a component (including nested children) into the tree. */
 function insertComponentFunctions(
   component: ProjectComponent,
   parentNode: ComponentRefNode,
 ): void {
   let node = parentNode.children.get(component.name);
   if (!node) {
-    // 嵌套组件的引用路径用 `.` 连接（见 componentReferencePath 的注释），
-    // 让 parseReferencePath() 的第一段正好是完整组件路径。
+    // Nested component reference paths are joined with `.` (see the comment on
+    // componentReferencePath) so parseReferencePath()'s first segment is the
+    // full component path.
     node = {
       path: `${parentNode.path}.${component.name}`,
       children: new Map(),
@@ -203,7 +208,7 @@ function insertComponentFunctions(
   }
 }
 
-/** 剪掉没有任何函数导出的空节点（模块可能只是 helper / 常量）。 */
+/** Prunes empty nodes without function exports (a module may only hold helpers / constants). */
 function pruneRefNode(node: ComponentRefNode): boolean {
   for (const [name, child] of [...node.children.entries()]) {
     if (pruneRefNode(child)) node.children.delete(name);
@@ -211,7 +216,7 @@ function pruneRefNode(node: ComponentRefNode): boolean {
   return node.children.size === 0 && !node.leaf;
 }
 
-/** 构建一个顶层组件的完整引用树。 */
+/** Builds the full reference tree for one top-level component. */
 function buildComponentRefTree(component: ProjectComponent): ComponentRefNode {
   const root: ComponentRefNode = {
     path: componentReferencePath(component),
@@ -227,7 +232,7 @@ function buildComponentRefTree(component: ProjectComponent): ComponentRefNode {
   return root;
 }
 
-/** 渲染引用树的 JS 对象（makeComponentReference 节点）。 */
+/** Renders the reference tree as JS objects (makeComponentReference nodes). */
 function renderRefNodeJs(node: ComponentRefNode, pad: string): string {
   const childPad = `${pad}  `;
   const entries = [...node.children.entries()].map(
@@ -235,22 +240,23 @@ function renderRefNodeJs(node: ComponentRefNode, pad: string): string {
       `${childPad}${JSON.stringify(name)}: ${renderRefNodeJs(child, childPad)}`,
   );
   if (!node.leaf) {
-    // 纯命名空间节点（组件根 / 中间模块目录）。
+    // Pure namespace node (component root / an intermediate module directory).
     return `makeComponentReference(${JSON.stringify(node.path)}, {\n${entries.join(",\n")}\n${pad}})`;
   }
   if (entries.length === 0) {
     return `makeComponentReference(${JSON.stringify(node.path)})`;
   }
-  // 可调用函数同时带子节点：items.get 与 items.get.list 并存。
+  // A callable function that also has children: items.get and items.get.list coexist.
   return `makeComponentReference(${JSON.stringify(node.path)}, {\n${entries.join(",\n")}\n${pad}})`;
 }
 
 /**
- * bootstrap 用的最小 api.js：只提供 anyApi / componentsGeneric 代理。
+ * Minimal api.js used for bootstrapping: only anyApi / componentsGeneric
+ * proxies.
  *
- * 仅在「本地组件模块 import 了 ./_generated/api，但干净检出还没有生成
- * 文件」时写入，让模块 import 能成功；真正的 api.js（静态引用树 + 类型）
- * 由 codegen 生成阶段覆盖。
+ * Written only when a local component module imports `./_generated/api` but a
+ * clean checkout has no generated file yet, so the import succeeds; the real
+ * api.js (static reference tree + types) is overwritten during codegen.
  */
 export function renderApiBootstrapJs(): string {
   return `${generatedHeader()}
@@ -262,7 +268,7 @@ export const components = componentsGeneric();
 `;
 }
 
-/** 生成 api.js：app 模块用 anyApi，组件用静态引用树。 */
+/** Renders api.js: app modules use anyApi, components use a static reference tree. */
 export function renderApiJs(components: ProjectComponent[] = []): string {
   const entries = components
     .map((component) => {
@@ -281,11 +287,13 @@ function makeComponentReference(referencePath, children) {
     [toReferencePath]: referencePath,
     [Symbol.toStringTag]: "FunctionReference",
   };
-  // 静态树 + 动态兜底：codegen 之后的未知属性（例如刚新增的模块）也会
-  // 构造出正确的引用，与官方 componentsGeneric() 的行为一致。
+  // Static tree plus a dynamic fallback: properties unknown at codegen time
+  // (for example a module added afterwards) still resolve to the correct
+  // reference, matching the behavior of the official componentsGeneric().
   return new Proxy(node, {
     get(target, prop) {
-      // 只认自己的属性；继承属性（constructor 等）走动态兜底。
+      // Only own properties are served here; inherited ones (constructor, etc.)
+      // go through the dynamic fallback.
       if (Object.hasOwn(target, prop)) return target[prop];
       if (typeof prop === "string") {
         return makeComponentReference(referencePath + "/" + prop);
@@ -306,7 +314,7 @@ ${entries}
 `;
 }
 
-/** 渲染引用树的 TypeScript 类型。 */
+/** Renders the TypeScript types of the reference tree. */
 function renderRefNodeDts(node: ComponentRefNode, pad: string): string {
   const childPad = `${pad}  `;
   const entries = [...node.children.entries()].map(
@@ -316,18 +324,17 @@ function renderRefNodeDts(node: ComponentRefNode, pad: string): string {
   const objectType = entries.length === 0 ? "{}" : `{\n${entries.join("\n")}\n${pad}}`;
   if (!node.leaf) return objectType;
   const refType = `FunctionReference<${JSON.stringify(node.leaf.kind)}, "internal", any, any>`;
-  // 叶子函数同时带子节点：用交叉类型保留两个访问路径。
+  // A leaf function that also has children: an intersection keeps both access paths.
   return entries.length === 0 ? refType : `${refType} & ${objectType}`;
 }
 
-/** 生成 api.d.ts 需要的模块变量名。 */
-/** 生成 api.d.ts 需要的模块变量名。 */
+/** Module variable names needed by the generated api.d.ts. */
 interface ModuleImport {
   module: ConvexModule;
   variable: string;
 }
 
-/** 为模块生成合法且唯一的 TypeScript 标识符。 */
+/** Generates valid and unique TypeScript identifiers for modules. */
 function moduleImports(modules: ConvexModule[]): ModuleImport[] {
   const used = new Set<string>();
   return modules.map((module) => {
@@ -344,20 +351,22 @@ function moduleImports(modules: ConvexModule[]): ModuleImport[] {
   });
 }
 
-/**
- * 把 `convex.config.ts` 中 mount 的组件生成成 manifest。
+/** Builds the manifest for the components mounted in `convex.config.ts`.
  *
- * 参考 `@concavejs/cli`：组件清单是构建期产物，放在隐藏目录
- * `node_modules/.vultro/` 里，不进 `convex/_generated/`。Vite 插件 / 自定义
- * 入口读取这份 manifest，在编译期生成静态 import 并把注册对象传给
- * `createRuntime({ components })`。
+ * Following `@concavejs/cli`: the component list is a build-time artifact kept
+ * in the hidden `node_modules/.vultro/` directory rather than
+ * `convex/_generated/`. The Vite plugin / custom entries read this manifest,
+ * emit static imports at compile time and pass the registry to
+ * `createRuntime({ components })`.
  *
- * 路径都相对 `_generated/`，因此 Bun 安装目录的稳定化逻辑继续有效。
- */
-/**
- * 组件 manifest 的存放位置： convex 项目根目录的隐藏目录
- * `node_modules/.vultro/`（与 wrangler 配置等构建期产物放在一起），
- * 不进 `convex/_generated/`，保持与 Convex 官方一致的生成文件清单。
+ * All paths are relative to `_generated/`, so the Bun install-directory
+ * stabilization keeps working.
+ *
+ * This function only renders the manifest; the location is defined by
+ * {@link componentsManifestPath}: the hidden `node_modules/.vultro/` directory
+ * next to the convex project root, alongside build-time artifacts such as the
+ * wrangler config. It stays out of `convex/_generated/` to keep the generated
+ * file list identical to Convex's own.
  */
 export function componentsManifestPath(convexDir: string): string {
   return resolve(
@@ -417,13 +426,14 @@ export function renderComponentsManifest(
 }
 
 /**
- * 生成 api.d.ts。
+ * Renders api.d.ts.
  *
- * 默认（inference）模式使用官方 `ApiFromModules`，让 TypeScript 从函数模块
- * 推导参数和返回值；`--static-api` 模式生成显式的模块树，避免在大型项目里
- * 让 `ApiFromModules` 对全部模块做一次深层映射。
+ * The default (inference) mode uses the official `ApiFromModules` so TypeScript
+ * derives argument and return types from the function modules; `--static-api`
+ * emits an explicit module tree, avoiding the deep mapping `ApiFromModules`
+ * performs over every module in large projects.
  */
-/** 完整的 components 类型表达式（与 api.js 的静态引用树一致）。 */
+/** Full components type expression (matching api.js's static reference tree). */
 function renderComponentsDts(components: ProjectComponent[]): string {
   if (components.length === 0) return "{}";
   const entries = components
@@ -516,15 +526,16 @@ export declare const components: ${renderComponentsDts(components)};
 `;
 }
 
-/** api 树的节点：目录继续嵌套，叶子保存模块变量名。 */
+/** Node of the api tree: directories keep nesting, leaves hold a module variable name. */
 type ApiTree = Map<string, ApiTree | string>;
 
 /**
- * 只保留函数导出，构造模块的类型表达式。
+ * Builds the module's type expression, keeping only function exports.
  *
- * 用户模块可能同时导出普通常量 / helper；直接使用 `typeof module` 会让
- * `ApiFromModules` 的 `Record<string, object>` 约束失败，也会把非函数导出
- * 带进 API 树。`Pick` 让生成结果只包含真正的函数。
+ * A user module may also export plain constants / helpers; using
+ * `typeof module` directly would break `ApiFromModules`' `Record<string, object>`
+ * constraint and leak non-function exports into the API tree. `Pick` keeps only
+ * real functions in the output.
  */
 function moduleTypeExpression(module: ConvexModule, variable: string): string {
   const names = module.functions
@@ -535,7 +546,7 @@ function moduleTypeExpression(module: ConvexModule, variable: string): string {
   return `Pick<typeof ${variable}, ${names}>`;
 }
 
-/** 把 `admin/users` 这样的模块路径转换成嵌套树。 */
+/** Turns a module path such as `admin/users` into a nested tree. */
 function buildApiTree(imports: ModuleImport[]): ApiTree {
   const root: ApiTree = new Map();
 
@@ -551,7 +562,10 @@ function buildApiTree(imports: ModuleImport[]): ApiTree {
         const existing = node.get(segment);
         if (existing instanceof Map) {
           throw new Error(
-            `模块路径冲突：${module.name} 既是文件又是目录。请重命名其中一个模块。`,
+            localize(
+              `Module path conflict: ${module.name} is both a file and a directory. Rename one of the modules.`,
+              `模块路径冲突：${module.name} 既是文件又是目录。请重命名其中一个模块。`,
+            ),
           );
         }
         node.set(segment, `ModuleApi<${moduleTypeExpression(module, variable)}>`);
@@ -560,7 +574,12 @@ function buildApiTree(imports: ModuleImport[]): ApiTree {
 
       const existing = node.get(segment);
       if (typeof existing === "string") {
-        throw new Error(`模块路径冲突：${module.name} 与另一个模块的文件/目录名重复。`);
+        throw new Error(
+          localize(
+            `Module path conflict: ${module.name} duplicates another module's file/directory name.`,
+            `模块路径冲突：${module.name} 与另一个模块的文件/目录名重复。`,
+          ),
+        );
       }
       if (existing === undefined) {
         const child: ApiTree = new Map();
@@ -575,7 +594,7 @@ function buildApiTree(imports: ModuleImport[]): ApiTree {
   return root;
 }
 
-/** 递归渲染 api 树。 */
+/** Recursively renders the api tree. */
 function renderApiTree(tree: ApiTree, depth: number): string[] {
   const indent = "  ".repeat(depth);
   const lines = ["{"];
@@ -585,10 +604,11 @@ function renderApiTree(tree: ApiTree, depth: number): string[] {
       const child = renderApiTree(value, depth + 1);
       lines.push(`${indent}  ${propertyKey(key)}: ${child[0]}`);
       lines.push(...child.slice(1, -1));
-      // child 的最后一个元素已经带有 depth+1 的缩进，只需要补分号。
+      // The child's last line already carries depth+1 indentation; only the
+      // semicolon is missing.
       lines.push(`${child[child.length - 1]};`);
     } else {
-      // value 是模块变量名；函数列表由 buildApiTree 写入叶子节点。
+      // value is the module type expression written by buildApiTree.
       lines.push(`${indent}  ${propertyKey(key)}: ${value};`);
     }
   }
@@ -598,10 +618,11 @@ function renderApiTree(tree: ApiTree, depth: number): string[] {
 }
 
 /**
- * 生成 dataModel.d.ts。
+ * Renders dataModel.d.ts.
  *
- * - inference 模式从 schema 推导，类型最准确；
- * - static 模式把表、字段、索引直接写进声明文件，避免深层条件类型。
+ * - inference mode derives types from the schema, which is the most accurate;
+ * - static mode writes tables, fields and indexes into the declaration file,
+ *   avoiding deep conditional types.
  */
 export function renderDataModelDts(
   schema: SchemaInfo,
@@ -673,7 +694,7 @@ export type Id<TableName extends TableNames | SystemTableNames> = GenericId<Tabl
 `;
 }
 
-/** 渲染单张表的 DataModel 片段。 */
+/** Renders the DataModel fragment of a single table. */
 function renderStaticTable(table: TableInfo): string {
   const validator = table.validator as RawValidator | undefined;
   const fields = validator?.kind === "object" ? (validator.fields ?? {}) : undefined;
@@ -695,7 +716,7 @@ function renderStaticTable(table: TableInfo): string {
   const fieldPaths = new Set<string>(["_id", "_creationTime"]);
   if (validator) collectFieldPaths(validator, "", fieldPaths);
 
-  // 系统字段始终排在最前面，其余字段按字母序，保证生成结果稳定。
+  // System fields always come first and the rest are sorted, keeping output stable.
   const orderedFieldPaths = [
     "_id",
     "_creationTime",
@@ -726,7 +747,7 @@ ${indexLines.join("\n")}
   };`;
 }
 
-/** 原始 validator 的运行时形状（只声明 codegen 用到的字段）。 */
+/** Runtime shape of a raw validator (only the fields codegen uses). */
 interface RawValidator {
   kind?: string;
   isOptional?: "optional" | "required";
@@ -739,10 +760,10 @@ interface RawValidator {
 }
 
 /**
- * 把 Convex validator 转成 TypeScript 类型表达式。
+ * Converts a Convex validator into a TypeScript type expression.
  *
- * 该函数只用于 `--static-data-model`；默认模式仍然让 TypeScript 从
- * schema 推导，避免我们自己维护一套不完整的类型映射。
+ * Only used by `--static-data-model`; the default mode still lets TypeScript
+ * derive types from the schema so we do not maintain an incomplete mapping.
  */
 export function validatorToTs(validator: RawValidator): string {
   switch (validator.kind) {
@@ -794,10 +815,11 @@ export function validatorToTs(validator: RawValidator): string {
 }
 
 /**
- * 收集字段路径。
+ * Collects field paths.
  *
- * 与 Convex 的 `fieldPaths` 行为一致：对象字段会递归展开，但数组元素内部
- * 的字段不会出现在路径里（数组只暴露数组本身作为一个路径）。
+ * Matches Convex's `fieldPaths` behavior: object fields expand recursively, but
+ * fields inside array elements never appear (an array only exposes itself as
+ * one path).
  */
 function collectFieldPaths(
   validator: RawValidator,
@@ -821,10 +843,11 @@ function collectFieldPaths(
 }
 
 /**
- * 返回文档可用的字段路径（含 `_id` / `_creationTime`）。
+ * Returns the field paths available on a document (including `_id` /
+ * `_creationTime`).
  *
- * check 用它验证索引字段是否真实存在，避免用户写出
- * `.index("by_name", ["nmae"])` 这种拼写错误。
+ * check uses it to verify index fields really exist, catching typos such as
+ * `.index("by_name", ["nmae"])`.
  */
 export function documentFieldPaths(validator: unknown): Set<string> {
   const paths = new Set<string>(["_id", "_creationTime"]);
@@ -832,12 +855,12 @@ export function documentFieldPaths(validator: unknown): Set<string> {
   return paths;
 }
 
-/** 生成对象字面量里的属性名；保留合法标识符，其余加引号。 */
+/** Renders an object-literal property name; valid identifiers stay bare, others get quoted. */
 function propertyKey(key: string): string {
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? key : JSON.stringify(key);
 }
 
-/** 生成全部生成文件。 */
+/** Renders every generated file. */
 export function renderGeneratedFiles(
   project: Pick<
     ConvexProject,

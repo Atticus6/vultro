@@ -1,8 +1,9 @@
 import { createPlayViteConfig } from "@vultro/play-shared/vite";
 
 /**
- * Node 运行时 app 的 Vite 配置。
+ * Vite config for the Node runtime app.
  *
- * 共享配置在 `@vultro/play-shared/vite`；端口 8789 只用于本 app。
+ * The shared config lives in `@vultro/play-shared/vite`; port 8789 belongs to
+ * this app alone.
  */
 export default createPlayViteConfig({ port: 8789 });

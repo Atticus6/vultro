@@ -51,7 +51,7 @@ function post(api: (request: Request) => Promise<Response>, path: string, body: 
 }
 
 describe("Convex HTTP API", () => {
-  test("query / mutation 的响应格式与 Convex 一致", async () => {
+  test("query / mutation response shapes match Convex", async () => {
     const { api, db } = setup();
     const mutationResponse = await post(api, "/api/mutation", {
       path: "messages:send",
@@ -75,7 +75,7 @@ describe("Convex HTTP API", () => {
     db.close();
   });
 
-  test("用户函数错误返回 560 + Convex error 格式", async () => {
+  test("a user function error returns 560 with the Convex error shape", async () => {
     const { api, db } = setup();
     const response = await post(api, "/api/mutation", {
       path: "messages:send",
@@ -88,7 +88,7 @@ describe("Convex HTTP API", () => {
     db.close();
   });
 
-  test("ConvexError 的结构化 errorData 会透传", async () => {
+  test("ConvexError's structured errorData is passed through", async () => {
     const { api, db } = setup();
     const response = await post(api, "/api/mutation", {
       path: "messages:explode",
@@ -101,7 +101,7 @@ describe("Convex HTTP API", () => {
     db.close();
   });
 
-  test("internal 函数不能通过公开 HTTP API 调用", async () => {
+  test("internal functions cannot be called through the public HTTP API", async () => {
     const { api, db } = setup();
     const response = await post(api, "/api/query", {
       path: "messages:secret",
@@ -112,7 +112,7 @@ describe("Convex HTTP API", () => {
     db.close();
   });
 
-  test("/api/query_ts 返回 Convex u64 时间戳", async () => {
+  test("/api/query_ts returns a Convex u64 timestamp", async () => {
     const { api, db } = setup();
     await post(api, "/api/mutation", {
       path: "messages:send",
@@ -124,7 +124,7 @@ describe("Convex HTTP API", () => {
     db.close();
   });
 
-  test("内部批量 query 返回已编码的结果", async () => {
+  test("the internal batched query returns encoded results", async () => {
     const { api, db } = setup();
     const response = await post(api, "/internal/query-batch", {
       queries: [
@@ -140,7 +140,7 @@ describe("Convex HTTP API", () => {
     db.close();
   });
 
-  test("同步层批量 query 也会拒绝 internal 函数", async () => {
+  test("batched queries from the sync layer reject internal functions too", async () => {
     const { api, db } = setup();
     const response = await post(api, "/internal/query-batch", {
       queries: [{ id: 7, path: "messages:secret", args: [{}] }],
@@ -151,7 +151,7 @@ describe("Convex HTTP API", () => {
     db.close();
   });
 
-  test("官方 /api/run_test_function 只执行预构建 query", async () => {
+  test("the official /api/run_test_function only executes prebuilt queries", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     const api = createHttpApi(runtime, { adminToken: "test-key" });
     try {
@@ -170,7 +170,8 @@ describe("Convex HTTP API", () => {
         logLines: [],
       });
 
-      // 任意源码不再执行，避免重新引入 QuickJS 沙箱。
+      // Arbitrary source is no longer executed, which avoids bringing back the
+      // QuickJS sandbox.
       const rejected = await post(api, "/api/run_test_function", {
         adminKey: "test-key",
         bundle: { source: "return 1" },
@@ -186,7 +187,7 @@ describe("Convex HTTP API", () => {
     }
   });
 
-  test("function_concurrency 返回真实的 running / queued 序列", async () => {
+  test("function_concurrency returns real running / queued series", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     const api = createHttpApi(runtime, { adminToken: "test-key" });
     try {
@@ -217,7 +218,7 @@ describe("Convex HTTP API", () => {
     }
   });
 
-  test("官方 ConvexHttpClient 可直接调用（无需任何适配代码）", async () => {
+  test("the official ConvexHttpClient calls directly, with no adapter code", async () => {
     const { api, db } = setup();
     const customFetch = ((input: any, init?: any) =>
       api(new Request(input, init))) as unknown as typeof fetch;

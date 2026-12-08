@@ -33,7 +33,7 @@ const rawSchema = defineSchema({
     }),
 });
 
-/** 用 pg-mem 创建一个真实 Postgres SQL 语义的内存 client。 */
+/** Creates an in-memory client with real Postgres SQL semantics through pg-mem. */
 async function createClient(): Promise<PostgresClientLike> {
   const db = newDb({ noAstCoverageCheck: true });
   const adapter = db.adapters.createPg();
@@ -60,8 +60,8 @@ async function insertDocs(
   return ids;
 }
 
-describe("Postgres 文档存储", () => {
-  test("SQL 适配：占位符 / AUTOINCREMENT / INSERT OR REPLACE", () => {
+describe("Postgres document store", () => {
+  test("SQL adaptation: placeholders / AUTOINCREMENT / INSERT OR REPLACE", () => {
     expect(
       translatePostgresSql("INSERT OR REPLACE INTO t (id, value) VALUES (?, ?)"),
     ).toBe("INSERT INTO t (id, value) VALUES ($1, $2) ON CONFLICT DO NOTHING");
@@ -81,7 +81,7 @@ describe("Postgres 文档存储", () => {
     );
   });
 
-  test("写入 / 读取 / search / vector / 重启恢复", async () => {
+  test("writes / reads / search / vector / restart recovery", async () => {
     const client = await createClient();
     const store = createPostgresDocumentStore(readSchema(rawSchema), client);
     await store.load();
@@ -120,7 +120,7 @@ describe("Postgres 文档存储", () => {
     expect(await restarted.scanAsync(restarted.getTable("docs"))).toHaveLength(3);
   });
 
-  test("unique() 空结果返回 null（与 Convex / SQLite 路径一致）", async () => {
+  test("unique() returns null on an empty result (matching the Convex / SQLite path)", async () => {
     const client = await createClient();
     const store = createPostgresDocumentStore(readSchema(rawSchema), client);
     await store.load();
@@ -130,13 +130,14 @@ describe("Postgres 文档存储", () => {
       true,
     );
 
-    // Convex Auth 等官方组件大量使用 `.unique()` 做“查不到就创建”的判断；
-    // 空表必须返回 null，不能抛错。
+    // Official components such as Convex Auth rely heavily on `.unique()` for
+    // "create it if it is missing" checks; an empty table must return null rather than
+    // throw.
     const missing = await new D1AsyncQueryBuilder(read, "docs").unique();
     expect(missing).toBeNull();
   });
 
-  test("Runtime 使用 Postgres store 完成 mutation / query / restart", async () => {
+  test("the Runtime completes mutation / query / restart on the Postgres store", async () => {
     const sqlDb = new Database(":memory:");
     const sql = createSqlExecutorFromQueryable({
       query: (text: string) => sqlDb.query(text),
@@ -188,7 +189,7 @@ describe("Postgres 文档存储", () => {
     sqlDb.close();
   });
 
-  test("update / delete / history 持久化", async () => {
+  test("update / delete / history persistence", async () => {
     const client = await createClient();
     const store = createPostgresDocumentStore(readSchema(rawSchema), client);
     await store.load();

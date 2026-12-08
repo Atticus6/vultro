@@ -2,11 +2,12 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { DeploymentJwtSigner, readDeploymentPrivateKey } from "../src/jwt.ts";
 
 /**
- * Deployment JWT 签发器测试。
+ * Tests for the deployment JWT issuer.
  *
- * Convex Auth v2 依赖 `ctx.auth.signJwt()`：组件签发短期 access token，
- * 公钥通过 JWKS 暴露。这里覆盖签名 / 验签、过期、篡改、TTL 上限以及
- * 固定私钥注入（多实例场景）。
+ * Convex Auth v2 relies on `ctx.auth.signJwt()`: the component issues short-lived
+ * access tokens and exposes the public keys through JWKS. This covers signing /
+ * verification, expiry, tampering, the TTL ceiling and fixed private key injection
+ * (the multi-instance case).
  */
 
 afterEach(() => {
@@ -14,7 +15,7 @@ afterEach(() => {
 });
 
 describe("DeploymentJwtSigner", () => {
-  test("签发 ES256 token 并可验签，JWKS 不泄露私钥", async () => {
+  test("issues an ES256 token that verifies, without leaking the private key in JWKS", async () => {
     const signer = new DeploymentJwtSigner();
     const token = await signer.signJwt({
       claims: { sub: "session-1", aud: "convex-auth" },
@@ -40,11 +41,11 @@ describe("DeploymentJwtSigner", () => {
     expect(key.crv).toBe("P-256");
     expect(key.alg).toBe("ES256");
     expect(key.kid).toBe("vultro-deployment");
-    // 私钥字段绝不能出现在公钥文档里。
+    // Private key fields must never appear in the public document.
     expect((key as { d?: string }).d).toBeUndefined();
   });
 
-  test("篡改 payload / signature 后验签失败", async () => {
+  test("verification fails after tampering with the payload / signature", async () => {
     const signer = new DeploymentJwtSigner();
     const token = await signer.signJwt({
       claims: { sub: "session-1" },
@@ -58,7 +59,8 @@ describe("DeploymentJwtSigner", () => {
 
     expect(await signer.verify(`${header}.${forgedPayload}.${signature}`)).toBeNull();
 
-    // 修改解码后的签名字节，避免 base64url 尾部填充位被宽松解码忽略。
+    // Mutate the decoded signature bytes so base64url trailing padding bits cannot be
+    // swallowed by a lenient decoder.
     const signatureBase64 = (signature ?? "").replace(/-/g, "+").replace(/_/g, "/");
     const signatureBytes = Uint8Array.from(
       atob(signatureBase64.padEnd(Math.ceil(signatureBase64.length / 4) * 4, "=")),
@@ -76,7 +78,7 @@ describe("DeploymentJwtSigner", () => {
     ).toBeNull();
   });
 
-  test("过期 token 不再有效", async () => {
+  test("an expired token is no longer valid", async () => {
     setSystemTime(new Date("2030-01-01T00:00:00Z"));
     const signer = new DeploymentJwtSigner();
     const token = await signer.signJwt({
@@ -86,12 +88,12 @@ describe("DeploymentJwtSigner", () => {
     });
     expect(await signer.verify(token)).not.toBeNull();
 
-    // 把系统时间推进到 exp 之后。
+    // Move the system clock past exp.
     setSystemTime(new Date("2030-01-01T00:01:00Z"));
     expect(await signer.verify(token)).toBeNull();
   });
 
-  test("拒绝非法 TTL：0、负数、超过 1 小时", async () => {
+  test("rejects illegal TTLs: 0, negative and over one hour", async () => {
     const signer = new DeploymentJwtSigner();
     const base = { claims: { sub: "x" }, issuer: "https://example.test" };
     await expect(signer.signJwt({ ...base, expiresInSeconds: 0 })).rejects.toThrow(
@@ -106,7 +108,7 @@ describe("DeploymentJwtSigner", () => {
     await expect(
       signer.signJwt({ ...base, expiresInSeconds: 60 * 60 + 1 }),
     ).rejects.toThrow(/1 hour/);
-    // NaN / Infinity 会让 exp 变成 null，等价于永不过期。
+    // NaN / Infinity would turn exp into null, which means never expiring.
     await expect(signer.signJwt({ ...base, expiresInSeconds: NaN })).rejects.toThrow(
       /finite/,
     );
@@ -115,7 +117,7 @@ describe("DeploymentJwtSigner", () => {
     ).rejects.toThrow(/finite/);
   });
 
-  test("claims 不能覆盖 iss / iat / exp", async () => {
+  test("claims cannot override iss / iat / exp", async () => {
     const signer = new DeploymentJwtSigner();
     setSystemTime(new Date("2030-01-01T00:00:00Z"));
     const token = await signer.signJwt({
@@ -134,7 +136,7 @@ describe("DeploymentJwtSigner", () => {
     expect(verified?.payload.iat).toBe(Math.floor(Date.now() / 1000));
   });
 
-  test("注入固定私钥后，不同实例可以互相验签", async () => {
+  test("with a fixed private key injected, different instances verify each other", async () => {
     const pair = (await crypto.subtle.generateKey(
       { name: "ECDSA", namedCurve: "P-256" },
       true,
@@ -155,11 +157,11 @@ describe("DeploymentJwtSigner", () => {
 
     const verified = await second.verify(token);
     expect(verified?.payload.sub).toBe("shared-session");
-    // 两个实例导出的公钥完全一致。
+    // Both instances export exactly the same public key.
     expect(await second.jwks()).toEqual(await first.jwks());
   });
 
-  test("readDeploymentPrivateKey 校验环境变量格式", () => {
+  test("readDeploymentPrivateKey validates the environment variable format", () => {
     expect(readDeploymentPrivateKey(undefined)).toBeUndefined();
     expect(readDeploymentPrivateKey("  ")).toBeUndefined();
     expect(() => readDeploymentPrivateKey("{}")).toThrow(/private JWK/);

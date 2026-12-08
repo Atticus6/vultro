@@ -61,7 +61,7 @@ function createFakeKv(): SyncShardMapKvLike & { values: Map<string, string> } {
 }
 
 describe("global-auto SyncCoordinator", () => {
-  test("按连接数扩容并写入 KV shard map", async () => {
+  test("scales out by connection count and writes the KV shard map", async () => {
     const state = createFakeDoState();
     const kv = createFakeKv();
     const Coordinator = createSyncCoordinatorDO({
@@ -83,12 +83,12 @@ describe("global-auto SyncCoordinator", () => {
       );
 
     const first = (await (await report(0, 25, "enam")).json()) as any;
-    // 25 连接 / 每 shard 10 → 至少 3 个 shard，且至少保持 regions 基础数。
+    // 25 connections / 10 per shard → at least 3 shards, and never below the base region count.
     expect(first.map.shards.length).toBeGreaterThanOrEqual(3);
     const stored = parseSyncShardMap(kv.values.get(syncShardMapKey("global")));
     expect(stored?.shards.length).toBe(first.map.shards.length);
 
-    // 持久化：重建 Coordinator 后 GET /map 仍能看到之前的报告。
+    // Persistence: after rebuilding the Coordinator, GET /map still shows the earlier reports.
     const restarted = new Coordinator(state, { VULTRO_SYNC_SHARD_MAP: kv });
     const map = (await (
       await restarted.fetch(new Request("https://coordinator.internal/map"))
@@ -96,7 +96,7 @@ describe("global-auto SyncCoordinator", () => {
     expect(map.shards.length).toBe(first.map.shards.length);
   });
 
-  test("buildSyncShardMap 分配区域，selectSyncShardFromMap 支持显式 shard", () => {
+  test("buildSyncShardMap assigns regions and selectSyncShardFromMap honors an explicit shard", () => {
     const map = buildSyncShardMap({
       regions: ["enam", "weur"],
       shardsPerRegion: 2,
@@ -118,8 +118,8 @@ describe("global-auto SyncCoordinator", () => {
   });
 });
 
-describe("countryMap / regionMap 路由", () => {
-  test("country / continent / defaultRegion 优先级", () => {
+describe("countryMap / regionMap routing", () => {
+  test("country / continent / defaultRegion precedence", () => {
     const de = new Request("https://example.com/sync");
     (de as unknown as { cf: unknown }).cf = { country: "DE", continent: "EU" };
     expect(resolveRequestRegion(de, { countryMap: { DE: "weur" } })).toBe("weur");
@@ -133,7 +133,7 @@ describe("countryMap / regionMap 路由", () => {
     expect(resolveRequestRegion(fallback, { defaultRegion: "eeur" })).toBe("eeur");
   });
 
-  test("countryMap 影响静态 shard 选择", () => {
+  test("countryMap affects static shard selection", () => {
     const request = new Request("https://example.com/sync");
     (request as unknown as { cf: unknown }).cf = { country: "DE", continent: "EU" };
     const shard = selectSyncShard(request, 2, ["enam", "weur"], {
@@ -142,7 +142,7 @@ describe("countryMap / regionMap 路由", () => {
     expect(shard).toBe(1);
   });
 
-  test("KV shard map + countryMap 路由到对应区域 shard", async () => {
+  test("the KV shard map plus countryMap route to the matching region shard", async () => {
     const kv = createFakeKv();
     const map = buildSyncShardMap({
       regions: ["enam", "weur"],
@@ -173,7 +173,7 @@ describe("countryMap / regionMap 路由", () => {
     expect(seen[0]!.locationHint).toBe("weur");
   });
 
-  test("resolveSyncRouting 从 env 解析 JSON 与 colo", () => {
+  test("resolveSyncRouting parses JSON and colo from env", () => {
     const routing = resolveSyncRouting({
       VULTRO_SYNC_COUNTRY_MAP: JSON.stringify({ de: "weur" }),
       VULTRO_SYNC_REGION_MAP: JSON.stringify({ iad: "enam" }),
@@ -189,8 +189,8 @@ describe("countryMap / regionMap 路由", () => {
   });
 });
 
-describe("Worker global-auto 路由", () => {
-  test("优先使用 KV shard map 的 shard 名称和 region", async () => {
+describe("Worker global-auto routing", () => {
+  test("prefers the shard name and region from the KV shard map", async () => {
     const kv = createFakeKv();
     const map = buildSyncShardMap({
       regions: ["enam", "weur"],

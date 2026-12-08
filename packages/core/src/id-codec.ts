@@ -1,53 +1,57 @@
 /**
- * Convex 兼容的文档 ID 编解码。
+ * Convex-compatible document ID encoding/decoding.
  *
- * Convex 的文档 ID 对外表现为不透明字符串，官方后端的编码格式为：
+ * Convex document IDs appear externally as opaque strings; the official backend encoding
+ * is:
  *
- *   base32( vint(tableNumber) || 16 字节随机数 || fletcher16(payload) )
+ *   base32( vint(tableNumber) || 16 random bytes || fletcher16(payload) )
  *
- * 本文件用无依赖的方式实现同样格式，原因有三点：
- * 1. `db.get(id)` 需要从 ID 反推出表号，不能只把 ID 当作随机字符串；
- * 2. 表号编码进 ID 后，日志、调试数据和跨表引用都更容易排查；
- * 3. 与 Convex / Concave 的数据格式保持一致，方便将来迁移数据。
+ * This file implements the same format without dependencies, for three reasons:
+ * 1. `db.get(id)` must recover the table number from the ID, so the ID cannot be treated
+ *    as just a random string;
+ * 2. Encoding the table number into the ID makes logs, debug data, and cross-table
+ *    references easier to trace;
+ * 3. It matches Convex / Concave data formats, easing future data migration.
  *
- * 注意：客户端从不解析文档 ID，因此这里的实现只要保证自身编码/解码自洽，
- * 且形状与 Convex 一致即可。
+ * Note: clients never parse document IDs, so this implementation only needs to keep its
+ * own encoding/decoding self-consistent and its shape consistent with Convex.
  */
 
-/** Crockford Base32 字母表（小写，去掉了容易混淆的 i/l/o/u）。 */
+/** Crockford Base32 alphabet (lowercase, excluding the easily confused i/l/o/u). */
 const ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
 const DECODE: Record<string, number> = Object.create(null);
 for (let i = 0; i < ALPHABET.length; i++) DECODE[ALPHABET[i]!] = i;
 
 /**
- * 在模块加载时捕获 Web Crypto。
+ * Capture Web Crypto at module load time.
  *
- * 官方 workflow 组件执行 handler 时会临时把 `globalThis.crypto` 设为
- * undefined（Convex 后端在 JS 之外生成 ID，所以允许这样做）。Vultro 的
- * 文档 ID 在 JS 内生成，必须使用捕获到的引用，否则组件里的 journal
- * 写入会崩溃。
+ * The official workflow component temporarily sets `globalThis.crypto` to
+ * undefined (Convex's backend generates IDs outside JS, so this is allowed). Vultro's
+ * document IDs are generated in JS and must use the captured reference; otherwise journal
+ * writes inside the component will crash.
  */
 const webCrypto: Crypto | undefined =
   typeof globalThis.crypto !== "undefined" ? globalThis.crypto : undefined;
 
-/** 随机内部 ID 固定 16 字节（128 位）。 */
+/** Random internal ID is always 16 bytes (128 bits). */
 export const INTERNAL_ID_LENGTH = 16;
-/** 表号为 1 时编码后的最短长度（1 + 16 + 2 字节 -> 31 个 Base32 字符）。 */
+/** Shortest encoded length when table number is 1 (1 + 16 + 2 bytes -> 31 Base32 chars). */
 export const MIN_ENCODED_ID_LENGTH = 31;
-/** 表号很大时的最长长度。 */
+/** Maximum length when the table number is large. */
 export const MAX_ENCODED_ID_LENGTH = 37;
 
 export interface DocumentIdParts {
-  /** 表号，对应 `_vultro_tables.number`。 */
+  /** Table number, corresponding to `_vultro_tables.number`. */
   tableNumber: number;
-  /** 16 字节随机段，保证同一表内 ID 唯一。 */
+  /** 16-byte random segment, ensuring ID uniqueness within the same table. */
   internalId: Uint8Array;
 }
 
 /**
- * 使用 Crockford Base32 编码字节。
+ * Encode bytes using Crockford Base32.
  *
- * 每 5 位输出一个字符；最后一组不足 5 位时在右侧补 0。不添加 `=` padding。
+ * Emit one character per 5 bits; pad the final group with zeros on the right if it has
+ * fewer than 5 bits. No `=` padding is added.
  */
 export function base32Encode(bytes: Uint8Array): string {
   let out = "";
@@ -65,7 +69,7 @@ export function base32Encode(bytes: Uint8Array): string {
   return out;
 }
 
-/** 解码 Crockford Base32，大小写不敏感，并允许可选的分隔符 `-`。 */
+/** Decode Crockford Base32, case-insensitively, allowing optional `-` separators. */
 export function base32Decode(value: string): Uint8Array {
   const clean = value.replace(/-/g, "").toLowerCase();
   const out: number[] = [];
@@ -84,7 +88,7 @@ export function base32Decode(value: string): Uint8Array {
   return Uint8Array.from(out);
 }
 
-/** 快速校验字符串是否只包含合法 Base32 字符。 */
+/** Quickly check whether a string contains only valid Base32 characters. */
 export function isValidBase32(value: string): boolean {
   const clean = value.replace(/-/g, "").toLowerCase();
   if (clean.length === 0) return false;
@@ -93,14 +97,11 @@ export function isValidBase32(value: string): boolean {
 }
 
 /**
- * 使用 Convex 的 prefix-free VInt 格式编码 uint32。
+ * Encode uint32 using Convex's prefix-free VInt format.
  *
- * 格式（大端，首字节的高位表示后续字节数）：
- *   0xxxxxxx                             -> 1 字节
- *   10xxxxxx xxxxxxxx                    -> 2 字节
- *   110xxxxx xxxxxxxx xxxxxxxx           -> 3 字节
- *   1110xxxx ...                         -> 4 字节
- *   11110xxx ...                         -> 5 字节
+ * Format (big-endian; the high bits of the first byte indicate the number of following
+ * bytes): 0xxxxxxx -> 1 byte 10xxxxxx xxxxxxxx -> 2 bytes 110xxxxx xxxxxxxx xxxxxxxx -> 3
+ * bytes 1110xxxx ... -> 4 bytes 11110xxx ... -> 5 bytes
  */
 export function vintEncode(value: number): Uint8Array {
   if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
@@ -121,8 +122,8 @@ export function vintEncode(value: number): Uint8Array {
       value & 0xff,
     );
   }
-  // 注意：JavaScript 的位运算按 32 位取模，`value >>> 32` 并不会得到 0。
-  // 这里的目标值是 uint32，5 字节形式的首字节固定为 0xf0。
+  // Note: JavaScript bitwise operations wrap at 32 bits; `value >>> 32` does not yield 0.
+  // The target value here is uint32, so the first byte of the 5-byte form is always 0xf0.
   return Uint8Array.of(
     0xf0,
     (value >>> 24) & 0xff,
@@ -132,7 +133,7 @@ export function vintEncode(value: number): Uint8Array {
   );
 }
 
-/** 解码 VInt，返回数值与消耗的字节数。 */
+/** Decode a VInt, returning the value and the number of bytes consumed. */
 export function vintDecode(
   data: Uint8Array,
   offset = 0,
@@ -140,7 +141,7 @@ export function vintDecode(
   const first = data[offset];
   if (first === undefined) throw new Error("Truncated VInt");
 
-  // 数一数首字节开头有多少个连续的 1，决定总字节数。
+  // Count the leading 1s in the first byte to determine the total byte count.
   let leading = 0;
   for (let mask = 0x80; mask !== 0 && (first & mask) !== 0; mask >>>= 1) {
     leading++;
@@ -158,9 +159,10 @@ export function vintDecode(
 }
 
 /**
- * Fletcher-16 校验和。
+ * Fletcher-16 checksum.
  *
- * 该算法对单字节错误和大部分换位错误敏感，计算成本低，适合塞进 ID 尾部。
+ * The algorithm detects single-byte errors and most transposition errors, is cheap to
+ * compute, and fits well at the end of an ID.
  */
 export function fletcher16(data: Uint8Array): Uint8Array {
   let sum1 = 0;
@@ -172,20 +174,21 @@ export function fletcher16(data: Uint8Array): Uint8Array {
   return Uint8Array.of(sum1, sum2);
 }
 
-/** 校验数据的 Fletcher-16 校验和。 */
+/** Verify the Fletcher-16 checksum of data. */
 export function verifyFletcher16(data: Uint8Array, checksum: Uint8Array): boolean {
   if (checksum.length !== 2) return false;
   const actual = fletcher16(data);
   return actual[0] === checksum[0] && actual[1] === checksum[1];
 }
 
-/** 生成 16 字节加密安全随机数，作为文档内部 ID。 */
+/** Generate 16 cryptographically secure random bytes as the document's internal ID. */
 export function generateInternalId(): Uint8Array {
   const bytes = new Uint8Array(INTERNAL_ID_LENGTH);
   if (webCrypto) {
     webCrypto.getRandomValues(bytes);
   } else {
-    // 极端环境（没有 Web Crypto）用 Math.random 兜底，保证 ID 仍然唯一。
+    // Fall back to Math.random in extreme environments (no Web Crypto) so IDs remain
+    // unique.
     for (let i = 0; i < bytes.length; i++) {
       bytes[i] = Math.floor(Math.random() * 256);
     }
@@ -193,7 +196,7 @@ export function generateInternalId(): Uint8Array {
   return bytes;
 }
 
-/** 把表号 + 随机段编码成 Convex 风格的文档 ID。 */
+/** Encode table number + random segment into a Convex-style document ID. */
 export function encodeDocumentId(tableNumber: number, internalId: Uint8Array): string {
   if (internalId.length !== INTERNAL_ID_LENGTH) {
     throw new Error(
@@ -216,7 +219,7 @@ export function encodeDocumentId(tableNumber: number, internalId: Uint8Array): s
   return base32Encode(encoded);
 }
 
-/** 解码并校验文档 ID；任何格式/校验和问题都会抛错。 */
+/** Decode and validate a document ID; any format/checksum problem throws. */
 export function decodeDocumentId(encoded: string): DocumentIdParts {
   if (encoded.length < MIN_ENCODED_ID_LENGTH || encoded.length > MAX_ENCODED_ID_LENGTH) {
     throw new Error(
@@ -246,7 +249,7 @@ export function decodeDocumentId(encoded: string): DocumentIdParts {
   return { tableNumber, internalId };
 }
 
-/** 判断一个字符串是否是合法文档 ID。 */
+/** Determine whether a string is a valid document ID. */
 export function isValidDocumentId(value: string): boolean {
   try {
     decodeDocumentId(value);
@@ -256,7 +259,7 @@ export function isValidDocumentId(value: string): boolean {
   }
 }
 
-/** 为指定表生成一个新的文档 ID。 */
+/** Generate a new document ID for the given table. */
 export function newDocumentId(tableNumber: number): string {
   return encodeDocumentId(tableNumber, generateInternalId());
 }

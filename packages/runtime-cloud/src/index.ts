@@ -3,16 +3,18 @@
  * @vultro/runtime-cloud
  * ============================================================================
  *
- * 基于 `cloudflare/workerd` 的极简自托管 Cloud 运行时（类似 `@cloudflare/vite-plugin`
- * 的轻量替代，无 Miniflare / Wrangler 依赖）。
+ * A minimal self-hosted Cloud runtime built on `cloudflare/workerd` (a lightweight
+ * replacement for `@cloudflare/vite-plugin` with no Miniflare / Wrangler dependency).
  *
- * 只包含三部分：
- * 1. `bundleCloudWorker`：直接用 Vite 打出 `worker.mjs` 与原生 `.wasm` 资产；
- * 2. `renderWorkerdCapnp`：生成最小 `workerd.capnp`（DO SQLite、R2 桶、静态资源）；
- * 3. `startWorkerd`：启动并托管 `workerd` 子进程（支持通过 `VULTRO_WORKERD_BIN`
- *    或参数切换成自定义二次开发的 `workerd` 二进制）。
+ * It contains only three parts:
+ * 1. `bundleCloudWorker`: bundle `worker.mjs` and the native `.wasm` assets with Vite
+ *    directly;
+ * 2. `renderWorkerdCapnp`: generate the minimal `workerd.capnp` (DO SQLite, R2 bucket,
+ *    static assets);
+ * 3. `startWorkerd`: start and supervise the `workerd` child process (a custom
+ *    `workerd` build can be selected through `VULTRO_WORKERD_BIN` or an option).
  *
- * 运行在 `workerd` 内部的代码请导入 `@vultro/runtime-cloud/worker`。
+ * Code that runs inside `workerd` should import `@vultro/runtime-cloud/worker`.
  */
 
 export {

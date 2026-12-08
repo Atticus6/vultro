@@ -78,8 +78,8 @@ function runtimeOf(context: ReturnType<typeof setup>): Runtime {
   return context.runtime;
 }
 
-describe("convex/http.ts 路由", () => {
-  test("POST 自定义路由并解析 JSON", async () => {
+describe("convex/http.ts routes", () => {
+  test("a POST to a custom route parses JSON", async () => {
     const context = setup();
     try {
       const response = await context.request("/echo", {
@@ -97,7 +97,7 @@ describe("convex/http.ts 路由", () => {
     }
   });
 
-  test("HTTP action 可以通过 ctx.runQuery / ctx.runMutation 访问数据库", async () => {
+  test("an HTTP action reaches the database through ctx.runQuery / ctx.runMutation", async () => {
     const context = setup();
     try {
       const added = await context.request("/add", {
@@ -115,7 +115,7 @@ describe("convex/http.ts 路由", () => {
     }
   });
 
-  test("/_http 前缀会改写 request path，HEAD 复用 GET 且没有 body", async () => {
+  test("the /_http prefix rewrites the request path, and HEAD reuses GET without a body", async () => {
     const context = setup();
     try {
       const prefixed = await context.request("/_http/echo", {
@@ -136,7 +136,7 @@ describe("convex/http.ts 路由", () => {
     }
   });
 
-  test("未注册的路径回退到内核 404，/health 不会被 HTTP 路由抢占", async () => {
+  test("unregistered paths fall back to the core 404, and /health is not captured by the HTTP routes", async () => {
     const context = setup();
     try {
       const missing = await context.request("/missing", { method: "POST" });

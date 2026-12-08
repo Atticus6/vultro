@@ -11,11 +11,13 @@ import {
 } from "./helpers.ts";
 
 /**
- * 插件的集成测试：不启动真实 Vite server，而是直接调用插件的
- * `configResolved` / `configureServer` 钩子，并伪造 watcher / moduleGraph。
+ * Plugin integration tests: instead of starting a real Vite server they call the
+ * plugin's `configResolved` / `configureServer` hooks directly and fake the
+ * watcher / moduleGraph.
  *
- * 这样测试仍然覆盖了真实链路：临时 Convex 项目 → 子进程 codegen → 生成
- * `convex/_generated/*` → watcher 事件触发第二轮生成。
+ * The tests still exercise the real chain: temporary Convex project → child-process
+ * codegen → generated `convex/_generated/*` → watcher event triggers a second
+ * generation.
  */
 
 afterEach(() => {
@@ -23,7 +25,7 @@ afterEach(() => {
   delete process.env.CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH;
 });
 
-/** 伪造 Vite dev server 里插件用到的最小面。 */
+/** Fakes the minimal surface of a Vite dev server that the plugin uses. */
 function createFakeServer() {
   type Listener = (event: string, file: string) => void;
   const listeners = new Set<Listener>();
@@ -50,7 +52,8 @@ function createFakeServer() {
       invalidateModule: () => {},
     },
     httpServer: undefined,
-    // 新增 / 删除模块后插件会重启 dev server，让 Worker 环境重建虚拟入口。
+    // After adding / removing modules the plugin restarts the dev server so the
+    // Worker environment rebuilds the virtual entry.
     restart: async () => {
       restartCalls++;
     },
@@ -68,7 +71,7 @@ function createFakeServer() {
   };
 }
 
-/** 构造最小 ResolvedConfig；插件只读取 root / command / logger。 */
+/** Builds a minimal ResolvedConfig; the plugin only reads root / command / logger. */
 function createFakeConfig(root: string, command: "serve" | "build" = "serve") {
   const logs: string[] = [];
   const config = {
@@ -90,19 +93,19 @@ function readGenerated(rootDir: string, fileName: string): string {
   return readFileSync(join(rootDir, "convex/_generated", fileName), "utf8");
 }
 
-/** 轮询直到条件成立；避免依赖固定 sleep 时长造成偶发失败。 */
+/** Polls until the condition holds, so fixed sleeps cannot cause flaky failures. */
 async function waitUntil(check: () => boolean, timeoutMs = 10_000): Promise<void> {
   const startedAt = Date.now();
   while (!check()) {
     if (Date.now() - startedAt > timeoutMs) {
-      throw new Error("等待条件超时");
+      throw new Error("timed out waiting for the condition");
     }
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }
 
 describe("@vultro/vite-plugin", () => {
-  test("启动时生成一次，新增 / 删除模块后自动重新生成", async () => {
+  test("generates once on startup and regenerates after modules are added / removed", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
 
@@ -123,12 +126,12 @@ describe("@vultro/vite-plugin", () => {
     plugin.configResolved(config);
     await plugin.configureServer(fake.server as unknown as ViteDevServer);
 
-    // 启动生成完成：API 中已有 messages 模块。
+    // Startup generation is done: the API already contains the messages module.
     expect(generatedCount).toBe(1);
     expect(readGenerated(rootDir, "api.d.ts")).toContain('"messages"');
     expect(fake.listenerCount()).toBe(1);
 
-    // 新增模块 → 触发 codegen → api.d.ts 出现 todos。
+    // Add a module → triggers codegen → todos appears in api.d.ts.
     writeProjectFile(
       rootDir,
       "convex/todos.ts",
@@ -145,13 +148,13 @@ export const list = query({
     await waitUntil(() => generatedCount >= 2);
     expect(readGenerated(rootDir, "api.d.ts")).toContain('"todos"');
 
-    // `_generated/` 的变化不能触发递归生成。
+    // Changes inside `_generated/` must not trigger recursive generation.
     const before = generatedCount;
     fake.emit("change", join(rootDir, "convex/_generated/api.js"));
     await new Promise((resolve) => setTimeout(resolve, 80));
     expect(generatedCount).toBe(before);
 
-    // 删除模块 → 生成文件里也移除。
+    // Remove the module → it disappears from the generated files too.
     rmSync(join(rootDir, "convex/todos.ts"));
     fake.emit("unlink", join(rootDir, "convex/todos.ts"));
 
@@ -160,13 +163,14 @@ export const list = query({
     expect(fake.restartCalls()).toBeGreaterThan(0);
   }, 20_000);
 
-  test("读取 vultro.config.ts 的元数据并按其 convexDir 定位项目", async () => {
+  test("reads vultro.config.ts metadata and locates the project by its convexDir", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     const markerPath = join(rootDir, "config-loaded.txt");
 
-    // 模拟 `@vultro/runtime-cf/config` 的 defineConfig：默认导出普通配置对象，
-    // 元数据挂在不可枚举的 `__vultro` 上。标记文件用来证明插件确实执行了它。
+    // Mimics `defineConfig` from `@vultro/runtime-cf/config`: the default export is
+    // a plain config object and the metadata sits on a non-enumerable `__vultro`.
+    // The marker file proves the plugin really executed it.
     writeProjectFile(
       rootDir,
       "vultro.config.ts",
@@ -211,7 +215,7 @@ export default config;
     expect(readGenerated(rootDir, "api.d.ts")).toContain('"messages"');
   }, 20_000);
 
-  test("config 钩子把 run_worker_first 注入 wrangler 配置", async () => {
+  test("the config hook injects run_worker_first into the wrangler config", async () => {
     const rootDir = createTempProject();
     const wrangler = {
       name: "play",
@@ -240,7 +244,7 @@ export default config;
 
     expect(wrangler.assets.run_worker_first).toContain("/v1/api/*");
     expect(wrangler.assets.run_worker_first).toContain("/v1/health");
-    // 不应注入无前缀版本。
+    // The unprefixed forms must not be injected.
     expect(wrangler.assets.run_worker_first).not.toContain("/api/*");
     expect(process.env.CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH).toBe(
       "node_modules/.vultro/vultro-wrangler.jsonc",
@@ -248,13 +252,14 @@ export default config;
     void config;
   });
 
-  test("frameworkEntry 模式下关闭 SPA 回退，静态资源走 assets-first", async () => {
+  test("frameworkEntry mode disables the SPA fallback so assets stay assets-first", async () => {
     const rootDir = createTempProject();
     const wrangler = {
       name: "play",
       assets: {
         html_handling: "auto-trailing-slash",
-        // 用户可能沿用 SPA app 的配置；frameworkEntry 模式必须覆盖。
+        // A user may carry over the config of an SPA app; frameworkEntry mode has to
+        // override it.
         not_found_handling: "single-page-application",
       } as Record<string, unknown>,
     };
@@ -280,18 +285,20 @@ export default config;
 
     await plugin.config({ root: rootDir }, { command: "serve", mode: "development" });
 
-    // SPA 回退会把自定义入口的页面路由吞成 index.html，必须改为 none：
-    // 未命中静态文件的请求落到 Worker，由 frameworkEntry 按 prefix 拆分。
+    // An SPA fallback would swallow the custom entry's page routes into index.html,
+    // so it has to become none: requests that miss a static file fall through to the
+    // Worker where frameworkEntry splits them by prefix.
     expect(wrangler.assets.not_found_handling).toBe("none");
-    // Vultro 的前缀路由仍然保持 worker-first。
+    // Vultro's prefixed routes still stay worker-first.
     expect(wrangler.assets.run_worker_first).toContain("/v1/api/*");
     expect(wrangler.assets.run_worker_first).toContain("/v1/health");
-    // 不应使用「所有请求先进 Worker」的模式——静态资源保持 assets-first。
+    // The "every request enters the Worker first" mode must not be used — static
+    // assets stay assets-first.
     expect(wrangler.assets.run_worker_first).not.toBe(true);
     void config;
   });
 
-  test("config 钩子直接读取 vultro.config.ts，不依赖 vite.config import", async () => {
+  test("the config hook reads vultro.config.ts directly, without a vite.config import", async () => {
     const rootDir = createTempProject();
     writeProjectFile(
       rootDir,
@@ -336,7 +343,7 @@ export default config;
     );
   });
 
-  test("runtime 不是 cloudflare 时禁用 @cloudflare/vite-plugin", async () => {
+  test("disables @cloudflare/vite-plugin when the runtime is not cloudflare", async () => {
     const rootDir = createTempProject();
     const cloudflarePlugin = {
       name: "vite-plugin-cloudflare",
@@ -371,7 +378,8 @@ export default config;
       { command: "build", mode: "production" },
     );
 
-    // 名称保留，方便排障；钩子被替换成 no-op，等价于插件不存在。
+    // The name is kept for troubleshooting; the hooks become no-ops, equivalent to
+    // the plugin not existing.
     expect(cloudflarePlugin.name).toBe("vite-plugin-cloudflare");
     for (const hook of [
       cloudflarePlugin.config,
@@ -385,7 +393,7 @@ export default config;
     }
   });
 
-  test("cloudflare 运行时保留 @cloudflare/vite-plugin", async () => {
+  test("keeps @cloudflare/vite-plugin for the cloudflare runtime", async () => {
     const rootDir = createTempProject();
     const transform = () => undefined;
     const cloudflarePlugin = { name: "vite-plugin-cloudflare", transform };
@@ -417,7 +425,7 @@ export default config;
     expect(cloudflarePlugin.transform).toBe(transform);
   });
 
-  test("没有 convex/ 目录时静默跳过，不注册 watcher", async () => {
+  test("skips silently and registers no watcher when there is no convex/ directory", async () => {
     const rootDir = createTempProject();
     rmSync(join(rootDir, "convex"), { recursive: true, force: true });
 
@@ -442,7 +450,7 @@ export default config;
     expect(logs).toHaveLength(0);
   });
 
-  test("构建模式在 buildStart 生成，关闭时跳过", async () => {
+  test("build mode generates during buildStart and skips when disabled", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     const { config } = createFakeConfig(rootDir, "build");
@@ -470,9 +478,9 @@ export default config;
     expect(called).toBe(false);
   }, 20_000);
 
-  test("生成失败只上报，不抛出（dev 模式）", async () => {
+  test("a failed generation is only reported, not thrown (dev mode)", async () => {
     const rootDir = createTempProject();
-    // 没有 schema 时 codegen 会按预期失败。
+    // Without a schema, codegen fails as expected.
     writeProjectFile(rootDir, "convex/messages.ts", `export const value = 1;\n`);
 
     const fake = createFakeServer();
@@ -487,7 +495,7 @@ export default config;
     };
 
     plugin.configResolved(config);
-    // dev 模式下应吞掉错误并继续提供服务。
+    // Dev mode swallows the error and keeps serving.
     await plugin.configureServer(fake.server as unknown as ViteDevServer);
 
     expect(errors).toHaveLength(1);

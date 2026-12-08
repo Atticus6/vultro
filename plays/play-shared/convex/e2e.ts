@@ -3,15 +3,15 @@ import { ConvexError, v } from "convex/values";
 import { action, internalMutation, internalQuery, mutation } from "./_generated/server";
 
 /**
- * 端到端测试与运维辅助函数。
+ * End-to-end test and operations helpers.
  *
- * 这些函数同时展示了 public / internal 两种可见性：
- * - `clear` 可以从客户端调用；
- * - `secret` 只能被其他 Convex 函数通过 `ctx.runQuery(internal.e2e.secret)`
- *   调用，公开 HTTP API 会拒绝它。
+ * These functions also show both visibilities:
+ * - `clear` can be called from a client;
+ * - `secret` can only be called by other Convex functions through
+ *   `ctx.runQuery(internal.e2e.secret)`; the public HTTP API rejects it.
  */
 
-/** 清空所有消息，返回删除数量（方便 e2e 测试重复运行）。 */
+/** Delete every message and return how many were removed (lets e2e tests rerun). */
 export const clear = mutation({
   args: {},
   handler: async (ctx) => {
@@ -23,7 +23,7 @@ export const clear = mutation({
   },
 });
 
-/** 清空所有 todo，方便 e2e 测试重复运行。 */
+/** Delete every todo so e2e tests can rerun. */
 export const clearTodos = mutation({
   args: {},
   handler: async (ctx) => {
@@ -35,13 +35,13 @@ export const clearTodos = mutation({
   },
 });
 
-/** 内部 query：公开 API 不可见。 */
+/** Internal query: not visible through the public API. */
 export const secret = internalQuery({
   args: {},
   handler: async (ctx) => ctx.db.query("messages").collect(),
 });
 
-/** 内部 mutation：演示一次提交中插入多条文档。 */
+/** Internal mutation: inserts several documents in one commit. */
 export const seed = internalMutation({
   args: { count: v.number() },
   handler: async (ctx, args) => {
@@ -54,9 +54,10 @@ export const seed = internalMutation({
 });
 
 /**
- * Action：可以执行副作用代码，并通过 `ctx.runMutation` 触发事务。
- * 这里用 `makeFunctionReference` 手工构造函数引用；它和
- * `api.messages.send` 在运行时是等价的（都带 Symbol.for("functionName")）。
+ * Action: may run side-effect code and triggers a transaction through
+ * `ctx.runMutation`. Here the function reference is built by hand with
+ * `makeFunctionReference`; at runtime it is equivalent to `api.messages.send`
+ * (both carry Symbol.for("functionName")).
  */
 export const sendFromAction = action({
   args: { body: v.string() },
@@ -65,10 +66,13 @@ export const sendFromAction = action({
   },
 });
 
-/** 抛出结构化 ConvexError，用于验证 errorData 能穿过 HTTP/WS 协议。 */
+/** Throw a structured ConvexError to verify errorData survives the HTTP/WS protocols. */
 export const explode = mutation({
   args: {},
   handler: async () => {
-    throw new ConvexError({ code: "EXPECTED_FAILURE", message: "这是预期的测试错误" });
+    throw new ConvexError({
+      code: "EXPECTED_FAILURE",
+      message: "This is the expected test error",
+    });
   },
 });

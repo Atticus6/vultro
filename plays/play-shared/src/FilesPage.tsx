@@ -16,21 +16,22 @@ import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 
 /**
- * `files:list` 的返回项。
+ * Item returned by `files:list`.
  *
- * 业务函数在文档之外补了一个 `url`（`ctx.storage.getUrl()` 的结果），
- * 文件被并发删除时它会是 `null`，所以这里必须允许 null。
+ * The business function adds a `url` on top of the document (the result of
+ * `ctx.storage.getUrl()`); it is `null` when the file was deleted concurrently,
+ * so null must be allowed here.
  */
 type FileItem = Doc<"files"> & { url: string | null };
 
-/** 把字节数格式化成可读大小。 */
+/** Format a byte count as a human-readable size. */
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** 从错误里取出 ConvexError 携带的 message，取不到就退回 Error.message。 */
+/** Pull the message out of a ConvexError, falling back to Error.message. */
 function messageOf(error: unknown): string {
   if (error && typeof error === "object") {
     const data = (error as { data?: { message?: string } }).data;
@@ -39,27 +40,30 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** 上传流程的当前阶段，用来禁用按钮并给出提示。 */
+/** Current upload stage; used to disable buttons and show a status label. */
 type UploadStage = "idle" | "uploading" | "saving";
 
 /**
- * 文件管理页。
+ * File management page.
  *
- * 完整演示 `ctx.storage` 的三步上传流程：
+ * Walks through the full three-step `ctx.storage` upload flow:
  *
- * 1. `generateUploadUrl`（mutation）拿到一次性地址；
- * 2. 直接 `fetch(uploadUrl, { method: "POST", body: file })` 上传字节；
- * 3. `saveFile`（mutation）把 storageId 和标题 / 描述写进 `files` 表。
+ * 1. `generateUploadUrl` (mutation) returns a one-time upload URL;
+ * 2. `fetch(uploadUrl, { method: "POST", body: file })` uploads the bytes;
+ * 3. `saveFile` (mutation) writes the storageId plus title / description into
+ *    the `files` table.
  *
- * 「改」分两种：改标题用 `rename`（不动字节），换内容用 `replaceFile`
- * （写新字节、改指向、删旧字节）。
+ * There are two kinds of edits: `rename` changes the title without touching the
+ * bytes, while `replaceFile` swaps the content (write new bytes, repoint the
+ * document, delete the old bytes).
  */
 export default function FilesPage() {
   /**
-   * 文件列表（游标分页，`usePaginatedQuery` 自动累加已加载的页）。
+   * File list (cursor pagination; `usePaginatedQuery` accumulates loaded pages).
    *
-   * 为什么不用 `take(200)`：固定截断会让第 200 个之后的文件彻底不可达——
-   * 列表里看不到，也就没法下载 / 编辑 / 删除。
+   * A fixed `take(200)` truncation would make files past the 200th unreachable —
+   * they would not appear in the list, so they could not be downloaded, edited,
+   * or deleted.
    */
   const {
     results: loaded,
@@ -77,16 +81,17 @@ export default function FilesPage() {
   const [description, setDescription] = useState("");
   const [stage, setStage] = useState<UploadStage>("idle");
   const [error, setError] = useState<string | null>(null);
-  /** 正在编辑的文件 ID；null 表示没有打开编辑框。 */
+  /** Id of the file being edited; null means no editor is open. */
   const [editing, setEditing] = useState<Id<"files"> | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editDescription, setEditDescription] = useState("");
 
   /**
-   * 两个隐藏的 `<input type="file">`。
+   * Two hidden `<input type="file">` elements.
    *
-   * 新建和「替换内容」走同一套上传逻辑，但触发源不同，因此各留一个 ref，
-   * 避免共用一个 input 时无法区分操作对象。
+   * Creating a file and replacing content share the same upload logic but are
+   * triggered from different places, so each keeps its own ref; a shared input
+   * could not tell which operation it belongs to.
    */
   const createInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
@@ -95,10 +100,11 @@ export default function FilesPage() {
   const all = loaded;
 
   /**
-   * 上传字节并返回 storageId。
+   * Upload the bytes and return the storageId.
    *
-   * 抽出来是因为「新建」和「替换」都要用：先要地址，再 POST，最后读响应。
-   * 上传失败必须抛错——否则后面 `saveFile` 会收到空 ID。
+   * Extracted because both "create" and "replace" need it: request a URL, POST
+   * the bytes, then read the response. Upload failures must throw, otherwise the
+   * following `saveFile` would receive an empty id.
    */
   async function uploadBytes(file: File): Promise<string> {
     const uploadUrl = await generateUploadUrl();
@@ -108,31 +114,33 @@ export default function FilesPage() {
       body: file,
     });
     if (!response.ok) {
-      // 服务端返回 `{ error }`，尽量把原因透出来而不是只报状态码。
+      // The server returns `{ error }`; surface the reason instead of just the
+      // status code when possible.
       const payload = (await response.json().catch(() => null)) as {
         error?: string;
       } | null;
-      throw new Error(payload?.error ?? `上传失败（HTTP ${response.status}）`);
+      throw new Error(payload?.error ?? `Upload failed (HTTP ${response.status})`);
     }
     const result = (await response.json()) as { storageId?: string };
-    if (!result.storageId) throw new Error("上传响应缺少 storageId");
+    if (!result.storageId) throw new Error("Upload response is missing storageId");
     return result.storageId;
   }
 
   async function handleCreate(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
-    // 清空 value，否则连续选择同一个文件不会再触发 change。
+    // Clear the value; otherwise picking the same file twice fires no change event.
     event.target.value = "";
     if (!file) return;
 
-    // 先确定最终标题并在**上传之前**校验长度。
+    // Resolve the final title and validate its length **before** uploading.
     //
-    // 否则超长文件名的流程是：上传成功 → saveFile 拒绝 → 留下一份没人
-    // 引用的字节（孤儿文件）。先校验可以避免白传一次。
+    // Otherwise an over-long file name would upload successfully, be rejected by
+    // saveFile, and leave behind unreferenced bytes (an orphan file). Validating
+    // first avoids a wasted upload.
     const effectiveTitle = title.trim() || file.name;
     if (effectiveTitle.length > 200) {
       setError(
-        `文件名最多 200 个字符（当前 ${effectiveTitle.length}），请先填写一个更短的名字`,
+        `File title cannot exceed 200 characters (currently ${effectiveTitle.length}); enter a shorter name first`,
       );
       return;
     }
@@ -178,10 +186,11 @@ export default function FilesPage() {
   async function handleRename(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editing) return;
-    // 记住提交时正在编辑的是哪一条。
+    // Remember which record was being edited when the form was submitted.
     //
-    // `await` 期间用户可能点开另一条记录的编辑器；直接 `setEditing(null)`
-    // 会把那个新开的编辑框关掉，并丢弃用户刚输入的草稿。
+    // During the `await` the user may open the editor of another record; calling
+    // `setEditing(null)` unconditionally would close that new editor and discard
+    // the draft just typed.
     const submitted = editing;
     setError(null);
     try {
@@ -190,7 +199,8 @@ export default function FilesPage() {
         title: editTitle,
         ...(editDescription.trim() ? { description: editDescription.trim() } : {}),
       });
-      // 只有「当前还在编辑同一条」时才关闭，否则保留用户的后续操作。
+      // Only close the editor if it still shows the same record; otherwise keep
+      // whatever the user has since opened.
       setEditing((current) => (current === submitted ? null : current));
     } catch (caught) {
       setError(messageOf(caught));
@@ -201,7 +211,7 @@ export default function FilesPage() {
     setError(null);
     try {
       await remove({ id: file._id });
-      // 删除的正好是正在编辑的那条时，收起编辑框。
+      // Collapse the editor if the deleted file is the one being edited.
       if (editing === file._id) setEditing(null);
     } catch (caught) {
       setError(messageOf(caught));
@@ -226,20 +236,20 @@ export default function FilesPage() {
       <Card>
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center justify-between gap-3">
-            <span>文件</span>
+            <span>Files</span>
             <span className="flex items-center gap-2">
-              <Badge variant="secondary">{all.length} 个文件</Badge>
+              <Badge variant="secondary">{all.length} files</Badge>
               <Badge variant="outline">
                 {formatSize(all.reduce((sum, file) => sum + file.size, 0))}
               </Badge>
             </span>
           </CardTitle>
           <CardDescription>
-            上传后字节存进{" "}
-            <code className="rounded-sm bg-surface-card px-1.5 py-0.5">ctx.storage</code>
-            ，标题和描述存在{" "}
-            <code className="rounded-sm bg-surface-card px-1.5 py-0.5">files</code>{" "}
-            表里，两者通过 storageId 关联。
+            Uploaded bytes live in{" "}
+            <code className="rounded-sm bg-surface-card px-1.5 py-0.5">ctx.storage</code>,
+            while the title and description live in the{" "}
+            <code className="rounded-sm bg-surface-card px-1.5 py-0.5">files</code> table;
+            the two are linked by storageId.
           </CardDescription>
         </CardHeader>
 
@@ -247,7 +257,7 @@ export default function FilesPage() {
           <form
             className="space-y-2"
             onSubmit={(event) => {
-              // 表单本身不提交；点「选择文件」直接开系统文件框。
+              // The form itself does not submit; the button opens the native file picker.
               event.preventDefault();
               if (!busy) createInputRef.current?.click();
             }}
@@ -255,25 +265,25 @@ export default function FilesPage() {
             <Input
               value={title}
               onChange={(event) => setTitle(event.target.value)}
-              placeholder="文件名（留空则用原始文件名）"
+              placeholder="File title (leave empty to use the original file name)"
               maxLength={200}
-              aria-label="文件名"
+              aria-label="File title"
               disabled={busy}
             />
             <Input
               value={description}
               onChange={(event) => setDescription(event.target.value)}
-              placeholder="描述（可选）"
+              placeholder="Description (optional)"
               maxLength={2000}
-              aria-label="文件描述"
+              aria-label="File description"
               disabled={busy}
             />
             <Button type="submit" disabled={busy} className="w-full">
               {stage === "uploading"
-                ? "上传中…"
+                ? "Uploading…"
                 : stage === "saving"
-                  ? "保存中…"
-                  : "选择文件并上传"}
+                  ? "Saving…"
+                  : "Choose a file and upload"}
             </Button>
           </form>
 
@@ -282,7 +292,7 @@ export default function FilesPage() {
           <Separator />
 
           {listStatus === "LoadingFirstPage" ? (
-            <div className="space-y-2 py-2" aria-label="加载中">
+            <div className="space-y-2 py-2" aria-label="Loading">
               {[0, 1, 2].map((index) => (
                 <div key={index} className="h-14 animate-pulse rounded-sm bg-muted" />
               ))}
@@ -293,7 +303,7 @@ export default function FilesPage() {
                 ⌘
               </div>
               <p className="text-sm text-muted-foreground">
-                还没有文件，先上传一个试试。
+                No files yet — upload one to get started.
               </p>
             </div>
           ) : (
@@ -315,7 +325,7 @@ export default function FilesPage() {
                         <span>{formatSize(file.size)}</span>
                         <span aria-hidden>·</span>
                         <span className="truncate">
-                          {file.contentType?.split(";")[0] ?? "未知类型"}
+                          {file.contentType?.split(";")[0] ?? "unknown type"}
                         </span>
                         {file.url ? (
                           <a
@@ -324,10 +334,10 @@ export default function FilesPage() {
                             rel="noreferrer"
                             className="text-primary underline-offset-2 hover:underline"
                           >
-                            下载
+                            Download
                           </a>
                         ) : (
-                          <span className="text-destructive">内容已失效</span>
+                          <span className="text-destructive">Content unavailable</span>
                         )}
                       </p>
                     </div>
@@ -345,7 +355,7 @@ export default function FilesPage() {
                           setError(null);
                         }}
                       >
-                        编辑
+                        Edit
                       </Button>
                       <Button
                         type="button"
@@ -353,12 +363,13 @@ export default function FilesPage() {
                         size="sm"
                         disabled={busy}
                         onClick={() => {
-                          // 记住要替换哪一条，文件选完后再执行。
+                          // Remember which record to replace; the swap runs once a
+                          // file has been picked.
                           replacingIdRef.current = file._id;
                           replaceInputRef.current?.click();
                         }}
                       >
-                        换内容
+                        Replace content
                       </Button>
                       <Button
                         type="button"
@@ -368,7 +379,7 @@ export default function FilesPage() {
                         disabled={busy}
                         onClick={() => handleRemove(file)}
                       >
-                        删除
+                        Delete
                       </Button>
                     </div>
                   </div>
@@ -381,20 +392,20 @@ export default function FilesPage() {
                       <Input
                         value={editTitle}
                         onChange={(event) => setEditTitle(event.target.value)}
-                        placeholder="文件名"
+                        placeholder="File title"
                         maxLength={200}
-                        aria-label="编辑文件名"
+                        aria-label="Edit file title"
                       />
                       <Input
                         value={editDescription}
                         onChange={(event) => setEditDescription(event.target.value)}
-                        placeholder="描述（留空则清除）"
+                        placeholder="Description (leave empty to clear)"
                         maxLength={2000}
-                        aria-label="编辑文件描述"
+                        aria-label="Edit file description"
                       />
                       <div className="flex items-center gap-2">
                         <Button type="submit" size="sm">
-                          保存
+                          Save
                         </Button>
                         <Button
                           type="button"
@@ -402,7 +413,7 @@ export default function FilesPage() {
                           size="sm"
                           onClick={() => setEditing(null)}
                         >
-                          取消
+                          Cancel
                         </Button>
                       </div>
                     </form>
@@ -413,13 +424,16 @@ export default function FilesPage() {
           )}
 
           {/*
-            「加载更多」只在还有下一页时出现。分页而不是一次性取完，是为了让
-            第 200 个之后的文件仍然可达（可下载 / 编辑 / 删除）。
+            "Load more" only appears while another page exists. Pagination instead
+            of fetching everything keeps files past the 200th reachable
+            (downloadable / editable / deletable).
           */}
           {/*
-            三种状态分开渲染：`CanLoadMore` 时可点，`LoadingMore` 时显示进度，
-            `Exhausted` 时不出现。用 `!==` 判断是因为 `=== "CanLoadMore"`
-            会把类型收窄，内部再比较 `LoadingMore` 会被 TS 判为不可能。
+            The three states render separately: clickable for `CanLoadMore`,
+            progress for `LoadingMore`, hidden for `Exhausted`. The check uses
+            `!==` because `=== "CanLoadMore"` narrows the type, and comparing
+            against `LoadingMore` inside that branch would be flagged by TS as
+            impossible.
           */}
           {listStatus !== "Exhausted" && listStatus !== "LoadingFirstPage" && (
             <Button
@@ -429,13 +443,13 @@ export default function FilesPage() {
               disabled={listStatus !== "CanLoadMore"}
               onClick={() => loadMore(50)}
             >
-              {listStatus === "LoadingMore" ? "加载中…" : "加载更多"}
+              {listStatus === "LoadingMore" ? "Loading…" : "Load more"}
             </Button>
           )}
         </CardContent>
 
         <CardFooter className="justify-between gap-3 text-xs text-muted-foreground">
-          <span>单文件上限 25MB</span>
+          <span>Max 25MB per file</span>
           <Button
             type="button"
             variant="ghost"
@@ -443,28 +457,29 @@ export default function FilesPage() {
             disabled={all.length === 0 || busy}
             onClick={handleClear}
           >
-            清空全部
+            Clear all
           </Button>
         </CardFooter>
       </Card>
 
       {/*
-        隐藏的文件输入框。
-        `accept` 不限制类型——示例要演示任意文件；真实应用可以按需收紧。
+        Hidden file inputs.
+        `accept` does not restrict file types — the demo accepts any file; a real
+        app can tighten this as needed.
       */}
       <input
         ref={createInputRef}
         type="file"
         className="hidden"
         onChange={handleCreate}
-        aria-label="选择要上传的文件"
+        aria-label="Choose a file to upload"
       />
       <input
         ref={replaceInputRef}
         type="file"
         className="hidden"
         onChange={handleReplace}
-        aria-label="选择替换内容"
+        aria-label="Choose replacement content"
       />
     </section>
   );

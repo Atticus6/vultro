@@ -5,11 +5,11 @@ import * as files from "../convex/files";
 import schema from "../convex/schema";
 
 /**
- * 文件管理业务函数测试。
+ * Tests for the file management business functions.
  *
- * `ctx.storage` 在 `@vultro/test` 的内存后端里同样可用（它和文档存储共用
- * 一个 `bun:sqlite` 实例），所以这里能跑完整的上传 → 登记 → 替换 → 删除
- * 流程，不需要真的起 server。
+ * `ctx.storage` also works in `@vultro/test`'s in-memory backend (it shares one
+ * `bun:sqlite` instance with document storage), so the full upload -> register ->
+ * replace -> delete flow runs here without starting a server.
  */
 function createBackend() {
   return createTestBackend({
@@ -21,11 +21,12 @@ function createBackend() {
 }
 
 /**
- * 直接写入一份文件字节，返回 storageId。
+ * Write file bytes directly and return the storageId.
  *
- * 生产流程是「mutation 拿上传地址 → HTTP POST 上传 → 再调 mutation 登记」，
- * 中间那步走的是 `/_storage/upload` 路由。测试里没有 HTTP 层，用
- * `t.run` 直接调 `ctx.storage.store` 等价地造出 storageId。
+ * The production flow is "mutation returns an upload URL -> HTTP POST the bytes
+ * -> call another mutation to register them", where the middle step goes through
+ * the `/_storage/upload` route. Tests have no HTTP layer, so `t.run` calls
+ * `ctx.storage.store` to produce a storageId equivalently.
  */
 async function storeBytes(
   t: ReturnType<typeof createBackend>,
@@ -37,8 +38,8 @@ async function storeBytes(
   );
 }
 
-describe("files 业务函数", () => {
-  test("上传 → 登记 → 列表 → 读取完整流程", async () => {
+describe("files business functions", () => {
+  test("upload -> register -> list -> read", async () => {
     const t = createBackend();
     try {
       const storageId = await storeBytes(t, "hello file");
@@ -46,43 +47,43 @@ describe("files 业务函数", () => {
 
       const id = await t.mutation<Id<"files">>("files:saveFile", {
         storageId,
-        title: "  示例文件  ",
-        description: "  说明文字  ",
+        title: "  example file  ",
+        description: "  description text  ",
       });
 
       const list = await t.query<(Doc<"files"> & { url: string | null })[]>("files:list");
       expect(list).toHaveLength(1);
       const file = list[0]!;
       expect(file._id).toBe(id);
-      // 标题和描述都要 trim。
-      expect(file.title).toBe("示例文件");
-      expect(file.description).toBe("说明文字");
-      // size / contentType 来自存储层，不是客户端上报。
+      // Title and description are both trimmed.
+      expect(file.title).toBe("example file");
+      expect(file.description).toBe("description text");
+      // size / contentType come from the storage layer, not from the client.
       expect(file.size).toBe(10);
-      // Blob 的 type 会被规范化成 `text/plain;charset=utf-8`，这里只校验前缀。
+      // Blob type is normalized to `text/plain;charset=utf-8`; only the prefix is checked.
       expect(file.contentType).toStartWith("text/plain");
-      // 列表要带上可直接使用的下载地址。
+      // The list must carry a directly usable download URL.
       expect(file.url).toBe(`/_storage/file/${storageId}`);
 
       const single = await t.query<{ title: string; url: string | null } | null>(
         "files:get",
         { id },
       );
-      expect(single?.title).toBe("示例文件");
+      expect(single?.title).toBe("example file");
       expect(single?.url).toBe(`/_storage/file/${storageId}`);
     } finally {
       await t.close();
     }
   });
 
-  test("saveFile 拒绝空标题、超长标题、不存在的 storageId", async () => {
+  test("saveFile rejects empty titles, over-long titles, and missing storageIds", async () => {
     const t = createBackend();
     try {
       const storageId = await storeBytes(t, "x");
 
       await expect(
         t.mutation("files:saveFile", { storageId, title: "   " }),
-      ).rejects.toThrow(/不能为空/);
+      ).rejects.toThrow(/cannot be empty/);
       await expect(
         t.mutation("files:saveFile", { storageId, title: "a".repeat(201) }),
       ).rejects.toThrow(/200/);
@@ -95,7 +96,7 @@ describe("files 业务函数", () => {
       ).rejects.toThrow(/2000/);
       await expect(
         t.mutation("files:saveFile", { storageId: "does-not-exist", title: "ok" }),
-      ).rejects.toThrow(/不存在/);
+      ).rejects.toThrow(/not found|does not exist/);
 
       expect(await t.query("files:list")).toHaveLength(0);
     } finally {
@@ -103,83 +104,83 @@ describe("files 业务函数", () => {
     }
   });
 
-  test("saveFile 不传描述时不写入 description 字段", async () => {
+  test("saveFile omits the description field when no description is passed", async () => {
     const t = createBackend();
     try {
       const storageId = await storeBytes(t, "x");
       const id = await t.mutation<Id<"files">>("files:saveFile", {
         storageId,
-        title: "无描述",
+        title: "no description",
       });
       const file = await t.query<Doc<"files"> | null>("files:get", { id });
-      // 关键：是「字段不存在」而不是「空字符串」。
+      // Key point: the field is absent, not an empty string.
       expect("description" in (file ?? {})).toBe(false);
     } finally {
       await t.close();
     }
   });
 
-  test("rename 修改标题与描述，清空描述会删除字段", async () => {
+  test("rename updates title and description, and clearing the description drops the field", async () => {
     const t = createBackend();
     try {
       const storageId = await storeBytes(t, "x");
       const id = await t.mutation<Id<"files">>("files:saveFile", {
         storageId,
-        title: "旧标题",
-        description: "旧描述",
+        title: "old title",
+        description: "old description",
       });
 
       await t.mutation("files:rename", {
         id,
-        title: "  新标题  ",
-        description: "新描述",
+        title: "  new title  ",
+        description: "new description",
       });
       let file = await t.query<Doc<"files">>("files:get", { id });
-      expect(file?.title).toBe("新标题");
-      expect(file?.description).toBe("新描述");
+      expect(file?.title).toBe("new title");
+      expect(file?.description).toBe("new description");
 
-      // 不传描述 → 字段被删除（不是空字符串）。
-      await t.mutation("files:rename", { id, title: "只剩标题" });
+      // No description -> the field is removed (not an empty string).
+      await t.mutation("files:rename", { id, title: "title only" });
       file = await t.query<Doc<"files">>("files:get", { id });
-      expect(file?.title).toBe("只剩标题");
+      expect(file?.title).toBe("title only");
       expect("description" in (file ?? {})).toBe(false);
 
-      // 校验同样生效。
+      // Validation applies here too.
       await expect(t.mutation("files:rename", { id, title: "  " })).rejects.toThrow(
-        /不能为空/,
+        /cannot be empty/,
       );
     } finally {
       await t.close();
     }
   });
 
-  test("rename / remove 对不存在的 ID 报错", async () => {
+  test("rename / remove fail for missing ids", async () => {
     const t = createBackend();
     try {
       const storageId = await storeBytes(t, "x");
       const id = await t.mutation<Id<"files">>("files:saveFile", {
         storageId,
-        title: "临时",
+        title: "temporary",
       });
-      // 先删掉，再用同一个 ID 操作。
+      // Delete first, then use the same id.
       await t.mutation("files:remove", { id });
 
       await expect(t.mutation("files:rename", { id, title: "x" })).rejects.toThrow(
-        /不存在/,
+        /not found/,
       );
-      await expect(t.mutation("files:remove", { id })).rejects.toThrow(/不存在/);
+      await expect(t.mutation("files:remove", { id })).rejects.toThrow(/not found/);
     } finally {
       await t.close();
     }
   });
 
-  test("replaceFile 换内容并删除旧字节", async () => {
+  test("replaceFile swaps content and deletes the old bytes", async () => {
     const t = createBackend();
     try {
       const oldStorageId = await storeBytes(t, "old content");
       const id = await t.mutation<Id<"files">>("files:saveFile", {
         storageId: oldStorageId,
-        title: "要替换的文件",
+        title: "file to replace",
       });
 
       const newStorageId = await storeBytes(t, "new content!", "application/json");
@@ -193,12 +194,12 @@ describe("files 业务函数", () => {
       expect(file?.contentType).toStartWith("application/json");
       expect(file?.url).toBe(`/_storage/file/${newStorageId}`);
 
-      // 旧字节应该已经被删掉，否则长期使用会积累孤儿文件。
+      // The old bytes must be gone; otherwise long-running use accumulates orphans.
       const oldMetadata = await t.run((ctx: any) =>
         ctx.storage.getMetadata(oldStorageId),
       );
       expect(oldMetadata).toBeNull();
-      // 新字节还在。
+      // The new bytes are still there.
       const newMetadata = await t.run((ctx: any) =>
         ctx.storage.getMetadata(newStorageId),
       );
@@ -208,40 +209,40 @@ describe("files 业务函数", () => {
     }
   });
 
-  test("replaceFile 拒绝不存在的文件、不存在的字节、相同内容", async () => {
+  test("replaceFile rejects missing files, missing bytes, and identical content", async () => {
     const t = createBackend();
     try {
       const storageId = await storeBytes(t, "x");
       const id = await t.mutation<Id<"files">>("files:saveFile", {
         storageId,
-        title: "文件",
+        title: "file",
       });
       const otherStorageId = await storeBytes(t, "y");
 
       await expect(
         t.mutation("files:replaceFile", { id, storageId: "missing" }),
-      ).rejects.toThrow(/不存在/);
-      // 换成同一个 storageId 是无意义的操作，明确拒绝。
+      ).rejects.toThrow(/not found|does not exist/);
+      // Swapping to the same storageId is meaningless and is rejected explicitly.
       await expect(t.mutation("files:replaceFile", { id, storageId })).rejects.toThrow(
-        /相同/,
+        /identical/,
       );
 
       await t.mutation("files:remove", { id });
       await expect(
         t.mutation("files:replaceFile", { id, storageId: otherStorageId }),
-      ).rejects.toThrow(/不存在/);
+      ).rejects.toThrow(/not found/);
     } finally {
       await t.close();
     }
   });
 
-  test("remove 同时删除文档与存储字节", async () => {
+  test("remove deletes both the document and the stored bytes", async () => {
     const t = createBackend();
     try {
       const storageId = await storeBytes(t, "to be removed");
       const id = await t.mutation<Id<"files">>("files:saveFile", {
         storageId,
-        title: "待删除",
+        title: "to delete",
       });
 
       await t.mutation("files:remove", { id });
@@ -255,7 +256,7 @@ describe("files 业务函数", () => {
     }
   });
 
-  test("clear 清空全部文件并返回数量", async () => {
+  test("clear removes every file and returns the count", async () => {
     const t = createBackend();
     try {
       const ids: string[] = [];
@@ -270,25 +271,25 @@ describe("files 业务函数", () => {
       expect(removed).toBe(3);
       expect(await t.query("files:list")).toHaveLength(0);
 
-      // 所有字节都应该被清掉。
+      // All bytes must be gone too.
       for (const storageId of ids) {
         const metadata = await t.run((ctx: any) => ctx.storage.getMetadata(storageId));
         expect(metadata).toBeNull();
       }
 
-      // 空表上再清一次返回 0。
+      // Clearing an empty table again returns 0.
       expect(await t.mutation<number>("files:clear")).toBe(0);
     } finally {
       await t.close();
     }
   });
 
-  test("generateUploadUrl 返回带 token 的一次性地址", async () => {
+  test("generateUploadUrl returns a one-time URL with a token", async () => {
     const t = createBackend();
     try {
       const url = await t.mutation<string>("files:generateUploadUrl");
       expect(url).toStartWith("/_storage/upload?token=");
-      // token 每次不同，避免复用。
+      // The token differs every time so it cannot be reused.
       const second = await t.mutation<string>("files:generateUploadUrl");
       expect(second).not.toBe(url);
     } finally {
@@ -297,30 +298,31 @@ describe("files 业务函数", () => {
   });
 
   /**
-   * 回归：同一个 storageId 不能被两条记录引用。
+   * Regression: one storageId must not be referenced by two records.
    *
-   * `ctx.storage` 的字节没有引用计数，共用 storageId 时删除任意一条都会
-   * 把字节删掉，另一条变成「元数据还在、内容读不到」的坏数据。
+   * `ctx.storage` bytes have no reference counting, so sharing a storageId means
+   * deleting either record deletes the bytes and the other becomes corrupt data —
+   * metadata present, content unreadable.
    */
-  test("saveFile / replaceFile 拒绝已被引用的 storageId", async () => {
+  test("saveFile / replaceFile reject an already referenced storageId", async () => {
     const t = createBackend();
     try {
       const storageId = await storeBytes(t, "shared");
       await t.mutation("files:saveFile", { storageId, title: "A" });
 
-      // 同一个 storageId 再登记一次必须被拒绝。
+      // Registering the same storageId again must fail.
       await expect(
         t.mutation("files:saveFile", { storageId, title: "B" }),
-      ).rejects.toThrow(/已经属于另一条记录/);
+      ).rejects.toThrow(/already belongs to another record/);
 
-      // replaceFile 也不能把「别人正在用的内容」抢过来。
+      // replaceFile also cannot take over content another record is using.
       const otherId = await t.mutation<Id<"files">>("files:saveFile", {
         storageId: await storeBytes(t, "other"),
         title: "C",
       });
       await expect(
         t.mutation("files:replaceFile", { id: otherId, storageId }),
-      ).rejects.toThrow(/已经属于另一条记录/);
+      ).rejects.toThrow(/already belongs to another record/);
 
       expect(await t.query("files:list")).toHaveLength(2);
     } finally {
@@ -329,15 +331,15 @@ describe("files 业务函数", () => {
   });
 
   /**
-   * 回归：文件超过一页时也要能取到全部。
+   * Regression: files beyond one page must still all be reachable.
    *
-   * 之前的实现是 `take(200)`，第 201 个之后的文件彻底不可达。改成分页后
-   * 通过 `continueCursor` 可以一直翻到底。
+   * The previous implementation used `take(200)`, leaving files past the 201st
+   * unreachable. With pagination, `continueCursor` can walk to the end.
    */
-  test("paginated 能翻到所有文件", async () => {
+  test("paginated can reach every file", async () => {
     const t = createBackend();
     try {
-      // 造 5 条，每页 2 条。
+      // Create 5 records, 2 per page.
       for (const title of ["a", "b", "c", "d", "e"]) {
         const storageId = await storeBytes(t, title);
         await t.mutation("files:saveFile", { storageId, title });
@@ -345,9 +347,10 @@ describe("files 业务函数", () => {
 
       const seen: string[] = [];
       let cursor: string | null = null;
-      // 单独声明分页结果类型，而不要把对象字面量直接写进泛型参数：
-      // Bun 的类型检查器在「内联泛型 + 循环里被 cursor 反向引用」的组合下
-      // 会报 TS7022（result 隐式 any），抽成命名类型即可正确推导。
+      // Declare the page result type separately instead of inlining the object
+      // literal in the generic parameter: Bun's type checker reports TS7022
+      // (result implicitly any) for "inline generic + cursor referenced back
+      // inside the loop"; a named type infers correctly.
       type FilesPage = {
         page: Array<{ title: string }>;
         isDone: boolean;
@@ -361,7 +364,7 @@ describe("files 业务函数", () => {
         if (result.isDone) break;
         cursor = result.continueCursor;
       }
-      // 5 条都要能取到，且不重复。
+      // All 5 must be reachable, with no duplicates.
       expect(seen).toHaveLength(5);
       expect(new Set(seen).size).toBe(5);
     } finally {
@@ -369,11 +372,11 @@ describe("files 业务函数", () => {
     }
   });
 
-  test("paginated 的每页带下载地址", async () => {
+  test("every paginated page carries download URLs", async () => {
     const t = createBackend();
     try {
       const storageId = await storeBytes(t, "x");
-      await t.mutation("files:saveFile", { storageId, title: "带 url" });
+      await t.mutation("files:saveFile", { storageId, title: "with url" });
       const result = await t.query<{
         page: Array<{ url: string | null }>;
       }>("files:paginated", { paginationOpts: { cursor: null, numItems: 10 } });
@@ -383,7 +386,7 @@ describe("files 业务函数", () => {
     }
   });
 
-  test("参数校验：错误 ID 会被拒绝", async () => {
+  test("argument validation: malformed ids are rejected", async () => {
     const t = createBackend();
     try {
       await expect(t.mutation("files:remove", { id: "not-a-convex-id" })).rejects.toThrow(

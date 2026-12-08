@@ -1,16 +1,17 @@
 /**
- * Convex 值工具。
+ * Convex value utilities.
  *
- * 运行时复用官方 `convex` 包（注意：是 Convex 官方客户端包，不是
- * `@concavejs/*`）完成：
- * - 线格式编码 / 解码（`convexToJson` / `jsonToConvex`）；
- * - Convex 值排序（`compareValues`）；
- * - 标准错误类型（`ConvexError`）；
- * - `v.*` 校验器构建器。
+ * The runtime reuses the official `convex` package (note: the official Convex client
+ * package, not `@concavejs/*`) for:
+ * - wire-format encoding / decoding (`convexToJson` / `jsonToConvex`);
+ * - Convex value ordering (`compareValues`);
+ * - standard error types (`ConvexError`);
+ * - `v.*` validator builders.
  *
- * 本文件额外补充两件事：
- * 1. 用一个不依赖 Convex 服务端实现的校验器遍历器校验参数 / 文档；
- * 2. 把错误转换成 Convex HTTP / WebSocket 协议需要的形状。
+ * This file adds two things:
+ * 1. Validate args / documents with a validator walker that does not depend on Convex's
+ *    server implementation;
+ * 2. Convert errors into the shapes required by the Convex HTTP / WebSocket protocols.
  */
 export { ConvexError, v } from "convex/values";
 
@@ -22,9 +23,9 @@ import {
 import { decodeDocumentId } from "./id-codec.ts";
 
 /**
- * Convex 官方类型把参数收窄为 `Value`，但运行时内部的文档/参数类型是
- * 更宽泛的 `unknown`。这里提供类型更宽松的包装，避免在每个调用点写 cast；
- * 实际编码逻辑完全复用 `convex/values`。
+ * Official Convex types narrow arguments to `Value`, but the runtime's internal
+ * document/arg types are the broader `unknown`. This provides looser-typed wrappers to
+ * avoid casts at every call site; the actual encoding logic fully reuses `convex/values`.
  */
 export function convexToJson(value: unknown): any {
   return convexToJsonRaw(value as never);
@@ -38,7 +39,7 @@ export function compareValues(a: unknown, b: unknown): number {
   return compareValuesRaw(a as never, b as never);
 }
 
-/** 校验器的结构类型：只声明运行时真正会读取的字段。 */
+/** Structural validator type: declares only the fields the runtime actually reads. */
 export type AnyValidator = {
   kind: string;
   isOptional?: "required" | "optional";
@@ -61,17 +62,18 @@ export function isValidator(value: unknown): value is AnyValidator {
 }
 
 /**
- * 校验上下文。
+ * Validation context.
  *
- * `v.id("messages")` 只告诉校验器表名，校验器本身并不知道表号；
- * 传入 `tableNumber` 解析函数后，才能验证 ID 确实属于目标表，
- * 避免把 `users` 的 ID 传给 `v.id("messages")` 参数却仍然通过校验。
+ * `v.id("messages")` only tells the validator the table name; the validator itself does
+ * not know the table number; passing a `tableNumber` resolver is required to verify an ID
+ * truly belongs to the target table, preventing a `users` ID from passing validation for
+ * a `v.id("messages")` argument.
  */
 export interface ValidationContext {
   tableNumber?: (tableName: string) => number | undefined;
 }
 
-/** 参数校验失败时抛出的错误，消息中带有具体字段路径。 */
+/** Thrown on argument validation failure; the message carries the offending field path. */
 export class ValidationError extends Error {
   constructor(
     message: string,
@@ -95,14 +97,15 @@ function describeValidator(validator: AnyValidator): string {
 }
 
 /**
- * 按 Convex validator 的语义校验一个已解码的 JS 值。
+ * Validate a decoded JS value according to Convex validator semantics.
  *
- * 覆盖 Convex 目前支持的全部 validator kind：
+ * Covers all validator kinds Convex currently supports:
  * `any/null/boolean/float64/int64/string/bytes/id/literal/array/object/
- *  record/union/function/commitTs`。
+ *  record/union/function/commitTs`.
  *
- * 未知 kind 采取“放行”策略：Convex 未来新增的校验器不应该让旧运行时
- * 直接崩溃，真正的类型安全由官方 `convex/values` 在客户端侧保证。
+ * Unknown kinds use a "pass-through" policy: future Convex validators should not cause
+ * old runtimes to crash outright; real type safety is provided client-side by the
+ * official `convex/values`.
  */
 export function validateValue(
   validator: AnyValidator | undefined,
@@ -112,8 +115,8 @@ export function validateValue(
 ): void {
   if (!validator) return;
 
-  // `v.optional(...)` 在 Convex 里不是在 kind 上包一层，而是把
-  // `isOptional` 设为 "optional"，因此所有 kind 都要先处理缺省值。
+  // In Convex, `v.optional(...)` does not wrap the kind; it sets
+  // `isOptional` to "optional", so all kinds must handle missing values first.
   if (value === undefined) {
     if (validator.isOptional === "optional") return;
     fail(path, `missing required value (expected ${describeValidator(validator)})`);
@@ -187,9 +190,9 @@ export function validateValue(
     case "object": {
       if (!isPlainObject(value)) fail(path, `expected object, got ${typeName(value)}`);
       const fields = validator.fields ?? {};
-      // Convex 会拒绝未声明的字段，这里保持一致。
-      // 使用 hasOwnProperty 而不是 `in`，避免 `toString` 之类的原型链字段
-      // 被误认为已声明字段。
+      // Convex rejects undeclared fields; match that behavior here.
+      // Use hasOwnProperty instead of `in` so prototype-chain fields like `toString`
+      // are not mistaken for declared fields.
       for (const key of Object.keys(value)) {
         if (!Object.prototype.hasOwnProperty.call(fields, key)) {
           fail(path, `unexpected field \`${key}\``);
@@ -246,9 +249,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * 校验文档的用户字段。
+ * Validate a document's user fields.
  *
- * `_id` / `_creationTime` 是数据库管理的系统字段，不参与 schema 校验。
+ * `_id` / `_creationTime` are database-managed system fields and are not part of schema
+ * validation.
  */
 export function validateDocument(
   validator: AnyValidator | undefined,
@@ -265,33 +269,35 @@ export function validateDocument(
   validateValue(validator, userFields, `${tableName} document`, context);
 }
 
-/** 与 Convex 一致：用户函数返回 `undefined` 时按 `null` 传输。 */
+/** Match Convex: when a user function returns `undefined`, transmit it as `null`. */
 export function normalizeResult(value: unknown): unknown {
   return value === undefined ? null : value;
 }
 
-/** 把结果编码成 Convex 线格式。 */
+/** Encode a result into Convex wire format. */
 export function encode(value: unknown): unknown {
   return convexToJson(normalizeResult(value));
 }
 
-/** 从 Convex 线格式解码。 */
+/** Decode from Convex wire format. */
 export function decode(value: unknown): unknown {
   return jsonToConvex(value);
 }
 
 /**
- * 把错误转换成 Convex HTTP / WebSocket 协议需要的 `{ errorMessage, errorData }`。
+ * Convert errors into the `{ errorMessage, errorData }` required by the Convex HTTP /
+ * WebSocket protocols.
  *
- * 用户显式抛出的 `ConvexError` 会携带结构化 data；普通 Error 只保留消息。
- * 这与官方 `ConvexHttpClient` 的 `forwardErrorData` 行为一致。
+ * A `ConvexError` explicitly thrown by user code carries structured data; a plain Error
+ * keeps only its message. This matches the official `ConvexHttpClient`'s
+ * `forwardErrorData` behavior.
  */
 export function serializeError(error: unknown): {
   errorMessage: string;
   errorData?: unknown;
 } {
-  // 使用 Symbol 判断而不是 `instanceof`：用户代码、运行时和测试可能
-  // 各自打包了一份 convex/values，Symbol.for 是跨副本稳定的。
+  // Use a Symbol check instead of `instanceof`: user code, runtime, and tests may
+  // each bundle their own copy of convex/values; Symbol.for is stable across copies.
   const isConvexError =
     typeof error === "object" &&
     error !== null &&
@@ -311,10 +317,10 @@ export function serializeError(error: unknown): {
 }
 
 /**
- * 使用 Convex 的排序规则比较两个值；比较失败时退化为字符串比较。
+ * Compare two values using Convex ordering; fall back to string comparison on failure.
  *
- * 查询索引排序、范围条件都依赖这个函数，保证 null / boolean / number /
- * string / bytes / array / object 的顺序与 Convex 一致。
+ * Query index ordering and range conditions rely on this function, keeping null / boolean
+ * / number / string / bytes / array / object ordering consistent with Convex.
  */
 export function compareValuesSafe(a: unknown, b: unknown): number {
   try {

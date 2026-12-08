@@ -47,16 +47,16 @@ import { useI18n } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
 
 /**
- * 应用外壳。
+ * Application shell.
  *
- * 使用 shadcn 官方的 Base UI Sidebar 组件（`SidebarProvider` /
- * `Sidebar` / `SidebarInset` / `SidebarMenuButton`），因此自带：
- * - 桌面端 icon 收起（`collapsible="icon"`）与 ⌘/Ctrl+B 快捷键；
- * - 移动端自动切换成 Sheet 抽屉；
- * - 收起状态下的 Tooltip；
- * - `SidebarRail` 拖拽 / 点击切换。
+ * Uses the official shadcn Base UI Sidebar components (`SidebarProvider` /
+ * `Sidebar` / `SidebarInset` / `SidebarMenuButton`), so it comes with:
+ * - desktop icon collapse (`collapsible="icon"`) and the ⌘/Ctrl+B shortcut;
+ * - automatic Sheet drawer on mobile;
+ * - tooltips in the collapsed state;
+ * - `SidebarRail` drag / click toggling.
  *
- * 导航顺序对齐官方 Convex dashboard：Health → Data → Schema → Functions →
+ * Navigation order matches the official Convex dashboard: Health → Data → Schema → Functions →
  * Files → Schedules → Logs → History → Settings。
  */
 const NAV_ITEMS = [
@@ -76,7 +76,7 @@ const NAV_ITEMS = [
   { to: "/settings", labelKey: "nav.settings", icon: Settings },
 ] as const;
 
-/** 判断导航项是否命中当前路径；Schedules 的两个子路由共享一个入口。 */
+/** Whether a nav item matches the current path; both Schedules sub-routes share one entry. */
 function isNavItemActive(item: (typeof NAV_ITEMS)[number], pathname: string): boolean {
   const base = "match" in item ? item.match : item.to;
   return item.to === "/"
@@ -111,9 +111,9 @@ export function AppShell() {
               <SidebarMenuItem>
                 <SidebarMenuButton size="sm" tooltip="Vultro" render={<Link to="/" />}>
                   {/*
-                    DESIGN.md 的字标是 block-pixel ASCII；在 dashboard 这种
-                    小尺寸导航里退化为「方括号 + 等宽大写」，保持同一套
-                    「终端提示符」气质，又不需要引入图片或字体资源。
+                    DESIGN.md uses a block-pixel ASCII wordmark; at the small
+                    size of the dashboard nav it becomes "brackets + monospace
+                    uppercase", keeping the terminal-prompt feel without image or font assets.
                   */}
                   <div className="grid size-6 shrink-0 place-items-center text-xs font-bold">
                     [v]
@@ -188,7 +188,7 @@ export function AppShell() {
               <span className="hidden truncate font-mono text-xs text-muted-foreground sm:inline">
                 {target ? hostOf(target.url) : ""}
               </span>
-              {/* 连接状态用文本标记而不是彩色圆点：DESIGN.md 不允许装饰性色块。 */}
+              {/* Connection state is text rather than a coloured dot: DESIGN.md forbids decorative colour blocks. */}
               <span
                 aria-hidden
                 className={`hidden text-xs sm:inline ${connection.isWebSocketConnected ? "text-success" : "text-warning"}`}
@@ -210,11 +210,11 @@ export function AppShell() {
 }
 
 /**
- * 侧边栏主题切换。
+ * Sidebar theme toggle.
  *
- * 桌面端没有移动端那条顶部 header，因此主题切换必须放在侧边栏底部；
- * 收起成 icon 时通过 tooltip 展示当前动作。按钮文案描述“点击后会切换到
- * 哪个主题”，避免用户误以为它显示的是当前状态。
+ * Desktop has no top header like mobile, so the theme toggle must live at the bottom of the sidebar;
+ * when collapsed to icons it shows the action via tooltip. The label describes "which theme
+ * clicking switches to" so users do not mistake it for the current state.
  */
 function ThemeMenuItem() {
   const { resolvedTheme, toggleTheme } = useTheme();
@@ -242,7 +242,7 @@ function CollapseSidebarButton() {
   );
 }
 
-/** 页面统一的标题区。 */
+/** Shared page title area. */
 export function PageHeader({
   title,
   description,
@@ -256,16 +256,16 @@ export function PageHeader({
   title: string;
   description?: string;
   actions?: React.ReactNode;
-  /** 紧跟标题显示的控件（官方 Files / Schedules 的组件选择器）。 */
+  /** Control shown next to the title (official Files / Schedules component selector). */
   accessory?: React.ReactNode;
-  /** 是否显示底部边框；Data 页的标题属于表格内容区，不需要分隔线。 */
+  /** Whether to show the bottom border; the Data page title belongs to the table area and needs no divider. */
   bordered?: boolean;
   icon?: React.ComponentType<{ className?: string }>;
-  /** 是否保留默认左右内边距；Data 页由外层容器统一控制。 */
+  /** Whether to keep the default horizontal padding; the Data page is controlled by its outer container. */
   padded?: boolean;
-  /** 更紧凑的上下内边距（Data 页的工具栏紧贴标题）。 */
+  /** Tighter vertical padding (the Data page toolbar sits right under the title). */
   dense?: boolean;
-  /** 允许页面覆盖其它样式。 */
+  /** Lets the page override other styles. */
   className?: string;
 }) {
   return (
@@ -294,12 +294,12 @@ export function PageHeader({
   );
 }
 
-/** 页面内容容器的内边距约定。 */
+/** Padding convention for the page content container. */
 export function PageBody({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-col gap-4 p-4 sm:p-6">{children}</div>;
 }
 
-/** 图标 + 文本的简化空状态。 */
+/** Simplified empty state with icon + text. */
 export function EmptyState({
   title,
   description,

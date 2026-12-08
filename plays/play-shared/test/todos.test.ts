@@ -5,10 +5,10 @@ import schema from "../convex/schema";
 import * as todos from "../convex/todos";
 
 /**
- * play 应用的 Todo 业务函数测试。
+ * Tests for the play app's Todo business functions.
  *
- * 这里直接 import 生产使用的 `convex/todos.ts` 和 `convex/schema.ts`，
- * 由 `@vultro/test` 在内存 SQLite 中运行真实 Runtime，不启动 server。
+ * They import the production `convex/todos.ts` and `convex/schema.ts` directly,
+ * and `@vultro/test` runs the real Runtime on in-memory SQLite without a server.
  */
 function createBackend() {
   return createTestBackend({
@@ -19,20 +19,20 @@ function createBackend() {
   });
 }
 
-describe("todos 业务函数", () => {
+describe("todos business functions", () => {
   test("add / list / toggle / updateText / clearCompleted / remove", async () => {
     const t = createBackend();
     try {
       const first = await t.mutation<Id<"todos">>("todos:add", {
-        text: "  第一条 todo  ",
+        text: "  first todo  ",
       });
-      const second = await t.mutation<Id<"todos">>("todos:add", { text: "第二条 todo" });
+      const second = await t.mutation<Id<"todos">>("todos:add", { text: "second todo" });
       expect(typeof first).toBe("string");
       expect(typeof second).toBe("string");
 
       let list = await t.query<Doc<"todos">[]>("todos:list");
       expect(list).toHaveLength(2);
-      expect(list.some((todo) => todo.text === "第一条 todo")).toBe(true);
+      expect(list.some((todo) => todo.text === "first todo")).toBe(true);
 
       await t.mutation("todos:toggle", { id: first });
       list = await t.query<Doc<"todos">[]>("todos:list");
@@ -40,12 +40,10 @@ describe("todos 业务函数", () => {
 
       await t.mutation("todos:updateText", {
         id: second,
-        text: "第二条 todo（已编辑）",
+        text: "second todo (edited)",
       });
       list = await t.query<Doc<"todos">[]>("todos:list");
-      expect(list.find((todo) => todo._id === second)?.text).toBe(
-        "第二条 todo（已编辑）",
-      );
+      expect(list.find((todo) => todo._id === second)?.text).toBe("second todo (edited)");
 
       const cleared = await t.mutation<number>("todos:clearCompleted");
       expect(cleared).toBe(1);
@@ -60,10 +58,12 @@ describe("todos 业务函数", () => {
     }
   });
 
-  test("空文本与超长文本会被拒绝", async () => {
+  test("empty and over-long text are rejected", async () => {
     const t = createBackend();
     try {
-      await expect(t.mutation("todos:add", { text: "   " })).rejects.toThrow(/不能为空/);
+      await expect(t.mutation("todos:add", { text: "   " })).rejects.toThrow(
+        /cannot be empty/,
+      );
       await expect(t.mutation("todos:add", { text: "x".repeat(501) })).rejects.toThrow(
         /500/,
       );
@@ -73,7 +73,7 @@ describe("todos 业务函数", () => {
     }
   });
 
-  test("不存在 / 错误 ID 的参数校验", async () => {
+  test("argument validation for missing / malformed ids", async () => {
     const t = createBackend();
     try {
       await expect(t.mutation("todos:toggle", { id: "not-a-convex-id" })).rejects.toThrow(

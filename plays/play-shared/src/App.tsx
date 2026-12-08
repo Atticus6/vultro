@@ -19,20 +19,20 @@ import type { Doc } from "../convex/_generated/dataModel";
 import FilesPage from "./FilesPage";
 
 /**
- * Todo 文档类型。
+ * Todo document type.
  *
- * 直接从 `convex/schema.ts` 推导，和 `ctx.db`、`api.todos.*` 使用同一份
- * DataModel；不要再手写一个字符串 `_id` 的宽松形状。
+ * Derived from `convex/schema.ts` so it shares the same DataModel as `ctx.db`
+ * and `api.todos.*`; do not hand-write a loose shape with a string `_id`.
  */
 type Todo = Doc<"todos">;
 
 type Filter = "all" | "active" | "completed";
 
-/** 工具栏过滤器；保持顺序稳定，避免每次渲染重新创建。 */
+/** Toolbar filters; the order is stable so the array is not rebuilt on every render. */
 const FILTERS = [
-  ["all", "全部"],
-  ["active", "进行中"],
-  ["completed", "已完成"],
+  ["all", "All"],
+  ["active", "Active"],
+  ["completed", "Completed"],
 ] as const;
 
 function tempId(): Todo["_id"] {
@@ -40,13 +40,15 @@ function tempId(): Todo["_id"] {
     typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
       : `optimistic-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  // 临时 ID 只存在于乐观本地状态；服务端 Transition 会用真实 Id 替换它。
+  // The temporary ID only lives in optimistic local state; the server Transition
+  // replaces it with a real Id.
   return value as Todo["_id"];
 }
 
 /**
- * 乐观新增使用临时 UUID；它不是服务端合法文档 ID，因此在服务端
- * Transition 把它替换成真实 ID 之前，禁止对它执行 toggle/delete。
+ * Optimistic inserts use a temporary UUID that is not a valid server-side
+ * document id, so toggle/delete must be blocked until the server Transition
+ * replaces it with the real id.
  */
 function isOptimistic(todo: Todo): boolean {
   return todo._id.includes("-");
@@ -61,10 +63,11 @@ function messageOf(error: unknown): string {
 }
 
 /**
- * Todo List 主界面。
+ * Main Todo List screen.
  *
- * `useQuery(api.todos.list)` 通过 WebSocket 实时订阅 `todos` 表；
- * 增删改使用 `useMutation` + 乐观更新，服务端 Transition 返回后自动校正。
+ * `useQuery(api.todos.list)` subscribes to the `todos` table over WebSocket;
+ * writes go through `useMutation` with optimistic updates and are reconciled
+ * once the server Transition arrives.
  */
 export default function App() {
   const todos = useQuery(api.todos.list);
@@ -73,7 +76,7 @@ export default function App() {
   const removeMutation = useMutation(api.todos.remove);
   const clearMutation = useMutation(api.todos.clearCompleted);
 
-  /** 当前页面标签：待办清单 / 文件管理。 */
+  /** Current page tab: todos / files. */
   const [tab, setTab] = useState<"todos" | "files">("todos");
   const [text, setText] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -81,21 +84,23 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
 
   /**
-   * e2e 用的水合完成标记。
+   * Hydration marker used by e2e tests.
    *
-   * effect 只在客户端 commit 之后执行，此时表单的 onChange 等事件监听器
-   * 已经挂好；SSR 输出不含这个属性。E2E 用它判断「可以安全输入」，
-   * 比依赖框架内部的 `$_TSR.hydrated` 时机更可靠（后者属于 TanStack 的
-   * 实现细节，可能在 React 提交监听器之前就翻转）。
+   * The effect only runs after the client commit, by which point the form's
+   * onChange and other event listeners are attached; SSR output never contains
+   * this attribute. E2E uses it to decide when it is safe to type, which is
+   * more reliable than the framework-internal `$_TSR.hydrated` flag (that is a
+   * TanStack implementation detail and may flip before React commits listeners).
    */
   useEffect(() => {
     document.documentElement.dataset.vultroHydrated = "true";
   }, []);
 
   /**
-   * 乐观更新：点击后立即改本地 query 结果，等服务端 Transition 回来后再
-   * 用真实数据覆盖。Convex 客户端的 `withOptimisticUpdate` 与我们的
-   * MutationResponse / Transition 顺序完全兼容。
+   * Optimistic updates: mutate the local query result immediately on click and
+   * let the server Transition overwrite it with real data. The Convex client's
+   * `withOptimisticUpdate` is fully compatible with our MutationResponse /
+   * Transition ordering.
    */
   const addTodo = useMemo(
     () =>
@@ -219,8 +224,9 @@ export default function App() {
     <main className="min-h-screen bg-background px-4 py-10 sm:px-6 sm:py-16">
       <div className="mx-auto w-full max-w-3xl">
         {/*
-          顶部导航：DESIGN.md 的 primary-nav 是 56px 高、只有 hairline
-          底线的文字条，没有毛玻璃、阴影或彩色 logo 方块。
+          Top navigation: DESIGN.md's primary-nav is a 56px-tall text bar with
+          only a hairline bottom border — no frosted glass, shadows, or colored
+          logo tile.
         */}
         <nav className="mb-12 flex h-14 items-center justify-between gap-3 border-b border-border">
           <div className="flex min-w-0 items-center gap-3">
@@ -237,28 +243,29 @@ export default function App() {
 
         <header className="mb-12 space-y-5">
           <p className="text-xs text-muted-foreground">
-            <span className="text-foreground">[1]</span> 一个跑在 Durable Object
-            上的事务型 todo 示例
+            <span className="text-foreground">[1]</span> A transactional todo demo running
+            on Durable Objects
           </p>
 
           <h1 className="text-[2.375rem] leading-[1.5] font-bold">
-            把今天要做的事
+            Write down what
             <br />
-            写下来。
+            you need to do today.
           </h1>
           <p className="max-w-xl text-base text-muted-foreground">
             React +{" "}
             <code className="rounded-sm bg-surface-card px-1.5 py-0.5 text-sm">
               convex/react
             </code>{" "}
-            实时订阅。每一次增删改都会通过 Durable Object 的事务提交，再经 WebSocket
-            同步回来。
+            live subscriptions. Every insert, update, and delete commits through a Durable
+            Object transaction and syncs back over WebSocket.
           </p>
 
           {/*
-            整页唯一的深色表面（DESIGN.md 的 hero-tui-mockup）：
-            近黑底、无边圆角、内部一个略亮的 prompt 行。
-            深色块是叙事装置，不用于其它卡片，避免变成普通暗色主题。
+            The only dark surface on the page (DESIGN.md's hero-tui-mockup):
+            near-black background, square corners, one slightly lighter prompt
+            line inside. The dark block is a narrative device and is not reused
+            for other cards, so the page does not turn into a dark theme.
           */}
           <div className="bg-surface-dark px-6 py-8 text-canvas sm:px-8 sm:py-10">
             <div className="mb-6 flex items-center justify-between text-xs text-canvas/50">
@@ -288,24 +295,26 @@ export default function App() {
         </header>
 
         {/*
-          页面切换用两个按钮而不是引入路由：play 是单页示例，多一个
-          react-router 依赖没有收益。两个页面共用同一份 WebSocket 连接，
-          切换标签不会重建 Convex 客户端。
+          Page switching uses two buttons instead of a router: this play is a
+          single-page demo and adding a react-router dependency buys nothing.
+          Both pages share one WebSocket connection, so switching tabs does not
+          rebuild the Convex client.
         */}
         {/*
-          DESIGN.md 的 button-tab：透明底、无圆角，靠底部 1px 下划线区分
-          选中态，而不是实心药丸。这里直接用原生 button，避免按钮的
-          内边距和阴影把 tab 条撑高。
+          DESIGN.md's button-tab: transparent background, square corners, and a
+          1px bottom underline for the selected state instead of a solid pill.
+          Native buttons keep the tab strip from growing with button padding and
+          shadows.
         */}
         <div
           className="mb-6 flex items-center gap-6 border-b border-border"
           role="tablist"
-          aria-label="页面切换"
+          aria-label="Switch pages"
         >
           {(
             [
-              ["todos", "待办清单"],
-              ["files", "文件"],
+              ["todos", "Todos"],
+              ["files", "Files"],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -332,14 +341,15 @@ export default function App() {
           <Card>
             <CardHeader>
               <CardTitle className="flex flex-wrap items-center justify-between gap-3">
-                <span>今日清单</span>
+                <span>Today's list</span>
                 <span className="flex items-center gap-2">
-                  <Badge variant="secondary">{remaining} 待完成</Badge>
-                  <Badge variant="outline">{completed} 已完成</Badge>
+                  <Badge variant="secondary">{remaining} remaining</Badge>
+                  <Badge variant="outline">{completed} completed</Badge>
                 </span>
               </CardTitle>
               <CardDescription>
-                所有变更都会写入 Durable Object，并实时同步到所有客户端。
+                Every change is written to a Durable Object and synced to all clients in
+                realtime.
               </CardDescription>
             </CardHeader>
 
@@ -348,13 +358,13 @@ export default function App() {
                 <Input
                   value={text}
                   onChange={(event) => setText(event.target.value)}
-                  placeholder="添加一条 todo，回车提交…"
+                  placeholder="Add a todo and press Enter…"
                   maxLength={500}
-                  aria-label="新建 todo"
+                  aria-label="New todo"
                   className="h-9 flex-1"
                 />
                 <Button type="submit" disabled={submitting || text.trim().length === 0}>
-                  {submitting ? "添加中…" : "添加"}
+                  {submitting ? "Adding…" : "Add"}
                 </Button>
               </form>
 
@@ -366,7 +376,7 @@ export default function App() {
                 <div
                   className="flex flex-wrap items-center gap-1"
                   role="group"
-                  aria-label="过滤 todo"
+                  aria-label="Filter todos"
                 >
                   {FILTERS.map(([value, label]) => (
                     <Button
@@ -381,13 +391,11 @@ export default function App() {
                     </Button>
                   ))}
                 </div>
-                <span className="text-xs text-muted-foreground">
-                  {all.length} 条 todo
-                </span>
+                <span className="text-xs text-muted-foreground">{all.length} todos</span>
               </div>
 
               {todos === undefined ? (
-                <div className="space-y-2 py-2" aria-label="加载中">
+                <div className="space-y-2 py-2" aria-label="Loading">
                   {[0, 1, 2].map((index) => (
                     <div key={index} className="h-10 animate-pulse rounded-sm bg-muted" />
                   ))}
@@ -399,10 +407,10 @@ export default function App() {
                   </div>
                   <p className="text-sm text-muted-foreground">
                     {filter === "all"
-                      ? "还没有 todo，先写一条吧。"
+                      ? "No todos yet — write your first one."
                       : filter === "active"
-                        ? "没有进行中的 todo，享受一下空闲。"
-                        : "还没有完成的 todo。"}
+                        ? "No active todos. Enjoy the quiet."
+                        : "No completed todos yet."}
                   </p>
                 </div>
               ) : (
@@ -416,7 +424,9 @@ export default function App() {
                         checked={todo.completed}
                         disabled={isOptimistic(todo)}
                         onCheckedChange={() => handleToggle(todo)}
-                        aria-label={todo.completed ? "标记为未完成" : "标记为已完成"}
+                        aria-label={
+                          todo.completed ? "Mark as not completed" : "Mark as completed"
+                        }
                       />
                       <span
                         className={cn(
@@ -431,7 +441,7 @@ export default function App() {
                         variant="ghost"
                         size="icon-sm"
                         className="opacity-60 transition-opacity group-hover:opacity-100"
-                        aria-label="删除 todo"
+                        aria-label="Delete todo"
                         disabled={isOptimistic(todo)}
                         onClick={() => handleRemove(todo)}
                       >
@@ -445,7 +455,9 @@ export default function App() {
 
             <CardFooter className="justify-between gap-3 text-xs text-muted-foreground">
               <span>
-                {completed === 0 ? "没有已完成项" : `已完成 ${completed} / ${all.length}`}
+                {completed === 0
+                  ? "No completed items"
+                  : `Completed ${completed} / ${all.length}`}
               </span>
               <Button
                 type="button"
@@ -454,7 +466,7 @@ export default function App() {
                 disabled={completed === 0}
                 onClick={handleClearCompleted}
               >
-                清除已完成
+                Clear completed
               </Button>
             </CardFooter>
           </Card>
@@ -462,7 +474,7 @@ export default function App() {
 
         <footer className="mt-10 flex items-center justify-center gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
           <span className="text-success">[ok]</span>
-          WebSocket 实时同步 · schema / query / mutation 全部由 @vultro/core 驱动
+          Realtime sync over WebSocket · schema / query / mutation powered by @vultro/core
         </footer>
       </div>
     </main>

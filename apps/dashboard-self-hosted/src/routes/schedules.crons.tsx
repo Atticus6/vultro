@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { SchedulesPage, validateSchedulesSearch } from "@/components/schedules-page";
 
-/** 官方 `/schedules/crons`：Cron Jobs 列表。 */
+/** Official `/schedules/crons`: Cron Jobs list. */
 export const Route = createFileRoute("/schedules/crons")({
   validateSearch: validateSchedulesSearch,
   component: SchedulesCronsRoute,

@@ -1,12 +1,15 @@
-# 本包的 `bun fmt` 配置。
+# `bun fmt` configuration for this package.
 #
-# `bunfig.toml` 按运行时当前目录解析，只在 `cd packages/vite-plugin && bun fmt`
-# 或 Turbo 在包目录内执行 `format` 任务时生效。统一入口见根目录
-# `bun run format`。
+# `bunfig.toml` is resolved from the runtime's current working directory, so it
+# only applies when you run `cd packages/vite-plugin && bun fmt` or when Turbo
+# runs the `format` task inside this package. The unified entry point is
+# `bun run format` at the repository root.
 [fmt]
-# 90 列：插件代码以 `server.watcher.on(...)`、`spawn(...)` 这类链式调用为主，
-# 与 packages/core 保持一致，避免同一段代码在两个包之间来回重排。
+# 90 columns: plugin code is dominated by chained calls such as
+# `server.watcher.on(...)` and `spawn(...)`; keeping it aligned with
+# packages/core avoids reflowing the same code back and forth between packages.
 printWidth = 90
-# 集成测试会把临时 Convex 项目建在 `.tmp/` 下（Bun 需要从那里向上找到
-# 仓库根目录的 node_modules），这些文件不属于仓库内容。
+# Integration tests create temporary Convex projects under `.tmp/` (Bun needs
+# to walk up from there to find the repository's node_modules), and those files
+# are not repository content.
 ignorePatterns = [".tmp/**"]

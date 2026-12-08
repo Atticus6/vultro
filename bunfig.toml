@@ -1,15 +1,20 @@
-# 仓库根目录的 `bun fmt` 配置。
+# `bun fmt` configuration for the repository root.
 #
-# 用途：从仓库根目录直接跑 `bun fmt` 时，**只**格式化根目录自己的文件
-# （`package.json`、`tsconfig.json`、`.coderabbit.yaml` 等），不碰各个包。
+# Purpose: when you run `bun fmt` directly from the repository root, it formats
+# **only** the root's own files (`package.json`, `tsconfig.json`,
+# `.coderabbit.yaml`, etc.) and never touches the packages.
 #
-# 为什么必须排除 `packages/**`、`apps/**` 和 `plays/**`：
-# `bunfig.toml` 是按**运行时当前目录**解析的，从根目录运行时不会读取各子包
-# 自己的 `bunfig.toml`。若不排除，根配置（80 列）会覆盖各包的风格设置，
-# 把 `packages/ui` 的无分号风格、`plays/play-cloudflare/vultro.config.ts` 的
-# tab 缩进全部改掉。各包必须由 Turborepo 进入包目录后再格式化。
+# Why `packages/**`, `apps/**` and `plays/**` must be excluded:
+# `bunfig.toml` is resolved against the **current working directory** at
+# runtime, so running from the root never reads the `bunfig.toml` of a
+# subpackage. Without the exclusions the root config (80 columns) would
+# override each package's style and rewrite the semicolon-free style of
+# `packages/ui` and the tab indentation of
+# `plays/play-cloudflare/vultro.config.ts`. Packages must be formatted by
+# Turborepo after cd-ing into the package directory.
 #
-# 各包的格式化入口是根目录的 `bun run format`（`turbo run format`）。
+# The formatting entry point for packages is `bun run format`
+# (`turbo run format`) at the root.
 [fmt]
 printWidth = 80
 ignorePatterns = ["packages/**", "apps/**", "plays/**", "**/*.md"]

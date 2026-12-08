@@ -1,41 +1,44 @@
 /**
  * ============================================================================
- * Bun.SQL → D1DatabaseLike 适配器
+ * Bun.SQL -> D1DatabaseLike adapter
  * ============================================================================
  *
- * 为什么要适配成 D1 的接口形状，而不是新写一套存储：
+ * Why adapt to the D1 interface shape instead of writing a new storage layer:
  *
- * `@vultro/core` 已经有一条成熟的「异步 SQL 后端」路径
- * （`AsyncCachedDocumentStore` + `D1AsyncTransaction`）：它用内存 Map 做读写
- * 缓存、把提交异步落到 SQL，接口与同步 `DocumentStore` 完全一致。这条路径
- * 原本是为 Cloudflare D1 写的，但它只依赖 `prepare/bind/all/run` 这四个
- * 方法——`Bun.SQL` 完全能满足。
+ * `@vultro/core` already has a mature "async SQL backend" path
+ * (`AsyncCachedDocumentStore` + `D1AsyncTransaction`): it uses an in-memory Map as the
+ * read/write cache and commits to SQL asynchronously, with an interface identical to the
+ * synchronous `DocumentStore`. That path was originally written for Cloudflare D1 but
+ * only depends on the four `prepare/bind/all/run` methods — `Bun.SQL` satisfies those
+ * completely.
  *
- * 因此 Bun 运行时直接复用这条路径，而不是再写一个 SQLite 存储实现：
- * 事务、索引、查询构建器、schema 校验全部走同一份代码，两个运行时的行为
- * 不会漂移。
+ * The Bun runtime therefore reuses that path rather than writing another SQLite storage
+ * implementation: transactions, indexes, the query builder and schema validation all run
+ * through the same code, so the two runtimes cannot drift apart.
  *
- * 与 D1 的差异（这里必须转换，否则 `AsyncCachedDocumentStore` 会读到 undefined）：
+ * Differences from D1 (they must be converted here, otherwise
+ * `AsyncCachedDocumentStore` reads undefined):
  *
- * - D1 的 `all()` 返回 `{ results: T[] }`，`Bun.SQL` 直接返回数组本身；
- * - D1 的 `first()` 返回首行或 `null`，`Bun.SQL` 没有对应方法；
- * - D1 的 `bind()` 是链式惰性绑定，`Bun.SQL` 是立即执行。
+ * - D1's `all()` returns `{ results: T[] }`, while `Bun.SQL` returns the array itself;
+ * - D1's `first()` returns the first row or `null`, and `Bun.SQL` has no equivalent;
+ * - D1's `bind()` is chained lazy binding, while `Bun.SQL` executes immediately.
  */
 
 import type { D1DatabaseLike, D1PreparedStatementLike, D1ResultLike } from "@vultro/core";
 
-/** `Bun.SQL` 实例的最小结构类型（避免依赖 Bun 的完整类型定义）。 */
+/** Minimal structural type for a `Bun.SQL` instance (avoids depending on Bun's full type definitions). */
 export interface BunSqlLike {
-  /** 用位置参数执行一条 SQL。 */
+  /** Executes one SQL statement with positional parameters. */
   unsafe(sql: string, params?: unknown[]): Promise<unknown>;
   close(): Promise<void>;
 }
 
 /**
- * 把 `Bun.SQL` 包装成 D1 风格的数据库接口。
+ * Wraps `Bun.SQL` into a D1-style database interface.
  *
- * 每次 `prepare` 产出一个惰性语句对象：`bind()` 记录参数，`all()` / `run()`
- * 才真正执行。这与 D1 的调用习惯一致（`db.prepare(...).bind(...).all()`）。
+ * Every `prepare` yields a lazy statement object: `bind()` records the parameters and
+ * only `all()` / `run()` actually execute. That matches D1's calling style
+ * (`db.prepare(...).bind(...).all()`).
  */
 export function createBunSqlDatabase(sql: BunSqlLike): D1DatabaseLike {
   return {
@@ -56,8 +59,8 @@ export function createBunSqlDatabase(sql: BunSqlLike): D1DatabaseLike {
         },
         async run(): Promise<unknown> {
           const result = await sql.unsafe(query, bound);
-          // D1 的 run() 返回 `{ success, meta }`；这里给出等价结构，
-          // 便于 `AsyncCachedDocumentStore` 里少量读取 meta 的地方正常工作。
+          // D1's run() returns `{ success, meta }`; an equivalent shape is returned here so
+          // the few places in `AsyncCachedDocumentStore` that read meta keep working.
           return { success: true, meta: metaOf(result) };
         },
       };
@@ -76,21 +79,22 @@ export function createBunSqlDatabase(sql: BunSqlLike): D1DatabaseLike {
 }
 
 /**
- * `Bun.SQL` 返回的是「带附加属性的数组」：
+ * `Bun.SQL` returns an "array with extra properties":
  *
  * ```ts
  * [ { id: 1, name: "a" }, count: 1, command: "SELECT", affectedRows: 0 ]
  * ```
  *
- * 数组本身是行数据，附加属性是元信息。这里只取行数据，把 `ArrayLike`
- * 之外的部分丢掉，避免它们被当成某一行参与后续遍历。
+ * The array itself holds the rows and the extra properties are metadata. Only the rows are
+ * kept here; anything outside the `ArrayLike` part is dropped so it is never iterated as
+ * if it were a row.
  */
 function normalizeRows<T>(value: unknown): T[] {
   if (!Array.isArray(value)) return [];
   return value as T[];
 }
 
-/** 从 `Bun.SQL` 的结果里提取 D1 风格的 meta 信息。 */
+/** Extracts D1-style meta information from a `Bun.SQL` result. */
 function metaOf(value: unknown): Record<string, unknown> {
   if (!Array.isArray(value)) return {};
   const rows = value as unknown as Record<string, unknown>;

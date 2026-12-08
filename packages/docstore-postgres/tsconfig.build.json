@@ -1,7 +1,7 @@
 {
-  // 发布构建配置：JS 由 `scripts/build-package.ts` 调用 Vite（Rolldown）
-  // 生成；这里只让 tsc 基于包自己的 tsconfig 输出 dist/ 下的 .d.ts。
-  // 测试不进入发布产物。
+  // Release build config: JS is produced by `scripts/build-package.ts` via
+  // Vite (Rolldown); this file only makes tsc emit the .d.ts files under dist/
+  // based on the package's own tsconfig. Tests never ship in the release.
   "extends": ["./tsconfig.json", "../../tsconfig.build.base.json"],
   "compilerOptions": {
     "outDir": "dist",

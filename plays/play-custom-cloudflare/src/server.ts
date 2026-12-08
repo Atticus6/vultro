@@ -1,23 +1,26 @@
 import handler from "@tanstack/react-start/server-entry";
 
 /**
- * frameworkEntry + TanStack Start 的组合服务入口。
+ * Combined server entry for frameworkEntry + TanStack Start.
  *
- * 这个文件同时是两个框架的入口：
- * - TanStack Start 自动检测 `src/server.ts` 作为它的自定义 server entry
- *   （`@tanstack/react-start/server-entry` 是它提供的可导入 handler）；
- * - Vultro 的 `cloudflare.frameworkEntry` 指向它，Vultro 生成的 Worker
- *   主入口把 `<prefix>` 下的请求留给 Vultro 运行时，其余转发到这里。
+ * This one file is the entry of both frameworks:
+ * - TanStack Start auto-detects `src/server.ts` as its custom server entry (it
+ *   ships an importable handler at `@tanstack/react-start/server-entry`);
+ * - Vultro's `cloudflare.frameworkEntry` points at it, and the Worker entry
+ *   Vultro generates leaves requests under `<prefix>` to the Vultro runtime and
+ *   forwards the rest here.
  *
- * TanStack 的 handler 自己处理静态资源（内部回退到 `env.ASSETS.fetch`）
- * 和 bindings 注入，所以这里只需要把 Cloudflare 的 `env` / `ctx`
- * 原样传过去，不需要做任何路径判断。
+ * TanStack's handler deals with static assets (falling back to
+ * `env.ASSETS.fetch` internally) and bindings injection itself, so all this has
+ * to do is pass Cloudflare's `env` / `ctx` through untouched; no path
+ * inspection is needed.
  */
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
-    // TanStack 的类型只声明了 (request, opts?)，但 Cloudflare 官方示例
-    // 就是直接 `fetch: handler.fetch`——运行时接收完整的 (request, env, ctx)。
-    // @ts-expect-error handler 类型未声明 env / ctx。
+    // TanStack's types only declare (request, opts?), but the official
+    // Cloudflare example uses `fetch: handler.fetch` directly: at runtime it
+    // receives the full (request, env, ctx).
+    // @ts-expect-error the handler type does not declare env / ctx.
     return handler.fetch(request, env, ctx);
   },
 };

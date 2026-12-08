@@ -20,10 +20,10 @@ import { translate, type Locale } from "@/lib/i18n/messages";
 import type { DeploymentEvent, PaginatedDeploymentEvents } from "@/lib/system-types";
 
 /**
- * History 页。
+ * History page.
  *
- * 对齐官方 Deployment History：日期范围 + 事件时间线（An admin / a document /
- * 相对时间），点击事件查看详情。分页复用 `paginatedDeploymentEvents`。
+ * Aligned with official Deployment History: date range + event timeline (An admin / a document /
+ * relative time); click an event for details. Pagination reuses `paginatedDeploymentEvents`.
  */
 export const Route = createFileRoute("/history")({
   component: HistoryPage,
@@ -43,7 +43,7 @@ function endOfDayMs(value: string): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-/** 事件句子的动作，与官方文案一致。 */
+/** Action of the event sentence, matching the official copy. */
 function eventPartKeys(event: DeploymentEvent): {
   sentence: "events.added" | "events.deleted" | "events.updated";
   table: string;
@@ -71,7 +71,7 @@ function eventSentence(event: DeploymentEvent, locale: Locale): string {
     : sentence;
 }
 
-/** 官方默认展示最近 7 天；日期按本地时区取 yyyy-mm-dd。 */
+/** The official UI shows the last 7 days by default; dates are yyyy-mm-dd in local time. */
 function isoDate(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");

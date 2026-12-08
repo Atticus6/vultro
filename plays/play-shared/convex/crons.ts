@@ -3,13 +3,14 @@ import { api } from "./_generated/api";
 import { cronJobs } from "convex/server";
 
 /**
- * 周期任务示例。
+ * Periodic job example.
  *
- * `cronJobs()` 与 Convex 官方 API 一致；Vultro 会在 Runtime 启动时把这里的
- * 声明同步到 `_vultro_crons`，由 Durable Object alarm 在到点时执行。
+ * `cronJobs()` matches the official Convex API; Vultro syncs these declarations
+ * into `_vultro_crons` when the runtime starts, and a Durable Object alarm runs
+ * them when due.
  *
- * 这里每天 UTC 0 点清理已完成 todo；Dashboard 的「计划任务」页可以看到
- * 下一次 / 上一次执行时间。
+ * This one clears completed todos every day at 00:00 UTC; the dashboard's
+ * "Scheduled jobs" page shows the next and previous run times.
  */
 const crons = cronJobs();
 

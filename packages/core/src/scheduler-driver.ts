@@ -1,70 +1,78 @@
 /**
  * ============================================================================
- * 定时任务驱动器（SchedulerDriver）
+ * Scheduled job driver (SchedulerDriver)
  * ============================================================================
  *
- * `convex/crons.ts` 与 `ctx.scheduler` 的持久化、到期计算、执行都属于
- * core；真正「到点唤醒进程」是平台能力：
+ * Persistence, due-time calculation, and execution for `convex/crons.ts` and
+ * `ctx.scheduler` all live in core; actually waking the process when due is a platform
+ * capability:
  *
- * - Cloudflare / Cloud：Durable Object alarm（持久化、可跨 DO 重启）；
- * - Bun / Node：进程内 `setTimeout`（重启后由 `start()` 从数据库恢复）；
- * - 测试 / 嵌入式：可以不传驱动器，只手动调用 `runDueScheduledJobs()`。
+ * - Cloudflare / Cloud: Durable Object alarm (persistent, survives DO restarts);
+ * - Bun / Node: in-process `setTimeout` (restored from the database by `start()` after
+ *   restart);
+ * - Tests / embedded: you can omit the driver and just call `runDueScheduledJobs()`
+ *   manually.
  *
- * 接口放在 core，具体实现放在运行时包：
+ * The interface lives in core; concrete implementations live in the runtime packages:
  *
- * - `@vultro/runtime-cf` → `createAlarmSchedulerDriver`（DO alarm）；
- * - `@vultro/runtime-bun` → `createTimeoutSchedulerDriver`（Bun / Node 共用）。
+ * - `@vultro/runtime-cf` → `createAlarmSchedulerDriver` (DO alarm);
+ * - `@vultro/runtime-bun` → `createTimeoutSchedulerDriver` (shared by Bun / Node).
  *
- * 这样 core 不会在 Cloudflare 构建里带进定时器轮询，本地运行时也能拥有
- * 与 DO alarm 相同的「启动恢复 + 只提前不推迟」语义。
+ * This keeps core from pulling timer polling into Cloudflare builds, while local runtimes
+ * can also get the same "startup recovery + early-only, never-late" semantics as DO
+ * alarms.
  */
 
-/** 驱动器读取 / 执行任务的上下文，由 `createSqliteRuntime` 注入。 */
+/** Driver context for reading / executing jobs, injected by `createSqliteRuntime`. */
 export interface SchedulerDriverContext {
-  /** 最近一个待执行任务的时间（Unix ms）；没有待执行任务时为 null。 */
+  /** Time of the most recent pending task (Unix ms); null if there are no pending tasks. */
   nextRun(): number | null;
   /**
-   * 执行所有到期任务。
+   * Runs all due tasks.
    *
-   * Runtime 会在内部通过 `onSchedule` 回调把下一轮时间交回驱动器，因此
-   * 驱动器不需要自己再计算下一次。
+   * Internally, the runtime returns the next scheduled time to the driver via the
+   * `onSchedule` callback, so the driver doesn't need to calculate the next time itself.
    */
   runDue(): Promise<{ nextRunAt: number | null }>;
 }
 
 /**
- * 平台定时器接口。
+ * Platform timer interface.
  *
- * 实现方只需要关心「何时唤醒」，任务是否到点、执行什么函数由 core 判断。
+ * Implementations only need to handle "when to wake up"; core decides whether a task is
+ * due and which function to run.
  */
 export interface SchedulerDriver {
   /**
-   * 启动时调用：根据 `context.nextRun()` 安排第一次唤醒。
+   * Called at startup: schedule the first wakeup based on `context.nextRun()`.
    *
-   * 已经过期的任务应立即触发（`setTimeout(..., 0)` / 立即 alarm）。
+   * Tasks that are already overdue should fire immediately (`setTimeout(..., 0)` / an
+   * immediate alarm).
    */
   start(): void | Promise<void>;
   /**
-   * 有新任务或 cron 时调用。
+   * Called when a new task or cron is added.
    *
-   * 实现必须保证：如果平台已经有一个更早的唤醒时间，不要把它推迟。
+   * Implementations must guarantee: if the platform already has an earlier wake time,
+   * don't push it back.
    */
   schedule(runAt: number): void | Promise<void>;
   /**
-   * 平台到点：执行到期任务。
+   * Platform tick: run the tasks that are due.
    *
-   * Cloudflare 在 DO `alarm()` 里调用，Bun / Node 在 `setTimeout` 回调里
-   * 调用；执行完后 Runtime 会通过 `onSchedule` 重新安排下一次。
+   * On Cloudflare this is called from the DO's `alarm()`; on Bun / Node, from a
+   * `setTimeout` callback invocation; once it finishes, the Runtime re-arms the next run
+   * through `onSchedule`.
    */
   fire(): Promise<void>;
   /**
-   * 停止驱动器并清理进程内资源。
+   * Stop the driver and clean up in-process resources.
    *
-   * DO alarm 的实现**不应**在这里删除 alarm：DO 被回收后 alarm 仍然需要
-   * 保留，等待平台下次唤醒。
+   * The DO alarm implementation **must not** delete the alarm here: after the DO is
+   * evicted, it still needs to be retained until the platform next wakes it.
    */
   dispose?(): void | Promise<void>;
 }
 
-/** 运行时包传给 `createSqliteRuntime` 的驱动器工厂。 */
+/** Driver factory that the runtime package passes to `createSqliteRuntime`. */
 export type SchedulerDriverFactory = (context: SchedulerDriverContext) => SchedulerDriver;

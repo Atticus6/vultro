@@ -2,10 +2,11 @@ import { v } from "convex/values";
 import { mutation, query } from "@vultro/core";
 
 /**
- * 嵌套组件函数。
+ * Nested component functions.
  *
- * 通过 `componentPath: "counter.notes"` 调用；`ctx.db` 只看到子组件自己的
- * `notes` 表，和 app / 父组件的 `items` 表互不可见。
+ * Called through `componentPath: "counter.notes"`; `ctx.db` only sees the
+ * sub-component's own `notes` table and is blind to the app's / parent
+ * component's `items` table.
  */
 export const add = mutation({
   args: { body: v.string() },

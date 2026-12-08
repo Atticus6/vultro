@@ -3,14 +3,15 @@ import { registerDocStore } from "@vultro/core/docstore";
 import { DocumentStore } from "./store.ts";
 
 /**
- * SQLite 文档存储实现。
+ * SQLite document store implementation.
  *
- * - Cloudflare 同步 DO SQLite：`DocumentStore(sql, schema)`；
- * - Bun / Node 的异步 SQLite 适配器：`AsyncCachedDocumentStore(schema, d1)`。
+ * - Cloudflare synchronous DO SQLite: `DocumentStore(sql, schema)`;
+ * - Bun / Node async SQLite adapter: `AsyncCachedDocumentStore(schema, d1)`.
  */
 registerDocStore("sqlite", (_runtime, context) => {
-  // 异步运行时（Bun / Node）的 `sql` 只是「同步路径不可用」的占位执行器，
-  // 因此必须先看 d1；Cloudflare DO SQLite 没有 d1，才会使用同步 DocumentStore。
+  // On async runtimes (Bun / Node) `sql` is only a placeholder executor that
+  // signals "the synchronous path is unavailable", so check `d1` first; the
+  // synchronous DocumentStore is used only for Cloudflare DO SQLite (no d1).
   if (context.d1) {
     return new AsyncCachedDocumentStore(
       context.schema,

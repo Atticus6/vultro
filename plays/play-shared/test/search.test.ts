@@ -4,7 +4,7 @@ import { api } from "../convex/_generated/api";
 import * as messages from "../convex/messages";
 import schema from "../convex/schema";
 
-/** 用真实 messages 模块验证 schema searchIndex + withSearchIndex。 */
+/** Verify schema searchIndex + withSearchIndex with the real messages module. */
 function setup() {
   return createTestBackend({
     modules: {
@@ -14,8 +14,8 @@ function setup() {
   });
 }
 
-describe("messages: 全文搜索", () => {
-  test("搜索正文并按作者过滤", async () => {
+describe("messages: full-text search", () => {
+  test("searches the body and filters by author", async () => {
     const t = setup();
     try {
       await t.run(async (ctx) => {

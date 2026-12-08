@@ -8,12 +8,12 @@ import {
 } from "../src/storage/index.ts";
 
 /**
- * `@vultro/core/storage` 的单元测试。
+ * Unit tests for `@vultro/core/storage`.
  *
- * 这里不启动 Runtime，只验证抽象本身：
- * - 元数据按 namespace 隔离；
- * - 上传 / 下载 URL 带前缀；
- * - `createStorageFactory` 能按上下文创建独立实例。
+ * No Runtime is started here; only the abstraction itself is verified:
+ * - metadata is isolated per namespace;
+ * - upload / download URLs carry the prefix;
+ * - `createStorageFactory` creates independent instances per context.
  */
 function createSql(): { sql: StorageSql; db: Database } {
   const db = new Database(":memory:");
@@ -35,7 +35,7 @@ function createSql(): { sql: StorageSql; db: Database } {
 }
 
 describe("StorageService", () => {
-  test("store / get / metadata / delete 完整流程", async () => {
+  test("the full store / get / metadata / delete flow", async () => {
     const { sql, db } = createSql();
     try {
       const storage = new StorageService({ sql });
@@ -57,7 +57,7 @@ describe("StorageService", () => {
     }
   });
 
-  test("namespace 隔离元数据，URL 带 prefix", async () => {
+  test("namespaces isolate metadata and URLs carry the prefix", async () => {
     const { sql, db } = createSql();
     try {
       const app = new StorageService({ sql, prefix: "/v1" });
@@ -77,7 +77,7 @@ describe("StorageService", () => {
     }
   });
 
-  test("createStorageFactory 按 context 创建实例", async () => {
+  test("createStorageFactory creates an instance per context", async () => {
     const { sql, db } = createSql();
     try {
       const factory = createStorageFactory({});
@@ -94,7 +94,7 @@ describe("StorageService", () => {
     }
   });
 
-  test("缺少 sql / persistence 时明确报错", () => {
+  test("a missing sql / persistence gives a clear error", () => {
     expect(() => new StorageService({})).toThrow(/requires `sql` or `persistence`/);
   });
 });

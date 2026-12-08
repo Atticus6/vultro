@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import type { StorageSql, StorageSqlValue } from "@vultro/core/storage";
 import { createLocalStorage, localStorage } from "../src/index.ts";
 
-/** 本地文件夹后端：验证默认目录、命名空间与配置选择器。 */
+/** Local folder backend: verifies the default directory, namespaces and the config selector. */
 function createSql(): { sql: StorageSql; db: Database } {
   const db = new Database(":memory:");
   const sql: StorageSql = {
@@ -27,7 +27,7 @@ function createSql(): { sql: StorageSql; db: Database } {
 }
 
 describe("local storage backend", () => {
-  test("localStorage 返回可序列化选择器", () => {
+  test("localStorage returns a serializable selector", () => {
     expect(localStorage({ root: "/data/blobs" })).toEqual({
       name: "local",
       runtimes: ["bun", "node"],
@@ -38,7 +38,7 @@ describe("local storage backend", () => {
     });
   });
 
-  test("字节写入本地目录，元数据进 SQLite", async () => {
+  test("writes bytes to the local directory and metadata to SQLite", async () => {
     const root = mkdtempSync(join(tmpdir(), "vultro-storage-local-"));
     const { sql, db } = createSql();
     try {
@@ -50,7 +50,8 @@ describe("local storage backend", () => {
       const id = await storage.store(new TextEncoder().encode("local"));
       expect(storage.blobstore).toBe("local");
 
-      // 组件命名空间会成为目录的一部分，避免不同 namespace 互相覆盖。
+      // The component namespace becomes part of the directory so different
+      // namespaces cannot overwrite each other.
       const onDisk = await Bun.file(join(root, `counter/objects/${id}`)).text();
       expect(onDisk).toBe("local");
       expect(new TextDecoder().decode((await storage.get(id))!)).toBe("local");

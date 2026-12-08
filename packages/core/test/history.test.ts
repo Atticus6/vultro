@@ -41,8 +41,8 @@ function setup() {
   return createTestRuntime({ schema, modules });
 }
 
-describe("文档变更历史", () => {
-  test("记录 insert / update / delete 的 before / after", async () => {
+describe("document change history", () => {
+  test("records the before / after of insert / update / delete", async () => {
     const { runtime, db } = setup();
     try {
       const id = (await runtime.runMutation("notes:add", { text: "first" }))
@@ -52,7 +52,7 @@ describe("文档变更历史", () => {
 
       const history = runtime.store.listHistory({});
       expect(history.total).toBe(3);
-      // 最新在前。
+      // Newest first.
       expect(history.entries.map((entry) => entry.op)).toEqual([
         "delete",
         "update",
@@ -76,7 +76,7 @@ describe("文档变更历史", () => {
         after: expect.objectContaining({ text: "first" }),
       });
 
-      // 回滚的 mutation 不会留下历史。
+      // A rolled-back mutation leaves no history behind.
       await expect(runtime.runMutation("notes:fail", {})).rejects.toThrow("boom");
       expect(runtime.store.countHistory()).toBe(3);
       expect(await runtime.runPublicQuery("notes:list", {})).toEqual({
@@ -88,7 +88,7 @@ describe("文档变更历史", () => {
     }
   });
 
-  test("按表 / 操作 / 文档过滤", async () => {
+  test("filters by table / operation / document", async () => {
     const { runtime, db } = setup();
     try {
       const id = (await runtime.runMutation("notes:add", { text: "one" }))

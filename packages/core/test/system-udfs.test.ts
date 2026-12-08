@@ -53,7 +53,7 @@ function setup() {
   return createTestRuntime({ schema, modules });
 }
 
-describe("_system/frontend 兼容层", () => {
+describe("_system/frontend compatibility layer", () => {
   test("modules / schemas / table mapping", async () => {
     const { runtime, db } = setup();
     try {
@@ -94,8 +94,9 @@ describe("_system/frontend 兼容层", () => {
         },
         indexes: [{ indexDescriptor: "by_text", fields: ["text"] }],
       });
-      // 官方 dashboard 的 Schema 图与 Data 字段菜单需要真实的搜索索引信息；
-      // 兼容层不能把它固定成空数组。
+      // The official dashboard's schema graph and data field menu need the real
+      // search index information; the compatibility layer must not hardcode an
+      // empty array here.
       expect(schemaJson.tables[0].searchIndexes).toEqual([
         { indexDescriptor: "search_text", searchField: "text", filterFields: ["done"] },
       ]);
@@ -112,7 +113,7 @@ describe("_system/frontend 兼容层", () => {
     }
   });
 
-  test("分页 / 过滤 / 文档读写", async () => {
+  test("pagination / filtering / document reads and writes", async () => {
     const { runtime, db } = setup();
     try {
       const id = (await runtime.runMutation("notes:add", { text: "alpha" }))
@@ -157,7 +158,8 @@ describe("_system/frontend 兼容层", () => {
         expect.objectContaining({ text: "beta" }),
       ]);
 
-      // 官方数值 / 时间过滤器的 “is between” 是闭区间，两个边界都包含。
+      // The official numeric / time filter's "is between" is a closed interval that
+      // includes both bounds.
       const between = await runtime.runQuery(
         "_system/frontend/paginatedTableDocuments",
         {
@@ -180,7 +182,8 @@ describe("_system/frontend 兼容层", () => {
       );
       expect((between.result as { page: unknown[] }).page).toHaveLength(2);
 
-      // “is type” / “is not type” 必须按值的真实类型命中；`_id` 视为 id。
+      // "is type" / "is not type" must match on the value's real type; `_id` counts
+      // as id.
       const stringType = await runtime.runQuery(
         "_system/frontend/paginatedTableDocuments",
         {
@@ -229,7 +232,8 @@ describe("_system/frontend 兼容层", () => {
       );
       expect((notNumber.result as { page: unknown[] }).page).toHaveLength(2);
 
-      // 索引排序必须在分页之前作用于全表，而不是只重排当前页。
+      // Index ordering applies to the whole table before pagination, never just to
+      // the current page.
       const byTextPage = await runtime.runQuery(
         "_system/frontend/paginatedTableDocuments",
         {
@@ -262,7 +266,7 @@ describe("_system/frontend 兼容层", () => {
         expect.objectContaining({ text: "beta" }),
       ]);
 
-      // 列头显式排序覆盖索引排序。
+      // An explicit column-header sort overrides the index ordering.
       const explicitSort = await runtime.runQuery(
         "_system/frontend/paginatedTableDocuments",
         {
@@ -301,7 +305,7 @@ describe("_system/frontend 兼容层", () => {
     }
   });
 
-  test("普通客户端不能调用系统 UDF", async () => {
+  test("a regular client cannot call system UDFs", async () => {
     const { runtime, db } = setup();
     try {
       await expect(
@@ -312,7 +316,7 @@ describe("_system/frontend 兼容层", () => {
     }
   });
 
-  test("HTTP 只有 Convex admin key 可以调用系统 UDF", async () => {
+  test("over HTTP only the Convex admin key can call system UDFs", async () => {
     const { runtime, db } = setup();
     try {
       const api = createHttpApi(runtime, { adminToken: "secret" });
@@ -331,7 +335,7 @@ describe("_system/frontend 兼容层", () => {
           }),
         );
 
-      // Convex 的 UDF 错误使用 HTTP 560。
+      // Convex UDF errors use HTTP 560.
       expect((await call()).status).toBe(560);
       const unauthorized = await call("Convex wrong");
       expect(unauthorized.status).toBe(560);
@@ -351,8 +355,8 @@ describe("_system/frontend 兼容层", () => {
   });
 });
 
-describe("Schedules / History 系统 UDF", () => {
-  test("paginatedScheduledJobs 映射 scheduler 数据", async () => {
+describe("Schedules / History system UDFs", () => {
+  test("paginatedScheduledJobs maps scheduler data", async () => {
     const { runtime, db } = setup();
     try {
       const job = runtime.scheduler.create(
@@ -393,7 +397,7 @@ describe("Schedules / History 系统 UDF", () => {
     }
   });
 
-  test("listCronJobs 映射 cron 数据", async () => {
+  test("listCronJobs maps cron data", async () => {
     const { runtime, db } = setup();
     try {
       const nextRun = Date.now() + 3_600_000;
@@ -431,7 +435,7 @@ describe("Schedules / History 系统 UDF", () => {
     }
   });
 
-  test("paginatedDeploymentEvents 映射文档变更历史", async () => {
+  test("paginatedDeploymentEvents maps document change history", async () => {
     const { runtime, db } = setup();
     try {
       await runtime.runMutation("notes:add", { text: "history" });
@@ -463,8 +467,8 @@ describe("Schedules / History 系统 UDF", () => {
   });
 });
 
-describe("官方 dashboard app_metrics", () => {
-  test("stream_function_logs 返回执行日志并支持 cursor", async () => {
+describe("official dashboard app_metrics", () => {
+  test("stream_function_logs returns execution logs and supports a cursor", async () => {
     const { runtime, db } = setup();
     try {
       await runtime.runPublicQuery("notes:list", {});
@@ -508,7 +512,7 @@ describe("官方 dashboard app_metrics", () => {
     }
   });
 
-  test("scheduled_job_lag / function_concurrency 返回稳定空数据", async () => {
+  test("scheduled_job_lag / function_concurrency return stable empty data", async () => {
     const { runtime, db } = setup();
     try {
       const api = createHttpApi(runtime, { adminToken: "secret" });
@@ -532,21 +536,25 @@ describe("官方 dashboard app_metrics", () => {
   });
 
   /**
-   * 回归：`latency_percentiles` 曾落到 `app_metrics/*` 兜底返回 `[]`，
-   * dashboard 前端把它转成空 Map 后执行 `n.get([...n.keys()][0]).entries()`，
-   * `s[0]` 是 undefined，直接抛
-   * `TypeError: Cannot read properties of undefined (reading 'entries')`。
+   * Regression: `latency_percentiles` once fell through to the `app_metrics/*`
+   * catch-all that returns `[]`; the dashboard frontend turned that into an empty
+   * Map and then ran `n.get([...n.keys()][0]).entries()`, where `s[0]` is
+   * undefined, throwing
+   * `TypeError: Cannot read properties of undefined (reading 'entries')`.
    *
-   * 这里锁死两条契约：
-   * 1. 即使窗口内没有任何调用，也必须返回请求的每个 percentile 键；
-   * 2. 序列长度等于 num_buckets，元素是 `[时间戳, 数值|null]`。
+   * Two contracts are pinned down here:
+   * 1. every requested percentile key must be returned even when the window holds
+   *    no calls at all;
+   * 2. each series length equals num_buckets and the elements are
+   *    `[timestamp, value|null]`.
    */
-  test("latency_percentiles 即使无数据也返回完整 percentile 键", async () => {
+  test("latency_percentiles returns every percentile key even without data", async () => {
     const { runtime, db } = setup();
     try {
       const api = createHttpApi(runtime, { adminToken: "secret" });
-      // 窗口右端取「现在 + 60s」：分桶是左闭右开，若 end 恰好等于当前秒，
-      // 刚刚写入的日志会落在窗口外，导致断言随机失败。
+      // The window's right edge is "now + 60s": buckets are half-open, so if end were
+      // exactly the current second a just-written log would fall outside the window
+      // and make the assertion flaky.
       const window = {
         start: { secs_since_epoch: Math.floor(Date.now() / 1000) - 3600 },
         end: { secs_since_epoch: Math.floor(Date.now() / 1000) + 60 },
@@ -559,7 +567,7 @@ describe("官方 dashboard app_metrics", () => {
           }),
         );
 
-      // 1) 空窗口：必须仍然返回 4 个键，且每个序列 60 个桶。
+      // 1) Empty window: all 4 keys are still returned, each series with 60 buckets.
       const empty = await call(
         `path=notes:list&udfType=Query&percentiles=${encodeURIComponent(
           JSON.stringify([50, 90, 95, 99]),
@@ -572,7 +580,7 @@ describe("官方 dashboard app_metrics", () => {
       expect(emptyBody.map(([p]) => p)).toEqual([50, 90, 95, 99]);
       for (const [, series] of emptyBody) {
         expect(series).toHaveLength(60);
-        // 空桶用 null 表示「无样本」，而不是伪造的 0ms。
+        // An empty bucket uses null for "no samples" rather than a fake 0ms.
         expect(series.every(([, value]) => value === null)).toBe(true);
         expect(series[0]![0]).toMatchObject({
           secs_since_epoch: expect.any(Number),
@@ -580,7 +588,7 @@ describe("官方 dashboard app_metrics", () => {
         });
       }
 
-      // 2) 有调用：最后一个桶应包含真实耗时（毫秒）。
+      // 2) With a call: the last bucket holds the real duration in milliseconds.
       await runtime.runPublicQuery("notes:list", {});
       const filled = await call(
         `path=notes:list&udfType=Query&percentiles=${encodeURIComponent(
@@ -595,7 +603,8 @@ describe("官方 dashboard app_metrics", () => {
         .map(([, value]) => value)
         .filter((value): value is number => value !== null);
       expect(values).toHaveLength(1);
-      // 接口单位是秒（前端乘 1000 后才是毫秒），所以真实耗时必然 < 1s。
+      // The endpoint's unit is seconds (the frontend multiplies by 1000 to get
+      // milliseconds), so the real duration is necessarily < 1s.
       expect(values[0]).toBeGreaterThanOrEqual(0);
       expect(values[0]).toBeLessThan(60);
     } finally {
@@ -603,12 +612,13 @@ describe("官方 dashboard app_metrics", () => {
     }
   });
 
-  test("udf_rate / cache_hit_percentage / top_k 返回可被前端 Map 化的结构", async () => {
+  test("udf_rate / cache_hit_percentage / top_k return structures the frontend can turn into a Map", async () => {
     const { runtime, db } = setup();
     try {
       await runtime.runPublicQuery("notes:list", {});
       const api = createHttpApi(runtime, { adminToken: "secret" });
-      // 同上：end 留出 60s 余量，避免刚写入的日志被左闭右开区间排除。
+      // Same as above: end leaves 60s of slack so a just-written log is not excluded
+      // by the half-open interval.
       const window = JSON.stringify({
         start: { secs_since_epoch: Math.floor(Date.now() / 1000) - 3600 },
         end: { secs_since_epoch: Math.floor(Date.now() / 1000) + 60 },
@@ -622,19 +632,20 @@ describe("官方 dashboard app_metrics", () => {
           ),
         );
 
-      // udf_rate 的指标是「每秒速率」，调用次数 / 桶时长。
+      // The udf_rate metric is a per-second rate: call count / bucket duration.
       const rate = (await (await get("udf_rate", "&metric=invocations")).json()) as Array<
         [Record<string, number>, number]
       >;
       expect(rate).toHaveLength(60);
-      // 桶时长由相邻时间戳推导，不硬编码，避免窗口留了余量后算错。
+      // The bucket duration comes from adjacent timestamps instead of a hardcoded
+      // constant, which would be wrong once the window has slack.
       const bucketSeconds =
         (rate[1]?.[0].secs_since_epoch ?? 0) - (rate[0]?.[0].secs_since_epoch ?? 0);
       expect(bucketSeconds).toBeGreaterThan(0);
       const totalCalls = rate.reduce((sum, [, value]) => sum + value * bucketSeconds, 0);
       expect(Math.round(totalCalls)).toBe(1);
 
-      // 错误序列在成功调用下应全 0。
+      // The error series must be all zeros when every call succeeds.
       const errors = (await (await get("udf_rate", "&metric=errors")).json()) as Array<
         [Record<string, number>, number]
       >;
@@ -643,15 +654,18 @@ describe("官方 dashboard app_metrics", () => {
       const cache = (await (await get("cache_hit_percentage")).json()) as unknown[];
       expect(cache).toHaveLength(60);
 
-      // top_k 是 `[名字, 序列]` 的数组；前端直接 new Map(...)。
+      // top_k is an array of `[name, series]`; the frontend feeds it straight into
+      // new Map(...).
       const top = (await (
         await get("function_call_count_top_k", "&k=5")
       ).json()) as Array<[string, Array<[Record<string, number>, number]>]>;
       expect(top.map(([name]) => name)).toEqual(["notes:list"]);
       expect(top[0]![1]).toHaveLength(60);
 
-      // subscription_invalidations_top_k 语义上是「表名排行」，而执行日志里
-      // 没有表变更信息；必须返回空数组（前端有空值保护），不能拿函数名冒充。
+      // subscription_invalidations_top_k means "a ranking of table names", but
+      // execution logs carry no table-change information; it must return an empty
+      // array (the frontend guards against empty values) rather than pass function
+      // names off as tables.
       const invalidations = (await (
         await get("subscription_invalidations_top_k", "&k=5")
       ).json()) as unknown[];
@@ -661,7 +675,7 @@ describe("官方 dashboard app_metrics", () => {
     }
   });
 
-  test("app_metrics 指标接口仍然要求系统鉴权", async () => {
+  test("the app_metrics endpoints still require system auth", async () => {
     const { runtime, db } = setup();
     try {
       const api = createHttpApi(runtime, { adminToken: "secret" });
@@ -682,7 +696,7 @@ describe("官方 dashboard app_metrics", () => {
   });
 });
 
-describe("官方 dashboard 组件数据路由", () => {
+describe("official dashboard component data routes", () => {
   const componentSchema = defineSchema({
     items: defineTable({ text: v.string() }),
   });
@@ -706,7 +720,7 @@ describe("官方 dashboard 组件数据路由", () => {
     });
   }
 
-  test("getTableMapping / getSchemas 按 componentId 返回组件表", async () => {
+  test("getTableMapping / getSchemas return component tables by componentId", async () => {
     const { runtime, db } = setupWithComponent();
     try {
       const mapping = await runtime.runQuery(
@@ -726,7 +740,7 @@ describe("官方 dashboard 组件数据路由", () => {
         parsed.tables.map((table: { tableName: string }) => table.tableName),
       ).toEqual(["items"]);
 
-      // WebSocket 的批量 query 也必须走同一套组件路由。
+      // Batched queries over the WebSocket must use the same component routing.
       const batch = await runtime.runQueryBatch(
         [
           {
@@ -745,7 +759,7 @@ describe("官方 dashboard 组件数据路由", () => {
     }
   });
 
-  test("addDocument / paginatedTableDocuments / getById 写入并读取组件表", async () => {
+  test("addDocument / paginatedTableDocuments / getById write and read component tables", async () => {
     const { runtime, db } = setupWithComponent();
     try {
       const added = await runtime.runMutation(
@@ -773,7 +787,7 @@ describe("官方 dashboard 组件数据路由", () => {
       expect(documents).toHaveLength(1);
       expect(documents[0]!.text).toBe("from dashboard");
 
-      // app 的 notes 表不能看到组件文档。
+      // The app's notes table must not see component documents.
       const appPage = await runtime.runQuery(
         "_system/frontend/paginatedTableDocuments",
         { table: "notes", paginationOpts: { numItems: 10, cursor: "0" } },
@@ -792,7 +806,7 @@ describe("官方 dashboard 组件数据路由", () => {
     }
   });
 
-  test("/api/shapes2 返回组件 Shape 并校验 admin 权限", async () => {
+  test("/api/shapes2 returns component Shapes and checks admin rights", async () => {
     const { runtime, db } = setupWithComponent();
     try {
       const api = createHttpApi(runtime, { adminToken: "secret" });
@@ -836,10 +850,11 @@ describe("官方 dashboard 组件数据路由", () => {
     }
   });
 
-  test("/api/shapes2 的 Float64 必须带 float64Range", async () => {
-    // dashboard 用 zod 的 discriminatedUnion 严格校验 Shape；Float64 的
-    // float64Range 是必填字段，缺失会让整份响应解析失败、Schema 页显示
-    // “Couldn't load the schema.”。这里锁死该契约，防止回归。
+  test("/api/shapes2 Float64 shapes must carry float64Range", async () => {
+    // The dashboard validates Shapes strictly with zod's discriminatedUnion, and
+    // Float64's float64Range is a required field: dropping it fails the whole
+    // response parse and the Schema page shows "Couldn't load the schema.". This
+    // contract is pinned down here to prevent a regression.
     const { runtime, db } = setup();
     try {
       const api = createHttpApi(runtime, { adminToken: "secret" });
@@ -850,7 +865,7 @@ describe("官方 dashboard 组件数据路由", () => {
       );
       const shapes = (await response.json()) as Record<string, any>;
 
-      /** 递归收集所有 Float64 Shape，确认都带 float64Range。 */
+      /** Recursively collects every Float64 Shape and checks it carries float64Range. */
       const float64s: Array<Record<string, unknown>> = [];
       const walk = (shape: any): void => {
         if (!shape || typeof shape !== "object") return;
@@ -869,7 +884,7 @@ describe("官方 dashboard 组件数据路由", () => {
         expect(typeof shape.float64Range).toBe("object");
       }
 
-      // 系统字段 `_creationTime` 也是 Float64，同样要带 float64Range。
+      // The system field `_creationTime` is a Float64 too and needs float64Range as well.
       const notesFields = shapes.notes.fields as Array<{ fieldName: string; shape: any }>;
       const creationTime = notesFields.find((f) => f.fieldName === "_creationTime");
       expect(creationTime?.shape).toEqual({ type: "Float64", float64Range: {} });
@@ -879,8 +894,8 @@ describe("官方 dashboard 组件数据路由", () => {
   });
 });
 
-describe("官方 dashboard json_schemas", () => {
-  test("按组件返回表结构，未授权时拒绝", async () => {
+describe("official dashboard json_schemas", () => {
+  test("returns table structures per component and rejects unauthorized callers", async () => {
     const { runtime, db } = setup();
     try {
       const api = createHttpApi(runtime, { adminToken: "secret" });
@@ -902,8 +917,8 @@ describe("官方 dashboard json_schemas", () => {
   });
 });
 
-describe("官方 dashboard 设置 / 集成平台 API", () => {
-  test("usage limits / integration endpoints 返回稳定空数据", async () => {
+describe("official dashboard settings / integration platform API", () => {
+  test("usage limits / integration endpoints return stable empty data", async () => {
     const { runtime, db } = setup();
     try {
       const api = createHttpApi(runtime, { adminToken: "secret" });
@@ -940,12 +955,13 @@ describe("官方 dashboard 设置 / 集成平台 API", () => {
 });
 
 /**
- * 用 bun:sqlite 模拟 D1 的异步 prepare/bind/run/first/all。
+ * Fakes D1's asynchronous prepare/bind/run/first/all with bun:sqlite.
  *
- * 生产环境 `VULTRO_DOCSTORE=d1`（play 的默认值）走的是
- * `D1AsyncTransaction`：它的 `patch / replace / delete / take` 全部返回
- * Promise。系统 UDF 如果漏掉 `await`，写入会在事务提交之后才执行，
- * 表现为「dashboard 显示保存成功，但数据没有变化」。
+ * In production `VULTRO_DOCSTORE=d1` (the play default) goes through
+ * `D1AsyncTransaction`, whose `patch / replace / delete / take` all return a
+ * Promise. If a system UDF forgets `await`, the write runs only after the
+ * transaction has been committed, which looks like "the dashboard says saved but
+ * the data did not change".
  */
 function createFakeD1(): D1DatabaseLike {
   const db = new Database(":memory:");
@@ -974,13 +990,14 @@ function createFakeD1(): D1DatabaseLike {
 }
 
 /**
- * D1 异步事务下的系统 UDF 写路径回归测试。
+ * Regression tests for the system UDF write path under a D1 async transaction.
  *
- * 这些用例专门防止 `system.ts` 里漏 `await`：同步 SQLite 事务的写方法是
- * 同步的，漏 `await` 也能通过；只有异步 D1 事务会暴露问题，因此必须单独
- * 用 `backend: "d1"` 覆盖。
+ * These cases exist to catch a missing `await` in `system.ts`: the write methods of
+ * a synchronous SQLite transaction are synchronous, so a missing `await` still
+ * passes; only an async D1 transaction exposes the problem, hence the separate
+ * `backend: "d1"` coverage.
  */
-describe("D1 异步事务下的 dashboard 写操作", () => {
+describe("dashboard writes under a D1 async transaction", () => {
   function setupD1() {
     const sqlite = new Database(":memory:");
     const sql = createSqlExecutorFromQueryable({
@@ -998,7 +1015,7 @@ describe("D1 异步事务下的 dashboard 写操作", () => {
     return { runtime, sqlite };
   }
 
-  /** 直接读回文档，确认写入真的落库，而不是只返回 success。 */
+  /** Reads the document back to prove the write landed, not merely returned success. */
   async function readNote(runtime: Runtime, id: string) {
     const byId = await runtime.runQuery(
       "_system/frontend/getById:default",
@@ -1013,7 +1030,7 @@ describe("D1 异步事务下的 dashboard 写操作", () => {
     } | null;
   }
 
-  test("patchDocumentsFields 真的写回 D1", async () => {
+  test("patchDocumentsFields really writes back to D1", async () => {
     const { runtime, sqlite } = setupD1();
     try {
       await runtime.loadBackends();
@@ -1026,14 +1043,15 @@ describe("D1 异步事务下的 dashboard 写操作", () => {
         { allowSystem: true },
       );
       expect(result.result).toEqual({ success: true });
-      // 关键断言：patch 必须已经提交，重新查询能看到新值。
+      // Key assertion: the patch is already committed, so a fresh query sees the new
+      // value.
       expect(await readNote(runtime, id)).toMatchObject({ text: "alpha", done: true });
     } finally {
       sqlite.close();
     }
   });
 
-  test("replaceDocument 接受 dashboard 传来的系统字段", async () => {
+  test("replaceDocument accepts the system fields the dashboard sends", async () => {
     const { runtime, sqlite } = setupD1();
     try {
       await runtime.loadBackends();
@@ -1041,8 +1059,9 @@ describe("D1 异步事务下的 dashboard 写操作", () => {
         .result as string;
       const original = (await readNote(runtime, id))!;
 
-      // 官方 dashboard 的编辑面板会把整条文档（含 _id / _creationTime）回传，
-      // 必须忽略系统字段而不是抛 "Cannot replace system fields"。
+      // The official dashboard's edit panel sends the whole document back (including
+      // _id / _creationTime), so they must be ignored rather than throwing
+      // "Cannot replace system fields".
       const result = await runtime.runMutation(
         "_system/frontend/replaceDocument",
         {
@@ -1068,7 +1087,7 @@ describe("D1 异步事务下的 dashboard 写操作", () => {
     }
   });
 
-  test("deleteDocuments / clearTablePage 真的删除文档", async () => {
+  test("deleteDocuments / clearTablePage really delete documents", async () => {
     const { runtime, sqlite } = setupD1();
     try {
       await runtime.loadBackends();
@@ -1106,14 +1125,16 @@ describe("D1 异步事务下的 dashboard 写操作", () => {
   });
 });
 
-describe("双斜杠路径兼容", () => {
+describe("double-slash path compatibility", () => {
   /**
-   * 官方 dashboard 用字符串拼接请求地址：`deploymentUrl + "/api/shapes2"`。
-   * 用户在登录框里填带尾斜杠的 URL（`http://localhost:8787/`）时，请求会变成
-   * `//api/shapes2`。Hono 按字面匹配会 404，Vite 会 307 重定向并丢掉 CORS 头，
-   * 最终表现为 “blocked by CORS policy”。这里锁死规范化行为。
+   * The official dashboard concatenates request URLs as
+   * `deploymentUrl + "/api/shapes2"`. When the user types a URL with a trailing
+   * slash in the sign-in box (`http://localhost:8787/`), the request becomes
+   * `//api/shapes2`. Hono matches literally and returns 404, Vite answers 307 and
+   * drops the CORS headers, which surfaces as "blocked by CORS policy". The
+   * normalization is pinned down here.
    */
-  test("重复起始斜杠会被规范化，路由与 CORS 均正常", async () => {
+  test("repeated leading slashes are normalized, with working routing and CORS", async () => {
     const { runtime, db } = setup();
     try {
       const api = createHttpApi(runtime, { adminToken: "secret" });
@@ -1130,11 +1151,13 @@ describe("双斜杠路径兼容", () => {
           new Request(`http://localhost${path}`, { headers: auth }),
         );
         expect(response.status).toBe(200);
-        // 规范化后的请求仍然要带 CORS 头，否则浏览器预检会失败。
+        // The normalized request still needs CORS headers, otherwise the browser
+        // preflight fails.
         expect(response.headers.get("access-control-allow-origin")).toBe("*");
       }
 
-      // 预检也必须成功（修复前 Vite 会对双斜杠返回 405）。
+      // The preflight must succeed too (before the fix, Vite answered 405 for double
+      // slashes).
       const preflight = await api(
         new Request("http://localhost//api/shapes2", {
           method: "OPTIONS",
@@ -1153,28 +1176,30 @@ describe("双斜杠路径兼容", () => {
   });
 });
 
-describe("本机信任来源", () => {
+describe("local trust origin", () => {
   /**
-   * 回归：不能用请求的 hostname 判断「是否本机」。
+   * Regression: a request's hostname must never decide whether it is local.
    *
-   * 修复前 `isSystemRequest` 在没配 adminToken 时回退到
-   * `isLocalHost(new URL(request.url).hostname)`，而 hostname 来自可伪造的
-   * Host 头。已实测：从外部地址发 `Host: localhost` 请求
-   * `/api/json_schemas` 会返回 200（正常请求是 403）。
+   * Before the fix, `isSystemRequest` fell back to
+   * `isLocalHost(new URL(request.url).hostname)` when no adminToken was configured,
+   * and the hostname comes from the forgeable Host header. It was measured: sending
+   * `Host: localhost` from an external address to `/api/json_schemas` returned 200
+   * (a normal request gets 403).
    *
-   * 修复后信任只能由平台层通过 `HttpApi(request, { local })` 显式给出。
+   * After the fix, trust can only be stated explicitly by the platform layer through
+   * `HttpApi(request, { local })`.
    */
-  test("未配置 adminToken 时，伪造 Host 不能拿到系统接口", async () => {
+  test("a forged Host cannot reach system endpoints without an adminToken", async () => {
     const { runtime, db } = setup();
     try {
       const api = createHttpApi(runtime);
       const forged = new Request("http://localhost/api/json_schemas", {
         headers: { authorization: "Convex anything" },
       });
-      // 未声明 local：即使 Host 是 localhost 也必须拒绝。
+      // No local flag: it must be rejected even though Host is localhost.
       expect((await api(forged)).status).toBe(403);
 
-      // 平台层明确声明来自本机时才放行。
+      // It only passes when the platform layer explicitly declares it local.
       expect((await api(forged, { local: true })).status).toBe(200);
     } finally {
       db.close();
@@ -1187,7 +1212,7 @@ describe("本机信任来源", () => {
       .jobs.filter((job) => job.state === "pending" || job.state === "running");
   }
 
-  test("Custom query 执行预构建 query", async () => {
+  test("Custom query executes prebuilt queries", async () => {
     const { runtime, db } = setup();
     try {
       await runtime.runMutation("notes:add", { text: "alpha" });
@@ -1202,7 +1227,7 @@ describe("本机信任来源", () => {
         first: "alpha",
       });
 
-      // mutation 也不能借 Custom Query 入口执行。
+      // A mutation must not sneak in through the Custom Query entry either.
       await expect(
         runtime.runMutation(
           "_system/frontend/runCustomQuery:default",
@@ -1223,7 +1248,7 @@ describe("本机信任来源", () => {
     }
   });
 
-  test("集成配置 UDF 可以保存并读取", async () => {
+  test("the integration config UDFs save and read", async () => {
     const { runtime, db } = setup();
     try {
       await runtime.runMutation(
@@ -1259,7 +1284,7 @@ describe("本机信任来源", () => {
     }
   });
 
-  test("环境变量 UDF 可以保存并读取", async () => {
+  test("the environment variable UDFs save and read", async () => {
     const { runtime, db } = setup();
     try {
       await runtime.runMutation(
@@ -1287,7 +1312,7 @@ describe("本机信任来源", () => {
     }
   });
 
-  test("scheduler UDF 可以排队、取消单条与取消全部", async () => {
+  test("the scheduler UDFs queue, cancel one and cancel all", async () => {
     const { runtime, db } = setup();
     try {
       const scheduled = await runtime.runMutation(
@@ -1340,7 +1365,7 @@ describe("本机信任来源", () => {
     }
   });
 
-  test("文件存储 UDF 支持生成上传地址、列出与删除", async () => {
+  test("the file storage UDFs generate upload URLs, list and delete", async () => {
     const { runtime, db } = setup();
     try {
       const uploadUrl = await runtime.runMutation(
@@ -1375,7 +1400,7 @@ describe("本机信任来源", () => {
     }
   });
 
-  test("平台设置接口同样不信任伪造的 Host", async () => {
+  test("the platform settings endpoints distrust a forged Host as well", async () => {
     const { runtime, db } = setup();
     try {
       const api = createHttpApi(runtime);

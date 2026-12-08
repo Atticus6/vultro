@@ -27,14 +27,14 @@ function runCli(
   });
 }
 
-describe("vultro CLI 入口", () => {
-  test("--version 输出包名与版本", () => {
+describe("vultro CLI entry", () => {
+  test("--version prints the package name and version", () => {
     const result = runCli(["--version"]);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("@vultro/cli");
   });
 
-  test("默认英文，--lang zh 切换中文", () => {
+  test("defaults to English and --lang zh switches to Chinese", () => {
     const env = { ...process.env };
     delete env.VULTRO_LANG;
     const english = runCli(["--help"], process.cwd(), env);
@@ -51,7 +51,7 @@ describe("vultro CLI 入口", () => {
     expect(chinese.stdout).toContain("命令：");
   });
 
-  test("create 在无 VULTRO_LANG 时默认英文", () => {
+  test("create defaults to English without VULTRO_LANG", () => {
     const parent = createTempDir();
     const app = join(parent, "english-app");
     const env = { ...process.env };
@@ -62,13 +62,13 @@ describe("vultro CLI 入口", () => {
     expect(result.stdout).toContain("Next steps:");
   });
 
-  test("未知命令返回退出码 2", () => {
+  test("an unknown command returns exit code 2", () => {
     const result = runCli(["definitely-not-a-command"]);
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("未知命令");
   });
 
-  test("create / init 命令可以脚手架化项目", () => {
+  test("create / init scaffold a project", () => {
     const parent = createTempDir();
     const app = join(parent, "my-app");
     const create = runCli([
@@ -93,14 +93,14 @@ describe("vultro CLI 入口", () => {
     expect(existsSync(join(initRoot, "convex/schema.ts"))).toBe(true);
   });
 
-  test("create --help 输出模板与运行时选项", () => {
+  test("create --help prints the template and runtime options", () => {
     const result = runCli(["create", "--help"]);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("--template");
     expect(result.stdout).toContain("--runtime");
   });
 
-  test("codegen / check 的端到端流程", () => {
+  test("codegen / check end-to-end flow", () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
 

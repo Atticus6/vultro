@@ -1,23 +1,27 @@
-# 本应用的 `bun fmt` 配置。
+# `bun fmt` configuration for this app.
 #
-# `bunfig.toml` 按运行时当前目录解析，只在 `cd apps/custom && bun fmt`
-# 或 Turbo 在包目录内执行 `format` 任务时生效。
+# `bunfig.toml` is resolved from the runtime's current directory, so it only
+# applies when running `cd apps/custom && bun fmt` or when Turbo runs the
+# `format` task inside the package directory.
 [fmt]
-# 与 `packages/core` / `plays/play-*` 保持一致。
+# Kept consistent with `packages/core` / `plays/play-*`.
 printWidth = 90
 
 # ---------------------------------------------------------------------------
-# Bun.serve 的静态资源插件
+# Static asset plugin for Bun.serve
 # ---------------------------------------------------------------------------
 #
-# Bun 的内置打包器本身**不编译 Tailwind v4**：它会把 `@import "tailwindcss"`
-# 原样拼进产物并警告 `invalid @ rule: @theme`，结果是页面完全没有工具类。
+# Bun's built-in bundler does **not compile Tailwind v4**: it copies
+# `@import "tailwindcss"` into the output verbatim and warns
+# `invalid @ rule: @theme`, leaving the page without any utility classes.
 #
-# 官方方案是 `bun-plugin-tailwind`：它挂在 `Bun.serve` 的静态资源管道上，
-# 在请求 CSS 时真正跑一遍 Tailwind 编译（`bun create` 生成的项目默认也是
-# 这么配的）。这里注册后，`index.html` 引用的 `@import "tailwindcss"` 就会
-# 得到完整编译，无需额外构建步骤。
+# The official answer is `bun-plugin-tailwind`: it hooks into the
+# `Bun.serve` static asset pipeline and actually runs the Tailwind compiler when
+# the CSS is requested (projects created by `bun create` are configured this way
+# by default). With it registered here, the `@import "tailwindcss"` referenced by
+# `index.html` is compiled fully with no extra build step.
 #
-# 注意：只对 `Bun.serve` 生效（`bun build` 需要另行传 `plugins`）。
+# Note: this only affects `Bun.serve` (`bun build` needs `plugins` passed
+# separately).
 [serve.static]
 plugins = ["bun-plugin-tailwind"]

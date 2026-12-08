@@ -1,17 +1,20 @@
 {
-  // 发布构建的公共编译选项。
+  // Shared compiler options for the publish build.
   //
-  // 各包通过 `tsconfig.build.json` 继承自己的 `tsconfig.json` 与本文件。
-  // JS 由 Vite（Rolldown）生成；这里只负责 `.d.ts`：
-  // - `noEmit: false` 覆盖开发配置里的 `noEmit: true`；
-  // - `allowImportingTsExtensions` 允许源码里的 `./foo.ts` 导入；
-  // - `declaration` 让 `tsc --emitDeclarationOnly` 产出类型声明。
+  // Every package's `tsconfig.build.json` extends its own `tsconfig.json` and
+  // this file. JS is produced by Vite (Rolldown); this file only handles
+  // `.d.ts`:
+  // - `noEmit: false` overrides `noEmit: true` from the dev config;
+  // - `allowImportingTsExtensions` allows `./foo.ts` imports in the sources;
+  // - `declaration` lets `tsc --emitDeclarationOnly` emit type declarations.
   //
-  // `rewriteRelativeImportExtensions` 对 `.d.ts` 不生效，构建脚本会在 tsc
-  // 结束后运行 `scripts/fix-dts.ts`，把声明里的 `.ts` 后缀改成 `.js`。
+  // `rewriteRelativeImportExtensions` has no effect on `.d.ts`, so the build
+  // script runs `scripts/fix-dts.ts` after tsc to rewrite the `.ts` suffixes in
+  // the declarations to `.js`.
   //
-  // `outDir` / `rootDir` 不放在这里：TypeScript 会按声明该选项的配置文件
-  // 所在目录解析相对路径，放在根目录会把所有包都输出到根 `dist/`。
+  // `outDir` / `rootDir` are not set here: TypeScript resolves relative paths
+  // against the directory of the config file that declares the option, so
+  // setting them at the root would emit every package into the root `dist/`.
   "compilerOptions": {
     "noEmit": false,
     "declaration": true,

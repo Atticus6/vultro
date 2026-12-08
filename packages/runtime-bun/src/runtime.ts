@@ -3,25 +3,28 @@
  * @vultro/runtime-bun
  * ============================================================================
  *
- * `@vultro/core` 的 Bun 运行时适配层。
+ * Bun runtime adapter layer for `@vultro/core`.
  *
- * 与 `@vultro/runtime-cf` 的差异只在「平台外壳」，内核完全一致：
+ * It differs from `@vultro/runtime-cf` only in the "platform shell"; the kernel is
+ * identical:
  *
- * | 能力       | Cloudflare              | Bun                        |
- * | ---------- | ----------------------- | -------------------------- |
- * | HTTP       | Worker `fetch`          | `Bun.serve`                |
- * | 存储       | DO SQLite / D1          | `Bun.SQL` + SQLite 文件    |
- * | 事务串行化 | 单 DO 实例              | 进程内 Mutex（单进程）     |
- * | WebSocket  | `WebSocketPair`         | `server.upgrade`           |
- * | 定时任务   | DO `alarm`              | `setTimeout`（SchedulerDriver） |
- * | 同步引擎   | `SyncEngine`（core）    | 同一个 `SyncEngine`        |
+ * | Capability       | Cloudflare              | Bun                            |
+ * | ---------------- | ----------------------- | ------------------------------ |
+ * | HTTP             | Worker `fetch`          | `Bun.serve`                    |
+ * | Storage          | DO SQLite / D1          | `Bun.SQL` + SQLite file        |
+ * | Transaction order| single DO instance      | in-process Mutex (single proc) |
+ * | WebSocket        | `WebSocketPair`         | `server.upgrade`               |
+ * | Scheduled jobs   | DO `alarm`              | `setTimeout` (SchedulerDriver) |
+ * | Sync engine      | `SyncEngine` (core)     | the same `SyncEngine`          |
  *
- * 因为同步协议、事务、查询引擎都在 core 里，这里只做三件事：
- * 1. 把 `Bun.SQL` 适配成 core 的异步存储后端；
- * 2. 把 HTTP 请求交给 core 的 `createHttpApi`；
- * 3. 把 WebSocket 连接交给 core 的 `SyncEngine`。
+ * Because the sync protocol, transactions and the query engine all live in core, this
+ * layer only does three things:
+ * 1. adapt `Bun.SQL` into core's async storage backend;
+ * 2. hand HTTP requests to core's `createHttpApi`;
+ * 3. hand WebSocket connections to core's `SyncEngine`.
  *
- * 单进程天然等价于「一个 shard」，所以不需要 CF 那套 shard / 区域路由。
+ * A single process is naturally equivalent to "one shard", so CF's shard / region routing
+ * is not needed.
  */
 
 import { existsSync, mkdirSync, statSync } from "node:fs";
@@ -46,108 +49,112 @@ import { createTimeoutSchedulerDriver } from "./scheduler.ts";
 import { createBunStorage } from "./storage.ts";
 import { installBunWasmFetch } from "./wasm-fetch.ts";
 
-/** 一个 Bun WebSocket 连接需要的最小能力。 */
+/** The minimal capability a Bun WebSocket connection needs. */
 export interface BunSocketLike {
   send(data: string): void;
   close(code?: number, reason?: string): void;
 }
 
-/** `createBunRuntime` 的选项。 */
+/** Options for `createBunRuntime`. */
 export interface BunRuntimeOptions {
-  /** 用户 schema（`defineSchema()` 的返回值）。 */
+  /** The user schema (the return value of `defineSchema()`). */
   schema?: unknown;
-  /** 函数模块映射：`{ messages: import * as messages }`。 */
+  /** Function module map: `{ messages: import * as messages }`. */
   modules: Record<string, unknown>;
-  /** 挂载的 Convex components。 */
+  /** Mounted Convex components. */
   components?: Record<string, unknown>;
   /**
-   * 数据目录。**推荐用法**：整个应用的数据（SQLite、文件字节）都放这里，
-   * 备份一个目录就等于备份全部数据。
+   * Data directory. **Recommended usage**: keep all application data (SQLite, file bytes)
+   * here, so backing up one directory backs up everything.
    *
-   * 目录布局（使用默认的本地磁盘后端时）：
+   * Directory layout (with the default local-disk backend):
    *
    * ```text
    * <dataDir>/
-   *   data.sqlite                    # 文档、元数据、执行日志
+   *   data.sqlite                    # documents, metadata, execution logs
    *   blobs/
-   *     objects/<storageId>          # 文件字节
+   *     objects/<storageId>          # file bytes
    *     objects/<storageId>.meta.json
    * ```
    *
-   * 目录不存在会自动创建。与 `database` 二选一，不能同时传。
+   * The directory is created when missing. Mutually exclusive with `database`.
    */
   dataDir?: string;
   /**
-   * SQLite 数据库。
+   * SQLite database.
    *
-   * 传 `Bun.SQL` 实例，或直接传文件路径（内部会用 `Bun.SQL` 打开）。
+   * Pass a `Bun.SQL` instance, or a file path directly (it is opened with `Bun.SQL`).
    *
-   * 传**目录**（推荐）时会自动在其下创建 `data.sqlite`；传文件路径则只
-   * 影响数据库本身，文件字节的默认目录退化为 `<文件所在目录>/blobs`。
-   * 与 `dataDir` 二选一。
+   * Passing a **directory** (recommended) creates `data.sqlite` inside it; passing a file
+   * path only affects the database itself, and the default file-byte directory falls back
+   * to `<directory containing the file>/blobs`. Mutually exclusive with `dataDir`.
    */
   database?: BunSqlLike | string;
   /**
-   * 使用 Postgres（Neon）作为文档存储。
+   * Use Postgres (Neon) as the document store.
    *
-   * 与 `database` 二选一；提供后不再创建本地 SQLite。`pg` / `postgres`
-   * 的 client 都满足 `PostgresClientLike`，由调用方负责连接生命周期。
+   * Mutually exclusive with `database`; providing it disables local SQLite. Clients from
+   * `pg` / `postgres` both satisfy `PostgresClientLike`, and the caller owns the
+   * connection lifecycle.
    */
   postgres?: PostgresClientLike;
   /**
-   * 使用 MySQL / TiDB 作为文档存储。
+   * Use MySQL / TiDB as the document store.
    *
-   * 与 `database` / `postgres` 三选一；提供后不再创建本地 SQLite。
-   * `mysql2/promise` 的 connection 满足 `MysqlClientLike`，由调用方负责
-   * 连接生命周期。
+   * One of `database` / `postgres` / `mysql`; providing it disables local SQLite. A
+   * `mysql2/promise` connection satisfies `MysqlClientLike`, and the caller owns the
+   * connection lifecycle.
    */
   mysql?: MysqlClientLike;
   /**
-   * 自定义文件存储工厂；省略时使用 Bun 默认值（原生 SQLite + 本地文件夹）。
+   * Custom file storage factory; defaults to Bun's default (native SQLite + local folder).
    *
-   * 生成的入口会从 `vultro.config.ts` 的 `storage: s3Storage()` 等选择器
-   * 注入；嵌入式调用也可以直接传工厂。
+   * The generated entry injects it from a selector such as `storage: s3Storage()` in
+   * `vultro.config.ts`; embedded callers may pass a factory directly.
    */
   storage?: StorageFactory;
-  /** 文档存储后端包选择器；省略时使用本地 SQLite 适配路径。 */
+  /** Document store backend selector; defaults to the local SQLite adapter path. */
   docStore?: DocStoreBackend;
-  /** deployment 的公开地址，用于 `ctx.storage.getUrl()` 返回绝对 URL。 */
+  /** Public deployment address, used by `ctx.storage.getUrl()` to return absolute URLs. */
   deploymentUrl?: string;
   /**
-   * API 路由前缀，例如 `"/v"`。空串表示不加前缀。
+   * API route prefix, for example `"/v"`. An empty string means no prefix.
    *
-   * 配了之后 runtime 会自动处理两件事，应用**不需要**再手动拼：
+   * Once configured the runtime handles two things automatically, so applications do
+   * **not** have to concatenate anything:
    *
-   * 1. `ctx.storage.getUrl()` / `generateUploadUrl()` 返回的地址带上前缀；
-   * 2. `createBunHandler` 从传入路径里剥掉前缀再交给内核。
+   * 1. the URLs returned by `ctx.storage.getUrl()` / `generateUploadUrl()` carry the prefix;
+   * 2. `createBunHandler` strips the prefix from the incoming path before the kernel sees it.
    *
-   * 内核看到的仍是 `/api/...` 原始路径，所以 `convex/` 下的代码不用改。
+   * The kernel still sees the original `/api/...` path, so code under `convex/` needs no
+   * changes.
    */
   prefix?: string;
   /**
-   * 文件字节存哪里。**默认使用本地磁盘**（内部调用
-   * `createLocalBlobStore`，目录是 `<dataDir>/blobs`），开箱就有真正的
-   * 文件存储，不必先配对象存储。
+   * Where file bytes are stored. **Local disk by default** (internally
+   * `createLocalBlobStore` with the `<dataDir>/blobs` directory), so real file storage works
+   * out of the box without configuring object storage first.
    *
-   * 只接受两种值：
+   * Only two kinds of values are accepted:
    *
-   * - 不传（默认）：`createLocalBlobStore({ root: <dataDir>/blobs })`；
-   * - `"none"`：字节只存 SQLite 的 base64 副本（与 Cloudflare 无 R2 时一致），
-   *   适合「文件很小、想少一个目录」的场景；
-   * - `BlobStore` 实例：任意后端。用 `createS3BlobStore({...})` 接 S3 /
-   *   MinIO，或用 `createLocalBlobStore({ root })` 换目录。
+   * - omitted (default): `createLocalBlobStore({ root: <dataDir>/blobs })`;
+   * - `"none"`: bytes live only as base64 copies in SQLite (matching Cloudflare without
+   *   R2), suitable for "files are tiny, one less directory please";
+   * - a `BlobStore` instance: any backend. Use `createS3BlobStore({...})` for S3 /
+   *   MinIO, or `createLocalBlobStore({ root })` for another directory.
    *
-   * 元数据始终留在 SQLite，所以切换后端不影响已登记的文件列表；
-   * 但**旧文件不会自动迁移**，换后端后旧文件的字节读不到（会回退到
-   * SQLite 副本，如果之前没开双写则返回 404）。
+   * Metadata always stays in SQLite, so switching backends does not affect the registered
+   * file list; but **old files are not migrated automatically**, and their bytes become
+   * unreadable after the switch (it falls back to the SQLite copy, or returns 404 when
+   * dual writes were never enabled).
    *
    * ```ts
    * import { createS3BlobStore } from "@vultro/runtime-bun";
    *
-   * // 默认：本地磁盘，SQLite 与文件字节都在 dataDir 下
+   * // Default: local disk, both SQLite and file bytes under dataDir
    * await createBunRuntime({ modules, dataDir: ".vultro" });
    *
-   * // S3（AWS 或 MinIO）：显式构造适配器
+   * // S3 (AWS or MinIO): construct the adapter explicitly
    * await createBunRuntime({
    *   modules,
    *   dataDir: ".vultro",
@@ -159,7 +166,7 @@ export interface BunRuntimeOptions {
    *   }),
    * });
    *
-   * // 本地磁盘换目录
+   * // Local disk in another directory
    * await createBunRuntime({
    *   modules,
    *   dataDir: ".vultro",
@@ -169,64 +176,69 @@ export interface BunRuntimeOptions {
    */
   blobs?: "none" | BlobStore;
   /**
-   * 默认本地磁盘后端的根目录。默认 `<dataDir>/blobs`。
+   * Root directory of the default local-disk backend. Defaults to `<dataDir>/blobs`.
    *
-   * 已由 `blobs: createLocalBlobStore({ root })` 取代；保留是为了向后兼容。
+   * Superseded by `blobs: createLocalBlobStore({ root })`; kept for backward compatibility.
    */
   blobDir?: string;
   /**
-   * 系统 UDF 的 admin token。
+   * Admin token for the system UDFs.
    *
-   * 未设置时**不会**按 localhost 自动放行：请求 hostname 来自可伪造的
-   * Host 头，用它判断来源是安全漏洞。本机开发靠 `handle()` 的
-   * `context.local`（`createBunHandler` 已用 `server.requestIP()` 判定）。
+   * When it is not set, localhost is **not** trusted automatically: the request hostname
+   * comes from a forgeable Host header, and using it to determine the origin is a security
+   * hole. Local development relies on `context.local` from `handle()`, which
+   * `createBunHandler` derives from `server.requestIP()`.
    */
   adminToken?: string;
   /**
-   * 是否允许「本机连接」免 token 访问系统接口。默认 `true`。
+   * Whether "local connections" may reach the system endpoints without a token. Defaults
+   * to `true`.
    *
-   * 默认放开是因为直连场景下 `server.requestIP()` 给出的就是真实远端
-   * 地址，公网客户端不会被判成本机。
+   * It is open by default because in a direct-connection setup `server.requestIP()` reports
+   * the real remote address, so public clients are never mistaken for local ones.
    *
-   * **反向代理场景**：nginx / Caddy 等同机代理转发后，socket 地址一律是
-   * `127.0.0.1`，公网请求会被误判为本机。为此 `isLocalPeer()` 只要看到
-   * 转发头（`x-forwarded-for` / `x-real-ip` / `forwarded`）就直接拒绝本机
-   * 判定，不再依赖 socket 地址。
+   * **Reverse proxy setup**: behind a same-host proxy such as nginx / Caddy the socket
+   * address is always `127.0.0.1`, so public requests would be misclassified as local. To
+   * prevent that, `isLocalPeer()` rejects the local classification outright whenever a
+   * forwarding header (`x-forwarded-for` / `x-real-ip` / `forwarded`) is present, instead
+   * of trusting the socket address.
    *
-   * 如果代理不写转发头、或者部署方希望**彻底**关掉本机免 token，把它设为
-   * `false`——此时系统接口只能靠 `adminToken` 访问。
+   * If the proxy does not write forwarding headers, or the deployer wants to switch local
+   * token-less access off **entirely**, set this to `false` — the system endpoints then
+   * require `adminToken`.
    */
   trustLocalhost?: boolean;
 }
 
 /**
- * 运行时组合结果。
+ * Runtime composition result.
  *
- * 与 Node 共享 `SqliteRuntime` 结构（见 `@vultro/core/sqlite-runtime`）；
- * 差异只在创建时使用的 SQL 驱动。
+ * Shares the `SqliteRuntime` shape with Node (see `@vultro/core/sqlite-runtime`); only
+ * the SQL driver used at creation time differs.
  */
 export type BunRuntime = SqliteRuntime;
 
 /**
- * 创建一个 Bun 运行时。
+ * Creates a Bun runtime.
  *
- * 平台无关的装配（文档存储 / HTTP API / 同步引擎）在
- * `@vultro/core/sqlite-runtime`；这里只负责把 `Bun.SQL` 和本地磁盘
- * BlobStore 解析成 core 需要的接口。
+ * The platform-agnostic assembly (document store / HTTP API / sync engine) lives in
+ * `@vultro/core/sqlite-runtime`; this function only resolves `Bun.SQL` and the local-disk
+ * BlobStore into the interfaces core expects.
  */
 export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunRuntime> {
-  // 兼容 `password-hash-wasm` 等直接 import `.wasm` 的包（Convex Auth 依赖）。
+  // Compatibility with `password-hash-wasm` and other packages that import `.wasm` directly (Convex Auth depends on it).
   installBunWasmFetch();
   const documentBackends = [options.database, options.postgres, options.mysql].filter(
     (value) => value !== undefined,
   );
   if (documentBackends.length > 1) {
-    throw new Error("database / postgres / mysql 只能选一个");
+    throw new Error("database / postgres / mysql: pick only one");
   }
 
   const resolved = resolveDataDir(options);
-  // Storage 工厂只描述「字节放哪里」；SQL / D1 / 前缀 / deploymentUrl 都由
-  // Runtime 通过 StorageContext 注入，避免两边各算一次。
+  // The Storage factory only describes "where the bytes go"; SQL / D1 / prefix /
+  // deploymentUrl are all injected by the Runtime through StorageContext, so they are not
+  // computed twice.
   const docStore = options.docStore ?? sqliteStore();
   const storage =
     options.storage ??
@@ -257,7 +269,7 @@ export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunR
       runtime: "bun",
       adminToken: options.adminToken,
       trustLocalhost: options.trustLocalhost,
-      // MySQL client 由调用方管理，运行时不负责关闭。
+      // The MySQL client is owned by the caller; the runtime does not close it.
     });
   }
 
@@ -284,7 +296,7 @@ export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunR
       runtime: "bun",
       adminToken: options.adminToken,
       trustLocalhost: options.trustLocalhost,
-      // pg client 由调用方管理，运行时不负责关闭。
+      // The pg client is owned by the caller; the runtime does not close it.
     });
   }
 
@@ -307,28 +319,32 @@ export async function createBunRuntime(options: BunRuntimeOptions): Promise<BunR
 }
 
 /**
- * 把 `dataDir` / `database` 归一成「数据目录 + 数据库文件」。
+ * Normalizes `dataDir` / `database` into "data directory + database file".
  *
- * 支持的输入：
+ * Supported inputs:
  *
- * - `dataDir: ".vultro"` → 目录 `.vultro`，数据库 `.vultro/data.sqlite`；
- * - `database: ".vultro"`（目录，不存在）→ 同上；
- * - `database: ".vultro/data.sqlite"`（文件）→ 目录 `.vultro`；
- * - `database: ":memory:"` → 内存库，没有目录；
- * - 都不传 → 默认 `.vultro/data.sqlite`（相对 cwd）。
+ * - `dataDir: ".vultro"` -> directory `.vultro`, database `.vultro/data.sqlite`;
+ * - `database: ".vultro"` (a directory that does not exist) -> the same;
+ * - `database: ".vultro/data.sqlite"` (a file) -> directory `.vultro`;
+ * - `database: ":memory:"` -> in-memory database, no directory;
+ * - neither -> defaults to `.vultro/data.sqlite` (relative to cwd).
  *
- * 判断「目录还是文件」不能只看后缀：用户可能用 `.sqlite3` / `.db3` 甚至
- * 没有后缀的数据库文件名。这里的规则是——**已存在的路径一律当文件**，
- * 只有不存在且没有数据库后缀的路径才按目录处理。
+ * Whether a path is a directory or a file cannot be decided from the suffix alone: users
+ * may use `.sqlite3` / `.db3` or even a database file with no suffix. The rule here is —
+ * **an existing path is always treated as a file**; only a non-existent path without a
+ * database suffix is treated as a directory.
  */
 function resolveDataDir(options: BunRuntimeOptions): {
   database: BunSqlLike | string;
   dir: string | undefined;
 } {
   if (options.dataDir) {
-    // 显式 dataDir 优先；此时 database 只能是内存实例（文件路径会和 dataDir 冲突）。
+    // An explicit dataDir wins; in that case database may only be an in-memory instance
+    // (a file path would conflict with dataDir).
     if (typeof options.database === "string") {
-      throw new Error("传 dataDir 时不要再传 database 文件路径，两者只能选一个");
+      throw new Error(
+        "Do not pass a database file path together with dataDir; pick only one",
+      );
     }
     return {
       database: options.database ?? join(options.dataDir, "data.sqlite"),
@@ -337,43 +353,46 @@ function resolveDataDir(options: BunRuntimeOptions): {
   }
 
   const database = options.database;
-  // 都没传：给一个默认数据目录，避免把 undefined 当成 SQL 实例传下去
-  // （那样会在 `close()` / 初始化时抛 "undefined is not an object"）。
+  // Neither was passed: fall back to a default data directory so undefined is never
+  // treated as a SQL instance downstream (that would throw "undefined is not an object"
+  // in `close()` / initialization).
   if (database === undefined) {
     const dir = join(process.cwd(), ".vultro");
     return { database: join(dir, "data.sqlite"), dir };
   }
-  // 内存实例 / 显式传入的 SQL 客户端：没有目录概念。
+  // In-memory instance / explicitly passed SQL client: no directory concept.
   if (typeof database !== "string") {
     return { database, dir: undefined };
   }
 
   const path = database.startsWith("file://") ? database.slice(7) : database;
-  // `:memory:` 是 SQLite 的特殊标记，必须原样传给驱动。
-  // 当成目录会拼出 `:memory:/data.sqlite`，把内存库变成磁盘库。
+  // `:memory:` is a special SQLite marker and must be passed to the driver verbatim.
+  // Treating it as a directory would build `:memory:/data.sqlite` and turn the in-memory
+  // database into an on-disk one.
   if (path === ":memory:") {
     return { database, dir: undefined };
   }
 
-  // 已存在的路径一律当文件——即使后缀不是 `.sqlite` / `.db`。
-  // 否则 `existing.sqlite3` 会被当成目录，`mkdirSync` 直接 EEXIST。
+  // An existing path is always a file — even when the suffix is not `.sqlite` / `.db`.
+  // Otherwise `existing.sqlite3` would be treated as a directory and `mkdirSync` would
+  // fail with EEXIST.
   if (existsSync(path) && statSync(path).isFile()) {
     return { database, dir: dirname(resolve(path)) };
   }
-  // 有数据库后缀 → 文件（可能尚未创建）。
+  // A database suffix means a file (which may not exist yet).
   if (/\.(sqlite3?|db3?)$/i.test(path)) {
     return { database, dir: dirname(resolve(path)) };
   }
-  // 其余视为目录：数据库文件名固定为 `data.sqlite`。
+  // Everything else is a directory: the database file name is always `data.sqlite`.
   return { database: join(path, "data.sqlite"), dir: path };
 }
 
-/** 把 `Bun.SQL` 实例或文件路径统一成实例。 */
+/** Normalizes a `Bun.SQL` instance or a file path into an instance. */
 function resolveSql(database: BunSqlLike | string): BunSqlLike {
   if (typeof database !== "string") return database;
-  // Bun.SQL 的 sqlite 适配器：`sqlite://` 前缀 + 绝对路径。
+  // Bun.SQL's sqlite adapter: the `sqlite://` prefix plus an absolute path.
   const path = database.startsWith("file://") ? database.slice(7) : database;
-  // `:memory:` 是 SQLite 的特殊标记，不落盘、也不需要建目录。
+  // `:memory:` is a special SQLite marker: nothing is written to disk and no directory is needed.
   if (path === ":memory:") {
     const BunSql = (
       globalThis as { Bun?: { SQL?: new (options: unknown) => BunSqlLike } }
@@ -383,8 +402,9 @@ function resolveSql(database: BunSqlLike | string): BunSqlLike {
     }
     return new BunSql({ url: "sqlite://:memory:", adapter: "sqlite" });
   }
-  // 目录不存在时 SQLite 会报 SQLITE_CANTOPEN。数据目录（如 `.vultro/`）
-  // 通常是运行时才创建的，这里主动建好，避免用户第一次启动就失败。
+  // SQLite reports SQLITE_CANTOPEN when the directory is missing. Data directories (such
+  // as `.vultro/`) are usually created at runtime, so create it here to keep the first
+  // launch from failing.
   const dir = dirname(resolve(path));
   if (dir) mkdirSync(dir, { recursive: true });
   const url = `sqlite://${path}`;
@@ -396,7 +416,7 @@ function resolveSql(database: BunSqlLike | string): BunSqlLike {
   return new BunSql({ url, adapter: "sqlite" });
 }
 
-/** 把 Bun 的 WebSocket 连接接到同步引擎上。 */
+/** Attaches a Bun WebSocket connection to the sync engine. */
 export function attachBunSocket(
   sync: SyncEngine,
   ws: BunSocketLike,
@@ -406,7 +426,8 @@ export function attachBunSocket(
   return connection;
 }
 
-// `isLocalHost` 只判断字符串形式的本机 hostname，适合显示 / 日志。
-// 判断连接是否受信请用 `handler.ts` 的 `isLocalPeer`（基于真实远端地址）。
+// `isLocalHost` only checks the string form of a local hostname and is suitable for
+// display / logging. Use `isLocalPeer` from `handler.ts` (based on the real remote
+// address) to decide whether a connection is trusted.
 export { syncSocketDataToString, isLocalHost };
 export type { D1DatabaseLike };

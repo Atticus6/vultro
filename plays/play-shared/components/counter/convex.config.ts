@@ -2,14 +2,15 @@ import { defineComponent } from "convex/server";
 import notes from "./components/notes/convex.config";
 
 /**
- * Counter component 的构建期定义。
+ * Build-time definition of the Counter component.
  *
- * 目录约定与 Convex 组件一致：
- * - convex.config.ts 在组件根目录；
- * - 实现放在相邻的 convex/ 目录。
+ * The directory convention matches Convex components:
+ * - convex.config.ts sits in the component root;
+ * - the implementation lives in the adjacent convex/ directory.
  */
 const counter = defineComponent("counter");
-// 子组件会被 CLI 递归解析并生成 `components.counter.components.notes`。
+// The CLI resolves sub-components recursively and generates
+// `components.counter.components.notes`.
 counter.use(notes);
 
 export default counter;

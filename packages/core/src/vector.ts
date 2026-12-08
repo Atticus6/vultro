@@ -1,9 +1,9 @@
 /**
  * ============================================================================
- * Convex 向量索引
+ * Convex vector indexes
  * ============================================================================
  *
- * Convex 用户代码：
+ * Convex user code:
  *
  * ```ts
  * const results = await ctx.vectorSearch("documents", "by_embedding", {
@@ -13,16 +13,16 @@
  * });
  * ```
  *
- * 这里实现本地持久化向量索引：vectorField 的数值数组写入
- * `_vultro_vector_entries`，查询时按 cosine similarity 排序。Vectorize
- * 外部索引可以通过同样的 query 形状接入，但当前默认使用本地索引。
+ * This implements a local persisted vector index: the numeric array of each vectorField
+ * goes into `_vultro_vector_entries`, and queries sort by cosine similarity. External
+ * Vectorize indexes can plug in through the same query shape, but local is the default.
  */
 
 import { convexToJson } from "./values.ts";
 import type { Doc, Expression } from "./database.ts";
 import type { VectorIndexInfo } from "./schema.ts";
 
-/** Cloudflare Vectorize binding 的最小结构；便于测试注入 fake。 */
+/** Minimal Cloudflare Vectorize binding shape, so tests can inject a fake easily. */
 export interface VectorizeIndexLike {
   upsert(
     vectors: Array<{
@@ -51,10 +51,10 @@ export interface VectorizeIndexLike {
 }
 
 /**
- * 通过 Cloudflare HTTP API 访问 Vectorize。
+ * Access Vectorize via the Cloudflare HTTP API.
  *
- * 本地 `cf dev` 的 Vectorize binding 会报 "needs to be run remotely"；
- * 这个适配器让本地也能用真实账号验证同一套 upsert / query 逻辑。
+ * The local `cf dev` Vectorize binding reports "needs to be run remotely";
+ * This adapter lets you verify the same upsert / query logic locally with a real account.
  */
 export class HttpVectorizeIndex implements VectorizeIndexLike {
   constructor(
@@ -108,7 +108,7 @@ export class HttpVectorizeIndex implements VectorizeIndexLike {
       namespace?: string;
     }>,
   ): Promise<unknown> {
-    // Vectorize v2 upsert 使用 NDJSON，而不是 {"vectors": [...]}。
+    // Vectorize v2 upsert uses NDJSON, not {"vectors": [...]}.
     const ndjson = vectors.map((vector) => JSON.stringify(vector)).join("\n");
     return this.request("/upsert", ndjson, "application/x-ndjson");
   }
@@ -150,7 +150,7 @@ export class HttpVectorizeIndex implements VectorizeIndexLike {
   }
 }
 
-/** 从文档读取向量字段；不是合法数字数组时返回 null。 */
+/** Read a vector field from a document; returns null if it isn't a valid numeric array. */
 export function documentVector(index: VectorIndexInfo, document: Doc): number[] | null {
   const raw = document[index.vectorField];
   if (!Array.isArray(raw)) return null;
@@ -161,7 +161,7 @@ export function documentVector(index: VectorIndexInfo, document: Doc): number[] 
   return raw as number[];
 }
 
-/** 校验用户传入的查询向量，维度必须和 schema 一致。 */
+/** Validates the caller-supplied query vector; its dimension must match the schema. */
 export function normalizeQueryVector(index: VectorIndexInfo, vector: unknown): number[] {
   if (!Array.isArray(vector)) {
     throw new Error(`vectorSearch vector must be an array of numbers`);
@@ -177,7 +177,7 @@ export function normalizeQueryVector(index: VectorIndexInfo, vector: unknown): n
   return vector as number[];
 }
 
-/** 计算 cosine similarity；零向量返回 0，避免除零。 */
+/** Compute cosine similarity; return 0 for zero vectors to avoid division by zero. */
 export function cosineSimilarity(a: number[], b: number[]): number {
   let dot = 0;
   let normA = 0;
@@ -191,7 +191,7 @@ export function cosineSimilarity(a: number[], b: number[]): number {
   return dot / (Math.sqrt(normA) * Math.sqrt(normB));
 }
 
-/** 向量条目的近似字节数，用于 usageStats.vectorIndexReadBytes。 */
+/** Approximate byte size of a vector entry, used for usageStats.vectorIndexReadBytes. */
 export function vectorBytes(vector: number[]): number {
   return new TextEncoder().encode(JSON.stringify(vector)).length;
 }
@@ -211,11 +211,12 @@ function vectorValueExpression(value: unknown): Expression {
 }
 
 /**
- * `ctx.vectorSearch` 的 filter 构造器。
+ * Filter builder for `ctx.vectorSearch`.
  *
- * Convex 的向量过滤写法是 `q.eq("channel", "general")`，第一个参数是字段名；
- * 这与普通 `QueryBuilder.filter` 的 `q.eq(q.field(...), ...)` 不同，因此这里
- * 提供单独的构造器，同时兼容显式 `q.field(...)`。
+ * Convex's vector filtering syntax is `q.eq("channel", "general")`, where the first
+ * argument is the field name; This differs from a regular `QueryBuilder.filter` with
+ * `q.eq(q.field(...), ...)`, so here we provide a separate builder while still supporting
+ * explicit `q.field(...)`.
  */
 class VectorFilterBuilder {
   field(path: string): Expression {
@@ -272,14 +273,14 @@ class VectorFilterBuilder {
   }
 }
 
-/** 执行用户的 vectorSearch filter 回调。 */
+/** Executes the user's `vectorSearch` filter callback. */
 export function buildVectorFilter(
   callback: (builder: VectorFilterBuilder) => Expression | boolean,
 ): Expression | boolean {
   return callback(new VectorFilterBuilder());
 }
 
-/** 向量结果排序：score 降序，score 相同按文档 ID 稳定排序。 */
+/** Vector result ordering: `score` descending, ties stably ordered by document ID. */
 export function compareVectorResults(
   a: { _id: string; _score: number },
   b: { _id: string; _score: number },
@@ -288,12 +289,12 @@ export function compareVectorResults(
   return a._id.localeCompare(b._id);
 }
 
-/** 把向量编码成可持久化 JSON。 */
+/** Encode a vector as persistable JSON. */
 export function encodeVector(vector: number[]): string {
   return JSON.stringify(convexToJson(vector));
 }
 
-/** 从持久化 JSON 解码向量；损坏时返回 null。 */
+/** Decode a vector from persisted JSON; returns null if corrupt. */
 export function decodeVector(value: string, dimensions: number): number[] | null {
   try {
     const parsed = JSON.parse(value) as unknown;

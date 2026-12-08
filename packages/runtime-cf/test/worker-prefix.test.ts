@@ -2,14 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { createRuntimeWorker } from "@vultro/runtime-cf";
 
 /**
- * Worker 路由前缀（`prefix`）测试。
+ * Tests for the Worker route prefix (`prefix`).
  *
- * 前缀的核心约定是「只在 handler 层剥离」：进入 Worker 时是 `/v/api/query`，
- * 转发给 DO 时必须是 `/api/query`。这样内核完全不知道前缀存在，Convex
- * 客户端协议、`/_storage/*`、系统 UDF 都不需要改。
+ * The core convention is "strip only at the handler layer": the Worker receives
+ * `/v/api/query` and must forward `/api/query` to the DO. That way the kernel never knows
+ * a prefix exists, and the Convex client protocol, `/_storage/*` and the system UDFs need
+ * no changes.
  */
 
-/** 记录 DO 收到的请求路径，用于断言前缀确实被剥掉了。 */
+/** Records the request path the DO receives, to assert the prefix really was stripped. */
 function createCapturingNamespace() {
   const seen: string[] = [];
   return {
@@ -30,8 +31,8 @@ function env(namespace: unknown) {
   return { VULTRO_DO: namespace, VULTRO_SYNC_DO: namespace } as never;
 }
 
-describe("Worker 路由前缀", () => {
-  test("剥掉前缀后转发给 DO 的是原始路径", async () => {
+describe("Worker route prefix", () => {
+  test("the DO receives the original path after the prefix is stripped", async () => {
     const { seen, namespace } = createCapturingNamespace();
     const worker = createRuntimeWorker(1, [], {}, "/v");
 
@@ -41,11 +42,11 @@ describe("Worker 路由前缀", () => {
     );
 
     expect(response.status).toBe(200);
-    // 关键断言：DO 看到的是 `/api/query`，不带前缀。
+    // Key assertion: the DO sees `/api/query`, without the prefix.
     expect(seen).toEqual(["/api/query"]);
   });
 
-  test("前缀写法容错：v / /v / /v/ 等价", async () => {
+  test("prefix spellings are tolerated: v / /v / /v/ are equivalent", async () => {
     for (const prefix of ["v", "/v", "/v/", "  /v/  "]) {
       const { seen, namespace } = createCapturingNamespace();
       const worker = createRuntimeWorker(1, [], {}, prefix);
@@ -57,14 +58,14 @@ describe("Worker 路由前缀", () => {
     }
   });
 
-  test("前缀本身（无尾斜杠）也能访问", async () => {
+  test("the prefix itself (no trailing slash) is reachable", async () => {
     const { seen, namespace } = createCapturingNamespace();
     const worker = createRuntimeWorker(1, [], {}, "/v");
     await worker.fetch(new Request("https://example.com/v/health"), env(namespace));
     expect(seen).toEqual(["/health"]);
   });
 
-  test("JWKS 公钥路径转发给 DO（Convex Auth 验签）", async () => {
+  test("the JWKS public key path is forwarded to the DO (Convex Auth verification)", async () => {
     const { seen, namespace } = createCapturingNamespace();
     const worker = createRuntimeWorker(1, [], {}, "/v");
     const response = await worker.fetch(
@@ -75,7 +76,7 @@ describe("Worker 路由前缀", () => {
     expect(seen).toEqual(["/.well-known/jwks.json"]);
   });
 
-  test("不在前缀下的请求返回 404，不会漏到 DO", async () => {
+  test("requests outside the prefix return 404 and never leak to the DO", async () => {
     const { seen, namespace } = createCapturingNamespace();
     const worker = createRuntimeWorker(1, [], {}, "/v");
     const response = await worker.fetch(
@@ -83,11 +84,11 @@ describe("Worker 路由前缀", () => {
       env(namespace),
     );
     expect(response.status).toBe(404);
-    // 没有前缀的请求不该被转发。
+    // A request without the prefix must not be forwarded.
     expect(seen).toEqual([]);
   });
 
-  test("前缀只匹配完整路径段，/version 不会被当成 /v", async () => {
+  test("the prefix only matches whole path segments, so /version is not treated as /v", async () => {
     const { seen, namespace } = createCapturingNamespace();
     const worker = createRuntimeWorker(1, [], {}, "/v");
     const response = await worker.fetch(
@@ -98,7 +99,7 @@ describe("Worker 路由前缀", () => {
     expect(seen).toEqual([]);
   });
 
-  test("空前缀等于不启用前缀", async () => {
+  test("an empty prefix means no prefix", async () => {
     const { seen, namespace } = createCapturingNamespace();
     const worker = createRuntimeWorker(1, [], {}, "");
     await worker.fetch(
@@ -108,7 +109,7 @@ describe("Worker 路由前缀", () => {
     expect(seen).toEqual(["/api/query"]);
   });
 
-  test("带前缀时 /_storage/* 与同步路径同样被正确剥离", async () => {
+  test("with a prefix, /_storage/* and the sync path are stripped correctly too", async () => {
     const { seen, namespace } = createCapturingNamespace();
     const worker = createRuntimeWorker(1, [], {}, "/v");
 

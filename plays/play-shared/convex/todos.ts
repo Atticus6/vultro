@@ -2,18 +2,18 @@ import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 
 /**
- * Todo List 的 Convex 函数。
+ * Convex functions for the Todo List.
  *
- * 这里刻意使用最典型的 Convex API：
- * - `query` 读取数据库；
- * - `mutation` 原子写入；
- * - `ctx.db.insert / patch / delete` 操作文档；
- * - `v.id("todos")` 做参数级表校验。
+ * Uses the most typical Convex APIs on purpose:
+ * - `query` reads the database;
+ * - `mutation` writes atomically;
+ * - `ctx.db.insert / patch / delete` manipulate documents;
+ * - `v.id("todos")` validates the target table at the argument level.
  *
- * React 端通过 `useQuery(api.todos.list)` 自动订阅列表变化。
+ * The React side subscribes to list changes through `useQuery(api.todos.list)`.
  */
 
-/** 列出全部 todo，最新的在最前面。使用 `by_createdAt` 索引排序。 */
+/** List every todo, newest first. Sorted with the `by_createdAt` index. */
 export const list = query({
   args: {},
   handler: async (ctx) => {
@@ -21,16 +21,19 @@ export const list = query({
   },
 });
 
-/** 新增一条 todo。 */
+/** Add a todo. */
 export const add = mutation({
   args: { text: v.string() },
   handler: async (ctx, args) => {
     const text = args.text.trim();
     if (text.length === 0) {
-      throw new ConvexError({ code: "EMPTY_TEXT", message: "Todo 内容不能为空" });
+      throw new ConvexError({ code: "EMPTY_TEXT", message: "Todo text cannot be empty" });
     }
     if (text.length > 500) {
-      throw new ConvexError({ code: "TEXT_TOO_LONG", message: "Todo 最多 500 个字符" });
+      throw new ConvexError({
+        code: "TEXT_TOO_LONG",
+        message: "Todo text cannot exceed 500 characters",
+      });
     }
     return ctx.db.insert("todos", {
       text,
@@ -40,50 +43,50 @@ export const add = mutation({
   },
 });
 
-/** 切换完成状态。 */
+/** Toggle the completed state. */
 export const toggle = mutation({
   args: { id: v.id("todos") },
   handler: async (ctx, args) => {
     const todo = await ctx.db.get(args.id);
     if (!todo) {
-      throw new ConvexError({ code: "NOT_FOUND", message: "Todo 不存在" });
+      throw new ConvexError({ code: "NOT_FOUND", message: "Todo not found" });
     }
     await ctx.db.patch(args.id, { completed: !todo.completed });
     return null;
   },
 });
 
-/** 修改 todo 文本。 */
+/** Update the todo text. */
 export const updateText = mutation({
   args: { id: v.id("todos"), text: v.string() },
   handler: async (ctx, args) => {
     const todo = await ctx.db.get(args.id);
     if (!todo) {
-      throw new ConvexError({ code: "NOT_FOUND", message: "Todo 不存在" });
+      throw new ConvexError({ code: "NOT_FOUND", message: "Todo not found" });
     }
     const text = args.text.trim();
     if (text.length === 0) {
-      throw new ConvexError({ code: "EMPTY_TEXT", message: "Todo 内容不能为空" });
+      throw new ConvexError({ code: "EMPTY_TEXT", message: "Todo text cannot be empty" });
     }
     await ctx.db.patch(args.id, { text });
     return null;
   },
 });
 
-/** 删除一条 todo。 */
+/** Delete a todo. */
 export const remove = mutation({
   args: { id: v.id("todos") },
   handler: async (ctx, args) => {
     const todo = await ctx.db.get(args.id);
     if (!todo) {
-      throw new ConvexError({ code: "NOT_FOUND", message: "Todo 不存在" });
+      throw new ConvexError({ code: "NOT_FOUND", message: "Todo not found" });
     }
     await ctx.db.delete(args.id);
     return null;
   },
 });
 
-/** 清除所有已完成的 todo，返回删除数量。 */
+/** Delete every completed todo and return how many were removed. */
 export const clearCompleted = mutation({
   args: {},
   handler: async (ctx) => {

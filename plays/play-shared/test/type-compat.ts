@@ -2,11 +2,12 @@ import { ConvexClient, ConvexHttpClient } from "convex/browser";
 import { api } from "../convex/_generated/api";
 
 /**
- * 编译期兼容性检查（不参与运行）。
+ * Compile-time compatibility check (never executed).
  *
- * 官方 `ConvexHttpClient` / `ConvexClient` 的 query / mutation / action
- * 泛型参数是 `FunctionReference`。如果这个文件能通过 `bun check`，说明
- * `api.messages.send` 等函数引用在类型层面也能被官方客户端接受。
+ * The query / mutation / action generic parameter of the official
+ * `ConvexHttpClient` / `ConvexClient` is `FunctionReference`. If this file passes
+ * `bun check`, function references such as `api.messages.send` are accepted by
+ * the official clients at the type level too.
  */
 export function typeCompatibility(client: ConvexHttpClient, live: ConvexClient) {
   void client.mutation(api.messages.send, { body: "hello" });

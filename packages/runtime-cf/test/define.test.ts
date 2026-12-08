@@ -51,8 +51,8 @@ function fakeEnv() {
   };
 }
 
-describe("defineWorker 组合 API", () => {
-  test("返回 DO / RPC / worker / manifest / bindings", () => {
+describe("defineWorker composition API", () => {
+  test("returns DO / RPC / worker / manifest / bindings", () => {
     const composition = defineWorker({ schema, modules, docstore: "d1" });
     expect(typeof composition.RuntimeDO).toBe("function");
     expect(typeof composition.SyncDO).toBe("function");
@@ -68,7 +68,7 @@ describe("defineWorker 组合 API", () => {
     );
   });
 
-  test("wrangler() / checkWrangler() 检查绑定", () => {
+  test("wrangler() / checkWrangler() check the bindings", () => {
     const composition = defineWorker({ schema, modules, docstore: "d1" });
     const fragment = composition.wrangler();
     expect(fragment.durable_objects.bindings).toEqual(
@@ -85,7 +85,7 @@ describe("defineWorker 组合 API", () => {
     expect(missing.join("\n")).toContain("VULTRO_DO");
   });
 
-  test("global-auto 返回 SyncCoordinatorDO 和 KV/DO bindings", () => {
+  test("global-auto returns SyncCoordinatorDO and KV/DO bindings", () => {
     const composition = defineWorker({
       schema,
       modules,
@@ -110,7 +110,7 @@ describe("defineWorker 组合 API", () => {
     expect(composition.runtime.sync.topology).toBe("global-auto");
   });
 
-  test("isolated execution 返回真实 UdfExecutorRpc 和 service bindings", async () => {
+  test("isolated execution returns the real UdfExecutorRpc and service bindings", async () => {
     const composition = defineWorker({
       schema,
       modules,
@@ -166,7 +166,7 @@ describe("defineWorker 组合 API", () => {
     expect(result.value[0].body).toBe("isolated");
   });
 
-  test("RPC entrypoints 转发到 DO / SyncDO", async () => {
+  test("RPC entrypoints forward to DO / SyncDO", async () => {
     const fake = fakeEnv();
     const Data = createDataServiceRpc();
     const data = new Data({}, fake.env);
@@ -198,7 +198,7 @@ describe("defineWorker 组合 API", () => {
     expect(fake.calls).toHaveLength(5);
   });
 
-  test("支持自定义 WorkerEntrypoint 基类", async () => {
+  test("supports a custom WorkerEntrypoint base class", async () => {
     class Base {
       constructor(
         public ctx: unknown,
@@ -213,7 +213,7 @@ describe("defineWorker 组合 API", () => {
     expect(fake.calls[0]!.url).toContain("/internal/mutation");
   });
 
-  test("postgres / mysql 不生成额外绑定", () => {
+  test("postgres / mysql generate no extra bindings", () => {
     const postgres = defineWorker({
       schema,
       modules,

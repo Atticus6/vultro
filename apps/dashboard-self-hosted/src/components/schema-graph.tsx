@@ -33,23 +33,23 @@ import { cn } from "@vultro/ui/lib/utils";
 import { useI18n } from "@/lib/i18n";
 
 /**
- * Schema 图。
+ * Schema graph.
  *
- * 与官方 dashboard 一样使用 `@xyflow/react`（React Flow）：
- * - 节点可拖动，位置按 deployment / component / 分组模式持久化；
- * - 画布支持滚轮缩放、拖拽平移、MiniMap、Fit View；
- * - `Id<"table">` 字段生成有向边；
- * - 搜索框高亮匹配的表 / 字段 / 索引；
- * - 点击节点打开右侧详情面板，可直接跳到 Data 页。
+ * Uses `@xyflow/react` (React Flow) like the official dashboard:
+ * - nodes are draggable and positions persist per deployment / component / grouping mode;
+ * - the canvas supports wheel zoom, drag panning, MiniMap and Fit View;
+ * - `Id<"table">` fields produce directed edges;
+ * - the search box highlights matching tables / fields / indexes;
+ * - clicking a node opens the right-hand details panel with a link to the Data page.
  */
 
 export interface SchemaFieldData {
   name: string;
   type: string;
   optional: boolean;
-  /** 通过 `v.string().meta({ title })` 写入的字段标题。 */
+  /** Field title written via `v.string().meta({ title })`. */
   title?: string;
-  /** 通过 `v.string().meta({ description })` 写入的字段说明。 */
+  /** Field description written via `v.string().meta({ description })`. */
   description?: string;
 }
 
@@ -164,8 +164,8 @@ function TableNodeView({ data, selected }: NodeProps<TableNode>) {
                 data.highlightedIndexes.has(index.name) && "bg-primary/10",
               )}
             >
-              {/* 官方按索引类型使用不同图标：普通索引用指纹、搜索索引
-                  用放大镜、向量索引用斜向箭头。 */}
+              {/* The official UI uses a different icon per index type: a fingerprint for regular
+                  indexes, a magnifier for search indexes and a diagonal arrow for vector indexes. */}
               {index.kind === "search" ? (
                 <Search className="size-3 shrink-0 text-muted-foreground" />
               ) : index.kind === "vector" ? (
@@ -195,7 +195,7 @@ function TableNodeView({ data, selected }: NodeProps<TableNode>) {
   );
 }
 
-/** 字段 tooltip：标题必填，描述选填，二者用换行分隔。 */
+/** Field tooltip: title required, description optional, separated by a newline. */
 function fieldTooltip(field: SchemaFieldData): string | undefined {
   const parts = [field.title, field.description].filter(
     (part): part is string => typeof part === "string" && part.length > 0,
@@ -361,7 +361,7 @@ function SchemaCanvas({
 
   useEffect(() => {
     rebuild(true);
-    // 只在图 / 组件 / 分组模式变化时重新布局；搜索只更新高亮。
+    // Re-layout only when the graph / component / grouping mode changes; search only updates highlights.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graph, componentId, grouped]);
 
@@ -394,7 +394,7 @@ function SchemaCanvas({
           try {
             localStorage.setItem(positionsKey, JSON.stringify(positionsRef.current));
           } catch {
-            // 隐私模式下 localStorage 不可写，拖动仍然在当前会话生效。
+            // localStorage is unwritable in private mode; dragging still applies to the current session.
           }
         }}
         onPaneClick={() => {

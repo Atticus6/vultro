@@ -8,11 +8,12 @@ import { mutation, query } from "@vultro/core";
 import { createBunRuntime, type BunRuntime } from "../src/index.ts";
 
 /**
- * Bun 运行时的集成测试。
+ * Integration tests for the Bun runtime.
  *
- * 这些测试跑真实的 `Bun.SQL` + SQLite 文件（不是内存 mock），因此能覆盖
- * 「同步接口 + 异步持久化」这条路径里最容易出错的环节：提交落盘、进程内
- * 重新装配后的数据恢复、以及 Convex HTTP API 的完整请求/响应格式。
+ * These run a real `Bun.SQL` + SQLite file (not an in-memory mock), so they cover the
+ * most fragile parts of the "synchronous interface + asynchronous persistence" path:
+ * commits reaching disk, data recovery after re-assembling the runtime in the same
+ * process, and the complete request/response format of the Convex HTTP API.
  */
 
 const schema = defineSchema({
@@ -39,14 +40,14 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-/** 建一个临时目录 + 运行时；返回路径便于测试重开同一个数据库。 */
+/** Creates a temp directory + runtime; the returned paths let tests reopen the same database. */
 async function setup(): Promise<{ runtime: BunRuntime; file: string; dir: string }> {
   const dir = mkdtempSync(join(tmpdir(), "vultro-bun-"));
   const file = join(dir, "data.sqlite");
   const runtime = await createBunRuntime({
     schema,
     modules,
-    // 传目录：数据库会落在 `<dir>/data.sqlite`。
+    // Passing a directory: the database lands in `<dir>/data.sqlite`.
     dataDir: dir,
   });
   cleanups.push(async () => {
@@ -56,7 +57,7 @@ async function setup(): Promise<{ runtime: BunRuntime; file: string; dir: string
   return { runtime, file, dir };
 }
 
-/** 用 Convex HTTP 协议调用 mutation。 */
+/** Calls a mutation over the Convex HTTP protocol. */
 async function callMutation(
   runtime: BunRuntime,
   path: string,
@@ -74,8 +75,8 @@ async function callMutation(
   return body.value;
 }
 
-describe("Bun 运行时", () => {
-  test("mutation 写入后能通过 query 读回", async () => {
+describe("Bun runtime", () => {
+  test("a mutation can be read back through a query", async () => {
     const { runtime } = await setup();
     await callMutation(runtime, "notes:add", { text: "hello" });
 
@@ -99,12 +100,12 @@ describe("Bun 运行时", () => {
     expect(body.value?.[0]?.text).toBe("hello");
   });
 
-  test("数据真实落盘：关闭后重新打开同一个 SQLite 文件仍能读到", async () => {
+  test("data really hits disk: reopening the same SQLite file still reads it", async () => {
     const { runtime, file, dir } = await setup();
     await callMutation(runtime, "notes:add", { text: "persisted" });
     await runtime.close();
 
-    // 用同一个文件重新装配一个运行时，模拟进程重启。
+    // Re-assemble a runtime on the same file to simulate a process restart.
     const reopened = await createBunRuntime({ schema, modules, dataDir: dir });
     cleanups.push(async () => {
       await reopened.close();
@@ -130,7 +131,7 @@ describe("Bun 运行时", () => {
     expect(body.value?.map((doc) => doc.text)).toEqual(["persisted"]);
   });
 
-  test("未知路径返回 404，/health 可用", async () => {
+  test("unknown paths return 404 and /health works", async () => {
     const { runtime } = await setup();
     const health = await runtime.handle(new Request("http://localhost/health"));
     expect(health.status).toBe(200);
@@ -141,9 +142,9 @@ describe("Bun 运行时", () => {
     expect(missing.status).toBe(404);
   });
 
-  test("双斜杠路径被规范化（官方 dashboard 的拼接习惯）", async () => {
+  test("double-slash paths are normalized (the official dashboard's concatenation habit)", async () => {
     const { runtime } = await setup();
-    // 直接测 http API 层的规范化：`//health` 应等价于 `/health`。
+    // Tests the http API normalization directly: `//health` must equal `/health`.
     const response = await runtime.handle(new Request("http://localhost//health"));
     expect(response.status).toBe(200);
   });

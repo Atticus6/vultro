@@ -1,3 +1,4 @@
-// TS7 对 CSS 副作用导入启用 TS2882 严格检查；本应用没有安装 vite，
-// 无法复用 vite/client 的声明，这里显式声明 CSS 模块为任意类型。
+// TS7 enables the strict TS2882 check for side-effect CSS imports; this app has
+// no vite installed, so it cannot reuse the vite/client declarations. Declare
+// CSS modules as any here instead.
 declare module "*.css";

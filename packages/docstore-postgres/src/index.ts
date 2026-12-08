@@ -9,10 +9,11 @@ import {
 import type { DocumentStore } from "@vultro/core";
 
 /**
- * Postgres 文档存储选择器（纯配置）。
+ * Postgres document store selector (configuration only).
  *
- * 实现由 `@vultro/docstore-postgres/runtime` 注册；连接由应用注入 `pg`
- * client（Cloudflare 自定义入口、Bun、Node 都走同一条路径）。
+ * The implementation is registered by `@vultro/docstore-postgres/runtime`; the
+ * connection is injected by the application as a `pg` client (Cloudflare custom
+ * entry, Bun and Node all take the same path).
  */
 export function pgStore(): DocStoreBackend {
   return {

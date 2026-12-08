@@ -2,12 +2,14 @@ import * as React from "react"
 import { cn } from "cn"
 
 /**
- * 数据表格。
+ * Data table.
  *
- * 这里刻意使用原生 `<table>` 而不是虚拟列表：自托管 dashboard 一页最多
- * 显示 200 行（系统 UDF 已在上限里截断），原生表格的可访问性和复制粘贴
- * 行为更好，也不需要额外依赖。外层的 `overflow-x-auto` 容器让窄屏可以
- * 横向滚动，而不是把侧边栏挤变形。
+ * A native `<table>` is used deliberately instead of a virtualized list: the
+ * self-hosted dashboard renders at most 200 rows per page (system UDFs already
+ * truncate at that limit), a native table has better accessibility and
+ * copy-paste behavior, and it needs no extra dependency. The outer
+ * `overflow-x-auto` container lets narrow screens scroll horizontally instead
+ * of squashing the sidebar out of shape.
  */
 function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (

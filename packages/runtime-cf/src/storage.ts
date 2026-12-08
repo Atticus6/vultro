@@ -7,24 +7,25 @@ import { createR2Storage, type CreateR2StorageOptions } from "@vultro/storage-r2
 
 /**
  * ============================================================================
- * Cloudflare 默认 Storage
+ * Default Cloudflare Storage
  * ============================================================================
  *
- * Cloudflare 运行时的 `ctx.storage` 默认组合：
+ * The default `ctx.storage` composition for the Cloudflare runtime:
  *
- * - 元数据：DO SQLite（默认）或 D1 直连模式下的 D1，由 Runtime 通过
- *   `StorageContext` 注入；
- * - 字节：R2 绑定（`VULTRO_R2` / `cloudflare.r2`）。
+ * - metadata: DO SQLite (default) or D1 in direct-D1 mode, injected by the
+ *   Runtime through `StorageContext`;
+ * - bytes: the R2 binding (`VULTRO_R2` / `cloudflare.r2`).
  *
- * R2 未配置时字节回退到 DO SQLite 的 base64 副本，本地开发仍然零配置。
- * 自定义 S3 / 其他后端通过 `blobs` 覆盖。
+ * When R2 is not configured the bytes fall back to base64 copies in DO SQLite, so
+ * local development stays zero-config. Custom S3 or other backends override this
+ * through `blobs`.
  */
 export interface CloudflareStorageOptions extends CreateR2StorageOptions {
-  /** 自定义字节后端；优先于 R2。 */
+  /** Custom byte backend; takes precedence over R2. */
   blobs?: BlobStore;
 }
 
-/** 创建 Cloudflare 运行时的默认 Storage 工厂。 */
+/** Creates the default Storage factory for the Cloudflare runtime. */
 export function createCloudflareStorage(
   options: CloudflareStorageOptions = {},
 ): StorageFactory {

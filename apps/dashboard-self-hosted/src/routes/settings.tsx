@@ -16,11 +16,11 @@ import { PageBody, PageHeader } from "@/components/app-shell";
 import { useI18n } from "@/lib/i18n";
 
 /**
- * Settings 布局。
+ * Settings layout.
  *
- * 与官方 dashboard 一样，设置页是二级导航：General / Environment /
- * Components / Authentication / Integrations / Usage Limits。子页共享
- * 同一套页头和导航，避免每个页面重复渲染。
+ * Like the official dashboard, settings use secondary navigation: General / Environment /
+ * Components / Authentication / Integrations / Usage Limits. Sub-pages share the same
+ * page header and navigation so each page does not re-render them.
  */
 export const Route = createFileRoute("/settings")({
   component: SettingsLayout,

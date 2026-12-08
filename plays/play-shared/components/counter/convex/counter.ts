@@ -2,10 +2,11 @@ import { v } from "convex/values";
 import { mutation, query } from "@vultro/core";
 
 /**
- * Counter component 的函数。
+ * Functions of the Counter component.
  *
- * 这些函数通过 `components.counter.counter.*` 引用；运行时会把表名映射为
- * `counter/items`，storage / scheduler 也使用组件的独立命名空间。
+ * They are referenced through `components.counter.counter.*`; the runtime maps
+ * table names to `counter/items`, and storage / scheduler also use the
+ * component's own namespace.
  */
 export const add = mutation({
   args: { text: v.string() },
@@ -26,14 +27,14 @@ export const clear = mutation({
   },
 });
 
-/** 组件自己的文件存储。 */
+/** The component's own file storage. */
 export const saveFile = mutation({
   args: { content: v.string() },
   handler: async (ctx: any, args: { content: string }) =>
     ctx.storage.store(new Blob([args.content], { type: "text/plain" })),
 });
 
-/** 组件自己的计划任务。 */
+/** The component's own scheduled jobs. */
 export const schedule = mutation({
   args: { text: v.string(), delayMs: v.number() },
   handler: async (ctx: any, args: { text: string; delayMs: number }) =>

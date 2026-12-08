@@ -1,18 +1,18 @@
 import type { IntegrationConfig } from "./project.ts";
 
 /**
- * Dashboard 外部集成的真实投递层。
+ * The real delivery layer for Dashboard external integrations.
  *
- * 之前 Integrations 只把配置写进 `_vultro_project_settings`，没有任何外部
- * 请求。这里把每次函数执行转换成官方 log stream 风格的事件，并按 provider
- * 发送到对应 HTTP 端点：
+ * Previously, Integrations only wrote config into `_vultro_project_settings` with no
+ * external requests. This turns each function execution into an official log stream-style
+ * event and, per provider, sends it to the matching HTTP endpoint:
  *
- * - webhook：JSON / JSONL
- * - Axiom：`/v1/datasets/{dataset}/ingest`
- * - Datadog：`http-intake.logs.*`
- * - Sentry：DSN store endpoint（仅错误）
- * - PostHog Error Tracking：capture `$exception`（仅错误）
- * - PostHog Logs：OTLP `/i/v1/logs`
+ * - webhook: JSON / JSONL
+ * - Axiom: `/v1/datasets/{dataset}/ingest`
+ * - Datadog: `http-intake.logs.*`
+ * - Sentry: DSN store endpoint (errors only)
+ * - PostHog Error Tracking: capture `$exception` (errors only)
+ * - PostHog Logs: OTLP `/i/v1/logs`
  */
 
 export interface IntegrationLogEvent {
@@ -34,7 +34,7 @@ export type IntegrationFetch = (
 
 const TIMEOUT_MS = 3_000;
 
-/** 把执行日志投递到所有已配置的 provider。单个 provider 失败不影响其它。 */
+/** Deliver execution logs to all configured providers. A single provider failure doesn't affect the others. */
 export async function deliverIntegrationBatch(
   integrations: IntegrationConfig[],
   events: IntegrationLogEvent[],
@@ -274,7 +274,7 @@ async function postJson(
       signal: controller.signal,
     });
   } catch {
-    // 外部服务失败不能影响函数调用本身。
+    // External service failures must not affect the function call itself.
   } finally {
     clearTimeout(timer);
   }

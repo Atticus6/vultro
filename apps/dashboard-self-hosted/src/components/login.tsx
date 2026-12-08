@@ -17,13 +17,13 @@ import { useDeployment } from "@/lib/deployment";
 import { useI18n } from "@/lib/i18n";
 
 /**
- * 登录页。
+ * Login page.
  *
- * 官方自托管 dashboard 的入口是「Deployment URL + Admin Key」两个字段，
- * 这里保持同样的心智模型，但额外做了两件事：
+ * The official self-hosted dashboard asks for "Deployment URL + Admin Key"; this page keeps
+ * the same mental model and adds two things:
  *
- * 1. URL 允许省略 `http://`，本地调试直接填 `localhost:8787/v1` 即可；
- * 2. 提交失败时保留用户输入，只显示错误提示，不清空表单。
+ * 1. the URL may omit `http://`, so local debugging can just use `localhost:8787/v1`;
+ * 2. on failure the user input is kept and only an error is shown, never a cleared form.
  */
 export function LoginPage() {
   const { connect, error, status } = useDeployment();

@@ -14,11 +14,13 @@ function makeComponentReference(referencePath, children) {
     [toReferencePath]: referencePath,
     [Symbol.toStringTag]: "FunctionReference",
   };
-  // 静态树 + 动态兜底：codegen 之后的未知属性（例如刚新增的模块）也会
-  // 构造出正确的引用，与官方 componentsGeneric() 的行为一致。
+  // Static tree plus a dynamic fallback: properties unknown at codegen time
+  // (for example a module added afterwards) still resolve to the correct
+  // reference, matching the behavior of the official componentsGeneric().
   return new Proxy(node, {
     get(target, prop) {
-      // 只认自己的属性；继承属性（constructor 等）走动态兜底。
+      // Only own properties are served here; inherited ones (constructor, etc.)
+      // go through the dynamic fallback.
       if (Object.hasOwn(target, prop)) return target[prop];
       if (typeof prop === "string") {
         return makeComponentReference(referencePath + "/" + prop);

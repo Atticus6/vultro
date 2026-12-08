@@ -11,10 +11,10 @@ import { useI18n } from "@/lib/i18n";
 /**
  * Settings → Environment Variables。
  *
- * 官方默认是只读列表：Name / 掩码后的 Value + 行内编辑 / 复制 / 删除，
- * 底部 Add + Copy All。编辑某一行时才展开输入框，避免误改线上变量。
- * Vultro 把变量持久化到 deployment 的 `_vultro_project_settings`；实际
- * 运行时注入仍由部署平台负责（wrangler vars / .dev.vars / 宿主 env）。
+ * The official UI is a read-only list by default: Name / masked Value + inline edit / copy / delete,
+ * with Add + Copy All below. The input only expands while editing a row, avoiding accidental changes to live variables.
+ * Vultro persists the variables in the deployment's `_vultro_project_settings`; the actual
+ * runtime injection is still handled by the deployment platform (wrangler vars / .dev.vars / host env).
  */
 export const Route = createFileRoute("/settings/environment-variables")({
   component: EnvironmentVariables,

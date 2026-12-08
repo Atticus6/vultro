@@ -1,21 +1,23 @@
 /**
- * Cloudflare Durable Object 的最小平台类型。
+ * Minimal platform types for Cloudflare Durable Objects.
  *
- * 不直接依赖 `@cloudflare/workers-types` 有两个好处：
- * 1. 本包可以在 Bun 里做单元测试；
- * 2. 运行时只使用真正需要的 API，避免平台类型污染核心逻辑。
+ * Not depending on `@cloudflare/workers-types` has two benefits:
+ * 1. this package can be unit tested inside Bun;
+ * 2. the runtime only uses the APIs it actually needs, so platform types do not
+ *    leak into the core logic.
  *
- * 这些接口是结构化类型，Cloudflare 运行时传入的真实对象天然满足它们。
+ * These interfaces are structural types, so the real objects handed over by the
+ * Cloudflare runtime satisfy them naturally.
  */
 
 import type { SqlStorageLike } from "@vultro/core";
 
 export interface DurableObjectStorageLike {
-  /** SQLite 存储（`storage: "sqlite"` 的 DO 才有）。 */
+  /** SQLite storage (only available on DOs configured with `storage: "sqlite"`). */
   sql?: SqlStorageLike;
-  /** 同步事务包装器，用于原子提交。 */
+  /** Synchronous transaction wrapper used for atomic commits. */
   transactionSync?<T>(fn: () => T): T;
-  /** 分布式 alarm，用于 WebSocket 保活等定时任务。 */
+  /** Distributed alarm, used for scheduled work such as WebSocket keep-alive. */
   setAlarm?(scheduledTime: number): Promise<void>;
   getAlarm?(): Promise<number | null>;
   deleteAlarm?(): Promise<void>;
@@ -23,7 +25,7 @@ export interface DurableObjectStorageLike {
 
 export interface DurableObjectStateLike {
   storage: DurableObjectStorageLike;
-  /** 允许在请求结束后继续执行后台任务。 */
+  /** Allows background work to continue after the request has finished. */
   waitUntil?(promise: Promise<unknown>): void;
   blockConcurrencyWhile?<T>(fn: () => Promise<T>): Promise<T>;
 }
@@ -33,7 +35,7 @@ export interface DurableObjectStubLike {
 }
 
 export interface DurableObjectGetOptions {
-  /** Cloudflare location hint，例如 enam / weur / apac / eeur。 */
+  /** Cloudflare location hint, for example enam / weur / apac / eeur. */
   locationHint?: string;
 }
 
@@ -42,7 +44,7 @@ export interface DurableObjectNamespaceLike {
   get(id: unknown, options?: DurableObjectGetOptions): DurableObjectStubLike;
 }
 
-/** Worker / Durable Object 的 env 形状。 */
+/** Shape of the env passed to Workers / Durable Objects. */
 export interface RuntimeEnv {
   VULTRO_DO?: DurableObjectNamespaceLike;
   VULTRO_SYNC_DO?: DurableObjectNamespaceLike;

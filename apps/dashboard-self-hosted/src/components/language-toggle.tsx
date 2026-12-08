@@ -3,10 +3,10 @@ import { Button } from "@vultro/ui/components/button";
 import { useI18n } from "@/lib/i18n";
 
 /**
- * 语言切换按钮。
+ * Language toggle button.
  *
- * 显示「下一次会切换到的语言」而不是当前语言，点击后在 en / zh 之间切换；
- * 选择会写入 localStorage，下次打开 dashboard 时保持。
+ * Shows the language the next click switches to rather than the current one; clicks toggle en / zh
+ * and the choice is written to localStorage so it survives the next dashboard visit.
  */
 export function LanguageToggle({ className }: { className?: string }) {
   const { locale, toggleLocale, t } = useI18n();

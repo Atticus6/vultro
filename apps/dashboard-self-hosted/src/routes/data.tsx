@@ -72,16 +72,16 @@ import {
 } from "@/lib/system-types";
 
 /**
- * Data 页。
+ * Data page.
  *
- * 对齐官方 dashboard 的 DataView：
- * - 左侧表列表 + 搜索，移动端退化成下拉框；
- * - 多条件筛选（eq / neq / 比较 / contains / anyOf / noneOf）；
- * - 升序 / 降序切换、字段显示 / 隐藏、表设置；
- * - 分页浏览、JSON 新增（支持数组批量）、编辑、批量删除、清空表。
+ * Aligned with the official dashboard DataView:
+ * - table list + search on the left, collapsing to a dropdown on mobile;
+ * - multi-condition filters (eq / neq / comparison / contains / anyOf / noneOf);
+ * - ascending / descending toggle, field show / hide, table settings;
+ * - paginated browsing, JSON insert (arrays insert in bulk), edit, bulk delete, clear table.
  *
- * 所有写操作都走 `_system/frontend/*` 系统 mutation，仍然经过核心事务
- * 与 schema 校验，不绕过 Vultro 的写入路径。
+ * All writes go through `_system/frontend/*` system mutations and still pass through core
+ * transactions and schema validation, never bypassing Vultro's write path.
  */
 export const Route = createFileRoute("/data")({
   validateSearch: (
@@ -98,23 +98,23 @@ type SystemMutation = (args: Record<string, unknown>) => Promise<unknown>;
 type FilterOp =
   "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "between" | "type" | "notType";
 
-/** 字段类型决定可用操作符与值编辑器（官方按运行时类型区分）。 */
+/** Field type decides the available operators and value editor (the official UI keys off the runtime type). */
 type FieldKind = "string" | "number" | "boolean" | "id" | "datetime";
 
 interface AppliedFilter {
   field: string;
-  /** 创建过滤器时固定下来，避免 schema 变化导致编辑器中途换类型。 */
+  /** Fixed when the filter is created so a schema change cannot switch the editor type mid-edit. */
   kind: FieldKind;
   op: FilterOp;
-  /** 编辑器里的原始文本；字符串字段保存带引号的 JSON 文本。 */
+  /** Raw text in the editor; string fields store quoted JSON text. */
   value: string;
-  /** “is between” 的上界。 */
+  /** Upper bound of "is between". */
   value2?: string;
-  /** “is type” / “is not type” 选中的类型名。 */
+  /** Type name selected by "is type" / "is not type". */
   typeName?: string;
 }
 
-/** 官方操作符文案与 chip 中的符号；不同字段类型取其中一部分。 */
+/** Official operator labels and chip symbols; each field type takes a subset. */
 const FILTER_OPS: Record<FilterOp, { labelKey: TranslationKey; chip: string }> = {
   eq: { labelKey: "data.op.eq", chip: "=" },
   neq: { labelKey: "data.op.neq", chip: "≠" },
@@ -127,7 +127,7 @@ const FILTER_OPS: Record<FilterOp, { labelKey: TranslationKey; chip: string }> =
   notType: { labelKey: "data.op.notType", chip: "is not" },
 };
 
-/** 字符串 / 布尔 / Id 字段支持相等、大小比较与类型判断。 */
+/** String / boolean / Id fields support equality, ordering comparisons and type checks. */
 const STRING_FILTER_OPS: FilterOp[] = [
   "eq",
   "neq",
@@ -139,10 +139,10 @@ const STRING_FILTER_OPS: FilterOp[] = [
   "notType",
 ];
 
-/** 数值与时间字段支持相等、范围比较和 “is between”。 */
+/** Number and time fields support equality, range comparison and "is between". */
 const NUMBER_FILTER_OPS: FilterOp[] = ["eq", "gt", "gte", "lt", "lte", "between"];
 
-/** 官方 “is type” 下拉框中的完整类型集合。 */
+/** Full type set in the official "is type" dropdown. */
 const FILTER_TYPES = [
   "string",
   "boolean",
@@ -160,7 +160,7 @@ function filterOpsForKind(kind: FieldKind): FilterOp[] {
   return kind === "number" || kind === "datetime" ? NUMBER_FILTER_OPS : STRING_FILTER_OPS;
 }
 
-/** “is type” 打开时默认选中的类型，贴近官方对当前字段的推断。 */
+/** Type selected by default when "is type" opens, close to the official inference for the field. */
 function defaultTypeName(kind: FieldKind): string {
   if (kind === "number" || kind === "datetime") return "number";
   if (kind === "boolean") return "boolean";
@@ -168,7 +168,7 @@ function defaultTypeName(kind: FieldKind): string {
   return "string";
 }
 
-/** 把 `Date` 转成 `<input type="datetime-local">` 需要的本地时间字符串。 */
+/** Turn a `Date` into the local time string `<input type="datetime-local">` expects. */
 function toDatetimeLocal(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
@@ -176,7 +176,7 @@ function toDatetimeLocal(date: Date): string {
   )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-/** 官方 chip 使用 `2026/12/03 06:21:50` 这种本地时间格式。 */
+/** The official chip uses a local time format like `2026/12/03 06:21:50`. */
 function formatDatetimeLabel(raw: string): string {
   const date = new Date(raw);
   if (Number.isNaN(date.getTime())) return raw;
@@ -186,14 +186,14 @@ function formatDatetimeLabel(raw: string): string {
   )} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-/** 服务端用 `JSON.parse(atob(filters))` 解码，因此这里按同样格式编码。 */
+/** The server decodes with `JSON.parse(atob(filters))`, so encode the same way here. */
 function encodeFilters(
   filters: AppliedFilter[],
   order: "asc" | "desc",
 ): string | undefined {
   if (filters.length === 0) return undefined;
-  // 官方先把 JSON 转成 UTF-8 字节再 base64；这样中文 / emoji 过滤值
-  // 不会像直接 btoa 那样抛 `InvalidCharacterError`。
+  // The official UI converts JSON to UTF-8 bytes before base64, so Chinese / emoji filter
+  // values do not throw `InvalidCharacterError` the way a plain btoa would.
   const bytes = new TextEncoder().encode(
     JSON.stringify({
       order,
@@ -209,18 +209,18 @@ function encodeFilters(
   return btoa(binary);
 }
 
-/** 按字段类型把编辑器文本转成服务端可比较的值。 */
+/** Convert editor text into a server-comparable value according to the field type. */
 function parseFilterValue(raw: string, kind: FieldKind): unknown {
   if (kind === "number") return Number(raw || 0);
   if (kind === "boolean") return raw === "true";
   if (kind === "datetime") return new Date(raw).getTime();
-  // 字符串 / Id 使用 JSON 字面量；用户直接输入裸文本时也接受，避免
-  // 因为少写引号导致过滤器完全失效。
+  // String / Id use JSON literals; bare text typed by the user is also accepted, so a
+  // missing quote does not silently break the whole filter.
   try {
     const parsed = JSON.parse(raw);
     if (typeof parsed === "string") return parsed;
   } catch {
-    // 不是 JSON，按原始字符串处理。
+    // Not JSON: treat it as a raw string.
   }
   return raw;
 }
@@ -238,7 +238,7 @@ function filterValue(filter: AppliedFilter): unknown {
   return parseFilterValue(filter.value, filter.kind);
 }
 
-/** chip 中的值展示：字符串保留引号，时间使用官方本地格式。 */
+/** Value shown in the chip: strings keep their quotes, times use the official local format. */
 function filterChipValue(filter: AppliedFilter, locale: Locale): string {
   if (filter.op === "type" || filter.op === "notType") {
     return filter.typeName ?? "string";
@@ -250,7 +250,7 @@ function filterChipValue(filter: AppliedFilter, locale: Locale): string {
         const parsed = JSON.parse(raw);
         if (typeof parsed === "string") return JSON.stringify(parsed);
       } catch {
-        // 保持用户输入的原始文本。
+        // Keep the raw text the user typed.
       }
     }
     return raw;
@@ -263,7 +263,7 @@ function filterChipValue(filter: AppliedFilter, locale: Locale): string {
   return format(filter.value);
 }
 
-/** 与官方表格一致：字符串带引号、缺失字段显示 unset、其余按 JSON 展示。 */
+/** Matches the official table: strings quoted, missing fields shown as unset, everything else JSON. */
 function cellText(value: unknown): string {
   if (value === undefined) return "unset";
   if (value === null) return "null";
@@ -446,8 +446,8 @@ function DataPage() {
     setComponentId(search.component ?? "");
   }, [search.component]);
 
-  // 切换表时回到第一页，并清空筛选 / 选中 / 字段隐藏，避免把上一张表的
-  // 文档 ID 或字段名带过去。
+  // Switching tables returns to page one and clears filters / selection / hidden fields, so
+  // document IDs and field names from the previous table are not carried over.
   useEffect(() => {
     setPage(0);
     setSelected(new Set());
@@ -465,13 +465,13 @@ function DataPage() {
     setIndexSearch("");
   }, [activeTable, componentId]);
 
-  // 筛选条件变化时页面索引必须归零，否则会落在不存在的偏移量上。
+  // The page index must reset when filters change, otherwise it lands on a non-existent offset.
   const filterKey = useMemo(() => JSON.stringify(filters), [filters]);
   useEffect(() => {
     setPage(0);
   }, [filterKey, order]);
 
-  // 翻页 / 改每页大小时清空勾选，避免“全选当前页”把上一页的 ID 也包含进来。
+  // Clear the selection when paging or changing page size so "select all on this page" cannot include IDs from the previous page.
   useEffect(() => {
     setSelected(new Set());
   }, [page, pageSize]);
@@ -488,7 +488,7 @@ function DataPage() {
     const args: Record<string, unknown> = {
       table: activeTable ?? "",
       paginationOpts: { numItems: pageSize, cursor: String(page * pageSize) },
-      // 索引决定服务端全表排序顺序；客户端只负责展示当前页。
+      // The index determines full-table ordering on the server; the client only renders the current page.
       index: indexName,
       ...(sortOverride ? { sortField } : {}),
       ...(componentId ? { componentId } : {}),
@@ -546,8 +546,8 @@ function DataPage() {
     x: number;
     y: number;
   } | null>(null);
-  // 服务端已经按索引 / 列排序返回当前页，客户端不再二次排序，
-  // 否则同值文档的 `_creationTime` 兜底顺序会被打乱。
+  // The server already returns the current page sorted by index / column, so the client does not
+  // sort again; otherwise the `_creationTime` tie-breaker order for equal values would be disturbed.
   const docs = result?.page ?? [];
 
   const allFields = useMemo(() => {
@@ -566,7 +566,7 @@ function DataPage() {
   }, [schemaFields, docs]);
 
   const columns = allFields.filter((field) => !hiddenFields.has(field));
-  // 官方字段菜单顺序固定为：_id、schema 字段、_creationTime。
+  // Official field menu order is fixed: _id, schema fields, _creationTime.
   const filterFields = ["_id", ...allFields, "_creationTime"];
   const indexOptions = useMemo(
     () => [
@@ -584,11 +584,11 @@ function DataPage() {
   );
 
   /**
-   * 字段类型表。官方按类型决定操作符和值编辑器：
-   * - `_id` → Id（字符串编辑器）；
-   * - `_creationTime` → 时间（datetime 编辑器 + is between）；
-   * - schema 里的 number / boolean / id 按声明类型；
-   * - schema 未覆盖的动态字段用当前页第一个非空值推断。
+   * Field type table. The official UI derives operators and value editors from the type:
+   * - `_id` -> Id (string editor);
+   * - `_creationTime` -> time (datetime editor + is between);
+   * - number / boolean / id in the schema follow the declared type;
+   * - dynamic fields not covered by the schema are inferred from the first non-null value on the current page.
    */
   const filterKinds = useMemo(() => {
     const map = new Map<string, FieldKind>();
@@ -623,7 +623,7 @@ function DataPage() {
     return map;
   }, [filterFields, docs, schemaTable?.documentType]);
 
-  /** 字段元数据（Vultro `.meta()` 扩展），用于表头 tooltip / 列菜单。 */
+  /** Field metadata (Vultro `.meta()` extension) used for header tooltips / column menus. */
   const fieldMetas = useMemo(() => {
     const map = new Map<string, { title: string; description?: string }>();
     const documentType = schemaTable?.documentType as
@@ -645,15 +645,15 @@ function DataPage() {
   }, [schemaTable?.documentType]);
 
   /**
-   * 官方 Add filter 的箭头表示「该字段有多个过滤入口」，会展开子菜单
-   * （Table scan / 普通索引 / 搜索索引）。当前 dashboard 的过滤器始终走
-   * scan，因此只对齐官方在 scan 模式下的箭头规则：
-   * - `_id` / `_creationTime` 有系统索引；
-   * - 普通索引的第一个字段可以直接建索引过滤；
-   * - 搜索索引的 searchField 可以切换成搜索过滤；
-   * - 搜索索引的 filterFields 只有在当前索引就是该搜索索引时才有入口，
-   *   默认 scan 模式下不显示箭头（例如 messages.author）；
-   * - 向量索引不参与官方字段过滤菜单，不显示箭头。
+   * The arrow in the official Add filter means "this field has several filter entry points" and expands into a submenu
+   * (Table scan / regular index / search index). Filters in this dashboard always use
+   * scan, so only the official arrow rules in scan mode are mirrored:
+   * - `_id` / `_creationTime` have system indexes;
+   * - the first field of a regular index can create an index filter directly;
+   * - a search index's searchField can switch to a search filter;
+   * - a search index's filterFields only have an entry point when the current index is that search index,
+   *   so scan mode shows no arrow by default (for example messages.author);
+   * - vector indexes are not part of the official field filter menu and show no arrow.
    */
   const indexedFilterFields = useMemo(() => {
     const fields = new Set<string>(["_id", "_creationTime"]);
@@ -765,7 +765,7 @@ function DataPage() {
     if (permissions.isReadOnly) return;
     const value = doc[field];
     if (value !== null && typeof value === "object") {
-      // 对象 / 数组字段用完整 JSON 编辑器，避免单元格里塞一整段 JSON。
+      // Object / array fields use the full JSON editor so a whole JSON blob is not crammed into a cell.
       openEdit(doc);
       return;
     }
@@ -1107,7 +1107,7 @@ function DataPage() {
             }
           />
 
-          {/* 移动端用下拉框代替左侧表列表。 */}
+          {/* Dropdown instead of the left table list on mobile. */}
           <select
             aria-label={t("data.tables")}
             className="h-8 rounded-sm border border-input bg-muted px-2 text-sm lg:hidden"
@@ -1261,8 +1261,8 @@ function DataPage() {
                                       return {
                                         ...item,
                                         op,
-                                        // 切到类型过滤时补一个默认类型；切到
-                                        // between 时上界先与下界保持一致。
+                                        // Switching to a type filter fills in a default type; switching to
+                                        // between first keeps the upper bound equal to the lower bound.
                                         ...(op === "type" || op === "notType"
                                           ? {
                                               typeName:
@@ -1534,8 +1534,8 @@ function DataPage() {
                       {docs.length.toLocaleString()}
                     </span>
                     {docs.length === 1 ? t("data.document") : t("data.documents")}
-                    {/* 官方只在过滤后结果数不等于全表总数时追加 loaded；
-                          并显示一个说明分页加载行为的提示图标。 */}
+                    {/* The official UI appends loaded only when the filtered count differs from the
+                          total table count, and shows a hint icon explaining pagination behaviour. */}
                     {filters.length > 0 && docs.length !== (totalForTable ?? 0)
                       ? t("data.loaded")
                       : null}
@@ -1575,8 +1575,8 @@ function DataPage() {
               {result === undefined ? (
                 <TableSkeleton rows={6} />
               ) : filters.length > 0 && docs.length === 0 ? (
-                // 官方在过滤结果为空时隐藏表头，只保留居中的提示与
-                // “Clear filters”按钮；分页 / 列头都不再显示。
+                // The official UI hides the header when the filtered result is empty, keeping only the
+                // centred hint and the "Clear filters" button; pagination / column headers disappear too.
                 <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
                   <p className="text-sm text-muted-foreground">{t("data.noDocsMatch")}</p>
                   <Button
@@ -2400,10 +2400,10 @@ function DataPage() {
   );
 
   /**
-   * 官方 Add filter 的行为：点击字段立即创建过滤器并打开编辑器，
-   * 默认值按字段类型决定（字符串 `""`、布尔 `false`、数值 `0`、
-   * `_creationTime` 使用当前时间且默认 `≤`）。字段右侧箭头只表示
-   * 该字段已有索引，并不是二级菜单。
+   * Official Add filter behaviour: clicking a field creates the filter immediately and opens the editor;
+   * defaults depend on the field type (string `""`, boolean `false`, number `0`,
+   * `_creationTime` uses the current time and defaults to `≤`). The arrow to the right of a field only means
+   * the field has an index, not that there is a submenu.
    */
   function addFilter(field: string) {
     const kind = filterKinds.get(field) ?? "string";
@@ -2442,7 +2442,7 @@ function HeaderMenuButton({
   onOpen,
 }: {
   field: string;
-  /** schema 里的字段标题 / 描述；悬停表头即可看到。 */
+  /** Field title / description from the schema; hover the header to see them. */
   meta?: { title: string; description?: string };
   sortField: string;
   order: "asc" | "desc";

@@ -5,23 +5,23 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 /**
- * Vultro 自托管 Dashboard 的 Vite 配置。
+ * Vite config for the Vultro self-hosted dashboard.
  *
- * 这个应用是纯前端 SPA：它通过 HTTP + WebSocket 连接任意一个已部署的
- * Vultro / Convex 兼容后端，自身不需要 Worker 或数据库。因此这里只做
- * 三件事：
+ * This app is a pure frontend SPA: it connects to any deployed Vultro / Convex-compatible
+ * backend over HTTP + WebSocket and needs no Worker or database of its own. So the config only
+ * does three things:
  *
- * 1. `tanstackRouter` 扫描 `src/routes/**` 生成 `src/routeTree.gen.ts`；
- * 2. `react()` 处理 JSX / Fast Refresh；
- * 3. `tailwindcss()` 编译 `@vultro/ui` 的 shadcn 主题与 Tailwind v4 工具类。
+ * 1. `tanstackRouter` scans `src/routes/**` and generates `src/routeTree.gen.ts`;
+ * 2. `react()` handles JSX / Fast Refresh;
+ * 3. `tailwindcss()` compiles `@vultro/ui`'s shadcn theme and Tailwind v4 utilities.
  *
- * 路由插件必须放在 `react()` 之前，否则生成的 route tree 里没有 React
- * 组件所需的转换结果。
+ * The router plugin must come before `react()`, otherwise the generated route tree lacks the
+ * transform results React components need.
  */
 export default defineConfig({
   resolve: {
-    // `@/` 是应用内部源码别名（tsconfig 的 paths 只影响类型检查，Vite dev
-    // 的解析器不会读它）。显式配 alias 让 dev 与 build 使用同一套路径。
+    // `@/` is the app-internal source alias (tsconfig paths only affect type checking; Vite's
+    // dev resolver does not read them). Configuring it explicitly keeps dev and build on the same paths.
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
@@ -31,15 +31,15 @@ export default defineConfig({
       target: "react",
       routesDirectory: "./src/routes",
       generatedRouteTree: "./src/routeTree.gen.ts",
-      // 生成文件由插件维护，不需要用户手动确认。
+      // Generated files are maintained by the plugin; no user confirmation needed.
       autoCodeSplitting: true,
     }),
     react(),
     tailwindcss(),
   ],
   server: {
-    // 与官方 self-hosted dashboard 的 6790 端口保持相近，避免和 play（8787）
-    // 冲突；可用 `bun run dev -- --port 6793` 覆盖。
+    // Close to the official self-hosted dashboard's port 6790 so it does not clash with play (8787);
+    // override with `bun run dev -- --port 6793`.
     port: 6790,
   },
 });

@@ -36,11 +36,11 @@ import type { PaginatedFiles, StorageFile } from "@/lib/system-types";
 import { useAsyncResource } from "@/lib/use-async";
 
 /**
- * Files 页（官方 File Storage）。
+ * Files page (official File Storage).
  *
- * 布局：标题 + 组件选择器 + Total Files；操作行 Lookup by ID / Uploaded at /
- * Upload Files / 拖拽上传；表格列固定为 ID / Size / Content type /
- * Uploaded at；空状态显示 No files yet + Learn more。
+ * Layout: title + component selector + Total Files; action row Lookup by ID / Uploaded at /
+ * Upload Files / drag-and-drop upload; fixed table columns ID / Size / Content type /
+ * Uploaded at; the empty state shows No files yet + Learn more.
  */
 export const Route = createFileRoute("/files")({
   component: FilesPage,

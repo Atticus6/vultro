@@ -1,15 +1,15 @@
 /**
- * `_system/frontend/*` 返回值的 TypeScript 形状。
+ * TypeScript shapes for `_system/frontend/*` return values.
  *
- * 这些类型只描述 dashboard 用到的字段，服务端可能还会返回额外字段；
- * 保持「最小必要」可以让页面在核心新增字段时不受影响。所有解析函数都
- * 对未知输入做防御，避免后端返回旧格式时整个页面白屏。
+ * These types describe only the fields the dashboard uses; the server may return
+ * more. Keeping them minimal means new core fields do not break pages. Every parser
+ * is defensive about unknown input so an old backend format cannot blank the page.
  */
 
-/** 表 schema（`getSchemas.default` 里 `active` 字段解码后的内容）。 */
+/** Table schema (the decoded `active` field of `getSchemas.default`). */
 export interface SchemaTable {
   tableName: string;
-  /** validator JSON（`validatorJson` 的输出）。 */
+  /** Validator JSON (output of `validatorJson`). */
   documentType: unknown;
   indexes: Array<{
     indexDescriptor: string;
@@ -24,7 +24,7 @@ export interface ActiveSchema {
   tables: SchemaTable[];
 }
 
-/** 解析 `_system/frontend/getSchemas:default` 返回的 JSON 字符串。 */
+/** Parse the JSON string returned by `_system/frontend/getSchemas:default`. */
 export function parseActiveSchema(raw: unknown): ActiveSchema | null {
   if (typeof raw !== "string" || !raw.trim()) return null;
   try {
@@ -42,7 +42,7 @@ export function parseActiveSchema(raw: unknown): ActiveSchema | null {
   }
 }
 
-/** 从 validator JSON 里提取字段名，供表格列和筛选器使用。 */
+/** Extract field names from validator JSON for table columns and filters. */
 export function fieldsOfValidator(validator: unknown): string[] {
   if (!validator || typeof validator !== "object") return [];
   const shape = validator as {
@@ -50,7 +50,7 @@ export function fieldsOfValidator(validator: unknown): string[] {
     value?: unknown;
     fields?: unknown;
   };
-  // `getSchemas` 使用 validatorJson 的小写形状：{ type: "object", value: { name: {...} } }。
+  // `getSchemas` uses the lowercase validatorJson shape: { type: "object", value: { name: {...} } }.
   if (
     shape.type === "object" &&
     shape.value &&
@@ -59,7 +59,7 @@ export function fieldsOfValidator(validator: unknown): string[] {
   ) {
     return Object.keys(shape.value as Record<string, unknown>);
   }
-  // `/api/shapes2` 使用官方 Shape：{ type: "Object", fields: [{ fieldName, ... }] }。
+  // `/api/shapes2` uses the official Shape: { type: "Object", fields: [{ fieldName, ... }] }.
   const fields = Array.isArray(shape.fields)
     ? shape.fields
     : shape.value &&
@@ -80,41 +80,41 @@ export function fieldsOfValidator(validator: unknown): string[] {
     .filter((name): name is string => name !== null);
 }
 
-/** 一条文档（系统 UDF 返回的是 JSON 对象）。 */
+/** One document (system UDFs return a JSON object). */
 export type DocumentValue = Record<string, unknown> & {
   _id: string;
   _creationTime: number;
 };
 
-/** `paginatedTableDocuments` 的一页。 */
+/** One page of `paginatedTableDocuments`. */
 export interface PaginatedDocs {
   page: DocumentValue[];
   isDone: boolean;
   continueCursor: string;
 }
 
-/** `modules:listForAllComponents` 里的单个函数。 */
+/** One function inside `modules:listForAllComponents`. */
 export interface ModuleFunction {
   name: string;
   udfType: "Query" | "Mutation" | "Action" | string;
   visibility: { kind: "public" | "internal" | string };
 }
 
-/** `modules:listForAllComponents` 里的单个模块。 */
+/** One module inside `modules:listForAllComponents`. */
 export interface ModuleInfo {
   functions: ModuleFunction[];
   sourcePackageId?: string;
   cronSpecs?: unknown[];
 }
 
-/** 一个组件（`null` 表示应用本身）拥有的模块。 */
+/** Modules owned by one component (`null` means the app itself). */
 export interface ComponentModules {
-  /** 组件路径，例如 `counter`；`null` 表示 app。 */
+  /** Component path such as `counter`; `null` means the app. */
   component: string | null;
   modules: Array<{ fileName: string; module: ModuleInfo }>;
 }
 
-/** 防御性解析 `listForAllComponents` 的元组数组。 */
+/** Defensively parse the tuple array from `listForAllComponents`. */
 export function parseComponentModules(raw: unknown): ComponentModules[] {
   if (!Array.isArray(raw)) return [];
   const result: ComponentModules[] = [];
@@ -149,16 +149,16 @@ export function parseComponentModules(raw: unknown): ComponentModules[] {
   return result;
 }
 
-/** 调度中的任务（`paginatedScheduledJobs`）。 */
+/** A scheduled job (`paginatedScheduledJobs`). */
 export interface ScheduledJob {
   _id: string;
   _creationTime: number;
   udfPath: string;
-  /** 纳秒。 */
+  /** Nanoseconds. */
   nextTs: bigint | number;
   state: { type?: string };
   component?: string | null;
-  /** `JSON.stringify([args])` 的字节数组；用于在 dashboard 展开参数。 */
+  /** Byte array of `JSON.stringify([args])`; used to expand args in the dashboard. */
   udfArgs?: ArrayBuffer | Uint8Array | number[] | string | null;
 }
 
@@ -168,21 +168,21 @@ export interface PaginatedScheduledJobs {
   continueCursor: string;
 }
 
-/** 周期任务（`listCronJobs`）。 */
+/** A cron job (`listCronJobs`). */
 export interface CronJob {
   _id: string;
   name: string;
   udfPath: string;
-  /** 纳秒；未运行过时为 null。 */
+  /** Nanoseconds; null if it has never run. */
   prevTs: bigint | number | null;
   nextTs: bigint | number;
   lastRun?: { status?: { type?: string; error?: string } } | null;
   cronSpec?: { cronSchedule?: unknown };
-  /** 定时任务的序列化参数（Convex 用 `[args]` 字节数组传输）。 */
+  /** Serialised args of the scheduled job (Convex transports them as a `[args]` byte array). */
   udfArgs?: ArrayBuffer | Uint8Array | null;
 }
 
-/** 部署事件（`paginatedDeploymentEvents`）。 */
+/** A deployment event (`paginatedDeploymentEvents`). */
 export interface DeploymentEvent {
   _id: string;
   _creationTime: number;
@@ -200,7 +200,7 @@ export interface PaginatedDeploymentEvents {
   continueCursor: string;
 }
 
-/** 文件元数据（`fileStorageV2.fileMetadata`）。 */
+/** File metadata (`fileStorageV2.fileMetadata`). */
 export interface StorageFile {
   _id: string;
   _creationTime: number;
@@ -216,7 +216,7 @@ export interface PaginatedFiles {
   continueCursor: string;
 }
 
-/** 组件信息（`components.list`）。 */
+/** Component info (`components.list`). */
 export interface ComponentInfo {
   path: string;
   name?: string;
@@ -224,7 +224,7 @@ export interface ComponentInfo {
   [key: string]: unknown;
 }
 
-/** 项目设置（`projectSettings.default`）。 */
+/** Project settings (`projectSettings.default`). */
 export interface ProjectSettings {
   name?: string;
   deploymentType?: string;
@@ -235,7 +235,7 @@ export interface ProjectSettings {
   updatedAt?: number;
 }
 
-/** 把纳秒时间戳转成毫秒，兼容 BigInt / number / 字符串。 */
+/** Convert a nanosecond timestamp to milliseconds, accepting BigInt / number / string. */
 export function nanosToMillis(
   value: bigint | number | string | null | undefined,
 ): number {

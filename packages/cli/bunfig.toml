@@ -1,12 +1,15 @@
-# 本包的 `bun fmt` 配置。
+# `bun fmt` configuration for this package.
 #
-# `bunfig.toml` 按运行时当前目录解析，只在 `cd packages/cli && bun fmt`
-# 或 Turbo 在包目录内执行 `format` 任务时生效。统一入口见根目录
-# `bun run format`。
+# `bunfig.toml` is resolved from the runtime's current working directory, so it
+# only applies when you run `cd packages/cli && bun fmt` or when Turbo runs the
+# `format` task inside this package. The unified entry point is
+# `bun run format` at the repository root.
 [fmt]
-# 88 列：CLI 里有较多 `option: "..."` 与错误信息字符串，88 列改动最小。
+# 88 columns: the CLI contains many `option: "..."` entries and error strings,
+# so 88 columns keeps the diff small.
 printWidth = 88
 
 [test]
-# 统一测试语言；默认英文行为在 cli.test.ts 里单独覆盖。
+# Keep the test language consistent; the English-default behavior is covered
+# separately in cli.test.ts.
 preload = ["./test/setup.ts"]

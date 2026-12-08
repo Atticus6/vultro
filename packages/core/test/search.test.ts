@@ -86,7 +86,7 @@ const modules = {
   },
 };
 
-/** 用 bun:sqlite 模拟异步 D1 的 prepare/bind/all/run。 */
+/** Fakes async D1's prepare/bind/all/run with bun:sqlite. */
 function createFakeD1(): D1DatabaseLike {
   const db = new Database(":memory:");
   return {
@@ -128,8 +128,8 @@ async function seed(runtime: Runtime): Promise<void> {
   });
 }
 
-describe("Convex 全文搜索索引", () => {
-  test("schema 解析 searchIndex()", () => {
+describe("Convex full-text search indexes", () => {
+  test("the schema parses searchIndex()", () => {
     const table = readSchema(schema).tables.get("messages")!;
     expect(table.searchIndexes?.get("search_body")).toEqual({
       name: "search_body",
@@ -138,7 +138,7 @@ describe("Convex 全文搜索索引", () => {
     });
   });
 
-  test("大小写不敏感的前缀匹配 + filterFields 等值过滤", async () => {
+  test("case-insensitive prefix matching plus filterFields equality filtering", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     try {
       await seed(runtime);
@@ -168,7 +168,7 @@ describe("Convex 全文搜索索引", () => {
     }
   });
 
-  test("searchQueryGb 从真实搜索读取字节计量", async () => {
+  test("searchQueryGb reports byte metering from a real search", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     try {
       await seed(runtime);
@@ -188,7 +188,7 @@ describe("Convex 全文搜索索引", () => {
     }
   });
 
-  test("搜索在 Runtime 重建后仍可查询", async () => {
+  test("search still works after rebuilding the Runtime", async () => {
     const { runtime, db, sql } = createTestRuntime({ schema, modules });
     try {
       await seed(runtime);
@@ -204,7 +204,8 @@ describe("Convex 全文搜索索引", () => {
 
       const restarted = new Runtime({ sql, schema, modules, docStore: sqliteStore() });
       await restarted.loadBackends();
-      // 倒排 token 是持久化表，重建 Runtime 后仍然存在。
+      // The inverted-index tokens live in a persisted table and survive a Runtime
+      // rebuild.
       expect(tokenCount()).toBeGreaterThan(0);
       const after = (await restarted.runPublicQuery("messages:search", { term: "hello" }))
         .result as Array<{ body: string }>;
@@ -216,7 +217,7 @@ describe("Convex 全文搜索索引", () => {
     }
   });
 
-  test("token 中的 _ 不会被 LIKE 当成通配符", async () => {
+  test("an underscore in a token is not treated as a LIKE wildcard", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     try {
       await runtime.runPublicMutation("messages:add", {
@@ -236,7 +237,7 @@ describe("Convex 全文搜索索引", () => {
     }
   });
 
-  test("搜索结果可以分页", async () => {
+  test("search results can be paginated", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     try {
       await seed(runtime);
@@ -271,7 +272,7 @@ describe("Convex 全文搜索索引", () => {
     }
   });
 
-  test("只读搜索查询使用持久化倒排表而不是全表扫描", async () => {
+  test("a read-only search query uses the persisted inverted index instead of a table scan", async () => {
     const { runtime, db, sql } = createTestRuntime({ schema, modules });
     try {
       await seed(runtime);
@@ -279,8 +280,8 @@ describe("Convex 全文搜索索引", () => {
         .result as Array<{ body: string }>;
       expect(before.length).toBeGreaterThan(0);
 
-      // 故意清空 token 表：如果查询仍然扫描文档，会继续返回结果；
-      // 使用倒排索引时则没有候选文档。
+      // Deliberately empty the token table: a document scan would still return
+      // results, while an inverted-index lookup finds no candidates.
       sql.exec("DELETE FROM _vultro_search_tokens");
       const after = (await runtime.runPublicQuery("messages:search", { term: "hello" }))
         .result as Array<{ body: string }>;
@@ -290,7 +291,7 @@ describe("Convex 全文搜索索引", () => {
     }
   });
 
-  test("未声明的 filter 字段与缺失 search() 会报错", async () => {
+  test("an undeclared filter field and a missing search() raise errors", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     try {
       await expect(runtime.runPublicQuery("messages:badFilter", {})).rejects.toThrow(
@@ -304,7 +305,7 @@ describe("Convex 全文搜索索引", () => {
     }
   });
 
-  test("D1 异步 QueryBuilder 同样支持 withSearchIndex/search", async () => {
+  test("the D1 async QueryBuilder also supports withSearchIndex/search", async () => {
     const db = new Database(":memory:");
     const d1 = createFakeD1();
     const store = new AsyncCachedDocumentStore(readSchema(schema), d1);
@@ -326,7 +327,8 @@ describe("Convex 全文搜索索引", () => {
     expect(results.map((doc) => doc.body)).toEqual(["hello world"]);
     expect(read.usageStats().textIndexQueryBytes).toBeGreaterThan(0);
 
-    // 倒排表真实写入 D1；重新 load 后仍可搜索。
+    // The inverted index is really written to D1 and is still searchable after a
+    // reload.
     const tokenCount = await d1
       .prepare("SELECT COUNT(*) AS n FROM _vultro_search_tokens")
       .all<{ n: number }>();

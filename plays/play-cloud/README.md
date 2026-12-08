@@ -1,14 +1,14 @@
 # play-cloud
 
-`@vultro/play-shared` 的 Cloud（`workerd`）运行时 app。
+The Cloud (`workerd`) runtime app built on `@vultro/play-shared`.
 
-- 业务函数与 React UI：`plays/play-shared`
-- 运行时：`@vultro/runtime-cloud`（极简 `workerd` `.capnp` + Vite 编排）
-- dev server：Vite 前端 + 本地 `workerd` 进程（同一端口 `8790`）
+- Business functions and React UI: `plays/play-shared`
+- Runtime: `@vultro/runtime-cloud` (a slimmed-down `workerd` `.capnp` plus Vite orchestration)
+- Dev server: Vite frontend + a local `workerd` process (same port `8790`)
 
 ```bash
-bun run dev                 # http://localhost:8790（Vite + 本地 workerd）
-bun run test:e2e            # 官方 Convex 客户端 E2E
-bun run test:playwright     # Playwright，独立使用 8790 端口
-bun run build               # dist/client + dist/server/index.js（Cloudflare Worker 产物）
+bun run dev                 # http://localhost:8790 (Vite + local workerd)
+bun run test:e2e            # official Convex client E2E
+bun run test:playwright     # Playwright, uses port 8790 on its own
+bun run build               # dist/client + dist/server/index.js (Cloudflare Worker output)
 ```

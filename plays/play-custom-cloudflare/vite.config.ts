@@ -6,14 +6,15 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 /**
- * Cloudflare 运行时 app 的 Vite 配置（frameworkEntry + TanStack Start）。
+ * Vite config for the Cloudflare runtime app (frameworkEntry + TanStack Start).
  *
- * 插件顺序遵循 TanStack Start 官方 Cloudflare 指南：
- * `cloudflare()` 在前并声明 ssr 环境，`tanstackStart()` 次之，`react()` 最后。
- * `vultro()` 带 enforce: "pre"，放在最前保证 codegen 先于一切。
+ * The plugin order follows the official TanStack Start Cloudflare guide:
+ * `cloudflare()` first with the ssr environment declared, then
+ * `tanstackStart()`, then `react()`. `vultro()` uses enforce: "pre" and comes
+ * first so codegen always runs before everything else.
  *
- * 端口 8791 专用于本 app，避免和 Cloudflare(8787) / Bun(8788) /
- * Node(8789) / Cloud(8790) 冲突。
+ * Port 8791 belongs to this app alone so it never clashes with
+ * Cloudflare(8787) / Bun(8788) / Node(8789) / Cloud(8790).
  */
 export default defineConfig({
   plugins: [
@@ -25,8 +26,9 @@ export default defineConfig({
   ],
   server: {
     port: 8791,
-    // CORS 统一由运行时里的 @vultro/core（Hono cors）处理，dev 与生产
-    // 走同一套 header；关闭 Vite 自带 CORS，避免两套规则互相覆盖。
+    // CORS is handled solely by @vultro/core (Hono cors) inside the runtime, so
+    // dev and production share the same headers; Vite's own CORS is disabled
+    // here so the two rule sets cannot override each other.
     cors: false,
   },
 });

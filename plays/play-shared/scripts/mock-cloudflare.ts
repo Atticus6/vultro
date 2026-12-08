@@ -1,14 +1,15 @@
 /**
- * 本地 Cloudflare GraphQL Analytics mock。
+ * Local Cloudflare GraphQL Analytics mock.
  *
- * 用于在没有真实 Cloudflare token 的环境里验证 Project Usage 页的
- * D1 rows / egress / AI Gateway 指标映射；真实部署应直接使用 Cloudflare API。
+ * Verifies the Project Usage page's D1 rows / egress / AI Gateway metric mapping
+ * in environments without a real Cloudflare token; real deployments should call
+ * the Cloudflare API directly.
  */
 const server = Bun.serve({
   port: 6793,
   async fetch(request) {
-    // 云账单端点：模拟用户自建 billing 服务返回的 JSON。
-    // 真实部署中由 VULTRO_CLOUD_BILLING_URL 指向实际账单服务。
+    // Billing endpoint: mimics the JSON returned by a self-hosted billing service.
+    // In a real deployment VULTRO_CLOUD_BILLING_URL points at the real service.
     if (request.method === "GET" && new URL(request.url).pathname === "/billing") {
       return Response.json({
         team: "cloud-team",

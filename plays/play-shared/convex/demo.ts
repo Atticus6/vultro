@@ -4,20 +4,22 @@ import { action, mutation } from "./_generated/server";
 
 /**
  * ============================================================================
- * ctx.storage / ctx.scheduler 示例
+ * ctx.storage / ctx.scheduler examples
  * ============================================================================
  *
- * 这两个能力在 Dashboard 里也有对应页面：
+ * Both capabilities also have pages in the dashboard:
  *
- * - `saveText` 用 `ctx.storage.store` 保存文件，文件会出现在「文件」页；
- * - `scheduleTodo` 用 `ctx.scheduler.runAfter` 延迟调用 `todos:add`，
- *   任务会出现在「计划任务」页，可以直接在页面上「立即执行」；
- * - `readText` 用 `ctx.storage.get` 读回文件内容。
+ * - `saveText` stores a file with `ctx.storage.store`; the file shows up on the
+ *   "Files" page;
+ * - `scheduleTodo` schedules `todos:add` with `ctx.scheduler.runAfter`; the job
+ *   shows up on the "Scheduled jobs" page, where it can be run immediately;
+ * - `readText` reads the file content back with `ctx.storage.get`.
  *
- * 写法保持标准 Convex API，前端和 CLI codegen 不需要感知 Vultro 的实现。
+ * The code sticks to the standard Convex API, so the frontend and CLI codegen
+ * need no knowledge of Vultro's implementation.
  */
 
-/** 保存一段文本到文件存储，返回 storageId 和下载 URL。 */
+/** Store a piece of text in file storage; returns the storageId and download URL. */
 export const saveText = action({
   args: { content: v.string() },
   handler: async (ctx, args) => {
@@ -32,10 +34,11 @@ export const saveText = action({
 });
 
 /**
- * 读取文件内容，验证 ctx.storage.get 可用。
+ * Read file content back to verify ctx.storage.get works.
  *
- * Convex 的 `StorageReader`（query/mutation）只有 getUrl / getMetadata；
- * `get` 属于 action 的 StorageActionWriter，所以这里用 action。
+ * Convex's `StorageReader` (query/mutation) only exposes getUrl / getMetadata;
+ * `get` belongs to the StorageActionWriter available in actions, hence the
+ * action here.
  */
 export const readText = action({
   args: { storageId: v.string() },
@@ -46,10 +49,11 @@ export const readText = action({
 });
 
 /**
- * 演示 console 日志捕获。
+ * Demonstrate console log capture.
  *
- * 调用后官方 dashboard 的 Logs 页会看到 LOG / WARN / ERROR 三行，以及本次
- * 调用的 usageStats（耗时、读写文档数、返回字节数）。
+ * After a call, the official dashboard's Logs page shows the LOG / WARN / ERROR
+ * lines plus this call's usageStats (duration, documents read/written, bytes
+ * returned).
  */
 export const logDemo = mutation({
   args: { message: v.string() },
@@ -62,9 +66,10 @@ export const logDemo = mutation({
 });
 
 /**
- * 延迟添加一条 todo。
+ * Add a todo after a delay.
  *
- * `api.todos.add` 是标准 Convex 函数引用；调度器会在 delayMs 之后执行它。
+ * `api.todos.add` is a standard Convex function reference; the scheduler runs it
+ * after delayMs.
  */
 export const scheduleTodo = mutation({
   args: { text: v.string(), delayMs: v.number() },

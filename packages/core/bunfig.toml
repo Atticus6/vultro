@@ -1,10 +1,13 @@
-# 本包的 `bun fmt` 配置。
+# `bun fmt` configuration for this package.
 #
-# 注意：`bunfig.toml` 是按**运行时的当前目录**解析的，不是按文件所在目录。
-# 因此这些配置只在 `cd packages/core && bun fmt`（或 Turborepo 在包目录内
-# 运行 `format` 任务）时生效；从仓库根目录直接 `bun fmt` 会忽略它。
-# 统一入口是根目录的 `bun run format`，它通过 Turbo 进入每个包执行。
+# Note: `bunfig.toml` is resolved from the runtime's **current working
+# directory**, not from the directory of the file being formatted. These settings
+# therefore only apply when you run `cd packages/core && bun fmt` (or when
+# Turborepo runs the `format` task inside the package); running `bun fmt` from
+# the repository root ignores them. The unified entry point is `bun run format`
+# at the root, which asks Turbo to enter each package.
 [fmt]
-# 90 列：本包既有代码的行宽中位数在 80 附近、95 分位约 76，90 列能在不
-# 拆散既有可读分组的前提下覆盖绝大多数行，是改动量最小的取值。
+# 90 columns: the median line width of the existing code is around 80 and the
+# 95th percentile is about 76, so 90 columns covers almost every line without
+# breaking readable groups apart, which keeps the diff minimal.
 printWidth = 90

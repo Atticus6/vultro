@@ -1,14 +1,16 @@
 /**
  * ============================================================================
- * SQLite 文档存储实现（`@vultro/docstore-sqlite`）
+ * SQLite document store (`@vultro/docstore-sqlite`)
  * ============================================================================
  *
- * 这是 `@vultro/core` 的默认文档存储引擎，代码归属 SQLite 后端包；core 只
- * 定义 `DocumentStore` 接口与查询 / 事务构建器，通过 `@vultro/core/database`
- * 重新导出本类以保持兼容。
+ * This is the default document store engine of `@vultro/core`; the code lives
+ * in the SQLite backend package because core only defines the `DocumentStore`
+ * interface plus the query / transaction builders, and re-exports this class
+ * from `@vultro/core/database` for compatibility.
  *
- * 依赖 core 的 schema 解析、值编码、搜索 / 向量索引和最小 SQL 接口；这些
- * 都是平台无关的共享模块，不包含任何运行时适配代码。
+ * It depends on core's schema parsing, value encoding, search / vector indexes
+ * and the minimal SQL interface; all of those are platform-agnostic shared
+ * modules with no runtime adapter code.
  */
 
 import { convexToJson, jsonToConvex, validateDocument } from "@vultro/core/values";
@@ -30,26 +32,26 @@ import { decodeDocumentId, newDocumentId } from "@vultro/core/id-codec";
 import { searchEntryFor, searchTokenPrefixUpperBound } from "@vultro/core/search";
 import type { SqlExecutor, SqlValue } from "@vultro/core/sql";
 
-/** 运行时中的文档形状：Convex 文档 = 用户字段 + `_id` + `_creationTime`。 */
+/** Document shape at runtime: a Convex document = user fields + `_id` + `_creationTime`. */
 export interface Doc {
   _id: string;
   _creationTime: number;
   [key: string]: unknown;
 }
 
-/** 一次待提交的文档写入。patch 在事务内已经合并成完整的 put。 */
+/** One document write waiting to be committed. Patches are already merged into a full put inside the transaction. */
 export type PendingWrite =
   | { kind: "put"; tableNumber: number; id: string; doc: Doc; before?: Doc }
   | { kind: "delete"; tableNumber: number; id: string; before: Doc };
 
-/** SQLite 中保存文档的列。`data` 是 Convex JSON 编码后的字符串。 */
+/** Columns that store a document in SQLite. `data` is the Convex-JSON encoded string. */
 interface DocumentRow {
   id: string;
   creation_time: number;
   data: string;
 }
 
-/** 一条文档变更历史。 */
+/** One document change history entry. */
 export interface HistoryEntry {
   seq: number;
   commitTs: number;
@@ -85,14 +87,14 @@ function rowToHistory(row: HistoryRow): HistoryEntry {
   };
 }
 
-/** SQLite 中保存索引条目的列。 */
+/** Columns that store an index entry in SQLite. */
 interface IndexEntryRow {
   doc_id: string;
 }
 
 const META_COMMIT_TS = "commit_ts";
 
-/** 动态表的默认虚拟索引；与 readSchema 的规则保持一致。 */
+/** Default virtual indexes for dynamic tables; kept in sync with the readSchema rules. */
 function virtualIndexes(): Map<string, IndexInfo> {
   return new Map([
     [
@@ -113,15 +115,17 @@ export class DocumentStore {
   ) {}
 
   /**
-   * 初始化数据库：建表、分配稳定的表号、补建索引。
+   * Initialize the database: create tables, allocate stable table numbers and
+   * backfill indexes.
    *
-   * 该方法必须幂等：Durable Object 可能在任意时刻重新启动，
-   * 每次构造都会执行一次 `initialize()`，但不能破坏已有数据。
+   * Must be idempotent: a Durable Object can restart at any time, so
+   * `initialize()` runs on every construction but must never damage existing
+   * data.
    */
   initialize(): void {
     if (this.initialized) return;
 
-    // ---------- 基础表结构 ----------
+    // ---------- Base schema ----------
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS _vultro_meta (
         key TEXT PRIMARY KEY,
@@ -170,9 +174,10 @@ export class DocumentStore {
         PRIMARY KEY (table_number, index_name)
       )
     `);
-    // 全文搜索倒排索引：docs 保存原始搜索文本，tokens 保存 token 前缀，
-    // filters 保存 filterFields 的等值条件。派生数据在启动时按 schema
-    // 自动补建 / 重建。
+    // Full-text search inverted index: `docs` holds the raw search text,
+    // `tokens` holds token prefixes and `filters` holds equality conditions for
+    // filterFields. This derived data is backfilled / rebuilt from the schema on
+    // startup.
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS _vultro_search_docs (
         table_number INTEGER NOT NULL,
@@ -218,7 +223,7 @@ export class DocumentStore {
         PRIMARY KEY (table_number, index_name)
       )
     `);
-    // 本地向量索引：保存规范化后的向量 JSON，查询时计算 cosine similarity。
+    // Local vector index: stores normalized vector JSON and computes cosine similarity at query time.
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS _vultro_vector_entries (
         table_number INTEGER NOT NULL,
@@ -238,8 +243,9 @@ export class DocumentStore {
         PRIMARY KEY (table_number, index_name)
       )
     `);
-    // 文档变更历史：dashboard History 页与排障用。
-    // 只保留最近 20000 条，避免日志无限增长。
+    // Document change history: used by the dashboard History page and for
+    // debugging. Only the latest 20000 rows are kept so the log cannot grow
+    // without bound.
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS _vultro_history (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -257,9 +263,10 @@ export class DocumentStore {
       ON _vultro_history (commit_ts DESC, seq DESC)
     `);
 
-    // ---------- 提交时间戳 ----------
-    // Convex 用提交时间戳同时充当 `_creationTime` 和同步协议里的版本号。
-    // 这里把它持久化，保证 DO 重启后版本号仍然单调递增。
+    // ---------- Commit timestamp ----------
+    // Convex uses the commit timestamp both as `_creationTime` and as the
+    // version in the sync protocol. Persist it so versions stay monotonically
+    // increasing across DO restarts.
     const metaRows = this.sql.exec<{ value: string }>(
       `SELECT value FROM _vultro_meta WHERE key = ?`,
       META_COMMIT_TS,
@@ -275,15 +282,17 @@ export class DocumentStore {
       );
     }
 
-    // ---------- 表号分配 ----------
-    // 表号会编码进文档 ID，因此必须稳定且唯一。
-    // 新表按 schema 中的声明顺序分配，已有表保持原表号。
+    // ---------- Table number allocation ----------
+    // Table numbers are encoded into document IDs, so they must be stable and
+    // unique. New tables are numbered in schema declaration order; existing
+    // tables keep their original number.
     const existingRows = this.sql.exec<{ name: string; number: number }>(
       `SELECT name, number FROM _vultro_tables`,
     );
     const existing = new Map(existingRows.map((row) => [row.name, row.number]));
-    // 动态 createTable 创建的表没有写在 schema.ts 里；从持久化元数据恢复，
-    // 这样重启后数据仍然可查询。
+    // Tables created dynamically via createTable are not declared in
+    // schema.ts; restore them from persisted metadata so their data stays
+    // queryable after a restart.
     for (const row of existingRows) {
       if (this.schema.tables.has(row.name)) continue;
       this.schema.tables.set(row.name, {
@@ -310,9 +319,10 @@ export class DocumentStore {
       table.number = number;
     }
 
-    // ---------- 索引补建 ----------
-    // 索引条目是纯派生数据。如果索引定义发生变化（字段列表不同），
-    // 直接把该索引下的条目全部删除并重建，避免出现“半新半旧”的索引。
+    // ---------- Index backfill ----------
+    // Index entries are purely derived data. When an index definition changes
+    // (different field list), drop every entry of that index and rebuild it so
+    // we never end up with a half-stale index.
     for (const table of this.schema.tables.values()) {
       for (const index of table.indexes.values()) {
         if (index.virtual) continue;
@@ -330,10 +340,11 @@ export class DocumentStore {
   }
 
   /**
-   * 运行时创建一张动态表（官方 dashboard 的 Create Table）。
+   * Create a dynamic table at runtime (the official dashboard's Create Table).
    *
-   * 表定义只包含虚拟索引，文档不经过 schema validator；持久化在
-   * `_vultro_tables`，重启后 `initialize()` 会自动恢复。
+   * The table definition only contains virtual indexes and documents bypass the
+   * schema validator; it is persisted in `_vultro_tables` and restored
+   * automatically by `initialize()` after a restart.
    */
   createTable(name: string): TableInfo {
     const tableName = name.trim();
@@ -356,17 +367,19 @@ export class DocumentStore {
     return table;
   }
 
-  /** 当前最新提交时间戳。 */
+  /** Latest committed timestamp. */
   get commitTs(): number {
     return this.commitTimestamp;
   }
 
   /**
-   * 为下一次 mutation 预留提交时间戳。
+   * Reserve the commit timestamp for the next mutation.
    *
-   * 使用 `max(上一次 + 1, 当前时间)` 而不是单纯 `Date.now()`：
-   * - 同一毫秒内连续提交也能得到严格递增的版本号；
-   * - 同步协议要求版本号单调，否则客户端会认为数据“倒流”。
+   * Uses `max(previous + 1, now)` instead of plain `Date.now()`:
+   * - commits within the same millisecond still get strictly increasing
+   *   versions;
+   * - the sync protocol requires monotonic versions, otherwise clients would
+   *   see data "moving backwards".
    */
   nextCommitTs(): number {
     this.commitTimestamp = Math.max(this.commitTimestamp + 1, Date.now());
@@ -384,12 +397,12 @@ export class DocumentStore {
     return undefined;
   }
 
-  /** 按表名查找表；不存在时返回 undefined（校验器用它做软检查）。 */
+  /** Find a table by name; returns undefined when missing (validators use it for soft checks). */
   findTable(name: string): TableInfo | undefined {
     return this.schema.tables.get(name);
   }
 
-  /** 读取单个已提交文档；不存在时返回 null。 */
+  /** Read one committed document; returns null when it does not exist. */
   get(table: TableInfo, id: string): Doc | null {
     const rows = this.sql.exec<DocumentRow>(
       `SELECT id, creation_time, data FROM _vultro_documents
@@ -406,7 +419,7 @@ export class DocumentStore {
     } as Doc;
   }
 
-  /** 统计表内文档数量（dashboard / analytics 使用）。 */
+  /** Count documents in a table (used by the dashboard / analytics). */
   count(table: TableInfo): number {
     const rows = this.sql.exec<{ count: number }>(
       `SELECT COUNT(*) AS count FROM _vultro_documents WHERE table_number = ?`,
@@ -416,10 +429,10 @@ export class DocumentStore {
   }
 
   /**
-   * 文档变更历史（dashboard History 页）。
+   * Document change history (the dashboard History page).
    *
-   * `before` / `after` 使用与 dashboard 表数据相同的 Convex JSON 编码，
-   * 前端可以直接展示。
+   * `before` / `after` use the same Convex JSON encoding as the dashboard table
+   * data, so the frontend can render them directly.
    */
   listHistory(
     options: {
@@ -485,7 +498,7 @@ export class DocumentStore {
     return Number(rows[0]?.total ?? 0);
   }
 
-  /** 扫描整张表（按创建时间排序）。 */
+  /** Scan a whole table (ordered by creation time). */
   scan(table: TableInfo): Doc[] {
     const rows = this.sql.exec<DocumentRow>(
       `SELECT id, creation_time, data FROM _vultro_documents
@@ -500,11 +513,11 @@ export class DocumentStore {
   }
 
   /**
-   * 通过索引找到与某个字段值相等的文档 ID 集合。
+   * Use an index to find the document IDs whose field equals a value.
    *
-   * 注意：这里只负责「等值」候选集；范围条件与排序会在查询执行器里
-   * 用 Convex 的值比较规则完成，保证 null / number / string / bytes
-   * 的排序语义与 Convex 一致。
+   * Only equality candidate sets are produced here; range conditions and
+   * ordering are handled by the query executor with Convex value comparison
+   * rules, so null / number / string / bytes sort exactly like Convex.
    */
   findIndexDocIds(
     table: TableInfo,
@@ -524,7 +537,7 @@ export class DocumentStore {
     return new Set(rows.map((row) => row.doc_id));
   }
 
-  /** 取出某个索引下的所有文档 ID（用于没有等值条件、只有范围条件的查询）。 */
+  /** Collect every document ID under an index (for queries with only range conditions). */
   allIndexDocIds(table: TableInfo, index: IndexInfo): Set<string> {
     const rows = this.sql.exec<IndexEntryRow>(
       `SELECT doc_id FROM _vultro_index_entries
@@ -536,10 +549,10 @@ export class DocumentStore {
   }
 
   /**
-   * 原子提交一批写入。
+   * Commit a batch of writes atomically.
    *
-   * 优先使用 Durable Object 提供的 `transactionSync`；测试适配器则退化为
-   * 标准 SQL `BEGIN IMMEDIATE / COMMIT / ROLLBACK`。
+   * Prefers the `transactionSync` provided by Durable Objects; test adapters
+   * fall back to plain SQL `BEGIN IMMEDIATE / COMMIT / ROLLBACK`.
    */
   commit(writes: Iterable<PendingWrite>, timestamp: number): void {
     const writeList = [...writes];
@@ -578,8 +591,8 @@ export class DocumentStore {
           data,
         );
 
-        // 重建该文档在所有索引中的条目。先删后插可以避免字段被删除后
-        // 索引里残留旧值。
+        // Rebuild this document's entries in every index. Deleting first keeps
+        // stale values out of the index after a field is removed.
         this.sql.exec(
           `DELETE FROM _vultro_index_entries WHERE table_number = ? AND doc_id = ?`,
           write.tableNumber,
@@ -612,8 +625,8 @@ export class DocumentStore {
         }
       }
 
-      // 文档变更历史与数据、版本号在同一个事务里写入：
-      // mutation 回滚时历史也不会留下记录。
+      // History rows are written in the same transaction as the data and the
+      // version, so a rolled-back mutation leaves no history behind.
       for (const write of writeList) {
         const table = this.getTableByNumber(write.tableNumber);
         const op = write.kind === "put" ? (write.before ? "update" : "insert") : "delete";
@@ -631,7 +644,7 @@ export class DocumentStore {
         );
       }
 
-      // 控制历史表大小，只保留最近 20000 条。
+      // Bound the history table size: keep only the latest 20000 rows.
       const historyCount = Number(
         this.sql.exec<{ total: number }>(
           `SELECT COUNT(*) AS total FROM _vultro_history`,
@@ -646,8 +659,8 @@ export class DocumentStore {
         );
       }
 
-      // 版本号与数据写入必须处于同一个事务中，否则崩溃后可能出现
-      // “数据已写入、版本号没更新”的不一致。
+      // The version bump must share the transaction with the data writes;
+      // otherwise a crash could leave data written while the version lags.
       this.sql.exec(
         `INSERT INTO _vultro_meta (key, value) VALUES (?, ?)
          ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
@@ -671,7 +684,7 @@ export class DocumentStore {
     this.commitTimestamp = timestamp;
   }
 
-  /** 删除一条文档在所有搜索索引中的条目。 */
+  /** Delete a document's entries from every search index. */
   private deleteSearchEntries(table: TableInfo, docId: string): void {
     for (const index of table.searchIndexes?.values() ?? []) {
       this.sql.exec(
@@ -698,7 +711,7 @@ export class DocumentStore {
     }
   }
 
-  /** 写入一条文档的搜索文本、token 和 filter 条目。 */
+  /** Write a document's search text, tokens and filter entries. */
   private insertSearchEntry(table: TableInfo, index: SearchIndexInfo, doc: Doc): void {
     const entry = searchEntryFor(index, doc);
     this.sql.exec(
@@ -736,9 +749,10 @@ export class DocumentStore {
   }
 
   /**
-   * 确保搜索索引与 schema 声明一致。
+   * Ensure a search index matches the schema declaration.
    *
-   * 搜索字段或 filterFields 变化时清空并重建；否则保留已有倒排表。
+   * When the search field or filterFields change, clear and rebuild it;
+   * otherwise keep the existing inverted tables.
    */
   private ensureSearchIndex(table: TableInfo, index: SearchIndexInfo): void {
     const filterFieldsJson = JSON.stringify(index.filterFields);
@@ -792,10 +806,11 @@ export class DocumentStore {
   }
 
   /**
-   * 通过倒排索引查候选文档 ID。
+   * Look up candidate document IDs through the inverted index.
    *
-   * 返回 null 表示索引元数据不存在（例如刚升级 schema 尚未补建），调用方
-   * 应回退到文档扫描，保证正确性。
+   * Returning null means the index metadata is missing (for example right after
+   * a schema upgrade, before the backfill), and callers must fall back to a
+   * document scan to stay correct.
    */
   searchDocIds(
     table: TableInfo,
@@ -853,7 +868,7 @@ export class DocumentStore {
     return ids ?? new Set();
   }
 
-  /** 删除一条文档在所有向量索引中的条目。 */
+  /** Delete a document's entries from every vector index. */
   private deleteVectorEntries(table: TableInfo, docId: string): void {
     for (const index of table.vectorIndexes?.values() ?? []) {
       this.sql.exec(
@@ -866,7 +881,7 @@ export class DocumentStore {
     }
   }
 
-  /** 写入一条文档的向量条目；字段缺失或维度不符时跳过。 */
+  /** Write a document's vector entry; skipped when the field is missing or the dimensions mismatch. */
   private insertVectorEntry(table: TableInfo, index: VectorIndexInfo, doc: Doc): void {
     const vector = documentVector(index, doc);
     if (!vector) return;
@@ -881,7 +896,7 @@ export class DocumentStore {
     );
   }
 
-  /** 确保向量索引与 schema 声明一致；维度或字段变化时重建。 */
+  /** Ensure a vector index matches the schema; rebuild when the dimensions or fields change. */
   private ensureVectorIndex(table: TableInfo, index: VectorIndexInfo): void {
     const filterFieldsJson = JSON.stringify(index.filterFields);
     const meta = this.sql.exec<{
@@ -928,7 +943,8 @@ export class DocumentStore {
   }
 
   /**
-   * 读取持久化向量条目；返回 null 表示索引尚未建立，调用方回退到扫描。
+   * Read persisted vector entries; null means the index is not built yet and
+   * callers must fall back to a scan.
    */
   vectorEntries(
     table: TableInfo,
@@ -956,7 +972,7 @@ export class DocumentStore {
     return entries;
   }
 
-  /** 如果索引不存在或字段定义变化，重建索引条目。 */
+  /** Rebuild index entries when the index is missing or its fields changed. */
   private ensureIndex(table: TableInfo, index: IndexInfo): void {
     const fieldsJson = JSON.stringify(index.fields);
     const meta = this.sql.exec<{ fields_json: string }>(
@@ -1000,7 +1016,7 @@ export class DocumentStore {
   }
 }
 
-/** 读取索引字段；系统字段直接从文档上取。 */
+/** Read an index field; system fields are taken straight from the document. */
 export function fieldValue(doc: Doc, field: string): unknown {
   if (field === "_id") return doc._id;
   if (field === "_creationTime") return doc._creationTime;

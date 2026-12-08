@@ -13,20 +13,23 @@ import { convexToJson, jsonToConvex } from "./values.ts";
 
 /**
  * ============================================================================
- * D1 持久化后端
+ * D1 persistence backend
  * ============================================================================
  *
- * Cloudflare D1 是异步 SQL API，而 Vultro 的 DocumentStore 目前是同步的
- * DO SQLite 事务引擎。为了让生产部署拥有 D1 的跨实例 / 跨区域持久化能力，
- * 这里采用「D1 作为 deployment 系统记录，DO SQLite 作为事务缓存」的模式：
+ * Cloudflare D1 is an asynchronous SQL API, while Vultro's DocumentStore is currently
+ * synchronous DO SQLite transaction engine. To give production deployments D1's
+ * cross-instance / cross-region persistence, here we use the pattern "D1 as deployment
+ * system of record, DO SQLite as transactional cache":
  *
- * - 每次提交后异步把完整 deployment 快照写入 D1；
- * - DO 冷启动时如果本地 SQLite 是空的，就从 D1 恢复；
- * - 快照与 History 页使用同一套格式，恢复仍然经过真实事务和 schema 校验。
+ * - After each commit, asynchronously write the complete deployment snapshot to D1;
+ * - On DO cold start, if local SQLite is empty, restore from D1;
+ * - Snapshots and the History page share the same format; recovery still passes through
+ *   real transactions and schema validation.
  *
- * 这样不需要把整个查询引擎改成异步，又能在 DO 被驱逐 / 重建时从 D1 恢复。
- * 后续如果要把 DocumentStore 完全改成异步，可以替换这一层的同步缓存，
- * 但 `D1DeploymentStore` 的持久化格式和恢复逻辑可以保持不变。
+ * This avoids converting the entire query engine to async, while still recovering from D1
+ * when a DO is evicted / rebuilt. Later, if DocumentStore must become fully async, this
+ * layer's synchronous cache can be replaced, but the persistence format and recovery
+ * logic of `D1DeploymentStore` can remain unchanged.
  */
 
 export interface D1ResultLike<T = unknown> {
@@ -62,14 +65,14 @@ interface D1DeploymentRow {
   data: string;
 }
 
-/** D1 中的 deployment 快照表；同一把 key 只保留最新一份。 */
+/** deployment snapshot table in D1; only the latest copy is kept per key. */
 const TABLE = "_vultro_deployment_state";
 
 /**
- * 把 deployment 快照读写到 D1。
+ * Read and write deployment snapshots to D1.
  *
- * `key` 用于同一 D1 数据库承载多个 deployment 的情况；play 默认使用
- * `global`，与 DO 实例名一致。
+ * `key` is used when one D1 database hosts multiple deployments; play defaults to
+ * `global`, matching the DO instance name.
  */
 export class D1DeploymentStore {
   constructor(
@@ -77,7 +80,7 @@ export class D1DeploymentStore {
     private readonly key = "global",
   ) {}
 
-  /** 建表是幂等的；每次启动都可以安全调用。 */
+  /** Creating tables is idempotent; it is safe to call on every startup. */
   async initialize(): Promise<void> {
     await this.database
       .prepare(
@@ -91,7 +94,7 @@ export class D1DeploymentStore {
       .run();
   }
 
-  /** 写入 / 覆盖当前 deployment 快照。 */
+  /** Write / overwrite the current deployment snapshot. */
   async save(snapshot: DeploymentSnapshot): Promise<D1DeploymentSummary> {
     const data = JSON.stringify(snapshot);
     const updatedAt = Date.now();
@@ -114,7 +117,7 @@ export class D1DeploymentStore {
     };
   }
 
-  /** 读取最新快照；没有记录时返回 null。 */
+  /** Read the latest snapshot; return null when there is no record. */
   async load(): Promise<DeploymentSnapshot | null> {
     const row = await this.database
       .prepare(`SELECT id, version, updated_at, data FROM ${TABLE} WHERE id = ?`)
@@ -124,7 +127,7 @@ export class D1DeploymentStore {
     return JSON.parse(row.data) as DeploymentSnapshot;
   }
 
-  /** 只读取版本 / 大小等摘要，Dashboard 状态页使用。 */
+  /** Reads only summary such as version / size, used by Dashboard status page. */
   async summary(): Promise<D1DeploymentSummary | null> {
     const row = await this.database
       .prepare(`SELECT id, version, updated_at, data FROM ${TABLE} WHERE id = ?`)
@@ -142,26 +145,30 @@ export class D1DeploymentStore {
 
 /**
  * ============================================================================
- * D1 直连文档存储（内存读缓存 + 异步 D1 写入）
+ * D1 direct document storage (in-memory read cache + async D1 writes)
  * ============================================================================
  *
- * 真正的 Cloudflare D1 API 是异步的，而现有事务 / QueryBuilder 引擎是同步的。
- * 为了在不重写整个查询引擎的前提下让 Runtime 直接以 D1 为持久化后端，这里
- * 采用：
+ * The real Cloudflare D1 API is asynchronous, while the existing transaction /
+ * QueryBuilder engine is synchronous. To let the Runtime use D1 directly as its
+ * persistence backend without rewriting the entire query engine, we adopt the following:
  *
- * - 用户 query / mutation 使用 `D1AsyncTransaction` + `D1AsyncQueryBuilder`
- *   直接异步读写 D1（见 d1-query.ts）；
- * - 这里的内存 Map 只是 Dashboard 的同步只读 mirror，不参与用户查询执行；
- * - 写入时同时更新 mirror 并批量发送到 D1；
- * - 写入失败时回滚 mirror，并让 mutation 抛错，保证不会返回未落库的结果。
+ * - User queries / mutations use `D1AsyncTransaction` + `D1AsyncQueryBuilder`
+ *   to read and write D1 directly and asynchronously (see d1-query.ts);
+ * - The in-memory Map here is just a synchronous read-only Dashboard mirror, not used for
+ *   user query execution;
+ * - Writes update the mirror at the same time and are sent to D1 in batches;
+ * - On write failure, roll back the mirror and throw from the mutation, so unpersisted
+ *   results are never returned.
  *
- * 这不是“把 DocumentStore 所有方法改成 async”，但数据不再经 DO SQLite
- * 中转：D1 就是文档系统记录，DO 只负责事务串行化。对中小型 deployment
- * 可以直接使用；超大数据集应改用完整的异步分页引擎。
+ * This is not "making all DocumentStore methods async", but data no longer goes through
+ * DO SQLite as an intermediary: D1 is the document system of record, DO only serializes
+ * transactions. For small/medium deployments it can be used directly; very large datasets
+ * should switch to a full async pagination engine.
  */
 
 /**
- * D1 文档存储实现位于 `@vultro/docstore-d1`；core 只保留 deployment 快照
- * 持久化与结构类型，并在这里重新导出，保持已有调用方兼容。
+ * The D1 document store implementation lives in `@vultro/docstore-d1`; core only keeps
+ * the deployment snapshot persistence and structural types, and re-exports them here to
+ * keep existing callers compatible.
  */
 export { AsyncCachedDocumentStore } from "./async-cached-store.ts";

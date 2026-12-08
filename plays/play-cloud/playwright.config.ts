@@ -1,9 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * Cloud（workerd）运行时 app 的 Playwright 配置。
+ * Playwright config for the Cloud (workerd) runtime app.
  *
- * `webServer` 启动 `vultro dev`：Vite 前端 + 本地 workerd 进程。
+ * `webServer` starts `vultro dev`: the Vite frontend plus a local workerd
+ * process.
  */
 export default defineConfig({
   testDir: "../play-shared/e2e",
@@ -22,7 +23,7 @@ export default defineConfig({
   },
   webServer: {
     command: "bun run dev",
-    // 等 `/v1/health` 就绪，而不是只等 Vite 首页。
+    // Wait for `/v1/health` instead of just the Vite landing page.
     url: "http://localhost:8790/v1/health",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

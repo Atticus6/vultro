@@ -1,6 +1,6 @@
 {
-  // Node 适配层只跑在 Node 上；`node:sqlite` / `node:http` 的类型由
-  // `@types/node` 提供，测试仍使用 bun:test。
+  // The Node adapter only runs on Node; types for `node:sqlite` / `node:http` come
+  // from `@types/node`. Tests still use bun:test.
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],

@@ -3,28 +3,29 @@ import mysql from "../../docstore-mysql/src/driver.ts";
 import type { MysqlClientLike } from "@vultro/core";
 
 /**
- * 真实 MySQL / TiDB 测试上下文。
+ * Real MySQL / TiDB test context.
  *
- * 连接串从环境变量传入，**不要写进代码或提交**：
+ * The connection string comes from the environment, **never put it in code or a commit**:
  *
  * ```bash
  * VULTRO_TEST_MYSQL_URL='mysql://...' bun test
  * ```
  *
- * 每个测试创建独立 database，结束 `DROP DATABASE ...`，不会污染连接串里
- * 的默认库（TiDB Cloud 的 `sys`）。TiDB Cloud 要求 TLS，这里统一开启
- * SSL；本地 MySQL 没有 TLS 时请改用支持 TLS 的实例，或自行调整 helper。
+ * Every test creates its own database and runs `DROP DATABASE ...` afterwards, so the
+ * default database in the connection string (TiDB Cloud's `sys`) is never polluted. TiDB
+ * Cloud requires TLS, so SSL is always enabled here; for a local MySQL without TLS, use a
+ * TLS-capable instance or adjust this helper.
  */
 export interface MysqlTestContext {
-  /** 适配 `MysqlD1Database` 的最小 client。 */
+  /** Minimal client adapted for `MysqlD1Database`. */
   client: MysqlClientLike;
-  /** 本次测试独占的 database 名称。 */
+  /** Database name dedicated to this test. */
   database: string;
-  /** 删除 database 并关闭连接。 */
+  /** Drops the database and closes the connections. */
   close(): Promise<void>;
 }
 
-/** 创建一个隔离 database 的 MySQL 测试上下文。 */
+/** Creates a MySQL test context with an isolated database. */
 export async function createMysqlTestContext(
   connectionString: string,
 ): Promise<MysqlTestContext> {

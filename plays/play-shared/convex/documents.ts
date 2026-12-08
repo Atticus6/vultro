@@ -2,10 +2,10 @@ import { action, mutation } from "./_generated/server";
 import { v } from "convex/values";
 
 /**
- * 写入一条带 3 维向量的文档。
+ * Insert a document with a 3-dimension vector.
  *
- * 示例使用 3 维向量只是为了让 play 应用的代码可以直接阅读和测试；
- * 真实应用应使用 embedding 模型生成的向量。
+ * The tiny 3-dimension vector keeps the play app readable and testable; a real
+ * app should use vectors produced by an embedding model.
  */
 export const add = mutation({
   args: {
@@ -16,7 +16,7 @@ export const add = mutation({
   handler: async (ctx, args) => ctx.db.insert("documents", args),
 });
 
-/** 清空示例文档，保证 E2E 可以重复运行。 */
+/** Clear the example documents so E2E runs can repeat. */
 export const clear = mutation({
   args: {},
   handler: async (ctx) => {
@@ -27,9 +27,9 @@ export const clear = mutation({
 });
 
 /**
- * 向量搜索示例：返回 cosine similarity 最高的文档。
+ * Vector search example: returns the documents with the highest cosine similarity.
  *
- * `filter` 与 Convex 一致，使用 `q.eq("channel", value)` 形式。
+ * `filter` matches Convex and uses the `q.eq("channel", value)` form.
  */
 export const search = action({
   args: {

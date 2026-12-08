@@ -143,8 +143,8 @@ function createFakeVectorize() {
   return { fake, upserts, deletes, queries };
 }
 
-describe("Convex 向量索引", () => {
-  test("配置 Vectorize 后写入 / 删除 / 查询都走外部索引", async () => {
+describe("Convex vector indexes", () => {
+  test("with Vectorize configured, writes / deletes / queries all go through the external index", async () => {
     const fake = createFakeVectorize();
     const { runtime, db } = createTestRuntime({
       schema,
@@ -161,7 +161,8 @@ describe("Convex 向量索引", () => {
         channel: "general",
       });
 
-      // fake query 返回的 ID 需要匹配 docs/by_embedding: 前缀才会被接受。
+      // The ids returned by the fake query are only accepted when they match the
+      // docs/by_embedding: prefix.
       const query = await runtime.runPublicQuery("docs:search", {
         vector: [1, 0, 0],
         limit: 2,
@@ -195,7 +196,7 @@ describe("Convex 向量索引", () => {
     }
   });
 
-  test("启动时把已有文档全量同步到 Vectorize", async () => {
+  test("existing documents are fully synced to Vectorize at startup", async () => {
     const { runtime, db, sql } = createTestRuntime({ schema, modules });
     let fake: ReturnType<typeof createFakeVectorize>;
     try {
@@ -215,7 +216,7 @@ describe("Convex 向量索引", () => {
     }
   });
 
-  test("Vectorize 查询失败时回退本地索引", async () => {
+  test("falls back to the local index when a Vectorize query fails", async () => {
     let fail = true;
     const fake: VectorizeIndexLike = {
       async upsert() {},
@@ -245,7 +246,7 @@ describe("Convex 向量索引", () => {
     }
   });
 
-  test("schema 解析 vectorIndex()", () => {
+  test("the schema parses vectorIndex()", () => {
     const table = readSchema(schema).tables.get("docs")!;
     expect(table.vectorIndexes?.get("by_embedding")).toEqual({
       name: "by_embedding",
@@ -255,7 +256,7 @@ describe("Convex 向量索引", () => {
     });
   });
 
-  test("按 cosine similarity 返回 top-k 与 filter", async () => {
+  test("returns top-k by cosine similarity with filter", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     try {
       await seed(runtime);
@@ -283,7 +284,7 @@ describe("Convex 向量索引", () => {
     }
   });
 
-  test("mutation 内也可以调用 ctx.vectorSearch", async () => {
+  test("ctx.vectorSearch can also be called inside a mutation", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     try {
       await seed(runtime);
@@ -298,7 +299,7 @@ describe("Convex 向量索引", () => {
     }
   });
 
-  test("维度 / limit 非法时报错", async () => {
+  test("an illegal dimension / limit raises an error", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules });
     try {
       await expect(
@@ -321,7 +322,7 @@ describe("Convex 向量索引", () => {
     }
   });
 
-  test("向量索引持久化，Runtime 重启后仍可搜索并计量字节", async () => {
+  test("the vector index persists, so search and byte metering still work after a Runtime restart", async () => {
     const { runtime, db, sql } = createTestRuntime({ schema, modules });
     try {
       await seed(runtime);
@@ -352,7 +353,8 @@ describe("Convex 向量索引", () => {
       ).result as Array<{ _id: string }>;
       expect(after.map((entry) => entry._id)).toEqual(before.map((entry) => entry._id));
 
-      // 清空向量表后结果为空，证明查询走持久化索引而不是全表扫描。
+      // Emptying the vector table yields no results, proving the query uses the
+      // persisted index rather than a table scan.
       sql.exec("DELETE FROM _vultro_vector_entries");
       const indexed = (
         await restarted.runPublicQuery("docs:search", {
@@ -366,7 +368,7 @@ describe("Convex 向量索引", () => {
     }
   });
 
-  test("D1 持久化向量条目并可在重新 load 后读取", async () => {
+  test("D1 persists vector entries that are readable after a reload", async () => {
     const db = new Database(":memory:");
     const d1 = createFakeD1();
     const store = new AsyncCachedDocumentStore(readSchema(schema), d1);

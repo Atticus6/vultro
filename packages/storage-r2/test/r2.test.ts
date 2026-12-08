@@ -9,8 +9,8 @@ import {
 } from "../src/index.ts";
 
 /**
- * R2 后端测试：不依赖真实 Cloudflare，用一个内存 bucket 验证
- * `r2Storage()` 选择器与 `createR2Storage()` 工厂。
+ * R2 backend tests: no real Cloudflare, just an in-memory bucket verifying the
+ * `r2Storage()` selector and the `createR2Storage()` factory.
  */
 function createFakeBucket() {
   const objects = new Map<string, { bytes: Uint8Array; contentType?: string }>();
@@ -78,7 +78,7 @@ function createSql(): { sql: StorageSql; db: Database } {
 }
 
 describe("R2 storage backend", () => {
-  test("r2Storage 返回可序列化选择器", () => {
+  test("r2Storage returns a serializable selector", () => {
     expect(r2Storage({ prefix: "play" })).toEqual({
       name: "r2",
       runtimes: ["cloudflare", "cloud"],
@@ -89,7 +89,7 @@ describe("R2 storage backend", () => {
     });
   });
 
-  test("createR2Storage 从 context.env 读取绑定并写入前缀", async () => {
+  test("createR2Storage reads the binding from context.env and writes the prefix", async () => {
     const { bucket, objects } = createFakeBucket();
     const { sql, db } = createSql();
     try {
@@ -107,7 +107,7 @@ describe("R2 storage backend", () => {
     }
   });
 
-  test("没有 R2 绑定时回退 SQLite base64", async () => {
+  test("falls back to SQLite base64 when the R2 binding is missing", async () => {
     const { sql, db } = createSql();
     try {
       const storage = createR2Storage()({ sql, env: {}, namespace: "" });

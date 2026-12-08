@@ -2,10 +2,10 @@ import type { AnyValidator } from "./values.ts";
 
 /**
  * ============================================================================
- * Schema 归一化
+ * Schema normalization
  * ============================================================================
  *
- * 用户仍然使用官方 Convex 的写法定义 schema：
+ * Users still define schemas the official Convex way:
  *
  * ```ts
  * export default defineSchema({
@@ -15,28 +15,28 @@ import type { AnyValidator } from "./values.ts";
  * });
  * ```
  *
- * 官方 `defineTable()` 返回的 `TableDefinition` 暴露了 `export()` 和
- * `validator`，足够运行时读取：
- * - 表名与索引字段；
- * - 文档校验器；
- * 因此我们不需要依赖 Convex 服务端实现，也不需要 `@concavejs/*`。
+ * The `TableDefinition` returned by the official `defineTable()` exposes `export()`
+ * and `validator`, which is all the runtime needs:
+ * - table names and index fields;
+ * - document validators;
+ * so we do not need Convex's server implementation, nor `@concavejs/*`.
  */
 
 export interface IndexInfo {
   name: string;
   fields: string[];
   /**
-   * 虚拟索引不会单独维护索引条目，而是直接在文档上排序/过滤。
-   * Convex 内建的 `by_creation_time` 与 `by_id` 就属于这一类。
+   * Virtual indexes don't maintain separate index entries; they sort/filter directly on
+   * documents. Convex's built-in `by_creation_time` and `by_id` fall into this category.
    */
   virtual?: boolean;
 }
 
 export interface SearchIndexInfo {
   name: string;
-  /** 被全文搜索的字段。Convex 每个搜索索引只有一个 searchField。 */
+  /** The field being searched. Convex allows one searchField per index. */
   searchField: string;
-  /** 可在 `search()` 后继续 `.eq()` 过滤的字段。 */
+  /** Fields that can be further filtered with `.eq()` after `search()`. */
   filterFields: string[];
 }
 
@@ -49,20 +49,20 @@ export interface VectorIndexInfo {
 
 export interface TableInfo {
   name: string;
-  /** 稳定表号；会编码进文档 ID，并在数据库启动时持久化。 */
+  /** Stable table number; encoded into document IDs and persisted at database startup. */
   number: number;
   indexes: Map<string, IndexInfo>;
-  /** Convex `searchIndex()` 声明；查询时通过 `withSearchIndex` 使用。 */
+  /** Convex `searchIndex()` declaration; used at query time via `withSearchIndex`. */
   searchIndexes?: Map<string, SearchIndexInfo>;
-  /** Convex `vectorIndex()` 声明；查询时通过 `ctx.vectorSearch` 使用。 */
+  /** Convex `vectorIndex()` declaration; used at query time via `ctx.vectorSearch`. */
   vectorIndexes?: Map<string, VectorIndexInfo>;
-  /** 文档校验器（不包含 `_id` / `_creationTime`）。 */
+  /** Document validator (excludes `_id` / `_creationTime`). */
   validator?: AnyValidator;
 }
 
 export interface SchemaInfo {
   tables: Map<string, TableInfo>;
-  /** 按声明顺序保存表名，用于确定性地分配表号。 */
+  /** Table names in declaration order, so table numbers are assigned deterministically. */
   order: string[];
 }
 
@@ -104,9 +104,9 @@ interface RawSchema {
 }
 
 /**
- * 把 `defineSchema()` 的结果归一化成运行时使用的 `SchemaInfo`。
+ * Normalize the output of `defineSchema()` into the `SchemaInfo` used at runtime.
  *
- * 同时也接受测试里手写的普通对象：
+ * Also accepts plain hand-written objects in tests:
  * ```ts
  * { tables: { messages: { validator, export: () => ({ indexes: [...] }) } } }
  * ```
@@ -129,8 +129,9 @@ export function readSchema(schema: RawSchema | undefined): SchemaInfo {
       });
     }
 
-    // 搜索索引单独存放：它不参与普通 withIndex 的字段范围查询，
-    // 而是由 withSearchIndex 走全文匹配 + filterFields 等值过滤。
+    // Search indexes are stored separately: they don't participate in regular withIndex
+    // field-range queries, instead, withSearchIndex uses full-text matching +
+    // filterFields equality filters.
     for (const index of [
       ...(exported.searchIndexes ?? []),
       ...(exported.stagedSearchIndexes ?? []),
@@ -143,8 +144,8 @@ export function readSchema(schema: RawSchema | undefined): SchemaInfo {
       });
     }
 
-    // 向量索引与搜索索引分开：ctx.vectorSearch 读取 vectorField，
-    // 按 dimensions 校验后计算相似度。
+    // Vector and search indexes are kept separate: `ctx.vectorSearch` reads `vectorField`,
+    // then validates against `dimensions` before computing similarity.
     for (const index of [
       ...(exported.vectorIndexes ?? []),
       ...(exported.stagedVectorIndexes ?? []),
@@ -158,8 +159,8 @@ export function readSchema(schema: RawSchema | undefined): SchemaInfo {
       });
     }
 
-    // Convex 总是支持按创建时间排序。把它们暴露成虚拟索引，
-    // 这样 `withIndex("by_creation_time")` 也能像真实索引用。
+    // Convex always supports sorting by creation time. Expose it as a virtual index,
+    // so `withIndex("by_creation_time")` works like a real index too.
     if (!indexes.has("by_creation_time")) {
       indexes.set("by_creation_time", {
         name: "by_creation_time",
@@ -173,7 +174,7 @@ export function readSchema(schema: RawSchema | undefined): SchemaInfo {
 
     info.tables.set(name, {
       name,
-      number: 0, // 真正的表号在 DocumentStore.initialize() 中分配
+      number: 0, // The real table number is assigned in DocumentStore.initialize()
       indexes,
       searchIndexes,
       vectorIndexes,
@@ -184,7 +185,7 @@ export function readSchema(schema: RawSchema | undefined): SchemaInfo {
   return info;
 }
 
-/** 按表名取表信息；不存在时给出可读的错误。 */
+/** Look up table info by name; give a readable error if it doesn't exist. */
 export function getTable(schema: SchemaInfo, tableName: string): TableInfo {
   const table = schema.tables.get(tableName);
   if (!table) {
@@ -194,7 +195,7 @@ export function getTable(schema: SchemaInfo, tableName: string): TableInfo {
   return table;
 }
 
-/** 按搜索索引名取信息；不存在时列出当前表可用的搜索索引。 */
+/** Look up a search index by name; on a miss, lists the table's search indexes. */
 export function getSearchIndex(table: TableInfo, indexName: string): SearchIndexInfo {
   const index = table.searchIndexes?.get(indexName);
   if (!index) {
@@ -206,7 +207,7 @@ export function getSearchIndex(table: TableInfo, indexName: string): SearchIndex
   return index;
 }
 
-/** 按向量索引名取信息；不存在时列出当前表可用的向量索引。 */
+/** Look up a vector index by name; on a miss, lists the table's vector indexes. */
 export function getVectorIndex(table: TableInfo, indexName: string): VectorIndexInfo {
   const index = table.vectorIndexes?.get(indexName);
   if (!index) {
@@ -218,7 +219,7 @@ export function getVectorIndex(table: TableInfo, indexName: string): VectorIndex
   return index;
 }
 
-/** 按索引名取索引信息；不存在时列出当前表可用的索引。 */
+/** Look up an index by name; on a miss, lists the indexes on the table. */
 export function getIndex(table: TableInfo, indexName: string): IndexInfo {
   const index = table.indexes.get(indexName);
   if (!index) {

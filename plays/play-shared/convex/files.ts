@@ -1,53 +1,60 @@
 import { ConvexError, v } from "convex/values";
-// 用官方 validator 而不是手写 `v.object({ cursor, numItems })`：
-// `usePaginatedQuery` 会额外注入 `id` / `endCursor` 等字段，手写的严格
-// 对象校验会把它们判为 unexpected field（已实测复现）。
+// Use the official validator instead of hand-writing `v.object({ cursor, numItems })`:
+// `usePaginatedQuery` injects extra fields such as `id` / `endCursor`, which a
+// strict hand-written object validator rejects as unexpected fields (reproduced).
 import { paginationOptsValidator } from "convex/server";
 import { mutation, query } from "./_generated/server";
 
 /**
- * 文件管理示例：`ctx.storage` 的增删改查。
+ * File management example: CRUD over `ctx.storage`.
  *
- * 这是 Convex 文件存储的典型用法，整个流程分三步：
+ * This is the canonical Convex file storage flow, in three steps:
  *
- * 1. `generateUploadUrl()`（mutation）——拿到一次性上传地址；
- * 2. `fetch(url, { method: "POST", body: file })`——上传字节，拿到 `storageId`；
- * 3. `saveFile()`（mutation）——把 `storageId` 连同展示用的元数据写进 `files` 表。
+ * 1. `generateUploadUrl()` (mutation) — get a one-time upload URL;
+ * 2. `fetch(url, { method: "POST", body: file })` — upload the bytes and receive
+ *    a `storageId`;
+ * 3. `saveFile()` (mutation) — write the `storageId` plus display metadata into
+ *    the `files` table.
  *
- * 为什么要单独一张 `files` 表：`ctx.storage` 只负责字节和
- * `contentType` / `size` / `sha256` 这类系统元数据，不存业务字段（标题、
- * 描述、上传者）。Convex 官方也是这个模式——用一张普通表引用 `storageId`。
+ * Why a separate `files` table: `ctx.storage` only holds bytes and system
+ * metadata such as `contentType` / `size` / `sha256`, not business fields
+ * (title, description, uploader). Official Convex follows the same pattern — a
+ * regular table references the `storageId`.
  *
- * 「改」在这里是**替换内容**：`replaceFile` 先写入新文件、再改文档指向新的
- * `storageId`、最后删掉旧文件。顺序不能反——先删旧文件的话，中间失败会让
- * 文档指向一个不存在的 ID。
+ * "Update" here means **replacing content**: `replaceFile` stores the new file,
+ * repoints the document at the new `storageId`, then deletes the old file. The
+ * order matters — deleting first would leave the document pointing at a
+ * nonexistent id if a later step failed.
  */
 
-/** 文件标题的最大长度；和 todo 的 500 保持一致，避免两处限制不一致。 */
+/** Maximum title length; aligned with the todo limit style to keep limits consistent. */
 const MAX_TITLE_LENGTH = 200;
 
-/** 文件描述的最大长度。 */
+/** Maximum description length. */
 const MAX_DESCRIPTION_LENGTH = 2000;
 
 /**
- * 分页列出文件，最新的在最前面。
+ * List files page by page, newest first.
  *
- * 为什么用游标分页而不是 `take(200)`：固定截断会让第 201 个之后的文件
- * 彻底不可达——列表里看不到，也就没法下载 / 编辑 / 删除。
+ * Cursor pagination instead of `take(200)` keeps files past the 200th
+ * reachable — a fixed truncation would hide them from the list, making them
+ * impossible to download, edit, or delete.
  *
- * `paginationOpts` 的形状与 Convex 官方一致（`{ cursor, numItems }`），
- * 返回 `{ page, isDone, continueCursor }`，前端可以直接复用同一套写法。
+ * `paginationOpts` matches the official Convex shape (`{ cursor, numItems }`)
+ * and returns `{ page, isDone, continueCursor }`, so the frontend can reuse the
+ * same pattern.
  */
 export const paginated = query({
   args: {
-    // 官方 validator：形状与 `usePaginatedQuery` 的注入字段完全对齐。
+    // Official validator: its shape exactly matches the fields usePaginatedQuery injects.
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
     const numItems = Math.min(Math.max(args.paginationOpts.numItems, 1), 200);
     const cursor = args.paginationOpts.cursor ?? "";
-    // 用 `by_createdAt` 索引分页；游标就是上一页最后一条的 `createdAt`。
-    // 同一毫秒内可能有多个文件，所以再按 `_id` 兜底排序保证稳定。
+    // Paginate over the `by_createdAt` index; the cursor is the `createdAt` of the
+    // last item on the previous page. Several files can share a millisecond, so
+    // `_id` is the tiebreaker for a stable order.
     const result = await ctx.db
       .query("files")
       .withIndex("by_createdAt")
@@ -57,8 +64,9 @@ export const paginated = query({
     const page = await Promise.all(
       result.page.map(async (file) => ({
         ...file,
-        // `getUrl()` 在 query 里允许（只读元数据，不读字节）；文件被并发
-        // 删除时返回 null，前端据此显示「已失效」而不是报错。
+        // `getUrl()` is allowed in a query (metadata only, no byte reads); it
+        // returns null when the file was deleted concurrently, and the frontend
+        // shows "unavailable" instead of erroring.
         url: await ctx.storage.getUrl(file.storageId),
       })),
     );
@@ -67,10 +75,10 @@ export const paginated = query({
 });
 
 /**
- * 列出最新的 200 个文件（不分页）。
+ * List the 200 newest files (unpaginated).
  *
- * 保留它是为了兼容既有调用（测试、脚本、dashboard）；页面请用
- * `paginated`，否则第 200 个之后的文件不可达。
+ * Kept for existing callers (tests, scripts, the dashboard); pages should use
+ * `paginated`, otherwise files past the 200th are unreachable.
  */
 export const list = query({
   args: {},
@@ -85,7 +93,7 @@ export const list = query({
   },
 });
 
-/** 读取单个文件的元数据 + 下载地址；不存在返回 null。 */
+/** Read one file's metadata plus download URL; returns null when missing. */
 export const get = query({
   args: { id: v.id("files") },
   handler: async (ctx, args) => {
@@ -96,10 +104,11 @@ export const get = query({
 });
 
 /**
- * 生成一次性上传地址。
+ * Generate a one-time upload URL.
  *
- * 客户端拿到后直接 `fetch(url, { method: "POST", body: file })`，响应里
- * 是 `{ storageId }`。token 一次性使用且 1 小时后过期（见 core 的 storage.ts）。
+ * The client then calls `fetch(url, { method: "POST", body: file })` and reads
+ * `{ storageId }` from the response. The token is single-use and expires after
+ * one hour (see core's storage.ts).
  */
 export const generateUploadUrl = mutation({
   args: {},
@@ -107,14 +116,15 @@ export const generateUploadUrl = mutation({
 });
 
 /**
- * 检查 `storageId` 是否已经被另一条 `files` 记录引用。
+ * Check whether `storageId` is already referenced by another `files` record.
  *
- * 为什么必须检查：`ctx.storage` 的字节没有引用计数，两条记录共用同一个
- * `storageId` 时，删掉其中任意一条都会把字节删掉，另一条立刻变成
- * 「元数据还在、内容读不到」的坏数据（已实测复现）。
+ * Why this is required: `ctx.storage` bytes have no reference counting, so when
+ * two records share one `storageId`, deleting either one deletes the bytes and
+ * the other becomes corrupt data — metadata present, content unreadable
+ * (reproduced).
  *
- * 用 `by_storageId` 索引查，避免全表扫描。`excludeId` 用于 `replaceFile`
- * 排除记录自己。
+ * The lookup uses the `by_storageId` index instead of a table scan. `excludeId`
+ * lets `replaceFile` exclude the record being updated.
  */
 async function assertStorageIdUnused(
   ctx: { db: { query: (table: "files") => any } },
@@ -128,16 +138,17 @@ async function assertStorageIdUnused(
   if (existing && existing._id !== excludeId) {
     throw new ConvexError({
       code: "STORAGE_ALREADY_LINKED",
-      message: "这个文件内容已经属于另一条记录，请重新上传",
+      message: "This file content already belongs to another record; upload it again",
     });
   }
 }
 
 /**
- * 把已上传的文件登记到 `files` 表。
+ * Register an already uploaded file in the `files` table.
  *
- * 只接受已经存在的 `storageId`——避免前端传一个不存在的 ID 造成悬空引用。
- * `size` / `contentType` 从存储层读，不信任客户端上报的值。
+ * Only existing `storageId` values are accepted, which prevents a dangling
+ * reference from a client-supplied id. `size` / `contentType` come from the
+ * storage layer rather than from client-reported values.
  */
 export const saveFile = mutation({
   args: {
@@ -148,19 +159,22 @@ export const saveFile = mutation({
   handler: async (ctx, args) => {
     const title = args.title.trim();
     if (title.length === 0) {
-      throw new ConvexError({ code: "EMPTY_TITLE", message: "文件名不能为空" });
+      throw new ConvexError({
+        code: "EMPTY_TITLE",
+        message: "File title cannot be empty",
+      });
     }
     if (title.length > MAX_TITLE_LENGTH) {
       throw new ConvexError({
         code: "TITLE_TOO_LONG",
-        message: `文件名最多 ${MAX_TITLE_LENGTH} 个字符`,
+        message: `File title cannot exceed ${MAX_TITLE_LENGTH} characters`,
       });
     }
     const description = args.description?.trim() ?? "";
     if (description.length > MAX_DESCRIPTION_LENGTH) {
       throw new ConvexError({
         code: "DESCRIPTION_TOO_LONG",
-        message: `描述最多 ${MAX_DESCRIPTION_LENGTH} 个字符`,
+        message: `Description cannot exceed ${MAX_DESCRIPTION_LENGTH} characters`,
       });
     }
 
@@ -168,10 +182,11 @@ export const saveFile = mutation({
     if (!metadata) {
       throw new ConvexError({
         code: "STORAGE_NOT_FOUND",
-        message: "文件内容不存在，请重新上传",
+        message: "File content does not exist; upload it again",
       });
     }
-    // 同一个 storageId 不能登记两次，否则删除其中一条会破坏另一条。
+    // The same storageId must not be registered twice; deleting one record would
+    // otherwise destroy the other.
     await assertStorageIdUnused(ctx, args.storageId);
 
     return ctx.db.insert("files", {
@@ -186,10 +201,10 @@ export const saveFile = mutation({
 });
 
 /**
- * 修改文件信息（标题 / 描述）。
+ * Update file information (title / description).
  *
- * 只改 `files` 表里的业务字段，不动 `ctx.storage` 里的字节。
- * 想换内容请用 `replaceFile`。
+ * Only business fields in the `files` table change; the bytes in `ctx.storage`
+ * stay untouched. Use `replaceFile` to swap the content.
  */
 export const rename = mutation({
   args: {
@@ -200,28 +215,31 @@ export const rename = mutation({
   handler: async (ctx, args) => {
     const file = await ctx.db.get(args.id);
     if (!file) {
-      throw new ConvexError({ code: "NOT_FOUND", message: "文件不存在" });
+      throw new ConvexError({ code: "NOT_FOUND", message: "File not found" });
     }
     const title = args.title.trim();
     if (title.length === 0) {
-      throw new ConvexError({ code: "EMPTY_TITLE", message: "文件名不能为空" });
+      throw new ConvexError({
+        code: "EMPTY_TITLE",
+        message: "File title cannot be empty",
+      });
     }
     if (title.length > MAX_TITLE_LENGTH) {
       throw new ConvexError({
         code: "TITLE_TOO_LONG",
-        message: `文件名最多 ${MAX_TITLE_LENGTH} 个字符`,
+        message: `File title cannot exceed ${MAX_TITLE_LENGTH} characters`,
       });
     }
     const description = args.description?.trim() ?? "";
     if (description.length > MAX_DESCRIPTION_LENGTH) {
       throw new ConvexError({
         code: "DESCRIPTION_TOO_LONG",
-        message: `描述最多 ${MAX_DESCRIPTION_LENGTH} 个字符`,
+        message: `Description cannot exceed ${MAX_DESCRIPTION_LENGTH} characters`,
       });
     }
 
-    // 传 `undefined` 表示删除该字段（database.ts 的 patch 会 delete key），
-    // 因此描述清空后不会留下空字符串。
+    // Passing `undefined` deletes the field (database.ts's patch drops the key),
+    // so clearing the description does not leave an empty string behind.
     await ctx.db.patch(args.id, {
       title,
       description: description || undefined,
@@ -231,11 +249,12 @@ export const rename = mutation({
 });
 
 /**
- * 用新上传的内容替换文件字节。
+ * Replace the file bytes with freshly uploaded content.
  *
- * 顺序很关键：**先**登记新文件，**再**改文档，**最后**删旧文件。
- * 如果先删旧文件，中途失败会让文档指向一个不存在的 `storageId`；
- * 现在的顺序最坏情况只是留下一个孤儿文件，不会破坏数据。
+ * Order matters: **first** register the new file, **then** update the document,
+ * **finally** delete the old file. Deleting first would leave the document
+ * pointing at a nonexistent `storageId` if a later step failed; the current
+ * order can only leave an orphan file at worst, which does not corrupt data.
  */
 export const replaceFile = mutation({
   args: {
@@ -245,49 +264,52 @@ export const replaceFile = mutation({
   handler: async (ctx, args) => {
     const file = await ctx.db.get(args.id);
     if (!file) {
-      throw new ConvexError({ code: "NOT_FOUND", message: "文件不存在" });
+      throw new ConvexError({ code: "NOT_FOUND", message: "File not found" });
     }
     const metadata = await ctx.storage.getMetadata(args.storageId);
     if (!metadata) {
       throw new ConvexError({
         code: "STORAGE_NOT_FOUND",
-        message: "文件内容不存在，请重新上传",
+        message: "File content does not exist; upload it again",
       });
     }
     if (args.storageId === file.storageId) {
       throw new ConvexError({
         code: "SAME_CONTENT",
-        message: "新文件与当前文件相同",
+        message: "The new file is identical to the current file",
       });
     }
-    // 新内容也不能是别的记录正在用的，否则删旧记录会连带删掉它。
+    // The new content must not be in use by another record either; deleting the
+    // old record would take it down as well.
     await assertStorageIdUnused(ctx, args.storageId, args.id);
 
     const previousStorageId = file.storageId;
     await ctx.db.patch(args.id, {
       storageId: args.storageId,
       size: metadata.size,
-      // contentType 可能从有变无，用 undefined 让 patch 删除该字段。
+      // contentType can go from present to absent, so undefined tells patch to
+      // drop the field.
       contentType: metadata.contentType || undefined,
     });
-    // 文档已经指向新文件，旧字节可以安全删除。
+    // The document now points at the new file, so the old bytes are safe to delete.
     await ctx.storage.delete(previousStorageId);
     return null;
   },
 });
 
 /**
- * 删除文件：先删文档，再删存储字节。
+ * Delete a file: remove the document first, then the stored bytes.
  *
- * 顺序与 `replaceFile` 相反的理由相同——先删文档可以保证「列表里看到的
- * 文件一定还有内容」；反过来则可能让列表短暂指向已被删除的字节。
+ * The reasoning mirrors `replaceFile` — deleting the document first guarantees
+ * that every file still listed has content; the reverse order could briefly
+ * leave the list pointing at deleted bytes.
  */
 export const remove = mutation({
   args: { id: v.id("files") },
   handler: async (ctx, args) => {
     const file = await ctx.db.get(args.id);
     if (!file) {
-      throw new ConvexError({ code: "NOT_FOUND", message: "文件不存在" });
+      throw new ConvexError({ code: "NOT_FOUND", message: "File not found" });
     }
     await ctx.db.delete(args.id);
     await ctx.storage.delete(file.storageId);
@@ -295,7 +317,7 @@ export const remove = mutation({
   },
 });
 
-/** 清空全部文件（文档 + 存储字节）；返回删除数量。 */
+/** Clear all files (documents + stored bytes); returns the number deleted. */
 export const clear = mutation({
   args: {},
   handler: async (ctx) => {

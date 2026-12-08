@@ -1,9 +1,10 @@
 /**
- * 测试进程默认使用中文输出。
+ * Test processes print Chinese by default.
  *
- * CLI 的正式默认语言是英文；但现有测试大量断言中文诊断（schema 校验、
- * codegen 结果等），逐个改成英文会淹没真正的行为断言。这里在测试进程
- * 启动前设置 `VULTRO_LANG=zh`，并在 `cli.test.ts` 里单独用英文 env 测试
- * 默认英文行为与 `--lang` 切换。
+ * The CLI's real default is English; many existing tests assert on Chinese
+ * diagnostics (schema validation, codegen results, ...), and converting them
+ * one by one would bury the actual behavior assertions. So `VULTRO_LANG=zh` is
+ * set before the test process starts, and `cli.test.ts` separately checks the
+ * default English behavior and the `--lang` switch with an English env.
  */
 process.env.VULTRO_LANG ??= "zh";

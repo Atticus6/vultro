@@ -26,11 +26,11 @@ import { parseActiveSchema, type SchemaTable } from "@/lib/system-types";
 import { useAsyncResource } from "@/lib/use-async";
 
 /**
- * Schema 页。
+ * Schema page.
  *
- * 与官方 dashboard 一致：React Flow 画布 + 可拖动表节点 + `Id<"table">`
- * 连线 + MiniMap + 缩放 / Fit / Reset + Automatic grouping + 搜索高亮 +
- * 点击节点侧栏 + View schema file。
+ * Matches the official dashboard: React Flow canvas + draggable table nodes + `Id<"table">`
+ * edges + MiniMap + zoom / Fit / Reset + Automatic grouping + search highlighting +
+ * node side panel + View schema file.
  */
 export const Route = createFileRoute("/schema")({
   component: SchemaPage,

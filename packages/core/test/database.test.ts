@@ -18,9 +18,10 @@ const schema = defineSchema({
 
 function seed() {
   const context = createTestRuntime({ schema, modules: {} });
-  // 每条文档使用独立的提交时间戳。Convex 中同一次 mutation 插入的文档
-  // 共享 `_creationTime`，此时默认排序会退化为按 ID 排序；为了让测试
-  // 断言稳定，这里分多次提交。
+  // Every document gets its own commit timestamp. In Convex, documents inserted by
+  // one mutation share `_creationTime`, which makes the default ordering fall back to
+  // id order; the documents are committed in separate transactions here so the
+  // assertions stay stable.
   const ids = [
     insertOne(context, { body: "a", channel: "general", score: 3 }),
     insertOne(context, { body: "b", channel: "general", score: 1 }),
@@ -39,8 +40,8 @@ function insertOne(
   return id;
 }
 
-describe("文档存储与事务", () => {
-  test("插入后可以按 ID 读取，系统字段自动生成", () => {
+describe("document store and transactions", () => {
+  test("an inserted document is readable by id with system fields generated", () => {
     const { runtime, db } = createTestRuntime({ schema, modules: {} });
     const commitTs = runtime.store.nextCommitTs();
     const tx = new Transaction(runtime.store, commitTs);
@@ -57,17 +58,17 @@ describe("文档存储与事务", () => {
     db.close();
   });
 
-  test("未提交的事务不会影响其他事务（回滚语义）", () => {
+  test("an uncommitted transaction does not affect others (rollback semantics)", () => {
     const { runtime, db } = createTestRuntime({ schema, modules: {} });
     const tx = new Transaction(runtime.store, runtime.store.nextCommitTs());
     tx.insert("messages", { body: "ghost", channel: "general", score: 0 });
-    // 故意不 commit
+    // Deliberately never committed
     const reader = new Transaction(runtime.store, runtime.store.commitTs, true);
     expect(reader.scan("messages")).toHaveLength(0);
     db.close();
   });
 
-  test("patch / replace / delete 在事务内可见并最终落库", () => {
+  test("patch / replace / delete are visible inside the transaction and persisted afterwards", () => {
     const { runtime, db } = createTestRuntime({ schema, modules: {} });
     const tx = new Transaction(runtime.store, runtime.store.nextCommitTs());
     const id = tx.insert("messages", { body: "v1", channel: "general", score: 1 });
@@ -97,7 +98,7 @@ describe("文档存储与事务", () => {
     db.close();
   });
 
-  test("schema 校验：缺字段、多字段、类型错误都会报错", () => {
+  test("schema validation rejects missing fields, extra fields and wrong types", () => {
     const { runtime, db } = createTestRuntime({ schema, modules: {} });
     const tx = new Transaction(runtime.store, runtime.store.nextCommitTs());
     expect(() =>
@@ -117,7 +118,7 @@ describe("文档存储与事务", () => {
     db.close();
   });
 
-  test("插入时禁止手写系统字段", () => {
+  test("inserting must not accept hand-written system fields", () => {
     const { runtime, db } = createTestRuntime({ schema, modules: {} });
     const tx = new Transaction(runtime.store, runtime.store.nextCommitTs());
     expect(() =>
@@ -132,8 +133,8 @@ describe("文档存储与事务", () => {
   });
 });
 
-describe("查询构建器", () => {
-  test("默认按创建时间排序，支持 order desc", async () => {
+describe("query builder", () => {
+  test("orders by creation time by default and supports order desc", async () => {
     const { runtime, db } = seed();
     const tx = new Transaction(runtime.store, runtime.store.commitTs, true);
     const asc = await new QueryBuilder(tx, "messages").collect();
@@ -144,7 +145,7 @@ describe("查询构建器", () => {
     db.close();
   });
 
-  test("withIndex 支持等值、范围与复合排序", async () => {
+  test("withIndex supports equality, ranges and composite ordering", async () => {
     const { runtime, db } = seed();
     const tx = new Transaction(runtime.store, runtime.store.commitTs, true);
 
@@ -166,7 +167,7 @@ describe("查询构建器", () => {
     db.close();
   });
 
-  test("filter 支持比较、and/or/not", async () => {
+  test("filter supports comparisons and and/or/not", async () => {
     const { runtime, db } = seed();
     const tx = new Transaction(runtime.store, runtime.store.commitTs, true);
     const result = await new QueryBuilder(tx, "messages")
@@ -178,7 +179,7 @@ describe("查询构建器", () => {
     db.close();
   });
 
-  test("take / first / unique / 分页", async () => {
+  test("take / first / unique / pagination", async () => {
     const { runtime, db } = seed();
     const tx = new Transaction(runtime.store, runtime.store.commitTs, true);
 
@@ -219,7 +220,7 @@ describe("查询构建器", () => {
     db.close();
   });
 
-  test("查询支持 for await 异步迭代", async () => {
+  test("queries support for await async iteration", async () => {
     const { runtime, db } = seed();
     const tx = new Transaction(runtime.store, runtime.store.commitTs, true);
     const bodies: string[] = [];
@@ -230,7 +231,7 @@ describe("查询构建器", () => {
     db.close();
   });
 
-  test("唯一索引可正常查找", async () => {
+  test("unique indexes can be looked up", async () => {
     const uniqueSchema = defineSchema({
       users: defineTable({ email: v.string() }).index("by_email", ["email"]),
     });
@@ -248,7 +249,7 @@ describe("查询构建器", () => {
     db.close();
   });
 
-  test("未知表 / 未知索引会给出明确错误", async () => {
+  test("unknown tables / unknown indexes produce a clear error", async () => {
     const { runtime, db } = seed();
     const tx = new Transaction(runtime.store, runtime.store.commitTs, true);
     await expect(new QueryBuilder(tx, "nope").collect()).rejects.toThrow(
@@ -260,12 +261,13 @@ describe("查询构建器", () => {
     db.close();
   });
 
-  test("模拟 Durable Object 重启：表号与索引可以恢复", async () => {
+  test("simulating a Durable Object restart: table numbers and indexes are restored", async () => {
     const { runtime, db, sql } = seed();
     const originalNumber = runtime.store.getTable("messages").number;
 
-    // 用全新的 SchemaInfo（表号初始为 0）和同一个 SQL 存储重新初始化，
-    // 等价于 Durable Object 重启后重新构造运行时。
+    // Reinitialize with a fresh SchemaInfo (table numbers starting at 0) on the same
+    // SQL storage, equivalent to reconstructing the runtime after a Durable Object
+    // restart.
     const restarted = new DocumentStore(sql, readSchema(schema));
     restarted.initialize();
     const table = restarted.getTable("messages");
@@ -282,7 +284,7 @@ describe("查询构建器", () => {
     db.close();
   });
 
-  test("索引会在事务提交后更新，并支持增量修改", async () => {
+  test("indexes update after commit and support incremental edits", async () => {
     const { runtime, db } = seed();
     const writer = new Transaction(runtime.store, runtime.store.nextCommitTs());
     const target = writer.scan("messages").find((doc) => doc.body === "a")!;

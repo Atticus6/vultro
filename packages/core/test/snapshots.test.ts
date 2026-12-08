@@ -35,7 +35,7 @@ function setup() {
 }
 
 describe("Deployment snapshot / restore", () => {
-  test("保留原始 ID / _creationTime，恢复后完全回到快照状态", async () => {
+  test("keeps the original ID / _creationTime, so a restore lands exactly on the snapshot state", async () => {
     const { runtime, db } = setup();
     try {
       const id = (await runtime.runMutation("notes:add", { text: "one" }))
@@ -69,14 +69,14 @@ describe("Deployment snapshot / restore", () => {
     }
   });
 
-  test("schema 校验失败会回滚，不会留下半恢复状态", async () => {
+  test("a schema validation failure rolls back without leaving a half-restored state", async () => {
     const { runtime, db } = setup();
     try {
       await runtime.runMutation("notes:add", { text: "keep me" });
       const snapshot = await runtime.snapshots.export("broken");
       const table = snapshot.app.tables.find((entry) => entry.name === "notes")!;
       const first = table.docs[0] as { _id: string; _creationTime: number };
-      // 故意去掉必填的 text 字段。
+      // Deliberately drop the required text field.
       table.docs = [{ _id: first._id, _creationTime: first._creationTime }];
 
       await expect(runtime.snapshots.restore(snapshot)).rejects.toThrow("text");
@@ -87,7 +87,7 @@ describe("Deployment snapshot / restore", () => {
     }
   });
 
-  test("文件存储也会进入快照并恢复", async () => {
+  test("file storage is included in the snapshot and restored", async () => {
     const { runtime, db } = setup();
     try {
       const storageId = await runtime.storage.store(
@@ -109,7 +109,7 @@ describe("Deployment snapshot / restore", () => {
     }
   });
 
-  test("快照列表 / 上传 / 删除", async () => {
+  test("snapshot list / upload / delete", async () => {
     const { runtime, db } = setup();
     try {
       await runtime.runMutation("notes:add", { text: "uploaded" });

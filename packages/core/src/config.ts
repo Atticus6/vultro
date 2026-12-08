@@ -4,10 +4,10 @@ import type { StorageBackend } from "./storage/factory.ts";
 
 /**
  * ============================================================================
- * vultro.config.ts 的 defineConfig
+ * defineConfig for vultro.config.ts
  * ============================================================================
  *
- * 一份应用配置可以描述多个运行时：
+ * One application config can describe several runtimes:
  *
  * ```ts
  * export default defineConfig({
@@ -18,53 +18,56 @@ import type { StorageBackend } from "./storage/factory.ts";
  * });
  * ```
  *
- * - `runtime` 选择当前部署真正使用的运行时；
- * - `prefix` 是两种运行时共享的 API 路由前缀；
- * - `cloudflare` / `bun` 放各自平台的专属配置；
- * - 只有 `runtime: "cloudflare"` 时才会生成 wrangler 配置对象。
+ * - `runtime` selects the runtime the current deployment actually uses;
+ * - `prefix` is the API route prefix shared by all runtimes;
+ * - `cloudflare` / `bun` hold the platform-specific settings;
+ * - a wrangler config object is only generated for `runtime: "cloudflare"`.
  *
- * Worker 入口本身不落盘：`@vultro/vite-plugin` 在编译期注入
- * `virtual:vultro/entry`，`convex/_generated/` 保持 Convex 标准结构。
+ * The Worker entry itself is never written to disk: `@vultro/vite-plugin`
+ * injects `virtual:vultro/entry` at compile time, keeping `convex/_generated/`
+ * in the standard Convex layout.
  */
 
-/** 支持的运行时。 */
+/** Supported runtimes. */
 export type VultroRuntime = "cloudflare" | "bun" | "node" | "cloud";
 
-/** 生成的 Worker 入口里传给 `createRuntime` 的公共可序列化选项。 */
+/** Common serializable options passed to `createRuntime` by the generated Worker entry. */
 export interface VultroEntryOptions {
-  /** API 路由前缀，例如 `"/v1"`；空串表示不加前缀。 */
+  /** API route prefix, for example `"/v1"`; an empty string means no prefix. */
   prefix?: string;
 }
 
 /**
- * 归一化后的入口选项（内部元数据）。
+ * Normalized entry options (internal metadata).
  *
- * `docstore` / `d1ShardCount` 只对 Cloudflare 有意义，由
- * `cloudflare.docstore` / `cloudflare.d1ShardCount` 推导，不再放在公共
- * `entry` 配置里。
+ * `docstore` / `d1ShardCount` only make sense for Cloudflare and are derived
+ * from `cloudflare.docstore` / `cloudflare.d1ShardCount`, so they are no longer
+ * part of the public `entry` config.
  */
-/** Cloudflare 内置文档存储后端（外部 SQL 由 docstore 包提供）。 */
+/** Cloudflare's built-in document store backends (external SQL is provided by docstore packages). */
 export type VultroCloudflareDocstore = "sqlite" | "d1" | "sharded" | "mysql";
 
 export interface ResolvedEntryOptions extends VultroEntryOptions {
   docstore?: VultroCloudflareDocstore | "postgres";
   d1ShardCount?: number;
   /**
-   * 配置层选择的文件存储后端（`storage: s3Storage()` 等）。
+   * File storage backend selected in the config (`storage: s3Storage()` and so on).
    *
-   * 只保存模块 / 导出名 / 可序列化选项，生成的入口据此 import 对应包；
-   * 未配置时由运行时使用默认值（CF: R2，Bun/Node: 本地文件夹）。
+   * Only the module / export name / serializable options are stored; the
+   * generated entry imports the matching package from them. When unset the
+   * runtime applies its default (CF: R2, Bun/Node: local folder).
    */
   storage?: StorageBackend;
 }
 
 /**
- * 把 API 前缀归一化成 `"/v1"` 形态；空串表示挂载在根。
+ * Normalizes the API prefix into the `"/v1"` form; an empty string mounts at the root.
  *
- * 配置允许用户写 `"v1"`、`"/v1"`、`"v1/"`、`"/v1/"` 等写法。归一化后
- * 再传给生成入口 / wrangler `run_worker_first` / dev 代理，避免各消费方
- * 自行处理斜杠时拼出 `v1/api/*`（缺前导斜杠，wrangler 不匹配）或
- * `//api/*`（重复斜杠）这类无效路由。
+ * The config accepts `"v1"`, `"/v1"`, `"v1/"`, `"/v1/"` and similar spellings.
+ * Normalizing before passing the value to the generated entry, wrangler's
+ * `run_worker_first` and the dev proxy keeps consumers from joining the slash
+ * themselves and producing invalid routes such as `v1/api/*` (missing leading
+ * slash, which wrangler will not match) or `//api/*` (duplicated slash).
  */
 export function normalizeRoutePrefix(prefix?: string): string {
   const trimmed = (prefix ?? "").trim().replace(/^\/+|\/+$/g, "");
@@ -72,11 +75,12 @@ export function normalizeRoutePrefix(prefix?: string): string {
 }
 
 /**
- * 校验配置里选择的后端是否适用于当前运行时。
+ * Validates that the backend selected in the config works on the current runtime.
  *
- * 这一步发生在 `resolveVultroConfig()`——dev server 启动和 `vite build`
- * 都会经过它，因此错误配置会在启动 / 打包阶段直接失败，而不是等请求进来
- * 才发现（例如 Cloudflare 上误用依赖 `node:fs` 的本地文件夹后端）。
+ * This runs inside `resolveVultroConfig()`, which both dev server startup and
+ * `vite build` go through, so a misconfiguration fails at startup / bundle time
+ * instead of only when a request arrives (for example using the local-folder
+ * backend, which depends on `node:fs`, on Cloudflare).
  */
 function assertBackendRuntimes(
   field: "storage" | "docStore",
@@ -84,219 +88,230 @@ function assertBackendRuntimes(
   runtime: VultroRuntime,
 ): void {
   if (!backend.name) {
-    throw new Error(`${field} 后端缺少 name，无法判断可用运行时。`);
+    throw new Error(
+      `${field} backend is missing a name, so its runtimes cannot be determined.`,
+    );
   }
   if (!Array.isArray(backend.runtimes) || backend.runtimes.length === 0) {
     throw new Error(
-      `${field} 后端 "${backend.name}" 缺少 runtimes；请在包内声明支持的运行时列表。`,
+      `${field} backend "${backend.name}" is missing runtimes; declare the supported runtime list in the package.`,
     );
   }
   if (!backend.runtimes.includes(runtime)) {
-    const module = backend.module ? `（${backend.module}）` : "";
+    const module = backend.module ? ` (${backend.module})` : "";
     throw new Error(
-      `${field} 后端 "${backend.name}"${module} 不支持 runtime "${runtime}"；可用运行时：${backend.runtimes.join(", ")}。`,
+      `${field} backend "${backend.name}"${module} does not support runtime "${runtime}"; available runtimes: ${backend.runtimes.join(", ")}.`,
     );
   }
 }
 
-/** D1 绑定配置。 */
+/** D1 binding configuration. */
 export interface VultroD1Options {
   name: string;
-  /** sharded 模式的 shard 数量；0 / 省略表示单库。 */
+  /** Number of shards in sharded mode; 0 / omitted means a single database. */
   shards?: number;
-  /** 每个 shard 的数据库名称；省略时使用 `${name}-shard-${i}`。 */
+  /** Database name of each shard; defaults to `${name}-shard-${i}`. */
   shardNames?: string[];
-  /** 部署用的 database_id；本地开发可保留占位值。 */
+  /** database_id used for deployment; a placeholder may be kept for local development. */
   databaseId?: string;
 }
 
-/** Cloudflare 平台共享字段。 */
+/** Fields shared by the Cloudflare platform config. */
 interface VultroCloudflareCommon {
   /**
-   * Cloudflare account id。
+   * Cloudflare account id.
    *
-   * 写到 wrangler 配置的 `account_id`，`wrangler deploy` 会直接使用；
-   * 不配置时 wrangler 会读取 `CLOUDFLARE_ACCOUNT_ID` 环境变量。
+   * Written to `account_id` in the wrangler config, which `wrangler deploy` uses
+   * directly; when omitted wrangler reads the `CLOUDFLARE_ACCOUNT_ID` env var.
    */
   accountId?: string;
-  /** 基础 Worker 配置：name / compatibilityDate / assets / placement / triggers 等。 */
+  /** Base Worker config: name / compatibilityDate / assets / placement / triggers and more. */
   worker: {
-    /** Worker 名称；DO binding 的 `worker` 字段也会用它。 */
+    /** Worker name; also used for the DO binding's `worker` field. */
     name: string;
-    /** 兼容性日期，例如 `"2026-11-23"`。 */
+    /** Compatibility date, for example `"2026-11-23"`. */
     compatibilityDate: string;
-    /** 额外 compatibility flags；`nodejs_compat` 会自动加上。 */
+    /** Extra compatibility flags; `nodejs_compat` is always added. */
     compatibilityFlags?: string[];
-    /** 静态资源与 SPA 回退；使用 wrangler 的 snake_case 字段。 */
+    /** Static assets and SPA fallback; uses wrangler's snake_case fields. */
     assets?: Record<string, unknown>;
-    /** Smart Placement 等；透传给 wrangler。 */
+    /** Smart Placement and friends; passed through to wrangler. */
     placement?: Record<string, unknown>;
-    /** 其它 wrangler Worker 字段（triggers / limits / observability ...）。 */
+    /** Other wrangler Worker fields (triggers / limits / observability ...). */
     [key: string]: unknown;
   };
-  /** sharded docstore 的 shard 数量；通常由 `d1.shards` 推导。 */
+  /** Number of shards for the sharded docstore; usually derived from `d1.shards`. */
   d1ShardCount?: number;
   /**
-   * 文件存储后端；每种后端一个独立包，例如：
+   * File storage backend; one package per backend, for example:
    *
    * ```ts
    * import { r2Storage } from "@vultro/storage-r2";
    * cloudflare: { storage: r2Storage() }
    * ```
    *
-   * 省略时 CF 默认使用 R2（未绑定 R2 则回退 DO SQLite base64）。
+   * When omitted, CF uses R2 by default (falling back to DO SQLite base64 when
+   * R2 is not bound).
    */
   storage?: StorageBackend;
   /**
-   * 文档存储后端；每种后端一个独立包，例如：
+   * Document store backend; one package per backend, for example:
    *
    * ```ts
    * import { pgStore } from "@vultro/docstore-postgres";
    * cloudflare: { docStore: pgStore() }
    * ```
    *
-   * 与 `docstore` 字符串二选一；同时配置会报错。
+   * Choose either this or the `docstore` string; setting both is an error.
    */
   docStore?: DocStoreBackend;
-  /** R2 文件存储；传字符串等价于 `{ name }`。 */
+  /** R2 file storage; a string is shorthand for `{ name }`. */
   r2?: { name: string } | string | false;
   /**
-   * MySQL 连接串的环境变量名（secret），默认 `VULTRO_MYSQL_URL`。
+   * Environment variable name (secret) holding the MySQL connection string,
+   * default `VULTRO_MYSQL_URL`.
    *
-   * 只声明变量名，值由 `wrangler secret put VULTRO_MYSQL_URL` 注入。
+   * Only the variable name is declared; its value is injected with
+   * `wrangler secret put VULTRO_MYSQL_URL`.
    */
   mysql?: { urlVar?: string } | boolean;
-  /** 同步分片配置；写入 `VULTRO_SYNC_SHARDS` / `VULTRO_SYNC_REGIONS`。 */
+  /** Sync sharding config; written to `VULTRO_SYNC_SHARDS` / `VULTRO_SYNC_REGIONS`. */
   sync?: { shards?: number; regions?: string };
   /**
-   * 额外文本变量，写入 wrangler `vars`。
+   * Extra text variables, written to wrangler `vars`.
    *
-   * 这里**只放非敏感值**。密钥（API token、admin key 等）不要写进配置：
-   * 本地用 `.dev.vars`，生产用 `wrangler secret put`。
+   * **Only non-sensitive values belong here.** Never put secrets (API tokens,
+   * admin keys, ...) in the config: use `.dev.vars` locally and
+   * `wrangler secret put` in production.
    */
   env?: Record<string, string | number | boolean>;
-  /** Vectorize 索引绑定；省略 / `false` 表示不声明。 */
+  /** Vectorize index binding; omitted / `false` means it is not declared. */
   vectorize?: { index: string; binding?: string } | false;
   /**
-   * 自定义 framework 入口（相对 root，例如 `"src/index.ts"`）。
+   * Custom framework entry (relative to root, for example `"src/index.ts"`).
    *
-   * 配置后框架仍然生成并持有 Worker 主入口（导出 DO 类并组合默认导出）：
-   * `prefix` 下的请求通过精确的 `assets.run_worker_first` 路由优先交给
-   * Vultro 运行时，其余请求保持 assets-first——命中静态资源时由
-   * Cloudflare Assets 直接返回，只有未命中的请求才进入这个入口的
-   * default export（`{ fetch }`）。需要自行读取静态资源时可调用
-   * `env.ASSETS.fetch()`；注意已被 Assets 直接返回的请求无法被入口拦截。
+   * When set, the framework still generates and owns the main Worker entry
+   * (exporting the DO classes and composing the default export): requests under
+   * `prefix` go to the Vultro runtime via a precise `assets.run_worker_first`
+   * route, while everything else stays assets-first — a matching static asset is
+   * returned directly by Cloudflare Assets, and only misses reach the default
+   * export (`{ fetch }`) of this entry. Call `env.ASSETS.fetch()` when you need
+   * to read static assets yourself; note that requests already served by Assets
+   * can no longer be intercepted by the entry.
    *
-   * **必须同时配置非空顶层 `prefix`**：框架用它划分 Vultro API 与自定义
-   * 入口的路由边界，`"/"` 或空串无法无歧义地拆分路由。
+   * **A non-empty top-level `prefix` is required**: the framework uses it to
+   * draw the boundary between the Vultro API and the custom entry, and `"/"` or
+   * an empty string cannot split the routes unambiguously.
    */
   frameworkEntry?: string;
 }
 
 /**
- * Cloudflare 专属配置。
+ * Cloudflare-specific configuration.
  *
- * 类型层面约束：`docstore: "d1" | "sharded"` 时必须同时配置 `d1`；
- * 省略 `docstore`（默认 `"sqlite"`）时可以不声明 D1 绑定。
+ * Type-level constraint: `docstore: "d1" | "sharded"` requires `d1`; when
+ * `docstore` is omitted (default `"sqlite"`) no D1 binding has to be declared.
  */
 export type VultroCloudflareOptions = VultroCloudflareCommon &
   (
     | {
-        /** 默认 `"sqlite"`：文档存在 Durable Object SQLite。 */
+        /** Default `"sqlite"`: documents live in Durable Object SQLite. */
         docstore?: "sqlite";
-        /** D1 绑定；`false` 表示不声明。 */
+        /** D1 binding; `false` means it is not declared. */
         d1?: VultroD1Options | false;
       }
     | {
-        /** 文档直连 D1 / 分片 D1；必须同时提供 `d1`。 */
+        /** Documents go directly to D1 / sharded D1; `d1` is required. */
         docstore: "d1" | "sharded";
         d1: VultroD1Options;
       }
     | {
-        /** 文档存到外部 MySQL；连接串由 `mysql` secret 提供。 */
+        /** Documents live in external MySQL; the connection string comes from the `mysql` secret. */
         docstore: "mysql";
         mysql?: { urlVar?: string } | boolean;
       }
   );
 
-/** Bun 专属配置。 */
+/** Bun-specific configuration. */
 export interface VultroBunOptions {
-  /** HTTP 端口，默认 3000。 */
+  /** HTTP port, default 3000. */
   port?: number;
-  /** 监听地址，默认 `0.0.0.0`。 */
+  /** Listen address, default `0.0.0.0`. */
   hostname?: string;
-  /** 数据目录（SQLite + 文件字节），默认 `"<app>/.vultro"`。 */
+  /** Data directory (SQLite + file bytes), default `"<app>/.vultro"`. */
   dataDir?: string;
 }
 
-/** Cloud（基于 `workerd` 的极简自托管运行时）专属配置。 */
+/** Cloud (minimal `workerd`-based self-hosted runtime) specific configuration. */
 export interface VultroCloudOptions {
-  /** HTTP 端口（生产服务与 dev 预览端口），默认 8790。 */
+  /** HTTP port (production server and dev preview), default 8790. */
   port?: number;
-  /** 监听地址，默认 `127.0.0.1`。 */
+  /** Listen address, default `127.0.0.1`. */
   hostname?: string;
-  /** 数据目录（DO SQLite 与 R2 本地磁盘），默认 `"<app>/.vultro"`。 */
+  /** Data directory (DO SQLite and local R2 disk), default `"<app>/.vultro"`. */
   dataDir?: string;
-  /** 可选自定义 `workerd` 可执行文件路径，覆盖内置 `workerd` 包。 */
+  /** Optional path to a custom `workerd` binary, overriding the bundled `workerd` package. */
   workerdBin?: string;
-  /** 是否启用本地 R2（`workerd` `ClusterBucket`），默认 `true`。 */
+  /** Whether to enable local R2 (`workerd` `ClusterBucket`), default `true`. */
   r2?: boolean;
-  /** `workerd` compatibilityDate，默认 `"2026-11-29"`。 */
+  /** `workerd` compatibilityDate, default `"2026-11-29"`. */
   compatibilityDate?: string;
-  /** 额外非敏感环境变量（注入 Worker `env`）。 */
+  /** Extra non-sensitive environment variables (injected into the Worker `env`). */
   env?: Record<string, string | number | boolean>;
 }
 
 /**
- * 用户配置（`vultro.config.ts` 的输入）。
+ * User config (the input of `vultro.config.ts`).
  *
- * 参考 Nitro 的 `NitroConfig`：这里只描述**用户意图**，允许省略；默认值、
- * 平台预设和路径归一化由 `resolveVultroConfig()` 的 resolver 链完成。
+ * Modelled after Nitro's `NitroConfig`: this only expresses **user intent** and
+ * everything is optional; defaults, platform presets and path normalization are
+ * handled by the resolver chain in `resolveVultroConfig()`.
  */
 export interface VultroConfig {
-  /** 项目根目录；默认 `process.cwd()`。 */
+  /** Project root; default `process.cwd()`. */
   root?: string;
-  /** `convex/` 相对 root 的路径，默认 `"convex"`。 */
+  /** Path of `convex/` relative to root, default `"convex"`. */
   convexDir?: string;
-  /** 当前部署使用的运行时；省略时默认 `"node"`。 */
+  /** Runtime used by the current deployment; default `"node"` when omitted. */
   runtime?: VultroRuntime;
-  /** API 路由前缀，例如 `"/v1"`；空串表示不加前缀。两种运行时通用。 */
+  /** API route prefix, for example `"/v1"`; an empty string means no prefix. Shared by all runtimes. */
   prefix?: string;
   /**
-   * 自定义入口文件（相对 root）。
+   * Custom entry file (relative to root).
    *
-   * 省略时由 Vite 插件在编译期注入虚拟入口。
+   * When omitted the Vite plugin injects a virtual entry at compile time.
    */
   entry?: string;
-  /** Cloudflare 配置；`runtime: "cloudflare"` 时必填 `worker`。 */
+  /** Cloudflare config; `worker` is required for `runtime: "cloudflare"`. */
   cloudflare?: VultroCloudflareOptions;
-  /** Bun 配置；`runtime: "bun"` 时可选。 */
+  /** Bun config; optional for `runtime: "bun"`. */
   bun?: VultroBunOptions;
-  /** Node 配置；字段与 Bun 相同（端口 / 监听地址 / 数据目录）。 */
+  /** Node config; same fields as Bun (port / listen address / data directory). */
   node?: VultroBunOptions;
-  /** Cloud 配置（基于 workerd）；`runtime: "cloud"` 时可选。 */
+  /** Cloud config (based on workerd); optional for `runtime: "cloud"`. */
   cloud?: VultroCloudOptions;
 }
 
 /**
- * 生成入口的虚拟模块 id。
+ * Virtual module id of the generated entry.
  *
- * `_generated/` 保持 Convex 标准产物（api / dataModel / server / components），
- * Worker 入口不落盘，由 `@vultro/vite-plugin` 在 `resolveId` / `load` 时注入。
+ * `_generated/` keeps the standard Convex artifacts (api / dataModel / server /
+ * components) and the Worker entry is never written to disk; it is injected by
+ * `@vultro/vite-plugin` in `resolveId` / `load`.
  */
 export const VIRTUAL_ENTRY_ID = "virtual:vultro/entry";
 
-/** 解析后的 Bun / Node 配置（带默认值）。 */
+/** Resolved Bun / Node config (with defaults applied). */
 export interface ResolvedBunConfig {
   port: number;
   hostname: string;
   dataDir: string;
 }
 
-/** Node 的解析结果与 Bun 结构一致。 */
+/** Node resolves to the same shape as Bun. */
 export type ResolvedNodeConfig = ResolvedBunConfig;
 
-/** 解析后的 Cloud（workerd）配置（带默认值）。 */
+/** Resolved Cloud (workerd) config (with defaults applied). */
 export interface ResolvedCloudConfig {
   port: number;
   hostname: string;
@@ -307,11 +322,11 @@ export interface ResolvedCloudConfig {
   env: Record<string, string>;
 }
 
-/** wrangler 配置的最小子集；其它字段原样透传。 */
+/** Minimal subset of the wrangler config; other fields are passed through unchanged. */
 export interface WranglerConfig {
   $schema?: string;
   name: string;
-  /** Cloudflare account id（对应 wrangler 的 `account_id`）。 */
+  /** Cloudflare account id (wrangler's `account_id`). */
   account_id?: string;
   compatibility_date: string;
   compatibility_flags?: string[];
@@ -334,72 +349,74 @@ export interface WranglerConfig {
 }
 
 /**
- * 挂在配置对象上的元数据键。
+ * Metadata key attached to the config object.
  *
- * 用**不可枚举**属性挂载，避免它被 JSON 序列化 / spread 带进其它工具；
- * Vite 插件按这个字符串键读取 `convexDir` / 入口路径即可。
+ * It is attached as a **non-enumerable** property so JSON serialization and
+ * spread do not leak it into other tools; the Vite plugin only needs to read
+ * `convexDir` / the entry path through this string key.
  */
 export const VULTRO_CONFIG_METADATA_KEY = "__vultro";
 
-/** 配置对象上挂载的元数据。 */
+/** Metadata attached to the config object. */
 export interface VultroConfigMetadata {
-  /** 项目根目录（绝对路径）。 */
+  /** Project root (absolute path). */
   rootDir: string;
-  /** `convex/` 目录（绝对路径）。 */
+  /** The `convex/` directory (absolute path). */
   convexDir: string;
-  /** 当前运行时。 */
+  /** The current runtime. */
   runtime: VultroRuntime;
-  /** 实际使用的 Worker 入口：生成入口时为虚拟模块 id，否则是绝对路径。 */
+  /** The Worker entry actually used: the virtual module id for generated entries, otherwise an absolute path. */
   entryPath: string;
-  /** 生成入口时传给 `createRuntime` 的选项；自定义入口时为 undefined。 */
+  /** Options passed to `createRuntime` for generated entries; undefined for custom entries. */
   entryOptions: ResolvedEntryOptions | undefined;
-  /** 入口是否由 Vite 插件在编译期注入（false 表示用户自定义入口）。 */
+  /** Whether the entry is injected by the Vite plugin at compile time (false means a custom entry). */
   generatedEntry: boolean;
-  /** `runtime: "bun"` 时的解析结果（端口 / 监听地址 / 数据目录）。 */
+  /** Resolved result for `runtime: "bun"` (port / listen address / data directory). */
   bun?: ResolvedBunConfig;
-  /** `runtime: "node"` 时的解析结果（端口 / 监听地址 / 数据目录）。 */
+  /** Resolved result for `runtime: "node"` (port / listen address / data directory). */
   node?: ResolvedNodeConfig;
-  /** `runtime: "cloud"` 时的解析结果（workerd 监听 / 存储 / 环境变量）。 */
+  /** Resolved result for `runtime: "cloud"` (workerd listen / storage / env vars). */
   cloud?: ResolvedCloudConfig;
-  /** 启动横幅 / agent 状态展示的存储后端名（含运行时默认值）。 */
+  /** Storage backend name shown in the startup banner / agent status (including runtime defaults). */
   storageName?: string;
-  /** 启动横幅 / agent 状态展示的文档存储后端名（含默认值）。 */
+  /** Document store backend name shown in the startup banner / agent status (including defaults). */
   docStoreName?: string;
   /**
-   * `cloudflare.frameworkEntry` 的解析结果（绝对路径）。
+   * Resolved `cloudflare.frameworkEntry` (absolute path).
    *
-   * 存在时框架生成的主入口会把它组合进来：`prefix` 下的请求交给
-   * Vultro 运行时，其余请求转发给这个入口的 default export。
+   * When present, the framework-generated main entry composes it in: requests
+   * under `prefix` go to the Vultro runtime and everything else is forwarded to
+   * this entry's default export.
    */
   frameworkEntry?: string;
 }
 
-/** 归一化后的配置（对应 Nitro 的 `NitroOptions`）。 */
+/** Normalized config (Nitro's `NitroOptions` equivalent). */
 export interface VultroOptions {
-  /** 当前运行时。 */
+  /** The current runtime. */
   runtime: VultroRuntime;
-  /** `convex/` 绝对路径。 */
+  /** Absolute path of `convex/`. */
   convexDir: string;
-  /** 项目根目录。 */
+  /** Project root. */
   rootDir: string;
-  /** 自定义入口路径（原样返回，便于工具读取）。 */
+  /** Custom entry path (returned as-is so tools can read it). */
   entry: string | undefined;
-  /** `runtime: "cloudflare"` 时的 wrangler 配置对象。 */
+  /** Wrangler config object for `runtime: "cloudflare"`. */
   wrangler?: WranglerConfig;
-  /** `runtime: "bun"` 时的解析结果。 */
+  /** Resolved result for `runtime: "bun"`. */
   bun?: ResolvedBunConfig;
-  /** `runtime: "node"` 时的解析结果。 */
+  /** Resolved result for `runtime: "node"`. */
   node?: ResolvedNodeConfig;
-  /** `runtime: "cloud"` 时的解析结果。 */
+  /** Resolved result for `runtime: "cloud"`. */
   cloud?: ResolvedCloudConfig;
-  /** 挂在对象上的项目结构元数据（不可枚举）。 */
+  /** Project structure metadata attached to the object (non-enumerable). */
   [VULTRO_CONFIG_METADATA_KEY]?: VultroConfigMetadata;
 }
 
-/** 兼容别名：旧代码用 `VultroResolvedConfig` 指代归一化结果。 */
+/** Compatibility alias: older code refers to the normalized result as `VultroResolvedConfig`. */
 export type VultroResolvedConfig = VultroOptions;
 
-/** 读取 `defineConfig` 挂载的元数据；不是 Vultro 配置时返回 undefined。 */
+/** Reads the metadata attached by `defineConfig`; returns undefined when the value is not a Vultro config. */
 export function readVultroConfigMetadata(
   config: unknown,
 ): VultroConfigMetadata | undefined {
@@ -410,7 +427,7 @@ export function readVultroConfigMetadata(
 }
 
 /**
- * 声明 Vultro 应用配置。
+ * Declares the Vultro application config.
  *
  * ```ts
  * export default defineConfig({
@@ -427,27 +444,28 @@ export function readVultroConfigMetadata(
  * ```
  */
 export function defineConfig(config: VultroConfig): VultroConfig {
-  // 与 Nitro 的 `defineConfig` 一样，只做类型收窄；默认值 / 平台预设 / 路径
-  // 归一化都交给 `resolveVultroConfig()`，避免配置文件求值时产生副作用。
+  // Like Nitro's `defineConfig`, this only narrows the type; defaults, platform
+  // presets and path normalization are left to `resolveVultroConfig()` so that
+  // evaluating the config file stays free of side effects.
   return config;
 }
 
 /**
- * 归一化用户配置：默认值 → 运行时预设 → 入口 / 路径 → 平台配置。
+ * Normalizes the user config: defaults → runtime preset → entry / paths → platform config.
  *
- * 对应 Nitro 的 `loadOptions()` + 一组 `resolve*Options()` resolver：
- * - `resolveRuntime`：默认 `"node"`；
- * - `resolvePaths`：rootDir / convexDir；
- * - `resolveEntry`：虚拟入口或自定义入口；
- * - `resolveCloudflare` / `resolveBun`：只解析当前 runtime 的分支。
+ * Mirrors Nitro's `loadOptions()` plus a set of `resolve*Options()` resolvers:
+ * - `resolveRuntime`: default `"node"`;
+ * - `resolvePaths`: rootDir / convexDir;
+ * - `resolveEntry`: virtual or custom entry;
+ * - `resolveCloudflare` / `resolveBun`: only the branch of the current runtime.
  */
 export function resolveVultroConfig(config: VultroConfig): VultroOptions {
   const options: VultroConfig = { runtime: "node", ...config };
   const runtime = options.runtime ?? "node";
   const rootDir = resolve(options.root ?? process.cwd());
   const convexDir = resolve(rootDir, options.convexDir ?? "convex");
-  // 统一在解析阶段归一化一次，后续所有消费方（生成入口、wrangler 路由、
-  // dev 代理）拿到的是同一个 `"/v1"` 形态。
+  // Normalize once during resolution so every downstream consumer (generated
+  // entry, wrangler routes, dev proxy) sees the same `"/v1"` shape.
   const canonicalPrefix = normalizeRoutePrefix(options.prefix);
   const customEntry = options.entry;
   const generatedEntry = customEntry === undefined;
@@ -459,7 +477,8 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
     customEntry === undefined ? entrySpecifier : resolve(rootDir, customEntry);
 
   const cloudflare = runtime === "cloudflare" ? options.cloudflare : undefined;
-  // 后端包的选择器：cloudflare 专属字段优先，其次顶层（Bun / Node 复用）。
+  // Backend package selectors: the cloudflare-specific field wins, then the
+  // top-level one (shared by Bun / Node).
   const storageBackend = (cloudflare as { storage?: StorageBackend } | undefined)
     ?.storage;
   const docStoreBackend = (cloudflare as { docStore?: DocStoreBackend } | undefined)
@@ -468,7 +487,7 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
     assertBackendRuntimes("storage", storageBackend, runtime);
     if (!storageBackend.module || !storageBackend.exportName) {
       throw new Error(
-        `storage 后端 "${storageBackend.name}" 缺少 module / exportName；请使用后端包导出的选择器（如 r2Storage()）。`,
+        `storage backend "${storageBackend.name}" is missing module / exportName; use the selector exported by the backend package (such as r2Storage()).`,
       );
     }
   }
@@ -477,7 +496,7 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
   }
   if (docStoreBackend && (cloudflare as { docstore?: string } | undefined)?.docstore) {
     throw new Error(
-      "cloudflare.docStore 与 cloudflare.docstore 不能同时配置：前者是后端包选择器，后者是字符串简写。",
+      "cloudflare.docStore and cloudflare.docstore cannot be set together: the former is a backend package selector, the latter is the string shorthand.",
     );
   }
   if (cloudflare) {
@@ -486,7 +505,9 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
     const d1 = (cloudflare as { d1?: unknown }).d1;
     const mysql = (cloudflare as { mysql?: unknown }).mysql;
     if ((docstore === "d1" || docstore === "sharded") && !d1) {
-      throw new Error(`cloudflare.docstore: "${docstore}" 需要同时配置 cloudflare.d1。`);
+      throw new Error(
+        `cloudflare.docstore: "${docstore}" requires cloudflare.d1 as well.`,
+      );
     }
     if (
       docstore === "sharded" &&
@@ -494,28 +515,34 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
       typeof d1 === "object" &&
       !(d1 as { shards?: number }).shards
     ) {
-      throw new Error('cloudflare.docstore: "sharded" 需要 cloudflare.d1.shards > 0。');
+      throw new Error(
+        'cloudflare.docstore: "sharded" requires cloudflare.d1.shards > 0.',
+      );
     }
-    // 外部 MySQL 必须显式声明连接串变量名，否则运行时会静默回退。
+    // External MySQL must declare the connection string variable name
+    // explicitly, otherwise the runtime silently falls back.
     if (docstore === "mysql" && !mysql) {
-      throw new Error('cloudflare.docstore: "mysql" 需要 cloudflare.mysql。');
+      throw new Error('cloudflare.docstore: "mysql" requires cloudflare.mysql.');
     }
-    // frameworkEntry 组合模式必须用顶层 prefix 划分路由边界：prefix 下的
-    // 请求交给 Vultro 运行时，其余交给自定义入口。没有前缀时无法无歧义
-    // 地拆分路由（自定义 API 的路径与 Vultro 的 /api/* 可能冲突）。
+    // The frameworkEntry composition mode must use the top-level prefix to draw
+    // the route boundary: requests under prefix go to the Vultro runtime and
+    // the rest to the custom entry. Without a prefix the routes cannot be split
+    // unambiguously (custom API paths may collide with Vultro's /api/*).
     if ((cloudflare as { frameworkEntry?: string }).frameworkEntry) {
-      // 归一化后（见 canonicalPrefix）必须非空：运行时会把 `/v1`、`v1/`、
-      // `/v1/` 都视为同一挂载点，而 `/` 归一化后是空串。若允许 `/`，生成的
-      // 分发器会拼出 `//` 前缀，导致 `/api/*` 等 Vultro 路径全部落到自定义
-      // 入口。只有非空前缀才能无歧义地划分路由边界。
+      // After normalization (see canonicalPrefix) it must be non-empty: the
+      // runtime treats `/v1`, `v1/` and `/v1/` as the same mount point, and `/`
+      // normalizes to an empty string. Allowing `/` would make the generated
+      // dispatcher build a `//` prefix, which drops Vultro paths such as
+      // `/api/*` into the custom entry. Only a non-empty prefix splits routes
+      // unambiguously.
       if (!canonicalPrefix) {
         throw new Error(
-          'cloudflare.frameworkEntry 需要同时配置非空顶层 prefix（例如 "/v1"）：框架用它划分 Vultro API 与自定义入口的路由边界，"/" 或空串会让 Vultro 路由无法匹配。',
+          'cloudflare.frameworkEntry requires a non-empty top-level prefix (for example "/v1"): the framework uses it to draw the boundary between the Vultro API and the custom entry, and "/" or an empty string makes Vultro routes unmatchable.',
         );
       }
       if (options.entry) {
         throw new Error(
-          "cloudflare.frameworkEntry 与顶层 entry 不能同时配置：前者由框架组合入口，后者完全接管 Worker 主入口。",
+          "cloudflare.frameworkEntry and the top-level entry cannot be set together: the former lets the framework compose the entry, the latter takes over the main Worker entry entirely.",
         );
       }
     }
@@ -548,10 +575,13 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
 
   if (runtime === "cloudflare") {
     if (!options.cloudflare) {
-      throw new Error('runtime: "cloudflare" 时必须提供 `cloudflare.worker` 配置。');
+      throw new Error(
+        'runtime: "cloudflare" requires a `cloudflare.worker` configuration.',
+      );
     }
-    // 后端包选择器（pgStore() 等）在写 wrangler 配置前归一成 docstore
-    // 字符串，后续 D1 绑定生成逻辑与旧配置完全共用。
+    // Backend package selectors (pgStore() and so on) are normalized into a
+    // docstore string before the wrangler config is written, so the D1 binding
+    // generation logic is shared verbatim with the old configuration format.
     const cloudflareForWrangler = docStoreBackend
       ? ({
           ...options.cloudflare,
@@ -571,7 +601,8 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
     resolved.node = resolveBunConfig(options.node, rootDir);
   }
 
-  // 启动横幅 / agent 状态用的后端名：显式选择优先，否则展示运行时默认值。
+  // Backend names for the startup banner / agent status: an explicit choice
+  // wins, otherwise the runtime default is shown.
   const storageName =
     storageBackend?.name ??
     (runtime === "cloudflare"
@@ -599,8 +630,9 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
     ...(resolved.bun ? { bun: resolved.bun } : {}),
     ...(resolved.node ? { node: resolved.node } : {}),
     ...(resolved.cloud ? { cloud: resolved.cloud } : {}),
-    // frameworkEntry 只在 cloudflare + 组合模式下存在；解析成绝对路径，
-    // vite 插件生成入口时按 root 相对引用。
+    // frameworkEntry only exists for cloudflare in composition mode; resolve it
+    // to an absolute path, and the vite plugin references it relative to root
+    // when generating the entry.
     ...(runtime === "cloudflare" && options.cloudflare?.frameworkEntry
       ? { frameworkEntry: resolve(rootDir, options.cloudflare.frameworkEntry) }
       : {}),
@@ -614,7 +646,7 @@ export function resolveVultroConfig(config: VultroConfig): VultroOptions {
   return resolved;
 }
 
-/** 解析 Bun 配置的默认值。 */
+/** Resolves the defaults of the Bun config. */
 function resolveBunConfig(
   options: VultroBunOptions | undefined,
   rootDir: string,
@@ -626,7 +658,7 @@ function resolveBunConfig(
   };
 }
 
-/** 解析 Cloud（workerd）配置的默认值。 */
+/** Resolves the defaults of the Cloud (workerd) config. */
 function resolveCloudConfig(
   options: VultroCloudOptions | undefined,
   rootDir: string,
@@ -646,12 +678,12 @@ function resolveCloudConfig(
   };
 }
 
-/** 合并 compatibility flags，保证 `nodejs_compat` 始终存在且不重复。 */
+/** Merges compatibility flags, guaranteeing `nodejs_compat` is present exactly once. */
 function mergeFlags(extra: string[] | undefined): string[] {
   return [...new Set(["nodejs_compat", ...(extra ?? [])])];
 }
 
-/** 把 Cloudflare 配置翻译成 wrangler 配置对象。 */
+/** Translates the Cloudflare config into a wrangler config object. */
 function buildWranglerConfig(
   options: VultroCloudflareOptions,
   rootDir: string,
@@ -659,7 +691,8 @@ function buildWranglerConfig(
 ): WranglerConfig {
   const name = options.worker.name;
   const vars: Record<string, string> = {};
-  // d1 只存在于部分联合分支里，这里统一窄化后再读，避免每个分支都写一遍。
+  // `d1` only exists on some union branches; narrow it once here instead of in
+  // every branch.
   const d1Config = (options as { d1?: VultroD1Options | false }).d1;
 
   if (d1Config) {
@@ -667,13 +700,14 @@ function buildWranglerConfig(
     vars.VULTRO_D1_SHARD_COUNT = String(shards);
   }
 
-  // 外部 SQL 的 docstore 模式 + 绑定名写进 vars：生成的入口虽然会显式传
-  // docstore，但自定义入口只能靠 env 判断，这里保持一致。只写名字，绝不写连接串。
+  // Write the external SQL docstore mode + binding name into vars: the generated
+  // entry passes docstore explicitly, but custom entries can only inspect env,
+  // so keep both consistent. Only names are written, never connection strings.
   const docstore = (options as { docstore?: string }).docstore;
   const mysql = (options as { mysql?: { urlVar?: string } | boolean }).mysql;
   const usesMysql = docstore === "mysql" || Boolean(mysql);
   if (usesMysql) vars.VULTRO_DOCSTORE = "mysql";
-  // 只有真的用 secret 变量时才写变量名。
+  // Only write the variable name when the secret variable is really used.
   if (usesMysql && mysql) {
     vars.VULTRO_MYSQL_URL_VAR =
       (typeof mysql === "object" && mysql.urlVar) || "VULTRO_MYSQL_URL";
@@ -684,7 +718,7 @@ function buildWranglerConfig(
   if (options.sync?.regions) {
     vars.VULTRO_SYNC_REGIONS = options.sync.regions;
   }
-  // 用户变量最后写入：允许覆盖 VULTRO_* 的默认文本值。
+  // User variables are written last so they can override the default VULTRO_* text values.
   for (const [key, value] of Object.entries(options.env ?? {})) {
     vars[key] = String(value);
   }
@@ -766,7 +800,7 @@ function buildWranglerConfig(
   };
 }
 
-/** 统一用 `/`，避免 Windows 下生成反斜杠路径。 */
+/** Always uses `/` so Windows does not produce backslash paths. */
 function toPosix(path: string): string {
   return path.split(sep).join("/");
 }

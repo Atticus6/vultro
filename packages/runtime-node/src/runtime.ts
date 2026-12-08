@@ -10,31 +10,33 @@ import { createNodeSql } from "./sql.ts";
 import { createNodeStorage } from "./storage.ts";
 
 /**
- * `@vultro/runtime-node` 的运行时组合。
+ * Runtime composition of `@vultro/runtime-node`.
  *
- * 与 Bun 适配层共享全部内核能力（事务 / 查询 / 同步 / 存储），差异只在：
- * - SQL 驱动换成 `node:sqlite`（Node 22+ 内置）；
- * - HTTP / WebSocket 外壳在 `server.ts` 里用 `node:http` + `ws` 实现。
+ * It shares every kernel capability with the Bun adapter (transactions / queries / sync /
+ * storage); only these differ:
+ * - the SQL driver is `node:sqlite` (built into Node 22+);
+ * - the HTTP / WebSocket shell is implemented in `server.ts` with `node:http` + `ws`.
  *
- * 平台无关的装配在 `@vultro/core/sqlite-runtime`；这里只导入
- * `@vultro/runtime-bun` 的 SQL 形状转换模块。文件存储默认值来自
- * `@vultro/storage-local`（原生 SQLite + 本地文件夹），不再依赖 Bun 适配层，
- * 不会把 `Bun.SQL` / `Bun.serve` 等实现带进 Node 产物。
+ * The platform-agnostic assembly lives in `@vultro/core/sqlite-runtime`; only the SQL
+ * shape conversion module from `@vultro/runtime-bun` is imported here. File storage
+ * defaults come from `@vultro/storage-local` (native SQLite + local folder), so the Bun
+ * adapter is no longer required and `Bun.SQL` / `Bun.serve` implementations never leak
+ * into the Node artifact.
  */
 export type NodeRuntime = SqliteRuntime;
 
-/** `createNodeRuntime` 的选项。 */
+/** Options for `createNodeRuntime`. */
 export interface NodeRuntimeOptions extends Omit<BunRuntimeOptions, "database"> {
   /**
-   * SQLite 文件路径。
+   * SQLite file path.
    *
-   * 不传时使用 `<dataDir>/data.sqlite`；`dataDir` 也不传时是
-   * `process.cwd()/.vultro`。
+   * Defaults to `<dataDir>/data.sqlite`, and to `process.cwd()/.vultro` when `dataDir` is
+   * not passed either.
    */
   database?: string;
 }
 
-/** 创建 Node 运行时（`node:sqlite` + 共享的 SQLite 运行时组合）。 */
+/** Creates the Node runtime (`node:sqlite` + the shared SQLite runtime composition). */
 export async function createNodeRuntime(
   options: NodeRuntimeOptions,
 ): Promise<NodeRuntime> {
@@ -42,11 +44,11 @@ export async function createNodeRuntime(
     (value) => value !== undefined,
   );
   if (documentBackends.length > 1) {
-    throw new Error("database / postgres / mysql 只能选一个");
+    throw new Error("database / postgres / mysql: pick only one");
   }
 
-  // Storage 工厂只描述「字节放哪里」；SQL / 前缀 / deploymentUrl 由
-  // Runtime 通过 StorageContext 注入。
+  // The Storage factory only describes "where the bytes go"; SQL / prefix / deploymentUrl
+  // are injected by the Runtime through StorageContext.
   const docStore = options.docStore ?? sqliteStore();
   const storage = createNodeStorage({
     dataDir: options.dataDir,
@@ -75,7 +77,7 @@ export async function createNodeRuntime(
       runtime: "node",
       adminToken: options.adminToken,
       trustLocalhost: options.trustLocalhost,
-      // MySQL client 由调用方管理，运行时不负责关闭。
+      // The MySQL client is owned by the caller; the runtime does not close it.
     });
   }
 
@@ -102,7 +104,7 @@ export async function createNodeRuntime(
       runtime: "node",
       adminToken: options.adminToken,
       trustLocalhost: options.trustLocalhost,
-      // pg client 由调用方管理，运行时不负责关闭。
+      // The pg client is owned by the caller; the runtime does not close it.
     });
   }
 

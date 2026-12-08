@@ -5,10 +5,10 @@ import { SchedulesView, type SchedulesTab } from "@/components/schedules-view";
 import { useI18n } from "@/lib/i18n";
 
 /**
- * Schedules 两个官方子路由的共享页面。
+ * Shared page for the two official Schedules sub-routes.
  *
- * 官方 dashboard 的路由是 `/schedules/functions` 和 `/schedules/crons`；
- * 两者共用同一个组件选择器与页头，只切换内部 Tab。
+ * The official dashboard uses `/schedules/functions` and `/schedules/crons`; both share
+ * the same component selector and page header and only switch the inner tab.
  */
 export function SchedulesPage({
   componentId,
@@ -40,7 +40,7 @@ export function SchedulesPage({
   );
 }
 
-/** 校验官方 Schedules 路由支持的 `?component=` 查询参数。 */
+/** Validate the `?component=` query param supported by the official Schedules routes. */
 export function validateSchedulesSearch(search: Record<string, unknown>): {
   component?: string;
 } {

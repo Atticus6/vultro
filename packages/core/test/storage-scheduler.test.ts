@@ -11,7 +11,7 @@ const schema = defineSchema({
 
 const modules = {
   notes: {
-    /** 在 mutation 里保存文件，并把 storageId 写进文档。 */
+    /** Saves a file inside a mutation and writes the storageId into the document. */
     save: mutation({
       args: { text: v.string(), content: v.string() },
       handler: async (ctx: any, args: { text: string; content: string }) => {
@@ -36,7 +36,7 @@ const modules = {
         await ctx.storage.delete(args.storageId);
       },
     }),
-    /** 尝试在 query 里写 storage，应该被拒绝。 */
+    /** Tries to write storage inside a query, which must be rejected. */
     tryWriteInQuery: query({
       args: {},
       handler: async (ctx: any) => {
@@ -95,7 +95,7 @@ function setup() {
 }
 
 describe("ctx.storage", () => {
-  test("mutation 保存文件，query 读取元数据与 URL", async () => {
+  test("a mutation saves a file and a query reads its metadata and URL", async () => {
     const { runtime, db } = setup();
     try {
       const saved = await runtime.runMutation("notes:save", {
@@ -125,7 +125,7 @@ describe("ctx.storage", () => {
     }
   });
 
-  test("配置路由前缀时，相对存储 URL 也带前缀", async () => {
+  test("with a route prefix configured, relative storage URLs carry it too", async () => {
     const { runtime, db } = createTestRuntime({ schema, modules, prefix: "/v1" });
     try {
       const saved = await runtime.runMutation("notes:save", {
@@ -134,8 +134,9 @@ describe("ctx.storage", () => {
       });
       const storageId = (saved.result as { storageId: string }).storageId;
 
-      // 未配置 deploymentUrl 时必须返回相对地址 + 前缀，否则浏览器会请求
-      // `/_storage/upload`，被 Worker 的前缀路由 404。
+      // Without a deploymentUrl it has to return a relative address plus the prefix,
+      // otherwise the browser requests `/_storage/upload` and the Worker's prefix
+      // routing answers 404.
       expect(runtime.storage.getUrl(storageId)).toBe(`/v1/_storage/file/${storageId}`);
       expect(runtime.storage.generateUploadUrl()).toStartWith(
         "/v1/_storage/upload?token=",
@@ -145,7 +146,7 @@ describe("ctx.storage", () => {
     }
   });
 
-  test("上传 URL 一次性使用并返回 storageId", async () => {
+  test("an upload URL is single-use and returns a storageId", async () => {
     const { runtime, db } = setup();
     try {
       const uploadUrl = runtime.storage.generateUploadUrl();
@@ -165,7 +166,7 @@ describe("ctx.storage", () => {
       expect(runtime.storage.getMetadata(body.storageId)?.contentType).toBe("image/png");
       expect([...(await runtime.storage.get(body.storageId))!]).toEqual([1, 2, 3, 4]);
 
-      // token 只能用一次。
+      // The token can only be used once.
       const reused = await runtime.storage.handleUpload(
         new Request("http://localhost/_storage/upload", { method: "POST", body: "x" }),
         token,
@@ -176,7 +177,7 @@ describe("ctx.storage", () => {
     }
   });
 
-  test("query 不能写 storage，delete 后 URL 变成 null", async () => {
+  test("a query cannot write storage, and the URL becomes null after delete", async () => {
     const { runtime, db } = setup();
     try {
       await expect(runtime.runQuery("notes:tryWriteInQuery", {})).rejects.toThrow(
@@ -200,7 +201,7 @@ describe("ctx.storage", () => {
 });
 
 describe("ctx.scheduler", () => {
-  test("runAfter 提交后落库，到点执行 mutation", async () => {
+  test("runAfter persists on commit and runs the mutation when due", async () => {
     const { runtime, db } = setup();
     try {
       const scheduled = await runtime.runMutation("notes:schedule", {
@@ -231,7 +232,7 @@ describe("ctx.scheduler", () => {
     }
   });
 
-  test("cancel 阻止任务执行", async () => {
+  test("cancel prevents the job from running", async () => {
     const { runtime, db } = setup();
     try {
       const scheduled = await runtime.runMutation("notes:scheduleAndCancel", {});
@@ -246,7 +247,7 @@ describe("ctx.scheduler", () => {
     }
   });
 
-  test("action 可以立即调度，失败任务记录 error", async () => {
+  test("an action can schedule immediately, and a failing job records an error", async () => {
     const { runtime, db } = setup();
     try {
       const jobId = (
@@ -261,7 +262,7 @@ describe("ctx.scheduler", () => {
       expect(effects.result).toEqual([expect.objectContaining({ label: "from action" })]);
 
       const failing = await runtime.runMutation("notes:apply", { text: "noop" });
-      // 直接插入一个会失败的任务，验证错误状态会被保留。
+      // Insert a job that will fail directly to verify the error state is kept.
       const errorJob = runtime.scheduler.create(
         "notes:explode",
         {},
@@ -280,7 +281,7 @@ describe("ctx.scheduler", () => {
     }
   });
 
-  test("query 不能使用 scheduler", async () => {
+  test("a query cannot use the scheduler", async () => {
     const { runtime, db } = setup();
     try {
       const queryModules = {
@@ -293,7 +294,8 @@ describe("ctx.scheduler", () => {
           }),
         },
       };
-      // 通过一个新的 runtime 验证 query ctx 的限制，避免污染已有 schema。
+      // Verify the query ctx restriction through a new runtime so the existing schema
+      // stays untouched.
       const context = createTestRuntime({ schema, modules: queryModules });
       try {
         await expect(context.runtime.runQuery("bad:run", {})).rejects.toThrow(

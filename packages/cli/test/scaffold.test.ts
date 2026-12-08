@@ -20,7 +20,7 @@ function readJson(path: string): Record<string, any> {
 }
 
 describe("vultro create", () => {
-  test("minimal 模板生成可运行的后端项目", async () => {
+  test("the minimal template generates a runnable backend project", async () => {
     const root = join(createTempDir(), "my-app");
     const result = await createProject({
       dir: root,
@@ -51,7 +51,7 @@ describe("vultro create", () => {
     expect(readFileSync(join(root, "vite.config.ts"), "utf8")).toContain("vultro()");
   });
 
-  test("todo 模板包含 React 页面与插件依赖", async () => {
+  test("the todo template includes the React page and plugin dependency", async () => {
     const root = join(createTempDir(), "todo-app");
     await createProject({
       dir: root,
@@ -72,7 +72,7 @@ describe("vultro create", () => {
     expect(readFileSync(join(root, "vite.config.ts"), "utf8")).toContain("react()");
   });
 
-  test("cloudflare 运行时生成 CF 依赖与配置", async () => {
+  test("the cloudflare runtime generates the CF dependencies and config", async () => {
     const root = join(createTempDir(), "cf-app");
     await createProject({
       dir: root,
@@ -95,7 +95,7 @@ describe("vultro create", () => {
     );
   });
 
-  test("非空目录默认拒绝，--force 保留未知文件", async () => {
+  test("a non-empty directory is rejected by default and --force keeps unknown files", async () => {
     const root = createTempDir();
     writeFileSync(join(root, "keep.txt"), "keep", "utf8");
     writeFileSync(join(root, "package.json"), '{"name":"old"}\n', "utf8");
@@ -119,7 +119,7 @@ describe("vultro create", () => {
     expect(result.files).toContain("package.json");
   });
 
-  test("未安装依赖时不会误跑 codegen", async () => {
+  test("codegen is not run accidentally when dependencies are not installed", async () => {
     const root = join(createTempDir(), "no-deps");
     const result = await createProject({
       dir: root,
@@ -132,7 +132,7 @@ describe("vultro create", () => {
 });
 
 describe("vultro init", () => {
-  test("保留已有函数与脚本，补齐 Vultro 配置", async () => {
+  test("keeps existing functions and scripts while filling in Vultro config", async () => {
     const root = createTempProject();
     writeFileSync(
       join(root, "package.json"),
@@ -179,7 +179,7 @@ describe("vultro init", () => {
     );
   });
 
-  test("空目录 init 生成 starter schema / messages", async () => {
+  test("init in an empty directory generates the starter schema / messages", async () => {
     const root = createTempDir();
     const result = await initProject({
       dir: root,
@@ -197,7 +197,7 @@ describe("vultro init", () => {
     expect(result.files).toContain("convex/schema.ts");
   });
 
-  test("--force 只覆盖带生成标记的配置文件", async () => {
+  test("--force only overwrites config files carrying the generated marker", async () => {
     const root = createTempDir();
     writeFileSync(
       join(root, "vultro.config.ts"),
@@ -231,22 +231,22 @@ describe("vultro init", () => {
   });
 });
 
-describe("脚手架辅助函数", () => {
-  test("包名清理与包管理器命令", () => {
+describe("scaffolding helpers", () => {
+  test("package name sanitizing and package manager commands", () => {
     expect(sanitizePackageName("My App!")).toBe("my-app");
     expect(sanitizePackageName("---")).toBe("vultro-app");
     expect(packageManagerCommands("bun").exec).toBe("bunx");
     expect(packageManagerCommands("npm").install.display).toBe("npm install");
   });
 
-  test("锁文件优先于 user agent", () => {
+  test("lockfiles win over the user agent", () => {
     const root = createTempDir();
     mkdirSync(join(root, "node_modules"), { recursive: true });
     writeFileSync(join(root, "pnpm-lock.yaml"), "", "utf8");
     expect(detectPackageManager(root, "bun/1.4.5")).toBe("pnpm");
   });
 
-  test("临时目录不会被误判为已安装依赖", () => {
+  test("a temporary directory is not mistaken for installed dependencies", () => {
     expect(canResolveProjectDependencies(createTempDir())).toBe(false);
   });
 });

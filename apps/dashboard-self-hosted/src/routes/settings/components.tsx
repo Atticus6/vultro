@@ -7,8 +7,8 @@ import { useI18n } from "@/lib/i18n";
 /**
  * Settings → Components。
  *
- * 官方卡片：说明文字（convex.config.ts + Learn more）+ 组件路径列表 +
- * 禁用 Delete。Vultro 的组件在构建期挂载，dashboard 不支持动态卸载。
+ * Official card: description (convex.config.ts + Learn more) + component path list +
+ * disabled Delete. Vultro mounts components at build time, so the dashboard cannot unload them dynamically.
  */
 export const Route = createFileRoute("/settings/components")({
   component: ComponentsSettings,

@@ -10,11 +10,11 @@ import {
 import { useI18n } from "@/lib/i18n";
 
 /**
- * 危险操作确认框。
+ * Confirmation dialog for destructive actions.
  *
- * 删除文档、清空表、删除筛选条件这类不可撤销的操作统一走这个组件，
- * 避免 `window.confirm` 在深色主题下样式割裂。`onConfirm` 返回 Promise
- * 时按钮会显示 loading，防止用户连点造成重复提交。
+ * Irreversible actions such as deleting documents, clearing a table or removing a filter
+ * go through this component so `window.confirm` does not look out of place in dark themes.
+ * When `onConfirm` returns a Promise the button shows a loading state to prevent double submits.
  */
 export function ConfirmDialog({
   open,

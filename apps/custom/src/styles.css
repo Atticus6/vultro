@@ -1,19 +1,20 @@
 /*
- * play-bun 的 Tailwind 入口。
+ * Tailwind entry of play-bun.
  *
- * 为什么单独一份，而不是直接 import `@vultro/ui/globals.css`：
+ * Why a separate file instead of importing `@vultro/ui/globals.css` directly:
  *
- * `packages/ui/src/styles/globals.css` 里的 `@source` 是相对它自己所在目录
- * 写的（`../../../../apps/play/src/...`），从 play-bun 的角度看会把
- * dashboard-embedded 等无关目录也扫进来。这里只声明 play-bun 真正会用到的
- * 源码，避免扫描范围失控。
+ * The `@source` in `packages/ui/src/styles/globals.css` is written relative to
+ * its own directory (`../../../../apps/play/src/...`), so from play-bun it would
+ * also scan unrelated directories such as dashboard-embedded. Only the sources
+ * play-bun really uses are declared here, keeping the scan scope under control.
  *
- * 编译由 `bun-plugin-tailwind` 完成（见 `bunfig.toml` 的
- * `[serve.static].plugins`）——Bun 内置打包器自己不会处理 Tailwind v4。
+ * Compilation is done by `bun-plugin-tailwind` (see `[serve.static].plugins` in
+ * `bunfig.toml`) because Bun's built-in bundler does not handle Tailwind v4.
  *
- * 下面的 `@theme inline` / `:root` / `.dark` / `@layer base` 与
- * `@vultro/ui/globals.css` 逐字一致：主题变量必须保持同步，否则两个
- * 运行时的配色会不一样。改 ui 的主题时记得同步这里。
+ * The `@theme inline` / `:root` / `.dark` / `@layer base` blocks below are
+ * byte-for-byte identical to `@vultro/ui/globals.css`: the theme variables must
+ * stay in sync, otherwise the two runtimes would look different. Remember to
+ * mirror changes to the ui theme here.
  */
 
 @import "tailwindcss";
@@ -22,7 +23,7 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* 扫描范围：本应用的 HTML / 入口，以及复用的 play 前端源码与 ui 组件。 */
+/* Scan scope: this app's HTML / entry plus the reused play frontend sources and ui components. */
 @source "../index.html";
 @source "./**/*.{ts,tsx}";
 @source "../../play/src/**/*.{ts,tsx}";

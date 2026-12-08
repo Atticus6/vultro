@@ -1,9 +1,9 @@
 /**
  * ============================================================================
- * Convex 全文搜索索引
+ * Convex full-text search indexes
  * ============================================================================
  *
- * Convex 用户代码：
+ * Convex user code:
  *
  * ```ts
  * ctx.db.query("messages")
@@ -13,21 +13,21 @@
  *   .collect();
  * ```
  *
- * 这一层实现 schema 中 `searchIndex()` 的查询语义：
- * - `search(field, term)` 对 `searchField` 做大小写不敏感的前缀 token 匹配；
- * - `eq(field, value)` 对 `filterFields` 做等值过滤；
- * - 结果是匹配度降序，其次按 `_creationTime` 降序，保证稳定。
+ * This layer implements the query semantics of `searchIndex()` from the schema:
+ * - `search(field, term)` does a case-insensitive prefix token match on `searchField`;
+ * - `eq(field, value)` does equality filtering on `filterFields`;
+ * - results sort by match score desc, then `_creationTime` desc, for stability.
  *
- * 当前实现直接扫描文档并计算 token 匹配，复杂度 O(表大小)。这样做的好处是
- * 不引入 FTS 虚拟表、在 DO SQLite 与 D1 两条路径上语义完全一致；后续可以
- * 在不改变 QueryBuilder API 的前提下替换为持久化倒排索引。
+ * The current implementation scans documents and computes token matches in O(table
+ * size). The upside: no FTS virtual tables, and identical semantics on DO SQLite and D1;
+ * later it can become a persisted inverted index without changing the QueryBuilder API.
  */
 
 import { convexToJson, compareValuesSafe } from "./values.ts";
 import type { Doc } from "./database.ts";
 import type { SearchIndexInfo } from "./schema.ts";
 
-/** `search(field, term).eq(...)` 构造出来的查询条件。 */
+/** A query condition constructed by `search(field, term).eq(...)`. */
 export interface SearchQuery {
   index: SearchIndexInfo;
   field: string;
@@ -36,9 +36,10 @@ export interface SearchQuery {
 }
 
 /**
- * `withSearchIndex(name, q => q.search(...).eq(...))` 中的 q。
+ * The `q` in `withSearchIndex(name, q => q.search(...).eq(...))`.
  *
- * `search()` 必须调用一次；`eq()` 只能用于 schema 声明的 filterFields。
+ * `search()` must be called exactly once; `eq()` may only be used on filterFields
+ * declared in the schema.
  */
 export class SearchIndexBuilder {
   private field?: string;
@@ -47,7 +48,7 @@ export class SearchIndexBuilder {
 
   constructor(private readonly index: SearchIndexInfo) {}
 
-  /** 指定搜索字段与查询词；字段必须是索引的 searchField。 */
+  /** Specify the search field and query; the field must be an indexed searchField. */
   search(field: string, term: string): this {
     if (field !== this.index.searchField) {
       throw new Error(
@@ -62,7 +63,7 @@ export class SearchIndexBuilder {
     return this;
   }
 
-  /** 对 filterFields 中的字段追加等值过滤。 */
+  /** Append equality filters for fields in filterFields. */
   eq(field: string, value: unknown): this {
     if (!this.index.filterFields.includes(field)) {
       throw new Error(
@@ -73,7 +74,7 @@ export class SearchIndexBuilder {
     return this;
   }
 
-  /** QueryBuilder 内部使用：把 builder 转成不可变查询条件。 */
+  /** Internal to QueryBuilder: turns a builder into immutable query conditions. */
   build(): SearchQuery {
     if (!this.field || this.term === undefined) {
       throw new Error(`Search index "${this.index.name}" requires search(field, term)`);
@@ -87,7 +88,7 @@ export class SearchIndexBuilder {
   }
 }
 
-/** 把文本拆成小写 Unicode token；搜索与索引共用同一套规则。 */
+/** Splits text into lowercase Unicode tokens; search and indexing share these rules. */
 export function tokenizeSearchText(text: string): string[] {
   const matches = text.toLocaleLowerCase().match(/[\p{L}\p{N}_]+/gu);
   return matches ?? [];
@@ -106,10 +107,12 @@ export function jsonEqual(a: unknown, b: unknown): boolean {
 }
 
 /**
- * 判断文档是否匹配搜索条件，并返回匹配分与本次读取的搜索字段字节数。
+ * Determines whether a document matches the search criteria, returning the match score
+ * and the number of search-field bytes read for this call.
  *
- * 匹配分 = 每个查询词在文档 token 中命中的次数；查询词必须全部命中。
- * 字节数按照实际读取的 searchField 文本长度计算，供 `searchQueryGb` 计量。
+ * Match score = the number of hits per query term in the document tokens; all query terms
+ * must match. The byte count is calculated from the actual length of the searchField text
+ * read and used for `searchQueryGb` metering.
  */
 export function matchSearchDocument(
   document: Doc,
@@ -139,17 +142,17 @@ export function matchSearchDocument(
   return { matched: true, score, bytes };
 }
 
-/** 返回 token 前缀范围的上界；用于 `token >= prefix AND token < upper`。 */
+/** Upper bound of the token prefix range: `token >= prefix AND token < upper`. */
 export function searchTokenPrefixUpperBound(token: string): string {
   return `${token}\uffff`;
 }
 
-/** 把查询词转成去重后的 token 前缀列表，用于倒排索引查询。 */
+/** Turns a query term into deduplicated token prefixes for inverted index lookups. */
 export function searchTokensForTerm(term: string): string[] {
   return [...new Set(tokenizeSearchText(term))];
 }
 
-/** 搜索查询中的 filter 条件；值统一编码成 Convex JSON。 */
+/** Filter conditions in a search query; values are always encoded as Convex JSON. */
 export function searchFiltersFor(
   query: SearchQuery,
 ): Array<{ field: string; valueJson: string }> {
@@ -160,11 +163,11 @@ export function searchFiltersFor(
 }
 
 /**
- * 为一条文档生成搜索索引条目。
+ * Build a search index entry for a document.
  *
- * - text：searchField 的原始文本，用于计算读取字节；
- * - tokens：去重后的倒排 token；
- * - filters：filterFields 的规范化 JSON，用于等值过滤。
+ * - text: raw text of the searchField, used to compute read bytes;
+ * - tokens: deduplicated inverted tokens;
+ * - filters: normalized JSON of the filterFields, used for equality filtering.
  */
 export function searchEntryFor(
   index: SearchIndexInfo,
@@ -185,7 +188,7 @@ export function searchEntryFor(
   };
 }
 
-/** 搜索结果排序：相关度降序，其次创建时间降序，最后 ID 升序。 */
+/** Result order: relevance desc, then creation time desc, then id asc. */
 export function compareSearchResults(
   a: { doc: Doc; score: number },
   b: { doc: Doc; score: number },

@@ -1,21 +1,23 @@
 /**
  * ============================================================================
- * D1 直连模式下的内部服务
+ * Internal services in D1 direct mode
  * ============================================================================
  *
- * 文档存储已经通过 `AsyncCachedDocumentStore` 直连 D1；这里把 scheduler / cron
- * 也迁移到 D1，避免 D1 直接模式仍然依赖 DO SQLite。
+ * Document storage already connects directly to D1 via `AsyncCachedDocumentStore`; here
+ * scheduler / cron are also migrated to D1, so D1 direct mode no longer relies on DO
+ * SQLite.
  *
- * 这些服务和 `AsyncCachedDocumentStore` 使用相同策略：
- * - 启动时把内部表加载到内存；
- * - 同步方法继续给 Runtime / Dashboard 使用；
- * - 变更进入 D1 写队列，由 `flush()` 在 mutation / alarm 结束前统一等待。
+ * These services use the same strategy as `AsyncCachedDocumentStore`:
+ * - load internal tables into memory at startup;
+ * - sync methods remain available to Runtime / Dashboard;
+ * - changes enter the D1 write queue, with `flush()` waiting for them before mutation /
+ *   alarm ends.
  */
 
 import { convexToJson, jsonToConvex } from "convex/values";
 import type { D1DatabaseLike, D1PreparedStatementLike } from "./d1.ts";
 
-/** 模块加载时捕获 UUID 生成器，避免 workflow 临时移除全局 crypto。 */
+/** Capture the UUID generator at module load so workflow doesn't temporarily remove global crypto. */
 const capturedCrypto: Crypto | undefined = globalThis.crypto;
 const randomUUID: () => string =
   typeof capturedCrypto?.randomUUID === "function"
@@ -41,7 +43,7 @@ function jsonParse<T>(value: string, fallback: T): T {
   }
 }
 
-/** 管理一个异步 D1 写队列；失败时抛给 flush()。 */
+/** Manages an async D1 write queue; failures surface on flush(). */
 class D1WriteQueue {
   private pending: Promise<void> = Promise.resolve();
 
@@ -62,7 +64,8 @@ class D1WriteQueue {
         }
       })
       .catch((error) => {
-        // 让调用方清除「已入队但未持久化」的内存状态，便于同 id 重试。
+        // Let the caller clear the in-memory 'enqueued but not persisted' state for
+        // same-id retries.
         onError?.();
         throw error;
       });
@@ -91,7 +94,7 @@ interface ScheduledJobRow {
   attempts: number;
 }
 
-/** D1 计划任务存储；公开 API 与 SchedulerService 一致。 */
+/** D1 scheduled task store; public API matches SchedulerService. */
 export class D1SchedulerService {
   private readonly jobs = new Map<string, ScheduledJob>();
   private readonly queue: D1WriteQueue;
@@ -326,7 +329,7 @@ interface CronRow {
   last_error: string | null;
 }
 
-/** D1 异步 `CronStore` 实现；公开 API 与 CronService 一致。 */
+/** D1 async `CronStore` implementation; its public API matches CronService. */
 export class D1CronService implements CronStore {
   private readonly crons = new Map<string, CronJob>();
   private readonly queue: D1WriteQueue;
@@ -357,8 +360,9 @@ export class D1CronService implements CronStore {
       .prepare(`SELECT * FROM _vultro_crons WHERE namespace = ?`)
       .bind(this.namespace)
       .all<CronRow>();
-    // 不清空内存：Runtime 可能在 load 之前已经同步了 crons.ts 声明；
-    // 这里只补充 D1 中已有、内存里还没有的记录。
+    // Don't clear memory: the Runtime may have already synced the crons.ts declarations
+    // before load; only backfill records here that already exist in D1 but are missing
+    // from memory.
     for (const row of rows.results ?? []) {
       if (this.crons.has(row.name)) continue;
       this.crons.set(row.name, {
@@ -475,7 +479,7 @@ export class D1CronService implements CronStore {
   }
 }
 
-/** D1 快照存储；公开 API 与 SnapshotPersistence 一致。 */
+/** D1 snapshot storage; the public API matches SnapshotPersistence. */
 export class D1SnapshotPersistence implements SnapshotPersistence {
   private readonly summaries = new Map<string, SnapshotSummary>();
   private readonly data = new Map<string, string>();

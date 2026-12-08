@@ -1,18 +1,21 @@
 #!/usr/bin/env bun
 /**
- * 单个 workspace 包的发布构建脚本。
+ * Release build script for a single workspace package.
  *
- * 为什么用 Vite：
- * - 仓库已经以 Vite 8（Rolldown）作为应用构建器，复用它可以把 TS / TSX
- *   转译成 ESM，不需要再引入 tsc 的 JS emit 或额外打包器；
- * - `preserveModules` 让产物保持 `src/` 的目录结构，与 tsc 生成的 `.d.ts`
- *   一一对应，避免声明文件引用到不存在的模块；
- * - 所有裸模块（`@vultro/*`、`convex`、`node:*` 等）保持 external，发布包
- *   由使用方自己的包管理器解析依赖，不会被重复打进每个包。
+ * Why Vite:
+ * - the repo already uses Vite 8 (Rolldown) as its app builder, so reusing it
+ *   transpiles TS / TSX to ESM without adding tsc JS emit or another bundler;
+ * - `preserveModules` keeps the `src/` directory structure in the output, which
+ *   maps one-to-one onto the `.d.ts` files tsc produces and keeps declarations
+ *   from referencing modules that do not exist;
+ * - every bare module (`@vultro/*`, `convex`, `node:*`, ...) stays external, so
+ *   each published package resolves dependencies through the consumer's own
+ *   package manager instead of bundling copies.
  *
- * 类型声明仍由 `tsc --emitDeclarationOnly` 生成：Vite/Rolldown 只负责 JS，
- * 不内置 `.d.ts` 生成能力。构建完成后由 `scripts/fix-dts.ts` 修正声明文件
- * 里的 `.ts` 相对导入后缀。
+ * Type declarations are still produced by `tsc --emitDeclarationOnly`: Vite /
+ * Rolldown only handles JS and has no built-in `.d.ts` generation. After the
+ * build, `scripts/fix-dts.ts` rewrites the `.ts` relative import specifiers in
+ * the declarations.
  */
 import { readdirSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -23,7 +26,7 @@ const packageDir = process.cwd();
 const srcDir = join(packageDir, "src");
 const require = createRequire(import.meta.url);
 
-/** 递归收集 `src/` 下所有需要转译的 TS / TSX 文件。 */
+/** Recursively collect every TS / TSX file under `src/` that needs transpiling. */
 function collectSourceFiles(dir: string): string[] {
   const files: string[] = [];
   for (const entry of readdirSync(dir)) {
@@ -43,8 +46,9 @@ function collectSourceFiles(dir: string): string[] {
 }
 
 /**
- * 入口名使用相对 `src/` 的路径（去掉扩展名），例如：
- * `src/storage/index.ts` → `storage/index`，产物为 `dist/storage/index.js`。
+ * Entry names are paths relative to `src/` without the extension, for example
+ * `src/storage/index.ts` → `storage/index`, producing
+ * `dist/storage/index.js`.
  */
 const entries = Object.fromEntries(
   collectSourceFiles(srcDir).map((file) => [
@@ -54,14 +58,16 @@ const entries = Object.fromEntries(
 );
 
 if (Object.keys(entries).length === 0) {
-  throw new Error(`包 ${packageDir} 的 src/ 下没有可构建的 TS 文件。`);
+  throw new Error(`No buildable TS files under src/ in ${packageDir}.`);
 }
 
 /**
- * 裸模块全部 external：
- * - 相对路径 / 绝对路径是包内模块，必须交给 Vite 转译；
- * - `node:` / `cloudflare:` / `workerd:` 由目标运行时提供；
- * - 其余裸包名（包括 workspace 包）由使用方的依赖树提供。
+ * All bare modules stay external:
+ * - relative / absolute paths are in-package modules and must be transpiled by
+ *   Vite;
+ * - `node:` / `cloudflare:` / `workerd:` are provided by the target runtime;
+ * - every other bare package name (workspace packages included) comes from the
+ *   consumer's dependency tree.
  */
 function isExternal(id: string): boolean {
   return !id.startsWith(".") && !id.startsWith("/") && !id.startsWith("\0");
@@ -72,10 +78,11 @@ await build({
   root: packageDir,
   publicDir: false,
   logLevel: "warn",
-  // Vite 默认把 `process.env` 替换成 `{}`（浏览器构建的安全默认值）。
-  // 这些包发布后运行在 Node / Bun / workerd，必须保留真实环境变量；
-  // 否则 `spawn(..., { env: { ...process.env } })` 会变成空对象，
-  // `process.env.VULTRO_*` 也会全部读不到。
+  // By default Vite replaces `process.env` with `{}` (a safe default for browser
+  // builds). These packages run on Node / Bun / workerd after publishing, so the
+  // real environment must survive; otherwise
+  // `spawn(..., { env: { ...process.env } })` receives an empty object and every
+  // `process.env.VULTRO_*` read comes back undefined.
   define: {
     "process.env": "process.env",
   },
@@ -86,17 +93,17 @@ await build({
     minify: false,
     sourcemap: false,
     reportCompressedSize: false,
-    // 库产物不需要 Vite 的 modulepreload polyfill。
+    // Library output needs no Vite modulepreload polyfill.
     modulePreload: false,
     rollupOptions: {
       input: entries,
       external: isExternal,
-      // 保留每个入口的导出；否则 Vite 的应用构建默认会按“入口只执行副作用”
-      // 处理，把库入口的 export 全部 tree-shake 掉。
+      // Keep every entry's exports; otherwise Vite's app build treats an entry
+      // as "side effects only" and tree-shakes all library exports away.
       preserveEntrySignatures: "strict",
       output: {
         format: "es",
-        // 保持 src 目录结构，确保每个模块都有独立 JS 文件。
+        // Keep the src directory structure so every module gets its own JS file.
         preserveModules: true,
         preserveModulesRoot: srcDir,
         entryFileNames: "[name].js",
@@ -108,10 +115,11 @@ await build({
 });
 
 /**
- * 用 TypeScript 只生成 `.d.ts`。
+ * Use TypeScript to emit only `.d.ts` files.
  *
- * 直接调用本地 typescript 的 tsc 入口，避免依赖 shell 的 PATH；构建脚本
- * 在包目录下运行，因此 `tsconfig.build.json` 与 `outDir` 都相对于包目录。
+ * The local typescript tsc entry is invoked directly so no shell PATH is
+ * required; the build script runs inside the package directory, so
+ * `tsconfig.build.json` and `outDir` are resolved relative to it.
  */
 const tscBin = require.resolve("typescript/bin/tsc");
 const declarations = Bun.spawnSync({

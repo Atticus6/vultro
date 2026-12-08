@@ -3,15 +3,16 @@ import { api } from "./_generated/api";
 import { httpAction } from "./_generated/server";
 
 /**
- * 自定义 HTTP action 示例（convex/http.ts）。
+ * Custom HTTP action example (convex/http.ts).
  *
- * 单 Worker 部署里根路径已经被 SPA / API 占用，因此 play 应用通过
- * `/_http<path>` 访问这些路由：
+ * In a single-Worker deployment the root path is already taken by the SPA / API,
+ * so the play apps reach these routes under `/_http<path>`:
  *
  *   POST http://localhost:8787/_http/echo
  *   GET  http://localhost:8787/_http/todos
  *
- * 如果部署在独立的 site worker 上，可以直接使用 `/echo`、`/todos`。
+ * When deployed on a separate site worker they are available directly as
+ * `/echo` and `/todos`.
  */
 const http = httpRouter();
 

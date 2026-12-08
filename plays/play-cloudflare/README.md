@@ -1,22 +1,22 @@
 # play-cloudflare
 
-`@vultro/play-shared` 的 Cloudflare 运行时 app。
+The Cloudflare runtime app built on `@vultro/play-shared`.
 
-- 业务函数与 React UI：`plays/play-shared`
-- 运行时：`@vultro/runtime-cf`（Durable Objects + Worker + R2）
-- dev server：Vite + `@cloudflare/vite-plugin`，`vultro dev`
+- Business functions and React UI: `plays/play-shared`
+- Runtime: `@vultro/runtime-cf` (Durable Objects + Worker + R2)
+- Dev server: Vite + `@cloudflare/vite-plugin`, via `vultro dev`
 
 ```bash
 bun run dev                 # http://localhost:8787
-bun run test:playwright     # Playwright，独立使用 8787 端口
-bun run build               # dist/play（Worker）+ dist/client
+bun run test:playwright     # Playwright, uses port 8787 on its own
+bun run build               # dist/play (Worker) + dist/client
 bun run deploy              # vite build && wrangler deploy
 ```
 
-首次运行 Playwright 前需要安装浏览器：
+Install browsers before running Playwright for the first time:
 
 ```bash
 bunx playwright install chromium
 ```
 
-Dashboard / E2E 的 admin 说明见 `plays/play-shared/README.md`。
+See `plays/play-shared/README.md` for the dashboard / E2E admin notes.

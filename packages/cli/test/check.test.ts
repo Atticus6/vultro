@@ -20,7 +20,7 @@ async function generateStandard(rootDir: string): Promise<void> {
 }
 
 describe("vultro check", () => {
-  test("标准项目全部检查通过", async () => {
+  test("a standard project passes every check", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     await generateStandard(rootDir);
@@ -43,7 +43,7 @@ describe("vultro check", () => {
     expect(report.checks.find((check) => check.id === "codegen")?.status).toBe("ok");
   });
 
-  test("生成文件过期时失败，--fix 可以重新生成", async () => {
+  test("fails when generated files are stale, and --fix regenerates them", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     await generateStandard(rootDir);
@@ -63,7 +63,7 @@ describe("vultro check", () => {
     expect(readFileSync(apiPath, "utf8")).not.toContain("// stale");
   });
 
-  test("索引引用不存在的字段时 schema 检查失败", async () => {
+  test("schema check fails when an index references a missing field", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -88,7 +88,7 @@ export default defineSchema({
     expect(schemaCheck?.diagnostics?.join("\n")).toContain('"nmae"');
   });
 
-  test("检测到 @concavejs 依赖时直接失败", async () => {
+  test("fails immediately when an @concavejs dependency is detected", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -108,7 +108,7 @@ export const forbidden: Forbidden | null = null;
     expect(advisory?.diagnostics?.join("\n")).toContain("@concavejs");
   });
 
-  test("httpAction 产生警告，--strict 时视为失败", async () => {
+  test("httpAction produces a warning that --strict treats as a failure", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -133,7 +133,7 @@ export const handler = httpAction(async () => new Response("ok"));
     expect(strict.summary.warnings).toBeGreaterThan(0);
   });
 
-  test("模块加载失败时报告具体文件，codegen 检查跳过", async () => {
+  test("a failed module load reports the file and skips the codegen check", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     await generateStandard(rootDir);
@@ -155,7 +155,7 @@ export const value = 1;
     expect(codegen?.status).toBe("skip");
   });
 
-  test("模块路径同时是文件与目录时失败", async () => {
+  test("fails when a module path is both a file and a directory", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     await generateStandard(rootDir);
@@ -174,7 +174,7 @@ export const count = query({ args: {}, handler: async () => 0 });
     expect(modules?.diagnostics?.join("\n")).toContain("冲突");
   });
 
-  test("能根据生成文件识别 static codegen 模式", async () => {
+  test("detects the static codegen mode from the generated files", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
 
@@ -196,7 +196,7 @@ export const count = query({ args: {}, handler: async () => 0 });
     expect(report.checks.find((check) => check.id === "codegen")?.status).toBe("ok");
   });
 
-  test("删除生成文件后 check --fix 会重新创建", async () => {
+  test("check --fix recreates deleted generated files", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     await generateStandard(rootDir);
@@ -214,7 +214,7 @@ export const count = query({ args: {}, handler: async () => 0 });
 });
 
 describe("vultro check: search index", () => {
-  test("校验 searchField / filterFields 并计入索引数", async () => {
+  test("validates searchField / filterFields and counts indexes", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -249,7 +249,7 @@ export default defineSchema({
     );
   });
 
-  test("不存在的 filterFields 会让 schema 检查失败", async () => {
+  test("a missing filterFields entry fails the schema check", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -281,7 +281,7 @@ export default defineSchema({
 });
 
 describe("vultro check: vector index", () => {
-  test("校验 vectorField / dimensions / filterFields", async () => {
+  test("validates vectorField / dimensions / filterFields", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -310,7 +310,7 @@ export default defineSchema({
     );
   });
 
-  test("不存在的 vectorField 会让 schema 检查失败", async () => {
+  test("a missing vectorField fails the schema check", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(

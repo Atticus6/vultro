@@ -21,7 +21,7 @@ import { Runtime } from "@vultro/core";
 import { createSqlExecutorFromQueryable } from "@vultro/core";
 import { createTestRuntime } from "@vultro/core/test";
 
-/** 内存 R2 bucket：只实现 StorageService 使用到的对象操作。 */
+/** In-memory R2 bucket: implements only the object operations StorageService uses. */
 function createFakeR2() {
   const objects = new Map<string, { bytes: Uint8Array; contentType?: string }>();
   const bucket: R2BucketLike = {
@@ -60,7 +60,7 @@ function createFakeR2() {
   return { bucket, objects };
 }
 
-/** 用 bun:sqlite 模拟异步 D1 的 prepare/bind/run/first/all。 */
+/** Simulates an async D1's prepare/bind/run/first/all on top of bun:sqlite. */
 function createFakeD1(): D1DatabaseLike {
   const db = new Database(":memory:");
   return {
@@ -87,7 +87,7 @@ function createFakeD1(): D1DatabaseLike {
   };
 }
 
-/** 用 bun:sqlite 模拟 DO storage.sql（同步接口）。 */
+/** Simulates DO storage.sql (the synchronous interface) on top of bun:sqlite. */
 function createFakeDoState() {
   const db = new Database(":memory:");
   const pending: Promise<unknown>[] = [];
@@ -150,8 +150,8 @@ const modules = {
   },
 };
 
-describe("D1 执行日志持久化", () => {
-  test("重建 Runtime 后 Project Usage 仍能看到调用", async () => {
+describe("D1 execution log persistence", () => {
+  test("Project Usage still shows the calls after the Runtime is rebuilt", async () => {
     const db = new Database(":memory:");
     const sql = createSqlExecutorFromQueryable({
       query: (text: string) => db.query(text),
@@ -174,7 +174,7 @@ describe("D1 执行日志持久化", () => {
     await first.flushExecutionLogs();
     expect(first.usageStats().totals.invocations).toBe(2);
 
-    // 重新构造 Runtime 并走 D1 冷启动加载，模拟 DO 重新部署。
+    // Rebuild the Runtime and load from D1 on cold start, simulating a DO redeploy.
     const restarted = new Runtime(options);
     await restarted.loadBackends();
     const logs = restarted.getAllExecutionLogs();
@@ -188,8 +188,8 @@ describe("D1 执行日志持久化", () => {
   });
 });
 
-describe("R2 文件内容后端", () => {
-  test("ctx.storage 写 R2 + 元数据，删除时清理对象，R2 丢失可回退 SQLite", async () => {
+describe("R2 file content backend", () => {
+  test("ctx.storage writes R2 + metadata, deletion cleans up objects, and a lost R2 object falls back to SQLite", async () => {
     const fake = createFakeR2();
     const { runtime, db } = createTestRuntime({
       schema,
@@ -211,7 +211,7 @@ describe("R2 文件内容后端", () => {
         contentType: "text/plain",
       });
 
-      // R2 对象丢失时，SQLite 的 base64 副本仍能保证下载可用。
+      // When the R2 object is lost, the base64 copy in SQLite still keeps downloads working.
       fake.objects.delete(key);
       expect(new TextDecoder().decode((await runtime.storage.get(storageId))!)).toBe(
         "r2 content",
@@ -225,7 +225,7 @@ describe("R2 文件内容后端", () => {
     }
   });
 
-  test("快照恢复会把文件内容重新写入 R2", async () => {
+  test("snapshot restore writes file contents back into R2", async () => {
     const fake = createFakeR2();
     const { runtime, db } = createTestRuntime({
       schema,
@@ -251,8 +251,8 @@ describe("R2 文件内容后端", () => {
   });
 });
 
-describe("D1 deployment 持久化后端", () => {
-  test("save / load / summary 保留完整快照", async () => {
+describe("D1 deployment persistence backend", () => {
+  test("save / load / summary preserve the complete snapshot", async () => {
     const d1 = new D1DeploymentStore(createFakeD1(), "test");
     await d1.initialize();
     expect(await d1.load()).toBeNull();
@@ -272,7 +272,7 @@ describe("D1 deployment 持久化后端", () => {
       expect(loaded?.app.tables[0]?.name).toBe("notes");
       expect((await d1.summary())?.size).toBeGreaterThan(0);
 
-      // 用 D1 快照恢复到一个全新的 Runtime，文档 ID / 内容保持一致。
+      // Restore the D1 snapshot into a brand-new Runtime; document IDs / contents stay identical.
       const fresh = createTestRuntime({ schema, modules });
       try {
         await fresh.runtime.snapshots.restore(loaded!);
@@ -288,8 +288,8 @@ describe("D1 deployment 持久化后端", () => {
   });
 });
 
-describe("D1 冷启动恢复", () => {
-  test("第一个 DO 提交写穿 D1，第二个空 DO 启动后自动恢复", async () => {
+describe("D1 cold-start restore", () => {
+  test("the first DO write-throughs to D1 on commit and an empty second DO restores automatically", async () => {
     const d1Database = createFakeD1();
     const runtime = createRuntime({
       schema,
@@ -336,8 +336,8 @@ describe("D1 冷启动恢复", () => {
   });
 });
 
-describe("D1 直连 DocumentStore", () => {
-  test("mutation 直接写 D1，重启后从 D1 加载文档", async () => {
+describe("direct-D1 DocumentStore", () => {
+  test("a mutation writes straight to D1 and documents load from D1 after a restart", async () => {
     const d1Database = createFakeD1();
     const runtime = createRuntime({
       schema,
@@ -360,13 +360,13 @@ describe("D1 直连 DocumentStore", () => {
       expect(response.status).toBe(200);
       await firstState.flush();
 
-      // 文档确实在 D1 的 _vultro_documents 表里。
+      // The document really is in D1's _vultro_documents table.
       const row = await d1Database
         .prepare("SELECT COUNT(*) AS total FROM _vultro_documents")
         .first<{ total: number }>();
       expect(Number(row?.total ?? 0)).toBe(1);
 
-      // 清空同步 mirror，证明用户 query 走的是 async D1 扫描而不是缓存。
+      // Clear the sync mirror to prove user queries go through an async D1 scan, not the cache.
       for (const map of (
         (first as any).runtime.store.docMap as Map<number, Map<string, unknown>>
       ).values()) {
@@ -383,7 +383,7 @@ describe("D1 直连 DocumentStore", () => {
         ((await afterClear.json()) as { value: Array<{ text: string }> }).value,
       ).toEqual([expect.objectContaining({ text: "d1 direct" })]);
 
-      // 文档必须直接读 D1，而不是内存 mirror。
+      // Documents must be read from D1 directly, not from the in-memory mirror.
       const firstRuntime = (first as any).runtime;
       const d1Notes = (await firstRuntime.scanTableAsync("notes")) as Array<{
         text: string;
@@ -394,7 +394,7 @@ describe("D1 直连 DocumentStore", () => {
       const history = await firstRuntime.listHistoryAsync({ table: "notes" });
       expect(history.total).toBeGreaterThanOrEqual(1);
 
-      // scheduler / storage / snapshot 也使用同一个 D1 数据库。
+      // scheduler / storage / snapshot use the same D1 database too.
       await firstRuntime.storage.load();
       await firstRuntime.storage.store(new TextEncoder().encode("d1 storage file"), {
         contentType: "text/plain",
@@ -443,7 +443,7 @@ describe("D1 直连 DocumentStore", () => {
       await firstState.close();
     }
 
-    // 全新的 DO SQLite（空库）只依赖 D1 冷启动恢复文档。
+    // A brand-new DO SQLite (empty database) relies solely on the D1 cold-start restore for documents.
     const secondState = createFakeDoState();
     const second = new (runtime.VultroDO as any)(secondState, {});
     try {

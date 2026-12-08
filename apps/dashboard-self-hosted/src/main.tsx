@@ -7,13 +7,13 @@ import { applyInitialTheme } from "./lib/theme";
 import "./styles.css";
 
 /**
- * Dashboard 客户端入口。
+ * Dashboard client entry point.
  *
- * Vultro 自托管 dashboard 是一个纯 SPA：它不知道自己的构建目标，只负责
- * 连接用户在登录页填写的部署。路由、部署连接和主题都在各自的 Provider /
- * Router 里创建，`main.tsx` 只负责挂载。
+ * The Vultro self-hosted dashboard is a pure SPA: it does not know its build target and only
+ * connects to the deployment entered on the login page. Routing, deployment connection and
+ * theme are created by their own Provider / Router; `main.tsx` only mounts them.
  */
-// 在 React 挂载前先应用主题与语言，避免首帧闪白和错误的 `html lang`。
+// Apply theme and language before React mounts to avoid a white flash and a wrong `html lang`.
 applyInitialTheme();
 applyInitialLocale();
 
@@ -22,7 +22,7 @@ if (!container) throw new Error("Missing #root element");
 
 createRoot(container).render(
   <StrictMode>
-    {/* Provider 放在路由器外层，登录门禁与错误边界也能读取语言。 */}
+    {/* Providers sit outside the router so the login gate and error boundary can read the language. */}
     <I18nProvider>
       <RouterProvider router={router} />
     </I18nProvider>

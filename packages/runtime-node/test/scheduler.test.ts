@@ -8,11 +8,11 @@ import { mutation, query } from "@vultro/core";
 import { createNodeRuntime, type NodeRuntime } from "../src/index.ts";
 
 /**
- * Node 运行时的自动调度测试。
+ * Automatic scheduling tests for the Node runtime.
  *
- * Node 与 Bun 共用 `createSqliteRuntime` + `createTimeoutSchedulerDriver`，
- * 这里只需要确认适配层确实把驱动器传进去：调度一个 20ms 后的 mutation，
- * 不手动调用 `runDueScheduledJobs()`，等它自己执行。
+ * Node shares `createSqliteRuntime` + `createTimeoutSchedulerDriver` with Bun, so this
+ * only has to confirm that the adapter really passes the driver in: schedule a mutation
+ * 20ms out, never call `runDueScheduledJobs()` manually, and let it run on its own.
  */
 
 const schema = defineSchema({
@@ -77,8 +77,8 @@ async function call(
   return body.value;
 }
 
-describe("Node 运行时自动调度", () => {
-  test("ctx.scheduler.runAfter 到点自动执行", async () => {
+describe("Node runtime automatic scheduling", () => {
+  test("ctx.scheduler.runAfter runs automatically when due", async () => {
     const runtime = await setup();
     await call(runtime, "mutation", "jobs:schedule");
 

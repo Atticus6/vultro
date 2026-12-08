@@ -4,11 +4,11 @@ import { Runtime, type RuntimeOptions } from "./runtime.ts";
 
 /**
  * ============================================================================
- * Convex Components（运行时组合）
+ * Convex components (runtime composition)
  * ============================================================================
  *
- * Convex 的 component 在构建期由 CLI 分析 `convex.config.ts` 并生成组件路径。
- * Vultro 这里提供一个运行时组合入口：
+ * Convex resolves components at build time: the CLI analyses `convex.config.ts` and
+ * generates component paths. Vultro offers a runtime composition entry instead:
  *
  * ```ts
  * createRuntime({
@@ -18,7 +18,7 @@ import { Runtime, type RuntimeOptions } from "./runtime.ts";
  *     counter: {
  *       schema: counterSchema,
  *       modules: { counter: counterFns },
- *       // 组件也可以继续 mount 子组件；运行时会形成 parent.child 的路径。
+ *       // Components can mount sub-components; the runtime builds parent.child paths.
  *       components: {
  *         notes: { schema: notesSchema, modules: { notes: notesFns } },
  *       },
@@ -27,26 +27,26 @@ import { Runtime, type RuntimeOptions } from "./runtime.ts";
  * });
  * ```
  *
- * 每个 component 拥有独立的 schema/表命名空间和函数注册表，但共享：
- * - 同一个 Durable Object SQLite；
- * - 同一把事务锁和提交版本号；
- * - 同一个 `onCommit` 同步通知。
+ * Every component gets its own schema / table namespace and function registry, but shares:
+ * - the same Durable Object SQLite;
+ * - the same transaction lock and commit version;
+ * - the same `onCommit` sync notification.
  *
- * 表在底层使用 `<component path>/<table>` 作为物理表名（嵌套时是
- * `parent/child/table`），组件函数里的 `ctx.db.query("items")` 会通过
- * ScopedDocumentStore 自动映射，因此用户代码仍然是标准的 Convex 写法。
+ * Under the hood tables use `<component path>/<table>` as the physical name (nested
+ * components give `parent/child/table`), and `ctx.db.query("items")` inside a component
+ * is remapped by ScopedDocumentStore, so user code stays standard Convex.
  *
- * 组件路径统一使用 `.` 分隔（`parent.child`），因为 Convex 客户端、官方
- * dashboard 和 `componentPath` 都使用这个形式；SQLite 物理表名则使用 `/`
- * 分隔，避免和函数模块路径混淆。
+ * Component paths always use `.` (`parent.child`) because the Convex client, the official
+ * dashboard and `componentPath` all use that form; SQLite physical table names use `/`
+ * instead, so they cannot be confused with function module paths.
  */
 
 export interface ComponentDefinitionInput {
-  /** 组件的 `defineSchema()`；可以省略表示没有表。 */
+  /** The component's `defineSchema()`; omit it to indicate no tables. */
   schema?: unknown;
-  /** 组件模块映射，键名和用户函数路径规则与 app 相同。 */
+  /** Component module map; key names and function paths follow the same rules as `app`. */
   modules: Record<string, unknown>;
-  /** 组件继续 mount 的子组件（递归）。 */
+  /** Child components that continue to mount (recursive). */
   components?: Record<string, ComponentDefinitionInput>;
 }
 
@@ -71,10 +71,11 @@ function cloneTable(table: TableInfo, name: string): TableInfo {
 }
 
 /**
- * 组件构建计划：把用户传入的嵌套定义展开成带完整路径的树。
+ * Component build plan: expand the user-supplied nested definition into a tree with full
+ * paths.
  *
- * `path` 用于运行时 / Dashboard / `componentPath`（`parent.child`）；
- * `prefix` 用于 SQLite 表名和 ScopedDocumentStore（`parent/child`）。
+ * `path` is used for the runtime / Dashboard / `componentPath` (`parent.child`);
+ * `prefix` is used for SQLite table names and ScopedDocumentStore (`parent/child`).
  */
 interface ComponentPlan {
   name: string;
@@ -110,11 +111,11 @@ function planComponents(
 }
 
 /**
- * 创建带有 components 的运行时图。
+ * Create the runtime graph with components.
  *
- * 没有 components 时行为与 `new Runtime(options)` 完全一致；有 components
- * 时先创建合并了 app 与所有层级组件表的 DocumentStore，再递归创建父
- * Runtime 和每个组件子 Runtime。
+ * Without components, behaves exactly like `new Runtime(options)`; with components it
+ * first creates a DocumentStore merging app and all nested component tables, then
+ * recursively creates the parent Runtime and each component's child Runtime.
  */
 export function createRuntimeGraph(options: RuntimeGraphOptions): Runtime {
   const plans = planComponents(options.components, "", "");
@@ -172,11 +173,11 @@ export function createRuntimeGraph(options: RuntimeGraphOptions): Runtime {
   const parent = new Runtime({ ...options, schema: appSchema, store });
 
   /**
-   * 递归创建组件 Runtime。
+   * Recursively creates a component Runtime.
    *
-   * 子 Runtime 的 store 使用完整前缀（`parent/child`），namespace 使用完整
-   * 路径（`parent.child`），这样 storage / scheduler / cron 的隔离标识和
-   * Dashboard 的 `componentId` 保持完全一致。
+   * Child runtimes use the full prefix (`parent/child`) for their store and the full path
+   * (`parent.child`) for their namespace, so that storage / scheduler / cron isolation
+   * keys and the Dashboard's `componentId` stay fully consistent.
    */
   const createChild = (plan: ComponentPlan, owner: Runtime): void => {
     const scopedSchema: SchemaInfo = { tables: new Map(), order: [] };
@@ -193,7 +194,8 @@ export function createRuntimeGraph(options: RuntimeGraphOptions): Runtime {
       schema: scopedSchema,
       modules: plan.definition.modules,
       namespace: plan.path,
-      // 组件既需要自己的 namespace，也需要回到顶层解析函数句柄。
+      // Components need both their own namespace and top-level resolution for function
+      // handles.
       root: parent.root,
       store: scopedStore as unknown as DocumentStore,
       lock: parent.lock,
@@ -204,7 +206,8 @@ export function createRuntimeGraph(options: RuntimeGraphOptions): Runtime {
       cloudUrl: options.cloudUrl,
       jwt: options.jwt,
       verifyToken: options.verifyToken,
-      // storage 工厂按 namespace 创建实例；组件会得到独立的元数据视图。
+      // The storage factory creates instances per namespace; components get their own
+      // isolated metadata view.
       storage: options.storage,
       docStore: options.docStore,
       runtime: options.runtime,
@@ -225,7 +228,7 @@ export function createRuntimeGraph(options: RuntimeGraphOptions): Runtime {
   return parent;
 }
 
-/** Dashboard / 系统 UDF 用的组件摘要；递归展开为 `parent.child` 路径。 */
+/** Component summary for the Dashboard / system UDFs, expanded into `parent.child` paths. */
 export function listComponentInfo(runtime: Runtime): Array<{
   id: string;
   name: string;

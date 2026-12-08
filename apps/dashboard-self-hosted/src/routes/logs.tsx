@@ -37,14 +37,14 @@ import { translate, type Locale } from "@/lib/i18n/messages";
 import { useAsyncResource } from "@/lib/use-async";
 
 /**
- * Logs 页。
+ * Logs page.
  *
- * 对齐官方：Components / Functions / Log Types 过滤 + 搜索 + Pause /
- * Clear Logs；表格列 Timestamp / ID / Status / Function。
+ * Aligned with the official UI: Components / Functions / Log Types filters + search + Pause /
+ * Clear Logs; table columns Timestamp / ID / Status / Function.
  *
- * 数据是合并流：
- * - 文档事件（An admin added/updated/deleted a document …）；
- * - 函数执行日志（`/api/app_metrics/stream_function_logs`）。
+ * The data is a merged stream:
+ * - document events (An admin added/updated/deleted a document ...);
+ * - function execution logs (`/api/app_metrics/stream_function_logs`).
  */
 export const Route = createFileRoute("/logs")({
   component: LogsPage,

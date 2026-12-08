@@ -1,14 +1,16 @@
 /**
- * CLI 帮助文本。
+ * CLI help text.
  *
- * 帮助文本比较长，单独放在这里，避免 `index.ts` 被两种语言的模板字符串
- * 淹没。每种语言都返回完整段落，而不是逐行拼装，方便直接对照翻译。
+ * The help texts are long, so they live here rather than drowning `index.ts` in
+ * template strings for two languages. Each locale returns whole paragraphs
+ * instead of being assembled line by line, which keeps translations easy to
+ * compare side by side.
  */
 import type { Command } from "./args.ts";
 import { localize } from "./i18n.ts";
 import { readVersion } from "./version.ts";
 
-/** 返回指定命令（或主命令）的帮助文本。 */
+/** Returns the help text for a command (or for the main command). */
 export function helpText(command?: Command): string {
   if (command === "create") return createHelp();
   if (command === "init") return initHelp();

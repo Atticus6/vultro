@@ -15,7 +15,7 @@ permissions:
 env:
   CI: true
   BUN_VERSION: 1.4.5
-  # 复用 CI 的远程缓存；未配置时自动退回本地缓存。
+  # Reuse the CI remote cache; falls back to the local cache when it is not configured.
   TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
   TURBO_TEAM: ${{ vars.TURBO_TEAM }}
 
@@ -48,7 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      # bun publish 读取 NPM_CONFIG_TOKEN；同时设置 NODE_AUTH_TOKEN 兼容 npm CLI。
+      # bun publish reads NPM_CONFIG_TOKEN; NODE_AUTH_TOKEN is set too for npm CLI compatibility.
       NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
       NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
@@ -71,13 +71,13 @@ jobs:
           TAG_VERSION="${GITHUB_REF_NAME#v}"
           ROOT_VERSION="$(node -p "require('./package.json').version")"
           if [ "$TAG_VERSION" != "$ROOT_VERSION" ]; then
-            echo "::error::tag v$TAG_VERSION 与 package.json version $ROOT_VERSION 不一致"
+            echo "::error::tag v$TAG_VERSION does not match package.json version $ROOT_VERSION"
             exit 1
           fi
           for file in packages/*/package.json; do
             VERSION="$(node -p "require('./$file').version")"
             if [ "$VERSION" != "$TAG_VERSION" ]; then
-              echo "::error::$file version $VERSION 与 tag v$TAG_VERSION 不一致"
+              echo "::error::$file version $VERSION does not match tag v$TAG_VERSION"
               exit 1
             fi
           done
@@ -85,7 +85,7 @@ jobs:
       - name: Check npm token
         run: |
           if [ -z "${NPM_CONFIG_TOKEN:-}" ]; then
-            echo "::error::请在 GitHub 仓库配置 NPM_TOKEN secret（npm Automation Token）"
+            echo "::error::Configure the NPM_TOKEN secret (npm Automation Token) in the GitHub repository"
             exit 1
           fi
 

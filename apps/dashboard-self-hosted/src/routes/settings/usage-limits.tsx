@@ -28,9 +28,9 @@ import { useAsyncResource } from "@/lib/use-async";
 /**
  * Settings → Usage Limits。
  *
- * 官方布局：Window 的 Monthly / Daily 切换、重置时间、以及
- * Metric / Current usage / Warning threshold / Disable threshold 表格。
- * 阈值通过行内 + 按钮创建，已存在的阈值可点击编辑 / 删除。
+ * Official layout: Monthly / Daily switch in the Window column, reset time, and a
+ * Metric / Current usage / Warning threshold / Disable threshold table.
+ * Thresholds are created with the inline + button; existing ones can be clicked to edit / delete.
  */
 export const Route = createFileRoute("/settings/usage-limits")({
   component: UsageLimitsSettings,

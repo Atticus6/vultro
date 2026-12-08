@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { checkDeploymentInfo, joinUrlPath, normalizeDeploymentUrl } from "../src/lib/api";
 
-/** 每个测试结束都把 fetch 还原，避免污染其它测试文件。 */
+/** Restore fetch after every test to avoid leaking into other test files. */
 const originalFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-/** 用最小的 Response 替身构造 fetch 返回值，只关心 status / body。 */
+/** Build fetch responses with a minimal Response stand-in; only status / body matter. */
 function jsonResponse(status: number, body: unknown = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -15,21 +15,21 @@ function jsonResponse(status: number, body: unknown = {}): Response {
   });
 }
 
-describe("deployment URL 处理", () => {
-  test("补全协议、去掉尾斜杠并保留前缀", () => {
+describe("deployment URL handling", () => {
+  test("adds the protocol, strips the trailing slash and keeps the prefix", () => {
     expect(normalizeDeploymentUrl("localhost:8787/v1")).toBe("http://localhost:8787/v1");
     expect(normalizeDeploymentUrl("https://play.example.com/v1/")).toBe(
       "https://play.example.com/v1",
     );
   });
 
-  test("拒绝非法协议与空值", () => {
+  test("rejects invalid protocols and empty values", () => {
     expect(normalizeDeploymentUrl("")).toBeNull();
     expect(normalizeDeploymentUrl("javascript:alert(1)")).toBeNull();
     expect(normalizeDeploymentUrl("ftp://example.com")).toBeNull();
   });
 
-  test("joinUrlPath 只保留一个斜杠", () => {
+  test("joinUrlPath keeps a single slash", () => {
     expect(joinUrlPath("http://localhost:8787/v1", "/api/usage")).toBe(
       "http://localhost:8787/v1/api/usage",
     );
@@ -39,8 +39,8 @@ describe("deployment URL 处理", () => {
   });
 });
 
-describe("checkDeploymentInfo 登录探测", () => {
-  test("两个接口都通过时返回权限", async () => {
+describe("checkDeploymentInfo login probe", () => {
+  test("returns permissions when both endpoints pass", async () => {
     const urls: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       urls.push(String(input));
@@ -49,14 +49,14 @@ describe("checkDeploymentInfo 登录探测", () => {
 
     const result = await checkDeploymentInfo("http://localhost:8787/v1", "pass");
     expect(result.ok).toBe(true);
-    // 带 /v1 前缀时两个探测地址都必须保留前缀，不能被规范化吃掉。
+    // With a /v1 prefix both probe URLs must keep it; normalisation must not eat it.
     expect(urls).toEqual([
       "http://localhost:8787/v1/api/check_admin_key",
       "http://localhost:8787/v1/api/usage",
     ]);
   });
 
-  test("/api/usage 返回 403 时明确报 unauthorized", async () => {
+  test("reports unauthorized explicitly when /api/usage returns 403", async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       return String(input).endsWith("/api/usage")
         ? jsonResponse(403, { message: "Permission denied" })
@@ -67,14 +67,14 @@ describe("checkDeploymentInfo 登录探测", () => {
     expect(result).toEqual({ ok: false, reason: "unauthorized" });
   });
 
-  test("旧后端没有 check_admin_key 时按完整权限放行", async () => {
+  test("allows full access when an old backend lacks check_admin_key", async () => {
     globalThis.fetch = (async (_input: RequestInfo | URL) =>
       jsonResponse(404)) as typeof fetch;
     const result = await checkDeploymentInfo("http://localhost:8787/v1", "pass");
     expect(result.ok).toBe(true);
   });
 
-  test("空 key 与非法地址直接判为 invalid-url", async () => {
+  test("treats an empty key or an invalid address as invalid-url", async () => {
     expect(await checkDeploymentInfo("http://localhost:8787/v1", "  ")).toEqual({
       ok: false,
       reason: "invalid-url",
@@ -85,8 +85,8 @@ describe("checkDeploymentInfo 登录探测", () => {
     });
   });
 
-  test("网络异常重试后报 unreachable，不会误报成 key 错误", async () => {
-    // Promise<never> 与 Promise<Response> 没有结构重叠，先转 unknown 再断言。
+  test("reports unreachable after retries instead of a bogus key error", async () => {
+    // Promise<never> and Promise<Response> have no structural overlap, so go through unknown first.
     globalThis.fetch = (async (_input: RequestInfo | URL) => {
       throw new Error("ECONNREFUSED");
     }) as unknown as typeof fetch;

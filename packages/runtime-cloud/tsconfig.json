@@ -1,6 +1,7 @@
 {
-  // `@vultro/runtime-cloud` 同时包含运行在 workerd 内的 worker 入口（DOM/Web 标准类型）
-  // 与宿主侧的 workerd 进程编排/打包控制面（Node/Bun 类型）。
+  // `@vultro/runtime-cloud` contains both the worker entry point running inside
+  // workerd (DOM / Web standard types) and the host-side workerd process
+  // orchestration / bundling control plane (Node / Bun types).
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],

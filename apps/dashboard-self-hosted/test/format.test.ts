@@ -12,7 +12,7 @@ import {
 } from "../src/lib/format";
 
 describe("format helpers", () => {
-  test("formatBytes 使用 1024 进制并处理边界", () => {
+  test("formatBytes uses base 1024 and handles boundaries", () => {
     expect(formatBytes(0)).toBe("0 B");
     expect(formatBytes(-1)).toBe("0 B");
     expect(formatBytes(512)).toBe("512 B");
@@ -21,21 +21,21 @@ describe("format helpers", () => {
     expect(formatBytes(10 * 1024 * 1024)).toBe("10 MB");
   });
 
-  test("formatDuration 在秒与毫秒之间切换", () => {
+  test("formatDuration switches between seconds and milliseconds", () => {
     expect(formatDuration(0)).toBe("0ms");
     expect(formatDuration(0.25)).toBe("250ms");
     expect(formatDuration(1.234)).toBe("1.23s");
     expect(formatDuration(undefined)).toBe("—");
   });
 
-  test("formatTimestamp 使用官方的本地时间格式", () => {
-    // 构造本地时间，避免测试机时区影响断言。
+  test("formatTimestamp uses the official local time format", () => {
+    // Construct local times so the test machine's timezone cannot affect assertions.
     const timestamp = new Date(2026, 11, 3, 5, 10, 7).getTime();
     expect(formatTimestamp(timestamp)).toBe("2026/12/3 05:10:07");
     expect(formatTimestamp(undefined)).toBe("—");
   });
 
-  test("formatRelativeTime 输出英文相对时间", () => {
+  test("formatRelativeTime outputs English relative time", () => {
     const now = new Date(2026, 11, 3, 12, 0, 0).getTime();
     const original = Date.now;
     Date.now = () => now;
@@ -51,20 +51,20 @@ describe("format helpers", () => {
     }
   });
 
-  test("stringifyJson 支持 BigInt", () => {
+  test("stringifyJson supports BigInt", () => {
     expect(stringifyJson({ nextTs: 1_700_000_000_000_000_000n })).toContain(
       '"1700000000000000000"',
     );
   });
 
-  test("parseJsonObject 只接受对象", () => {
+  test("parseJsonObject only accepts objects", () => {
     expect(parseJsonObject("")).toEqual({});
     expect(parseJsonObject('{"text":"hi"}')).toEqual({ text: "hi" });
     expect(() => parseJsonObject("[1,2]")).toThrow(/Expected a JSON object/);
     expect(() => parseJsonObject("{oops")).toThrow(/Failed to parse JSON/);
   });
 
-  test("parseJsonDocuments 支持单对象与数组", () => {
+  test("parseJsonDocuments supports a single object and arrays", () => {
     expect(parseJsonDocuments('{"text":"a"}')).toEqual([{ text: "a" }]);
     expect(parseJsonDocuments('[{"text":"a"},{"text":"b"}]')).toEqual([
       { text: "a" },
@@ -74,12 +74,12 @@ describe("format helpers", () => {
     expect(() => parseJsonDocuments("[1]")).toThrow(/not a JSON object/);
   });
 
-  test("shortId 只截断长 ID", () => {
+  test("shortId truncates long IDs only", () => {
     expect(shortId("abc")).toBe("abc");
     expect(shortId("1234567890abcdefghij")).toBe("123456…efghij");
   });
 
-  test("errorMessage 兼容 Convex 错误结构", () => {
+  test("errorMessage handles Convex error shapes", () => {
     expect(errorMessage(new Error("boom"))).toBe("boom");
     expect(errorMessage({ data: { message: "from data" } })).toBe("from data");
     expect(errorMessage("plain")).toBe("plain");

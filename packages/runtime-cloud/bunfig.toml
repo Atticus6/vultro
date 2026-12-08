@@ -1,3 +1,4 @@
-# 本包的 `bun fmt` 配置，与 `@vultro/core` / `@vultro/runtime-cf` 保持一致。
+# `bun fmt` configuration for this package, kept in sync with `@vultro/core` and
+# `@vultro/runtime-cf`.
 [fmt]
 printWidth = 90

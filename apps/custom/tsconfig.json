@@ -1,11 +1,11 @@
 {
-  // Bun 运行时：需要 DOM 类型（`Request` / `Response` / `WebSocket`）
-  // 以及 Bun 自带类型（`Bun.serve` / `Bun.SQL`）。
+  // Bun runtime: needs the DOM types (`Request` / `Response` / `WebSocket`) plus
+  // Bun's own types (`Bun.serve` / `Bun.SQL`).
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    // src/client.tsx 会把 play-shared 的 TSX 一起拉进类型检查，
-    // 缺少 jsx 配置时 TS7 会报 TS6142。
+    // src/client.tsx pulls play-shared's TSX into type checking, and without a
+    // jsx setting TS7 reports TS6142.
     "jsx": "react-jsx",
     "module": "Preserve",
     "moduleResolution": "bundler",

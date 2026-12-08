@@ -13,16 +13,17 @@ import {
 import { runTypecheck } from "./typecheck.ts";
 
 /**
- * `vultro check` 的实现。
+ * Implementation of `vultro check`.
  *
- * 参考 `@concavejs/cli` 的检查项，当前覆盖：
- * - 项目结构（convex/、schema、函数模块）；
- * - schema 表 / 索引 / 保留字段；
- * - 生成文件是否最新（`--fix` 可安全重生成）；
- * - 明显的兼容性 / 安全告警（@concavejs 依赖、未实现的 ctx API 等）；
- * - TypeScript 类型检查。
+ * Modeled on the checks in `@concavejs/cli`; it currently covers:
+ * - project structure (convex/, schema, function modules);
+ * - schema tables / indexes / reserved fields;
+ * - whether generated files are up to date (`--fix` can safely regenerate);
+ * - obvious compatibility / safety warnings (@concavejs dependencies,
+ *   unimplemented ctx APIs, ...);
+ * - TypeScript type checking.
  *
- * 输出刻意保持稳定，方便 CI 与 agent 解析 `--json`。
+ * Output is deliberately stable so CI and agents can parse `--json`.
  */
 
 export type CheckStatus = "ok" | "warn" | "fail" | "skip";
@@ -32,7 +33,7 @@ export interface CheckItem {
   status: CheckStatus;
   detail: string;
   diagnostics?: string[];
-  /** 该问题能否通过 `--fix` 自动修复。 */
+  /** Whether `--fix` can repair this automatically. */
   fixable?: boolean;
 }
 
@@ -48,7 +49,7 @@ export interface CheckReport {
   };
 }
 
-/** 根据现有生成文件判断上次 codegen 使用的模式。 */
+/** Detects which mode the last codegen run used, based on the generated files. */
 export function detectCodegenMode(convexDir: string): {
   staticApi: boolean;
   staticDataModel: boolean;
@@ -62,12 +63,12 @@ export function detectCodegenMode(convexDir: string): {
   };
 }
 
-/** 英文数量短语：1 module / 2 modules。 */
+/** English count phrase: 1 module / 2 modules. */
 function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-/** 执行 check，返回结构化报告。 */
+/** Runs check and returns a structured report. */
 export async function collectCheckReport(options: CliOptions): Promise<CheckReport> {
   const checks: CheckItem[] = [];
 
@@ -75,7 +76,8 @@ export async function collectCheckReport(options: CliOptions): Promise<CheckRepo
   try {
     project = await loadProject({
       dir: options.dir,
-      // check 默认只读；只有 --fix 才允许补写缺失的生成文件。
+      // check is read-only by default; only --fix may write missing generated
+      // files.
       bootstrapGeneratedServer: options.fix,
     });
   } catch (error) {
@@ -170,7 +172,7 @@ export async function collectCheckReport(options: CliOptions): Promise<CheckRepo
   return finishReport(options, project.rootDir, checks);
 }
 
-/** 校验 schema 的表、索引与保留字段。 */
+/** Validates schema tables, indexes and reserved fields. */
 function validateSchema(project: ConvexProject): CheckItem {
   if (!project.schemaPath) {
     return {
@@ -227,8 +229,9 @@ function validateSchema(project: ConvexProject): CheckItem {
 
     const rawTable = project.rawSchema?.tables?.[tableName];
     const exported = rawTable?.export?.();
-    // 搜索索引已由 Runtime 的 withSearchIndex / search 维护；这里校验
-    // searchField 与 filterFields 是否真实存在。向量索引仍未实现。
+    // Search indexes are maintained by the Runtime's withSearchIndex / search;
+    // this only checks that searchField and filterFields really exist. Vector
+    // indexes are still not implemented.
     const searchIndexes = [
       ...(exported?.searchIndexes ?? []),
       ...(exported?.stagedSearchIndexes ?? []),
@@ -321,7 +324,7 @@ function validateSchema(project: ConvexProject): CheckItem {
   };
 }
 
-/** 比较磁盘上的生成文件与当前 schema / 模块是否一致。 */
+/** Compares generated files on disk against the current schema / modules. */
 function validateCodegen(project: ConvexProject, options: CliOptions): CheckItem {
   if (!project.schemaPath) {
     return {
@@ -410,7 +413,7 @@ function validateCodegen(project: ConvexProject, options: CliOptions): CheckItem
   };
 }
 
-/** 收集兼容性 / 安全方面的告警。 */
+/** Collects compatibility / safety warnings. */
 function collectAdvisories(project: ConvexProject): CheckItem {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -419,8 +422,9 @@ function collectAdvisories(project: ConvexProject): CheckItem {
     const source = readSource(filePath);
     const displayPath = relative(project.rootDir, filePath).split("\\").join("/");
 
-    // 项目硬性约束：运行时、测试包和示例应用都不能 import @concavejs/*。
-    // 只匹配真正的 import / require，避免注释或普通字符串造成误报。
+    // Hard project constraint: runtimes, the test package and example apps must
+    // not import @concavejs/*. Only real import / require statements match, so
+    // comments and plain strings cannot cause false positives.
     if (/(?:from\s*|import\s*\(\s*|require\s*\(\s*)["']@concavejs\//.test(source)) {
       errors.push(
         localize(
@@ -527,7 +531,7 @@ function collectAdvisories(project: ConvexProject): CheckItem {
   };
 }
 
-/** 汇总报告；`--strict` 会把警告也视为失败。 */
+/** Builds the final report; `--strict` turns warnings into failures. */
 function finishReport(
   options: CliOptions,
   rootDir: string,
@@ -549,7 +553,7 @@ function finishReport(
   };
 }
 
-/** CLI 入口：打印人类可读报告或 `--json`，返回退出码。 */
+/** CLI entry: prints a human-readable report or `--json`, returns the exit code. */
 export async function runCheck(options: CliOptions): Promise<number> {
   let report: CheckReport;
   try {
@@ -587,7 +591,7 @@ export async function runCheck(options: CliOptions): Promise<number> {
   return report.ok ? 0 : 1;
 }
 
-/** 人类可读输出。 */
+/** Human-readable output. */
 export function printReport(report: CheckReport, options: CliOptions): void {
   const projectPath = relative(process.cwd(), report.rootDir) || ".";
   console.log(`vultro check  ${projectPath}`);
@@ -652,7 +656,7 @@ export function printReport(report: CheckReport, options: CliOptions): void {
   }
 }
 
-/** 读取文件；不存在时返回空字符串。 */
+/** Reads a file; returns an empty string when missing. */
 function readIfExists(path: string): string {
   try {
     return readFileSync(path, "utf8");

@@ -1,9 +1,10 @@
 {
-  // CLI 会生成并校验 Worker 相关代码，间接用到 `Request` / `Response`
-  // 等 Web 标准类型，因此 `lib` 需要 DOM。
+  // The CLI generates and validates Worker-related code, which indirectly uses
+  // Web standard types such as `Request` / `Response`, so `lib` needs DOM.
   //
-  // 与 `packages/core` 相同：补齐后 `cd packages/cli && bun check` 才能
-  // 独立通过，Turborepo 的 `typecheck` 任务才真正可用。
+  // Same as `packages/core`: only with these types can
+  // `cd packages/cli && bun check` pass on its own, which is what makes the
+  // Turborepo `typecheck` task actually work.
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],

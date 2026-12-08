@@ -8,56 +8,60 @@ import type { CliOptions } from "./args.ts";
 
 /**
  * ============================================================================
- * `vultro mcp`：把后端作为 MCP server 暴露在 stdio 上
+ * `vultro mcp`: exposes the backend as an MCP server over stdio
  * ============================================================================
  *
- * 与 `concave mcp` 的定位一致：一个常驻的「翻译层」，把 agent 工具调用翻译成
- * 对**正在运行的 dev server** 的 HTTP 调用。它不启动 dev server、不连数据库，
- * 只通过 `@vultro/vite-plugin` 写出的 `.vultro/agent/status.json` 发现后端。
+ * Positioned like `concave mcp`: a long-running "translation layer" that turns
+ * agent tool calls into HTTP calls against a **running dev server**. It does not
+ * start a dev server or touch the database; it only discovers the backend
+ * through the `.vultro/agent/status.json` written by `@vultro/vite-plugin`.
  *
- * 协议层使用官方 `@modelcontextprotocol/sdk`：`McpServer` + `StdioServerTransport`
- * 负责协议握手、版本协商、`tools/list` / `tools/call` 分发与 `ping`，这里只
- * 注册工具和实现策略。
+ * The protocol layer uses the official `@modelcontextprotocol/sdk`: `McpServer`
+ * + `StdioServerTransport` handle the handshake, version negotiation,
+ * `tools/list` / `tools/call` dispatch and `ping`; this module only registers
+ * tools and implements the policy.
  *
- * 安全模型（与 concave mcp 对齐）：
- * - 默认只读：`run_query` 始终可用；`run_mutation` / `run_action` 需要
- *   `--writes` 或 `VULTRO_MCP_ALLOW_WRITES=1`；
- * - internal 函数默认拒绝（`--allow-internal` 解锁；远程目标还需要 admin key）；
- * - `--allow "messages:*"` 白名单（glob / 前缀）；
- * - 调用凭据取 `VULTRO_ADMIN_TOKEN`，以 `Authorization: Convex <key>` 发送；
- *   本机 dev server 无需凭据（平台层按真实连接来源放行）。
+ * Security model (matching concave mcp):
+ * - Read-only by default: `run_query` is always available; `run_mutation` /
+ *   `run_action` need `--writes` or `VULTRO_MCP_ALLOW_WRITES=1`;
+ * - internal functions are rejected by default (`--allow-internal` unlocks them;
+ *   remote targets also need the admin key);
+ * - `--allow "messages:*"` allowlist (glob / prefix);
+ * - credentials come from `VULTRO_ADMIN_TOKEN`, sent as
+ *   `Authorization: Convex <key>`; a local dev server needs none (the platform
+ *   allows real local connections).
  */
 
-/** 状态文件相对项目根的位置（与 `@vultro/vite-plugin` 的写入方一致）。 */
+/** Status file location relative to the project root (matching the `@vultro/vite-plugin` writer). */
 const AGENT_STATUS_FILE = join(".vultro", "agent", "status.json");
 
-/** `run_*` 工具名 → 后端函数类型。 */
+/** `run_*` tool names → backend function kinds. */
 const KIND_BY_TOOL = {
   run_query: "query",
   run_mutation: "mutation",
   run_action: "action",
 } as const;
 
-/** 函数清单缓存 TTL；dev server 的函数集在 codegen 后才会变化。 */
+/** Function list cache TTL; a dev server's function set only changes after codegen. */
 const SPEC_TTL_MS = 30_000;
 
-/** MCP server 的运行期选项。 */
+/** Runtime options of the MCP server. */
 export interface McpOptions {
-  /** `--port <n>`：dev server 端口。 */
+  /** `--port <n>`: dev server port. */
   port?: number;
-  /** `--url <url>`：后端地址（含前缀），覆盖 `--port`。 */
+  /** `--url <url>`: backend URL (including prefix); overrides `--port`. */
   url?: string;
-  /** 是否暴露写工具。 */
+  /** Whether write tools are exposed. */
   writes: boolean;
-  /** 是否允许调用 internal 函数。 */
+  /** Whether internal functions may be called. */
   allowInternal: boolean;
-  /** 函数路径白名单（glob / 前缀）；空数组表示不限制。 */
+  /** Function path allowlist (glob / prefix); an empty array means no restriction. */
   allow: string[];
-  /** 状态文件发现的起始目录。 */
+  /** Starting directory for status file discovery. */
   cwd: string;
 }
 
-/** 从 CliOptions 提取 MCP 选项。 */
+/** Extracts MCP options from CliOptions. */
 export function mcpOptionsFromCli(options: CliOptions): McpOptions {
   return {
     port: options.mcpPort,
@@ -69,7 +73,7 @@ export function mcpOptionsFromCli(options: CliOptions): McpOptions {
   };
 }
 
-/** 运行期可变状态（函数清单缓存等）。 */
+/** Mutable runtime state (function list cache, ...). */
 export interface McpState {
   options: McpOptions;
   specCache: Map<string, { fetchedAt: number; functions: McpFunction[] }>;
@@ -79,7 +83,7 @@ export function createMcpState(options: McpOptions): McpState {
   return { options, specCache: new Map() };
 }
 
-/** `status.json` 中与我们相关的字段（解析校验后的形状）。 */
+/** The `status.json` fields we care about (shape after parse validation). */
 interface AgentStatusRecord {
   backendUrl?: string;
   ready?: unknown;
@@ -88,8 +92,9 @@ interface AgentStatusRecord {
 }
 
 /**
- * 解析后端地址；解析不到时返回 undefined 并给出已尝试的来源，
- * 让 `status` 工具能把原因告诉 agent，而不是静默打错端口。
+ * Resolves the backend URL; when nothing resolves it returns undefined after
+ * naming the sources it tried, so the `status` tool can tell the agent why
+ * instead of silently hitting the wrong port.
  */
 export function resolveBackendUrl(
   options: McpOptions,
@@ -107,7 +112,7 @@ export function resolveBackendUrl(
   return undefined;
 }
 
-/** 从起始目录向上查找「活跃」的状态文件（ready 且未 stopped 且 pid 存活）。 */
+/** Walks up from the start directory for an "active" status file (ready, not stopped, pid alive). */
 export function findActiveAgentStatus(cwd: string): AgentStatusRecord | undefined {
   let current = resolve(cwd);
   while (true) {
@@ -133,8 +138,9 @@ function readActiveStatus(projectRoot: string): AgentStatusRecord | undefined {
     ) {
       return undefined;
     }
-    // pid 存活校验：异常退出的 dev server 会留下 stopped:false 的陈旧文件，
-    // 只看内容会误判为活跃（concave mcp 的同款防御）。
+    // Liveness check on the pid: a dev server that crashed leaves a stale file
+    // with stopped:false, and trusting its contents alone would misreport it as
+    // active (the same defense concave mcp uses).
     if (typeof parsed.pid === "number" && !isProcessAlive(parsed.pid)) {
       return undefined;
     }
@@ -145,7 +151,7 @@ function readActiveStatus(projectRoot: string): AgentStatusRecord | undefined {
   return record;
 }
 
-/** `process.kill(pid, 0)` 只做存活探测；EPERM 视为存活（无权限但存在）。 */
+/** `process.kill(pid, 0)` only probes liveness; EPERM counts as alive (exists, no permission). */
 function isProcessAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -159,19 +165,19 @@ function trimSlash(url: string): string {
   return url.replace(/\/+$/, "");
 }
 
-/** 调用后端时携带的凭据头。 */
+/** Credential headers sent when calling the backend. */
 function authHeaders(): Record<string, string> {
   const token = process.env.VULTRO_ADMIN_TOKEN;
   return token ? { Authorization: `Convex ${token}` } : {};
 }
 
-/** 一个后端函数（来自 `_system/frontend/modules:listForAllComponents`）。 */
+/** A backend function (from `_system/frontend/modules:listForAllComponents`). */
 export interface McpFunction {
-  /** 展示路径：根组件 `module:export`，组件函数 `component:module:export`。 */
+  /** Display path: `module:export` for root components, `component:module:export` for component functions. */
   path: string;
-  /** 实际调用用的函数路径（`module:export`）。 */
+  /** Function path used for the actual call (`module:export`). */
   callPath: string;
-  /** 组件路径；根组件为 undefined。 */
+  /** Component path; undefined for root components. */
   componentPath?: string;
   /** `query` / `mutation` / `action` / `httpAction`。 */
   type: string;
@@ -184,10 +190,10 @@ interface ModuleListEntry {
 }
 
 /**
- * 拉取（带缓存）后端函数清单。
+ * Fetches the backend function list (cached).
  *
- * `listForAllComponents` 返回 `[[component | null, [file, {functions}]], ...]`：
- * 根组件的 key 是 null，子组件的 key 是组件路径。
+ * `listForAllComponents` returns `[[component | null, [file, {functions}]], ...]`:
+ * the key is null for root components and the component path for children.
  */
 export async function loadFunctions(
   state: McpState,
@@ -207,7 +213,7 @@ export async function loadFunctions(
       [string, { functions: ModuleListEntry["functions"] }]
     >;
     for (const [file, entry] of entries) {
-      // module 键是 `messages.js`；函数路径用 `messages:list` 形式。
+      // The module key is `messages.js`; function paths use `messages:list`.
       const module = String(file).replace(/\.js$/, "");
       for (const fn of entry.functions) {
         const callPath = `${module}:${fn.name}`;
@@ -225,10 +231,10 @@ export async function loadFunctions(
   return functions;
 }
 
-/** MCP 策略错误；映射为 `isError: true` 的工具结果。 */
+/** MCP policy error; mapped to a tool result with `isError: true`. */
 export class McpPolicyError extends Error {}
 
-/** 校验目标函数满足 MCP 策略（存在 / 类型 / internal / 白名单）。 */
+/** Verifies the target function satisfies the MCP policy (exists / kind / internal / allowlist). */
 export async function resolveFunction(
   state: McpState,
   backendUrl: string,
@@ -300,7 +306,7 @@ export async function resolveFunction(
   return spec;
 }
 
-/** 白名单匹配：`*` 通配（`messages:*` 匹配 `messages:list`），其余为前缀匹配。 */
+/** Allowlist matching: `*` wildcards (`messages:*` matches `messages:list`), anything else is a prefix match. */
 export function matchesAllowlist(path: string, patterns: string[]): boolean {
   return patterns.some((pattern) => {
     if (pattern === "*" || pattern === path) return true;
@@ -316,10 +322,10 @@ export function matchesAllowlist(path: string, patterns: string[]): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// HTTP 客户端
+// HTTP client
 // ---------------------------------------------------------------------------
 
-/** 执行一个后端函数（`/api/query` / `/api/mutation` / `/api/action`）。 */
+/** Executes a backend function (`/api/query` / `/api/mutation` / `/api/action`). */
 export async function executeFunction(
   backendUrl: string,
   kind: "query" | "mutation" | "action",
@@ -350,7 +356,7 @@ export async function executeFunction(
   return payload?.value;
 }
 
-/** 调用系统 UDF（`_system/frontend/*`）。 */
+/** Calls a system UDF (`_system/frontend/*`). */
 export async function postQuery(
   backendUrl: string,
   path: string,
@@ -375,7 +381,7 @@ export async function postQuery(
   return payload?.value;
 }
 
-/** 拉取函数执行日志（dashboard 的 app_metrics 入口，admin-gated）。 */
+/** Fetches function execution logs (the dashboard's app_metrics endpoint, admin-gated). */
 async function fetchLogs(
   backendUrl: string,
   limit: number,
@@ -395,15 +401,16 @@ async function fetchLogs(
   const payload = (await response.json()) as {
     entries?: Array<Record<string, unknown>>;
   };
-  // 接口按时间升序返回；给 agent 的列表保持「最新在前」。
+  // The endpoint returns entries oldest-first; the list given to the agent is
+  // newest-first.
   return (payload.entries ?? []).slice(-limit).reverse();
 }
 
 // ---------------------------------------------------------------------------
-// 工具注册（SDK）
+// Tool registration (SDK)
 // ---------------------------------------------------------------------------
 
-/** 工具回调的统一返回体；payload 以 JSON 文本返回，便于 agent 读取。 */
+/** Uniform return body for tool callbacks; payload is JSON text so agents can read it. */
 function ok(payload: unknown, isError = false) {
   return {
     content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
@@ -411,18 +418,20 @@ function ok(payload: unknown, isError = false) {
   };
 }
 
-/** 失败结果；统一带 `error` 字段，便于 agent 解析。 */
+/** Failure result; always carries an `error` field for agents to parse. */
 function fail(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
   return ok({ ok: false, error: message }, true);
 }
 
 /**
- * 创建 MCP server 并注册全部工具。
+ * Creates the MCP server and registers every tool.
  *
- * 协议细节（握手 / 版本协商 / tools/list / ping）由 SDK 处理；这里只提供
- * 工具回调。策略错误（McpPolicyError）与后端错误都转成 `isError: true` 的
- * 工具结果——MCP 约定工具级失败不抛协议错误，让 agent 能读到错误文本。
+ * Protocol details (handshake / version negotiation / tools/list / ping) are
+ * handled by the SDK; this only supplies tool callbacks. Policy errors
+ * (McpPolicyError) and backend errors both become `isError: true` tool results
+ * — MCP expects tool-level failures not to raise protocol errors so the agent
+ * can read the error text.
  */
 export function createMcpServer(state: McpState, version: string): McpServer {
   const server = new McpServer(
@@ -524,7 +533,8 @@ export function createMcpServer(state: McpState, version: string): McpServer {
     async ({ name, args, componentPath }) => {
       try {
         const backendUrl = requireBackendUrl();
-        // 组件函数的 componentPath 来自解析出的 spec；用户显式传的优先。
+        // The component function's componentPath comes from the resolved spec;
+        // an explicit value from the caller wins.
         const spec = await resolveFunction(state, backendUrl, name, "query");
         const value = await executeFunction(
           backendUrl,
@@ -727,7 +737,7 @@ export function createMcpServer(state: McpState, version: string): McpServer {
         try {
           parsed = schema?.active ? JSON.parse(schema.active) : parsed;
         } catch {
-          // active 不是合法 JSON 时原样返回。
+          // Return the raw value when active is not valid JSON.
         }
         return ok({ ok: true, schema: parsed });
       } catch (error) {
@@ -773,7 +783,8 @@ export function createMcpServer(state: McpState, version: string): McpServer {
         const payload = (await response.json()) as {
           entries?: Array<Record<string, unknown>>;
         };
-        // 接口按时间升序返回；给 agent 的列表保持「最新在前」。
+        // The endpoint returns entries oldest-first; the list given to the
+        // agent is newest-first.
         const entries = (payload.entries ?? []).slice(-count).reverse();
         return ok({ ok: true, entries });
       } catch (error) {
@@ -808,10 +819,11 @@ export function createMcpServer(state: McpState, version: string): McpServer {
 }
 
 /**
- * `vultro mcp` 入口：把 MCP server 挂在 stdin/stdout 上常驻，直到对端关闭。
+ * `vultro mcp` entry: keeps the MCP server on stdin/stdout until the peer
+ * closes.
  *
- * 横幅信息走 **stderr**：stdio 是 MCP 协议通道，任何多余的 stdout 输出都会
- * 破坏 agent harness 的 JSON 解析。
+ * The banner goes to **stderr**: stdio is the MCP protocol channel, and any
+ * extra stdout output would break the agent harness's JSON parsing.
  */
 export async function runMcp(options: McpOptions, version: string): Promise<number> {
   const state = createMcpState(options);
@@ -841,7 +853,7 @@ export async function runMcp(options: McpOptions, version: string): Promise<numb
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  // MCP 的关闭由对端触发：transport onclose 后进程自然退出。
+  // The peer triggers shutdown: the process exits once the transport closes.
   await new Promise<void>((resolveDone) => {
     const check = setInterval(() => {
       if (!server.isConnected()) {
@@ -849,7 +861,7 @@ export async function runMcp(options: McpOptions, version: string): Promise<numb
         resolveDone();
       }
     }, 250);
-    // 不阻止进程退出。
+    // Must not keep the process alive.
     (check as unknown as { unref?: () => void }).unref?.();
   });
   return 0;

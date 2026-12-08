@@ -38,7 +38,7 @@ function makeCrons() {
   return crons;
 }
 
-describe("cron 表达式 / 下一次执行时间", () => {
+describe("cron expressions / next run time", () => {
   const base = Date.UTC(2026, 0, 1, 10, 30, 0);
 
   test("interval / hourly / daily", () => {
@@ -51,7 +51,7 @@ describe("cron 表达式 / 下一次执行时间", () => {
   });
 
   test("weekly / monthly", () => {
-    // 2026-01-01 是周四，下一次周一 08:00。
+    // 2026-01-01 is a Thursday, so the next Monday 08:00.
     expect(
       new Date(
         computeNextRun(
@@ -67,7 +67,7 @@ describe("cron 表达式 / 下一次执行时间", () => {
       ).toISOString(),
     ).toBe("2026-01-15T00:00:00.000Z");
 
-    // 2 月没有 31 日，会跳到 3 月 31 日。
+    // February has no 31st, so it moves to March 31.
     expect(
       new Date(
         computeNextRun(
@@ -78,7 +78,7 @@ describe("cron 表达式 / 下一次执行时间", () => {
     ).toBe("2026-03-31T00:00:00.000Z");
   });
 
-  test("5 段 cron 表达式", () => {
+  test("five-field cron expressions", () => {
     expect(
       new Date(computeNextRun({ type: "cron", cron: "*/5 * * * *" }, base)).toISOString(),
     ).toBe("2026-01-01T10:35:00.000Z");
@@ -93,8 +93,8 @@ describe("cron 表达式 / 下一次执行时间", () => {
   });
 });
 
-describe("cron 任务运行时", () => {
-  test("启动时同步 crons.ts，到点执行并推进下一次", async () => {
+describe("cron runtime", () => {
+  test("syncs crons.ts at startup, runs when due and advances the next run", async () => {
     const context = createTestRuntime({
       schema,
       modules: { ...modules, crons: makeCrons() },
@@ -124,7 +124,7 @@ describe("cron 任务运行时", () => {
     }
   });
 
-  test("代码里删除 cron 后会同步删除旧任务", async () => {
+  test("removing a cron from code removes the old job too", async () => {
     const context = createTestRuntime({
       schema,
       modules: { ...modules, crons: makeCrons() },

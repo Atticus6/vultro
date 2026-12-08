@@ -1,24 +1,27 @@
 /**
  * ============================================================================
- * 平台无关的同步引擎
+ * Platform-agnostic sync engine
  * ============================================================================
  *
- * 这段逻辑原本内嵌在 `durable-objects.ts` 的 `VultroSyncDO` 里，但它其实
- * 完全与 Cloudflare 无关：
+ * This logic originally lived inside `VultroSyncDO` in `durable-objects.ts`, but
+ * it is in fact completely independent of Cloudflare:
  *
- * - 它只通过 HTTP `/internal/*` 与事务器通信（`callTransactor`）；
- * - WebSocket 只用到 `send` / `close` 这类最小接口；
- * - 定时 Ping 通过一个可注入的「闹钟」回调实现，而不是绑定 DO alarm。
+ * - It talks to the transactor only over HTTP `/internal/*` (`callTransactor`);
+ * - The WebSocket is only used for a minimal interface such as `send` / `close`;
+ * - The periodic Ping uses an injectable "alarm" callback rather than the DO
+ *   alarm.
  *
- * 把它抽出来后，Cloudflare（Durable Object + `WebSocketPair`）和 Bun
- * （`Bun.serve` 的 websocket handler）可以复用同一份订阅/广播/认证逻辑，
- * 协议行为天然一致——否则两边各写一遍必然会漂移。
+ * Extracting it lets Cloudflare (Durable Object + `WebSocketPair`) and Bun
+ * (`Bun.serve`'s websocket handler) reuse the same subscription / broadcast /
+ * auth logic, so the protocol behaves identically — otherwise the two
+ * implementations would inevitably drift apart.
  *
- * 设计约束：
- * - 引擎不持有平台对象，只接收「已建立的连接」；
- * - 连接抽象为 `SyncSocketLike`，只要求 `send(string)` 和可选 `close()`；
- * - 事务调用通过 `SyncTransactor` 注入，Bun 版可以直接走进程内函数，
- *   CF 版走 DO stub 的 `fetch`。
+ * Design constraints:
+ * - The engine holds no platform objects, only "established connections";
+ * - A connection is abstracted as `SyncSocketLike`, requiring only `send(string)`
+ *   and an optional `close()`;
+ * - Transaction calls are injected through `SyncTransactor`, so the Bun version
+ *   can call an in-process function while CF goes through the DO stub's `fetch`.
  */
 
 import {
@@ -37,26 +40,27 @@ import {
 } from "./sync-protocol.ts";
 import { serializeError } from "./values.ts";
 
-/** 一个已建立的 WebSocket 连接需要的最小能力。 */
+/** The minimal capability an established WebSocket connection must provide. */
 export interface SyncSocketLike {
-  /** 发送一条文本帧。 */
+  /** Sends one text frame. */
   send(data: string): void;
-  /** 关闭连接；不提供时引擎只标记 closed 并停止发送。 */
+  /** Closes the connection; when absent the engine only marks it closed and stops sending. */
   close?(code?: number, reason?: string): void;
 }
 
 /**
- * 事务器调用接口。
+ * The transactor call interface.
  *
- * 返回一个 `Response`，语义与现有 `/internal/*` HTTP 路由一致，这样 CF 版
- * 可以原样复用 `fetch` 调用，Bun 版则用 `createHttpApi` 直接调用
- * （`createHttpApi` 的返回值本身就是 `(request: Request) => Promise<Response>`）。
+ * It returns a `Response` with the same semantics as the existing `/internal/*`
+ * HTTP routes, so the CF version can reuse `fetch` verbatim while the Bun
+ * version calls `createHttpApi` directly (its return value already is
+ * `(request: Request) => Promise<Response>`).
  */
 export interface SyncTransactor {
   fetch(request: Request): Promise<Response>;
 }
 
-/** 一条订阅 query 的描述。 */
+/** Description of one subscribed query. */
 export interface SyncQueryEntry {
   queryId: number;
   path: string;
@@ -64,52 +68,54 @@ export interface SyncQueryEntry {
   componentPath?: string;
 }
 
-/** 一个连接的内存状态。 */
+/** In-memory state of one connection. */
 export interface SyncConnection {
   id: string;
   ws: SyncSocketLike;
   connected: boolean;
   closed: boolean;
   sessionId?: string;
-  /** 该连接当前已知的同步版本。 */
+  /** The sync version currently known to this connection. */
   version: SyncVersion;
-  /** 通过 JWT 验签得到的身份；匿名连接为 undefined。 */
+  /** Identity obtained by verifying the JWT; undefined for anonymous connections. */
   identity?: unknown;
-  /** 是否允许调用 `_system/*`（Admin 连接 + localhost / 正确 token）。 */
+  /** Whether `_system/*` may be called (admin connection + localhost / valid token). */
   allowSystem: boolean;
-  /** 连接是否来自 localhost（用于本地 dashboard 的 Admin 授权）。 */
+  /** Whether the connection came from localhost (used for local dashboard admin auth). */
   local?: boolean;
-  /** 该连接订阅的 query：queryId -> 描述。 */
+  /** Queries subscribed by this connection: queryId -> description. */
   queries: Map<number, SyncQueryEntry>;
-  /** 客户端消息串行队列，防止并发修改同一个连接状态。 */
+  /** Serial queue for client messages, preventing concurrent mutation of the same connection state. */
   messageQueue: Promise<void>;
-  /** 发送队列，保证 Transition / Response 的发送顺序。 */
+  /** Send queue, preserving the order of Transition / Response frames. */
   sendQueue: Promise<void>;
   lastSeen: number;
 }
 
-/** 引擎构造参数。 */
+/** Engine constructor options. */
 export interface SyncEngineOptions {
-  /** 与事务器通信的通道。 */
+  /** Channel used to talk to the transactor. */
   transactor: SyncTransactor;
-  /** 系统 UDF 的 admin token；未配置时仅本机连接受信。 */
+  /** Admin token for the system UDFs; when unset only local connections are trusted. */
   adminToken?: string;
   /**
-   * 定时 Ping。
+   * Periodic Ping.
    *
-   * DO 版传入基于 `setAlarm` 的实现，Bun 版传入 `setInterval`。
-   * 引擎只负责在连接集合变化时调用它，不关心底层调度方式。
+   * The DO version passes a `setAlarm`-based implementation and the Bun version
+   * a `setInterval`. The engine only calls it when the connection set changes and
+   * does not care how the platform schedules it.
    */
   schedulePing?: (runAt: number) => void;
-  /** 日志输出；默认 `console.error`。 */
+  /** Log sink; defaults to `console.error`. */
   onError?: (error: unknown) => void;
 }
 
 /**
- * 同步引擎。
+ * The sync engine.
  *
- * 一个实例管理一组连接。Cloudflare 上每个 SyncDO 实例持有一个引擎；
- * Bun 上整个进程持有单个引擎（单进程天然就是「一个 shard」）。
+ * One instance manages a set of connections. On Cloudflare each SyncDO instance
+ * holds one engine; on Bun the whole process holds a single engine (a single
+ * process is naturally "one shard").
  */
 export class SyncEngine {
   private readonly connections = new Map<string, SyncConnection>();
@@ -124,25 +130,26 @@ export class SyncEngine {
     this.onError = options.onError ?? ((error) => console.error("[vultro]", error));
   }
 
-  /** 当前连接数，供 /health 与 dashboard 使用。 */
+  /** Current connection count, used by /health and the dashboard. */
   get connectionCount(): number {
     return this.connections.size;
   }
 
-  /** 最近一次已知的提交版本。 */
+  /** The most recent known commit version. */
   get version(): number {
     return this.latestVersion;
   }
 
   /**
-   * 注册一个新连接。
+   * Registers a new connection.
    *
-   * 平台层负责完成 WebSocket 握手（CF 的 `WebSocketPair`、Bun 的
-   * `server.upgrade`），然后把「服务端这一半」交给引擎。
+   * The platform layer performs the WebSocket handshake (CF's `WebSocketPair`,
+   * Bun's `server.upgrade`) and then hands the "server half" to the engine.
    *
-   * `options.local` 表示「这次连接是否来自本机」。它**必须**由平台层基于
-   * 真实连接来源判定（Bun 用 `server.requestIP`），不能从 hostname 推导；
-   * 拿不准时传 `false`。
+   * `options.local` says "whether this connection came from the local machine".
+   * It **must** be determined by the platform from the real connection source
+   * (Bun uses `server.requestIP`), never derived from the hostname; pass `false`
+   * if unsure.
    */
   attach(ws: SyncSocketLike, options: { local?: boolean } = {}): SyncConnection {
     const connection: SyncConnection = {
@@ -164,10 +171,11 @@ export class SyncEngine {
   }
 
   /**
-   * 处理一条客户端消息。
+   * Handles one client message.
    *
-   * 同一连接的消息必须串行：`ModifyQuerySet` 与 `Mutation` 共享版本状态，
-   * 并发处理会让版本号交错，客户端会卡在等 Transition 上。
+   * Messages of the same connection must be serialized: `ModifyQuerySet` and
+   * `Mutation` share version state, and handling them concurrently interleaves
+   * the versions so the client stalls waiting for a Transition.
    */
   receive(connection: SyncConnection, raw: string): Promise<void> {
     connection.lastSeen = Date.now();
@@ -184,23 +192,24 @@ export class SyncEngine {
     return connection.messageQueue;
   }
 
-  /** 标记连接已关闭；幂等。 */
+  /** Marks the connection closed; idempotent. */
   detach(connection: SyncConnection): void {
     this.closeConnection(connection);
   }
 
   /**
-   * 数据变更后通知所有连接。
+   * Notifies all connections after a data change.
    *
-   * `version` 是提交时间戳；引擎会把它写进 Transition 的 `endVersion.ts`，
-   * 客户端据此 resolve 刚刚完成的 mutation。
+   * `version` is the commit timestamp; the engine writes it into
+   * `endVersion.ts` of the Transition, and the client uses it to resolve the
+   * mutation that just completed.
    */
   async notify(version: number): Promise<number> {
     await this.broadcast(version);
     return this.latestVersion;
   }
 
-  /** 向所有连接发送 Ping；由平台层的定时器调用。 */
+  /** Sends a Ping to all connections; called by the platform timer. */
   ping(): void {
     for (const connection of this.connections.values()) {
       this.send(connection, { type: "Ping" });
@@ -209,10 +218,10 @@ export class SyncEngine {
   }
 
   // --------------------------------------------------------------------------
-  // 内部实现
+  // Internals
   // --------------------------------------------------------------------------
 
-  /** 请求平台层在 30 秒后再触发一次 Ping。 */
+  /** Asks the platform layer to fire another Ping in 30 seconds. */
   private requestPing(): void {
     if (this.connections.size === 0) return;
     this.options.schedulePing?.(Date.now() + 30_000);
@@ -233,8 +242,8 @@ export class SyncEngine {
 
     switch (message.type) {
       case "Connect":
-        // 客户端每次（重）连都会把本地 RemoteQuerySet 版本重置为 0/0/0，
-        // 因此服务端也必须从初始版本重新开始。
+        // Every (re)connect resets the client's local RemoteQuerySet version to
+        // 0/0/0, so the server has to restart from the initial version as well.
         connection.connected = true;
         connection.sessionId = message.sessionId;
         connection.version = initialVersion();
@@ -257,7 +266,7 @@ export class SyncEngine {
         return;
 
       case "Event":
-        // 客户端事件（例如网络恢复）不需要服务端处理。
+        // Client events (a network recovery, for example) need no server handling.
         return;
 
       default:
@@ -266,14 +275,14 @@ export class SyncEngine {
   }
 
   /**
-   * 处理订阅集合变更。
+   * Handles a subscription set change.
    *
-   * 客户端会在 `ModifyQuerySet` 里同时携带 baseVersion/newVersion：
-   * - baseVersion 是它认为的服务端当前版本；
-   * - newVersion 是变更后的版本。
+   * The client sends both baseVersion/newVersion in `ModifyQuerySet`:
+   * - baseVersion is the server version it believes is current;
+   * - newVersion is the version after the change.
    *
-   * 服务端返回的 Transition 必须满足 startVersion == 客户端本地版本，
-   * endVersion.querySet == newVersion。
+   * The Transition returned by the server must satisfy startVersion == the
+   * client's local version and endVersion.querySet == newVersion.
    */
   private async handleModifyQuerySet(
     connection: SyncConnection,
@@ -301,7 +310,7 @@ export class SyncEngine {
       }
     }
 
-    // 新增的 query 只需执行一次；已有的 query 会在下一次 broadcast 时刷新。
+    // New queries only need to run once; existing ones refresh on the next broadcast.
     if (added.length > 0) {
       const results = await this.runQueries(
         added,
@@ -334,27 +343,29 @@ export class SyncEngine {
       this.sendTransition(connection, modifications, latest, querySetVersion),
     );
 
-    // 如果客户端提交的 baseVersion 与服务端不一致，通常是重连后的
-    // 旧消息。这里不主动断开：下一条 Transition 会从当前版本继续。
+    // A client baseVersion that does not match the server is usually a stale
+    // message after a reconnect. Do not disconnect: the next Transition continues
+    // from the current version.
   }
 
   /**
-   * 处理 WebSocket mutation。
+   * Handles a WebSocket mutation.
    *
-   * 顺序非常重要：
-   * 1. 先发送 MutationResponse（带提交时间戳）；
-   * 2. 再广播 Transition（endVersion.ts >= 提交时间戳）。
+   * The order matters a lot:
+   * 1. Send MutationResponse first (with the commit timestamp);
+   * 2. Then broadcast the Transition (endVersion.ts >= commit timestamp).
    *
-   * 客户端在收到 MutationResponse 后会把请求标记为 Completed，
-   * 等到 Transition 的时间戳追上时才真正 resolve mutation Promise。
+   * After MutationResponse the client marks the request as Completed and only
+   * resolves the mutation promise once the Transition timestamp catches up.
    */
   private async handleMutation(
     connection: SyncConnection,
     message: Extract<ClientMessage, { type: "Mutation" }>,
   ): Promise<void> {
     try {
-      // 走公开 mutation 路由，确保客户端不能通过 WebSocket 调用 internal 函数。
-      // `x-vultro-notify: false` 表示由同步引擎自己广播，避免重复通知。
+      // Use the public mutation route so clients cannot call internal functions
+      // over the WebSocket. `x-vultro-notify: false` means the sync engine
+      // broadcasts itself, avoiding duplicate notifications.
       const result = await this.callTransactor(
         "/internal/public-mutation",
         {
@@ -388,7 +399,8 @@ export class SyncEngine {
           ts: encodeU64(version),
         };
         await this.enqueueSend(connection, () => this.send(connection, response));
-        // 广播会重新执行所有连接的订阅，同时推进版本号。
+        // The broadcast re-runs the subscriptions of every connection and
+        // advances the version.
         await this.broadcast(version);
       } else {
         const response: MutationResponseMessage = {
@@ -420,7 +432,8 @@ export class SyncEngine {
     message: Extract<ClientMessage, { type: "Action" }>,
   ): Promise<void> {
     try {
-      // 同样走公开 action 路由，internal action 不可从客户端触发。
+      // Likewise use the public action route; internal actions cannot be
+      // triggered from a client.
       const result = await this.callTransactor("/internal/public-action", {
         path: message.udfPath,
         args: message.args,
@@ -468,10 +481,11 @@ export class SyncEngine {
   }
 
   /**
-   * 认证。
+   * Authentication.
    *
-   * Admin 认证只比对 admin token 或 localhost；User 认证把 JWT 交给
-   * `/internal/authenticate` 验签，失败则回 AuthError。
+   * Admin auth only compares the admin token or localhost; user auth sends the
+   * JWT to `/internal/authenticate` for verification and replies with AuthError
+   * on failure.
    */
   private async handleAuthenticate(
     connection: SyncConnection,
@@ -482,11 +496,14 @@ export class SyncEngine {
 
     if (message.tokenType === "Admin") {
       connection.identity = undefined;
-      // 配了 adminToken 时**只认 token**，本机来源不能短路它。
+      // With adminToken configured **only the token is accepted**; a local source
+      // must not short-circuit it.
       //
-      // 否则反向代理场景下（socket 地址全是 127.0.0.1，`local` 为 true）
-      // 任何客户端发一个空 Admin token 就能拿到系统 UDF 权限，token 形同虚设。
-      // 已实测复现。`local` 只在「完全没配 token」时才作为受信依据。
+      // Otherwise, behind a reverse proxy (where every socket address is
+      // 127.0.0.1 and `local` is true), any client sending an empty Admin token
+      // would gain system UDF access and the token would be meaningless. This
+      // has been reproduced in practice. `local` only counts as trusted when no
+      // token is configured at all.
       connection.allowSystem =
         this.adminToken !== undefined
           ? message.value === this.adminToken
@@ -495,15 +512,17 @@ export class SyncEngine {
         connection.version.identity,
         message.baseVersion + 1,
       );
-      // 认证完成后重跑已有订阅。
+      // Re-run existing subscriptions after authentication completes.
       //
-      // 如果客户端在 Admin 认证**之前**就订阅了 `_system/frontend/*`，那次
-      // 查询会因 allowSystem=false 以 QueryFailed 结束，且不会被自动重试；
-      // 这里补一次重跑，让这类连接在认证后恢复。
+      // If a client subscribed to `_system/frontend/*` **before** the Admin
+      // authentication, that query ended as QueryFailed because allowSystem was
+      // false, and it is not retried automatically; run it again here so such
+      // connections recover after authenticating.
       //
-      // 注意：官方 dashboard 的登录流程是「先认证、再渲染并订阅」，正常
-      // 情况下不会触发这个时序，因此它不是 Schema 页 loading 的原因
-      // （那个问题出在请求路径的双斜杠上）。这里只是补齐协议健壮性。
+      // Note: the official dashboard signs in first and then renders and
+      // subscribes, so it normally does not hit this ordering, which means this
+      // is not the cause of the Schema page loading issue (that one was the
+      // double slash in the request path). This only adds protocol robustness.
       await this.refreshConnection(connection, latest, identityVersion);
       return;
     }
@@ -520,13 +539,15 @@ export class SyncEngine {
         };
         identity = body.identity ?? undefined;
         if (body.authEnabled === false) {
-          // 服务端没有配置 auth：按匿名连接处理，不向客户端抛 AuthError。
+          // The server has no auth configured: treat the connection as anonymous
+          // instead of throwing AuthError at the client.
           connection.identity = undefined;
           const identityVersion = Math.max(
             connection.version.identity,
             message.baseVersion + 1,
           );
-          // 身份变化后重跑订阅：之前的查询可能是按匿名身份执行的。
+          // Re-run subscriptions after an identity change: earlier queries may
+          // have run as anonymous.
           await this.refreshConnection(connection, latest, identityVersion);
           return;
         }
@@ -550,20 +571,22 @@ export class SyncEngine {
       connection.version.identity,
       message.baseVersion + 1,
     );
-    // 身份变化后重跑订阅，让依赖 ctx.auth 的 query 拿到新结果。
+    // Re-run subscriptions after an identity change so queries that depend on
+    // ctx.auth see the new results.
     await this.refreshConnection(connection, latest, identityVersion);
   }
 
   // --------------------------------------------------------------------------
-  // 订阅刷新与广播
+  // Subscription refresh and broadcast
   // --------------------------------------------------------------------------
 
   /**
-   * 数据变更后刷新所有连接的订阅。
+   * Refreshes the subscriptions of all connections after a data change.
    *
-   * 为了简单，这里每次都会重跑连接的全部 query，并把结果全部下发给客户端。
-   * 客户端会自行做结果比较，因此重复值不会造成错误；如果后续需要优化，
-   * 可以在连接上缓存上一次的 JSON 值，只发送发生变化的 query。
+   * For simplicity every query of a connection is re-run and all results are
+   * sent down. The client compares results itself, so duplicate values cause no
+   * errors; if this needs optimizing later, the connection could cache the last
+   * JSON value and only send queries that changed.
    */
   private async broadcast(version: number): Promise<void> {
     if (version > this.latestVersion) this.latestVersion = version;
@@ -574,12 +597,13 @@ export class SyncEngine {
   }
 
   /**
-   * 重新执行单个连接的全部订阅并下发结果。
+   * Re-runs every subscription of one connection and sends the results.
    *
-   * 两处调用：
-   * - 数据变更广播（`broadcast`），让所有订阅拿到新快照；
-   * - 认证状态变化（`handleAuthenticate`），重跑此前以 `QueryFailed`
-   *   结束的订阅（例如认证前就订阅的系统 UDF）。
+   * Two call sites:
+   * - data change broadcast (`broadcast`), so every subscription gets a new snapshot;
+   * - auth state change (`handleAuthenticate`), re-running subscriptions that
+   *   previously ended as `QueryFailed` (for example system UDFs subscribed
+   *   before authenticating).
    */
   private async refreshConnection(
     connection: SyncConnection,
@@ -628,18 +652,19 @@ export class SyncEngine {
       }
     }
 
-    // 即使没有订阅，也要下发一个空 Transition 推进 ts；
-    // 客户端需要它来 resolve 刚刚完成的 mutation / 认证。
+    // Even without subscriptions an empty Transition must be sent to advance ts;
+    // the client needs it to resolve the mutation / authentication that just
+    // finished.
     await this.enqueueSend(connection, () =>
       this.sendTransition(connection, modifications, version, undefined, identityVersion),
     );
   }
 
   /**
-   * 发送 Transition。
+   * Sends a Transition.
    *
-   * 该方法本身在发送队列中执行，因此 `connection.version` 的读取与更新
-   * 不会与其他发送任务交错。
+   * This method itself runs on the send queue, so reading and updating
+   * `connection.version` never interleaves with other send tasks.
    */
   private sendTransition(
     connection: SyncConnection,
@@ -666,7 +691,7 @@ export class SyncEngine {
   }
 
   // --------------------------------------------------------------------------
-  // 与事务器的通信
+  // Talking to the transactor
   // --------------------------------------------------------------------------
 
   private async runQueries(
@@ -742,7 +767,7 @@ export class SyncEngine {
   }
 
   // --------------------------------------------------------------------------
-  // 发送工具
+  // Send helpers
   // --------------------------------------------------------------------------
 
   private send(connection: SyncConnection, message: ServerMessage): void {
@@ -774,12 +799,12 @@ export class SyncEngine {
     try {
       connection.ws.close?.(1000, "closed");
     } catch {
-      // 连接可能已被对端关闭，忽略。
+      // The peer may already have closed the connection; ignore.
     }
   }
 }
 
-/** WebSocket 事件数据可能是 string / ArrayBuffer / TypedArray。 */
+/** WebSocket event data may be a string / ArrayBuffer / TypedArray. */
 export function syncSocketDataToString(data: unknown): string {
   if (typeof data === "string") return data;
   if (data instanceof ArrayBuffer) return new TextDecoder().decode(data);
@@ -792,15 +817,18 @@ export function syncSocketDataToString(data: unknown): string {
 }
 
 /**
- * 判断 hostname 是否为本机。
+ * Whether the hostname is a loopback address.
  *
- * **不要用它来决定「是否受信」**：hostname 来自请求的 Host 头，客户端可以
- * 伪造（实测伪造 `Host: localhost` 就能让 `new URL(request.url).hostname`
- * 变成 `localhost`）。这个函数只适合「显示 / 日志」这类无安全后果的场景。
+ * **Do not use this to decide "is this request trusted"**: the hostname comes
+ * from the request's Host header and is forgeable (forging `Host: localhost`
+ * makes `new URL(request.url).hostname` report `localhost`). This function is
+ * only suitable for display / logging and other cases without security
+ * consequences.
  *
- * 判断连接是否真的来自本机，要用平台提供的真实远端地址：
- * - Bun：`server.requestIP(request)?.address`；
- * - Cloudflare：DO 内无法区分公网来源，只能依赖 adminToken。
+ * To decide whether a connection really came from the local machine, use the
+ * real remote address provided by the platform:
+ * - Bun: `server.requestIP(request)?.address`;
+ * - Cloudflare: a DO cannot distinguish public sources, so rely on adminToken.
  */
 export function isLocalHost(hostname: string): boolean {
   return (

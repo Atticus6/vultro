@@ -1,12 +1,14 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * Cloudflare 运行时 app 的 Playwright 配置。
+ * Playwright config for the Cloudflare runtime app.
  *
- * - `webServer` 启动 `vultro dev`（Vite + Cloudflare 插件 + Durable Object）；
- * - 两个 project：`shared` 跑共享的 Todo E2E（plays/play-shared/e2e），
- *   `composition` 跑本 app 特有的 frameworkEntry 组合路由测试（./e2e）；
- * - 端口 8791 是本 app 专用，避免和其它运行时 app 复用错误服务。
+ * - `webServer` starts `vultro dev` (Vite + Cloudflare plugin + Durable Object);
+ * - two projects: `shared` runs the shared Todo E2E specs
+ *   (plays/play-shared/e2e) and `composition` runs this app's own
+ *   frameworkEntry routing tests (./e2e);
+ * - port 8791 belongs to this app alone so it never reuses a wrong server from
+ *   another runtime app.
  */
 export default defineConfig({
   fullyParallel: false,
@@ -23,8 +25,8 @@ export default defineConfig({
   },
   webServer: {
     command: "bun run dev",
-    // 等后端健康检查，而不是只等 Vite 首页：Cloudflare Worker 就绪后
-    // `/v1/health` 才会返回 200。
+    // Wait for the backend health check instead of just the Vite landing page:
+    // `/v1/health` only returns 200 once the Cloudflare Worker is ready.
     url: "http://localhost:8791/v1/health",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

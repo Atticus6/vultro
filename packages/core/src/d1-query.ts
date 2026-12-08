@@ -1,15 +1,19 @@
 /**
  * ============================================================================
- * 全异步 D1 查询路径
+ * Fully async D1 query path
  * ============================================================================
  *
- * `AsyncCachedDocumentStore` 同时提供同步 mirror（dashboard 用）和异步方法；
- * 这里实现 D1 模式真正执行用户 query / mutation 的事务与 QueryBuilder：
+ * `AsyncCachedDocumentStore` provides both a sync mirror (for the dashboard) and async
+ * methods. This is where D1 mode actually runs user query / mutation transactions and the
+ * QueryBuilder:
  *
- * - 所有读取通过 `await store.scanAsync/getAsync` 直读 D1，不再依赖 mirror；
- * - mutation 在内存 overlay 中完成 schema 校验，提交时 `await commitAsync`；
- * - QueryBuilder 的 `collect/take/first/unique/paginate` 全部走 async；
- * - 索引仅作为语义校验，执行时使用 D1 扫描，保证正确性优先。
+ * - All reads hit D1 directly via `await store.scanAsync/getAsync`, no longer relying on
+ *   the mirror;
+ * - Mutations validate against the schema in an in-memory overlay, then `await
+ *   commitAsync` on commit;
+ * - The QueryBuilder's `collect/take/first/unique/paginate` all go through async;
+ * - Indexes are only for semantic validation; execution uses D1 scans, prioritizing
+ *   correctness.
  */
 
 import {
@@ -42,7 +46,7 @@ import {
   jsonToConvex,
   validateDocument,
 } from "./values.ts";
-/** D1 异步事务需要的最小 store 接口；ScopedDocumentStore 也实现了它。 */
+/** Minimal store interface for D1 async transactions; ScopedDocumentStore also fits. */
 export interface D1AsyncStoreLike {
   readonly isAsync: true;
   getTable(name: string): TableInfo;
@@ -51,21 +55,22 @@ export interface D1AsyncStoreLike {
   getAsync(table: TableInfo, id: string): Promise<Doc | null>;
   scanAsync(table: TableInfo): Promise<Doc[]>;
   commitAsync(writes: Iterable<PendingWrite>, timestamp: number): Promise<void>;
-  /** 通过 D1 持久化倒排索引查候选文档；未实现时回退到扫描。 */
+  /** Looks up candidates via the D1-persisted inverted index; falls back to a scan. */
   searchDocIds?(
     table: TableInfo,
     index: import("./schema.ts").SearchIndexInfo,
     tokens: string[],
     filters: Array<{ field: string; valueJson: string }>,
   ): Promise<Set<string> | null>;
-  /** 持久化向量索引；未实现时 vectorSearch 回退到扫描。 */
+  /** Persistent vector index; vectorSearch falls back to scanning when unimplemented. */
   vectorEntries?(
     table: TableInfo,
     index: import("./schema.ts").VectorIndexInfo,
   ): Promise<Array<{ docId: string; vector: number[]; bytes: number }> | null>;
 }
 
-/** D1 异步事务：overlay 与同步 Transaction 相同，但读取 / 提交是 async。 */
+/** D1 async transaction: same overlay as the sync Transaction, but reads and commits are
+ * async. */
 export class D1AsyncTransaction {
   readonly isAsync = true;
   private readonly overlay: TransactionSharedState["overlay"];
@@ -105,7 +110,7 @@ export class D1AsyncTransaction {
     try {
       this.readBytes += JSON.stringify(doc).length;
     } catch {
-      // 忽略不可序列化的统计失败。
+      // Ignore non-serializable stats failures.
     }
   }
 
@@ -127,7 +132,8 @@ export class D1AsyncTransaction {
     };
   }
 
-  /** 把 fork 子事务的用量合并回父事务，确保执行日志不会漏计组件读写。 */
+  /** Merges a forked child transaction's usage into its parent, so the execution log does
+   * not undercount component reads and writes. */
   mergeUsage(other: {
     usageStats(): {
       readDocuments: number;
@@ -147,12 +153,12 @@ export class D1AsyncTransaction {
     this.vectorIndexReadQueryBytes += usage.vectorIndexReadQueryBytes;
   }
 
-  /** 记录一次搜索查询实际读取的搜索字段字节数（供 searchQueryGb 计量）。 */
+  /** Records how many bytes of search fields a search query read (searchQueryGb). */
   countTextIndexQuery(bytes: number): void {
     this.textIndexQueryBytes += bytes;
   }
 
-  /** 记录一次向量查询实际读取的向量字节数。 */
+  /** Records the vector bytes actually read by a vector query. */
   countVectorIndexQuery(bytes: number): void {
     this.vectorIndexReadQueryBytes += bytes;
   }
@@ -166,7 +172,7 @@ export class D1AsyncTransaction {
     return false;
   }
 
-  /** 本次事务的写入集；提交后 Runtime 用它同步外部 Vectorize。 */
+  /** Write set of this transaction; after commit the Runtime syncs external Vectorize. */
   pendingWrites(): PendingWrite[] {
     return [...this.writes.values()];
   }
@@ -326,7 +332,8 @@ export class D1AsyncTransaction {
     if (previous?.kind === "put" && !previous.before) {
       this.writes.delete(key);
       this.overlay.delete(this.key(table.number, id));
-      // 净效果不落库，但 delete 调用本身仍算一次文档写入。
+      // The net effect isn't persisted, but the delete call itself still counts as a
+      // document write.
       this.writeDocuments += 1;
       return;
     }
@@ -366,7 +373,7 @@ export class D1AsyncTransaction {
   }
 }
 
-/** D1 异步 QueryBuilder；API 与同步 QueryBuilder 完全一致。 */
+/** D1 async QueryBuilder; its API is exactly the same as the synchronous QueryBuilder. */
 export class D1AsyncQueryBuilder {
   private index?: IndexInfo;
   private search?: SearchQuery;
@@ -390,8 +397,8 @@ export class D1AsyncQueryBuilder {
   }
 
   /**
-   * 选择全文搜索索引；字段校验与同步 QueryBuilder 共用同一套
-   * SearchIndexBuilder，保证 D1 / SQLite 语义一致。
+   * Select a full-text search index; field validation and sync QueryBuilder share the same
+   * SearchIndexBuilder, guaranteeing consistent D1 / SQLite semantics.
    */
   withSearchIndex(
     indexName: string,
@@ -457,11 +464,12 @@ export class D1AsyncQueryBuilder {
   }
 
   /**
-   * 返回唯一一条结果。
+   * Return the single result.
    *
-   * 与 Convex / SQLite 路径保持一致：0 条返回 null（不是抛错），
-   * 多条才说明索引 / 唯一约束被破坏。Convex Auth 等官方组件大量使用
-   * `.unique()` 做“查不到就创建”的判断，这里抛错会直接让注册失败。
+   * Matches the Convex / SQLite path: 0 rows returns null (not throw), only multiple rows
+   * indicate broken index / unique constraint. Official components like Convex Auth use
+   * `.unique()` heavily for "create if not found" checks; throwing here would make
+   * registration fail outright.
    */
   async unique(): Promise<Doc | null> {
     const results = await this.execute();

@@ -15,52 +15,58 @@ import {
 
 /**
  * ============================================================================
- * Worker 入口
+ * Worker entry point
  * ============================================================================
  *
- * 路由规则：
- * - `WS /api/<clientVersion>/sync` -> VultroSyncDO（按 `?shard=` 或客户端哈希选 shard）
+ * Routing rules:
+ * - `WS /api/<clientVersion>/sync` -> VultroSyncDO (shard picked from `?shard=` or a
+ *   client hash)
  * - `POST /api/query|mutation|action|function` -> VultroDO
- * - `GET /health` -> VultroDO（诊断用）
- * - `GET /` -> 静态资源缺失时的兜底页（正常由 Cloudflare Assets 服务 React）
+ * - `GET /health` -> VultroDO (for diagnostics)
+ * - `GET /` -> fallback page used when static assets are missing (Cloudflare Assets
+ *   normally serves the React app)
  *
- * 注意：
- * - `VultroDO` 的 `/internal/*` 路由只允许 `VultroSyncDO` 通过 DO binding
- *   直接调用，**不会**在 Worker 层暴露，避免客户端绕过 public/internal 检查。
- * - Worker 本身不持有数据库，所有状态都在 Durable Object 中，
- *   因此 Worker 可以水平扩展，事务仍然由单个 VultroDO 串行化。
+ * Notes:
+ * - The `/internal/*` routes of `VultroDO` may only be called by `VultroSyncDO`
+ *   through the DO binding and are **never** exposed at the Worker layer, so clients
+ *   cannot bypass the public/internal checks.
+ * - The Worker itself holds no database; all state lives in the Durable Objects, so
+ *   the Worker scales horizontally while transactions are still serialized by a
+ *   single VultroDO.
  */
 export function createRuntimeWorker(
   defaultShards = DEFAULT_SYNC_SHARDS,
   defaultRegions: readonly SyncRegionHint[] = [],
   defaultRouting: SyncRoutingConfig = {},
-  /** 路由前缀，例如 `"/v"`；空串表示不加前缀。 */
+  /** Route prefix, for example `"/v"`; an empty string means no prefix. */
   prefix = "",
 ) {
-  // 规范化一次即可：`v` / `/v` / `/v/` 都变成 `/v`。
+  // Normalization only has to happen once: `v` / `/v` / `/v/` all become `/v`.
   const routePrefix = normalizePrefix(prefix);
 
   return {
     async fetch(request: Request, env: RuntimeEnv, _ctx?: unknown): Promise<Response> {
-      // 先剥离路由前缀，再做后续的所有匹配。
+      // Strip the route prefix first, then run every subsequent match.
       //
-      // 只重写**进入 Worker 时的路径**，转发给 DO 的是剥掉前缀的原始路径，
-      // 所以内核完全不知道前缀的存在——Convex 客户端协议、`/_storage/*`、
-      // 系统 UDF 都不需要改。这也是「不修改内部路径」的含义。
+      // Only the **path entering the Worker** is rewritten; the DO receives the
+      // original path minus the prefix, so the kernel never knows a prefix exists —
+      // neither the Convex client protocol, `/_storage/*` nor the system UDFs need
+      // changes. That is what "no internal path changes" means.
       if (routePrefix) {
         const prefixed = stripPrefix(request, routePrefix);
         if (!prefixed) {
-          // 不在前缀下：交给调用方的其他路由（静态资源 / 404）。
+          // Not under the prefix: hand it to the caller's other routes (static assets / 404).
           return new Response("Not found", { status: 404 });
         }
         request = prefixed;
       }
 
-      // 折叠重复的起始斜杠。
+      // Collapse duplicated leading slashes.
       //
-      // 官方 dashboard 用字符串拼接请求地址（`deploymentUrl + "/api/shapes2"`），
-      // 用户填带尾斜杠的 deployment URL 时会得到 `//api/...`。若不规范化，
-      // 下面的 `startsWith("/api/")` 不会命中，请求会落到静态资源而不是 Worker。
+      // The official dashboard concatenates request URLs (`deploymentUrl + "/api/shapes2"`),
+      // so a deployment URL with a trailing slash yields `//api/...`. Without
+      // normalization the `startsWith("/api/")` checks below would miss and the
+      // request would hit static assets instead of the Worker.
       {
         const probe = new URL(request.url);
         if (probe.pathname.startsWith("//")) {
@@ -73,7 +79,7 @@ export function createRuntimeWorker(
       const regions = resolveSyncRegions(env.VULTRO_SYNC_REGIONS, defaultRegions);
       const routing = resolveSyncRouting(env, defaultRouting);
 
-      // WebSocket 同步：Convex 客户端固定连接 /api/<version>/sync。
+      // WebSocket sync: Convex clients always connect to /api/<version>/sync.
       if (url.pathname === "/sync" || url.pathname.endsWith("/sync")) {
         const namespace = env.VULTRO_SYNC_DO as DurableObjectNamespaceLike | undefined;
         if (!namespace) {
@@ -97,7 +103,7 @@ export function createRuntimeWorker(
           .fetch(routed);
       }
 
-      // 直接探活指定 shard；VultroDO 的 dashboard 也会 fan-out 到所有 shard。
+      // Probe a specific shard directly; the VultroDO dashboard also fans out to all shards.
       if (url.pathname === "/_sync/health") {
         const namespace = env.VULTRO_SYNC_DO as DurableObjectNamespaceLike | undefined;
         if (!namespace) {
@@ -120,10 +126,12 @@ export function createRuntimeWorker(
           .fetch(new Request("https://sync.internal/health", { headers }));
       }
 
-      // 公开 HTTP API 与诊断路由交给事务 DO。
-      // `/_dashboard/*` 也转发过去，由内核返回明确的 404 JSON
-      // （旧的自建 dashboard API 已删除，避免被 SPA fallback 吞掉）。
-      // 注意：`/internal/*` 不在这里转发，只有 SyncDO 能通过 DO binding 访问。
+      // Public HTTP API and diagnostic routes go to the transactional DO.
+      // `/_dashboard/*` is forwarded too, so the kernel returns an explicit 404 JSON
+      // (the old self-hosted dashboard API was removed; forwarding keeps it from being
+      // swallowed by the SPA fallback).
+      // Note: `/internal/*` is not forwarded here; only SyncDO can reach it through the
+      // DO binding.
       if (
         url.pathname.startsWith("/api/") ||
         url.pathname === "/_dashboard" ||
@@ -131,7 +139,8 @@ export function createRuntimeWorker(
         url.pathname.startsWith("/_storage/") ||
         url.pathname.startsWith("/_http/") ||
         url.pathname === "/_http" ||
-        // deployment 签发的 JWT 公钥（Convex Auth 客户端 / 其他实例验签用）。
+        // JWT public keys published by the deployment (used by Convex Auth clients and
+        // other instances to verify signatures).
         url.pathname.startsWith("/.well-known/") ||
         isSettingsApiPath(url.pathname) ||
         url.pathname === "/health"
@@ -159,9 +168,10 @@ export function createRuntimeWorker(
 }
 
 /**
- * 把前缀规范成 `/xxx` 形式。
+ * Normalizes a prefix into the `/xxx` form.
  *
- * 接受 `"v"` / `"/v"` / `"/v/"` 三种写法，统一成 `/v`；空串原样返回。
+ * Accepts `"v"` / `"/v"` / `"/v/"` and normalizes them to `/v`; an empty string is
+ * returned unchanged.
  */
 function normalizePrefix(prefix: string): string {
   const trimmed = prefix.trim().replace(/^\/+|\/+$/g, "");
@@ -169,15 +179,16 @@ function normalizePrefix(prefix: string): string {
 }
 
 /**
- * 从请求路径里剥掉前缀，返回**新路径**的 Request。
+ * Strips the prefix from the request path and returns a Request with the **new** path.
  *
- * 前缀不匹配时返回 `null`，由调用方决定怎么处理（当前是 404）。
- * 只改 pathname，保留 method / headers / body，DO 那边看到的与直接访问
- * 原始路径完全一致。
+ * Returns `null` when the prefix does not match and lets the caller decide what to do
+ * (currently a 404). Only the pathname changes; method / headers / body are preserved,
+ * so the DO sees exactly the same request as a direct hit on the unprefixed path.
  */
 function stripPrefix(request: Request, prefix: string): Request | null {
   const url = new URL(request.url);
-  // 精确匹配 `/v`，或 `/v/` 开头（避免 `/version` 被误判成 `/v` 下的路径）。
+  // Exact `/v` match, or anything starting with `/v/` (so `/version` is not mistaken
+  // for a path under `/v`).
   if (url.pathname !== prefix && !url.pathname.startsWith(`${prefix}/`)) {
     return null;
   }
@@ -185,7 +196,7 @@ function stripPrefix(request: Request, prefix: string): Request | null {
   return new Request(url, request);
 }
 
-/** 解析 global-auto map 或静态拓扑，返回最终路由目标。 */
+/** Resolves the global-auto map or the static topology and returns the final route target. */
 async function resolveSyncTarget(
   request: Request,
   env: RuntimeEnv,
@@ -211,7 +222,7 @@ async function resolveSyncTarget(
   };
 }
 
-/** 与 http.ts 保持一致：官方 dashboard 根路径 API 转发给 VultroDO。 */
+/** Matches http.ts: root-level official dashboard APIs are forwarded to VultroDO. */
 function isSettingsApiPath(pathname: string): boolean {
   const path = pathname.replace(/^\/api\/v1(?=\/|$)/, "");
   return (
@@ -237,14 +248,15 @@ function jsonError(message: string, status: number): Response {
 }
 
 /**
- * 静态资源兜底页。
+ * Static-asset fallback page.
  *
- * 正常部署时 `/` 由 Cloudflare Assets 提供 React 前端（apps/play/index.html）。
- * 这个页面只在 Worker 直接运行、没有绑定静态资源时出现，用于提示配置问题；
- * 后端的 `/api/*` 与 WebSocket 仍然可用。
+ * In a normal deployment `/` is served by Cloudflare Assets as the React frontend
+ * (apps/play/index.html). This page only appears when the Worker runs on its own
+ * without static assets bound, and points at the configuration problem; the backend
+ * `/api/*` and WebSocket endpoints still work.
  */
 const FALLBACK_HTML = `<!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -260,8 +272,8 @@ const FALLBACK_HTML = `<!doctype html>
 <body>
   <main>
     <h1>Vultro</h1>
-    <p>前端静态资源没有正确绑定。请确认 <code>apps/play/index.html</code> 已构建，并在 <code>cloudflare.config.ts</code> 中启用 Assets。</p>
-    <p>后端 API 仍然可用：<code>POST /api/query</code>、<code>POST /api/mutation</code>、<code>WS /api/&lt;version&gt;/sync</code>。</p>
+    <p>Static frontend assets are not bound correctly. Make sure <code>apps/play/index.html</code> has been built and that Assets are enabled in <code>cloudflare.config.ts</code>.</p>
+    <p>The backend API still works: <code>POST /api/query</code>, <code>POST /api/mutation</code>, <code>WS /api/&lt;version&gt;/sync</code>.</p>
   </main>
 </body>
 </html>`;

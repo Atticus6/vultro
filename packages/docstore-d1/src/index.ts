@@ -7,9 +7,9 @@ import {
 import type { DocumentStore } from "@vultro/core";
 
 /**
- * D1 文档存储选择器（纯配置）。
+ * D1 document store selector (configuration only).
  *
- * 实现由 `@vultro/docstore-d1/runtime` 注册。
+ * The implementation is registered by `@vultro/docstore-d1/runtime`.
  */
 export function d1Store(): DocStoreBackend {
   return {

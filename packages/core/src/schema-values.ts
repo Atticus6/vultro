@@ -1,31 +1,34 @@
 import { v as convexV } from "convex/values";
 
 /**
- * Vultro schema 扩展：给 validator 增加 `.meta()` 元数据。
+ * Vultro schema extension: add `.meta()` metadata to validators.
  *
- * Convex 官方 validator 没有字段标题 / 描述；这里在不修改 `convex/values`
- * 包的前提下，用 Proxy 包装 `v.*` 工厂，在每个返回的 validator 上挂一个
- * 非枚举的 `meta({ title, description? })` 方法。元数据存在 WeakMap 里，
- * 序列化到 dashboard SchemaJson 时由 `validatorMeta()` 读取。
+ * Convex's official validators have no field title / description; here, without modifying
+ * the `convex/values` package, we wrap the `v.*` factories in a Proxy and attach a
+ * non-enumerable `meta({ title, description? })` method to each returned validator.
+ * Metadata is stored in a WeakMap, and is read by `validatorMeta()` when serializing to
+ * dashboard SchemaJson.
  *
- * `title` 必填，`description` 选填，语义类似 PostgreSQL 的 column comment。
- * 之所以不直接改 `v.string()` 的 prototype：官方包没有导出 BaseValidator，
- * prototype 补丁在类型层也不可声明。Proxy 包装能同时保持：
- * - 运行时仍是官方 validator 实例，codegen 类型推导不变；
- * - `v.string().meta({ title: "..." })` 在 TypeScript 中可见；
- * - 不依赖 `@concavejs/*`，也不改 `convex` 包。
+ * `title` is required and `description` is optional, with semantics similar to a
+ * PostgreSQL column comment. The reason we don't patch the `v.string()` prototype
+ * directly: the official package doesn't export BaseValidator, nor can prototype patches
+ * be declared at the type level. Proxy wrapping preserves all of the following:
+ * - at runtime they remain official validator instances, and codegen type inference is
+ *   unchanged;
+ * - `v.string().meta({ title: "..." })` is visible in TypeScript;
+ * - no dependency on `@concavejs/*`, and no changes to the `convex` package.
  */
 
 export interface ValidatorMeta {
-  /** 面向 dashboard 展示的字段标题，必填。 */
+  /** Field title shown in the dashboard; required. */
   title: string;
-  /** 更长的字段说明，选填。 */
+  /** Longer field description, optional. */
   description?: string;
 }
 
 const metadata = new WeakMap<object, ValidatorMeta>();
 
-/** `.meta()` 返回的 validator 类型；链式调用仍能拿回原类型。 */
+/** Validator type returned by `.meta()`; chained calls still yield the original type. */
 export type WithMeta<T> = T & {
   meta(meta: ValidatorMeta): WithMeta<T>;
 };
@@ -57,10 +60,10 @@ function withMeta<T extends object>(validator: T): WithMeta<T> {
 }
 
 /**
- * 包装官方 `convex/values` 的 `v`，返回支持 `.meta()` 的构建器。
+ * Wraps `v` from the official `convex/values`, returning builders that support `.meta()`.
  *
- * `@vultro/core` 根导出已经默认使用这层包装；需要保留官方 import 路径的
- * 调用方也可以用它手动包装。
+ * The `@vultro/core` root export already uses this wrapper by default; callers that need
+ * to keep the official import path can also use it to wrap manually.
  */
 export function describeValidators<T extends object>(builder: T): MetaBuilder<T> {
   const wrapped = new Map<PropertyKey, unknown>();
@@ -80,11 +83,11 @@ export function describeValidators<T extends object>(builder: T): MetaBuilder<T>
   }) as MetaBuilder<T>;
 }
 
-/** 读取 validator 上通过 `.meta()` 写入的元数据。 */
+/** Reads the metadata written on a validator via `.meta()`. */
 export function validatorMeta(validator: unknown): ValidatorMeta | undefined {
   if (!validator || typeof validator !== "object") return undefined;
   return metadata.get(validator);
 }
 
-/** 默认导出：已包装的 `v`；`@vultro/core` 根导出复用它。 */
+/** Default export: the wrapped `v`; reused by the `@vultro/core` root export. */
 export const v = describeValidators(convexV);

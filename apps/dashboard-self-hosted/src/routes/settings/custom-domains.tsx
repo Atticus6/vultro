@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useI18n } from "@/lib/i18n";
 
-/** Settings → Custom Domains：官方在本地部署中禁用。 */
+/** Settings → Custom Domains: disabled for local deployments in the official UI. */
 export const Route = createFileRoute("/settings/custom-domains")({
   component: Unavailable,
 });

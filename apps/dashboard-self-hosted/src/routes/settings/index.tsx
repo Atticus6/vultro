@@ -10,9 +10,9 @@ import { useI18n } from "@/lib/i18n";
 /**
  * Settings → General。
  *
- * 官方这里只有一张 Pause Deployment 卡片：当前状态、暂停后的行为说明、
- * 右上角 Pause Deployment 按钮。Vultro 保留同样的 UI；暂停行为最终由
- * 部署平台（Worker / Bun / Node 进程）执行。
+ * The official UI has only a Pause Deployment card here: current state, what pausing does,
+ * and a Pause Deployment button in the top right. Vultro keeps the same UI; the pause is
+ * ultimately performed by the deployment platform (Worker / Bun / Node process).
  */
 export const Route = createFileRoute("/settings/")({
   component: GeneralSettings,

@@ -1,270 +1,290 @@
-# vultro 项目规范
+# vultro Project Conventions
 
-本文件是面向 AI / 人类贡献者的项目约定。**所有新增或修改的代码都必须遵守这里的规则。**
+This file contains the conventions for AI / human contributors. **All new or modified code must follow the rules here.**
 
-## 项目定位
+## Project scope
 
-Vultro 是一个 **Convex 兼容后端运行时**，内核与平台解耦，可在两个平台上运行：
+Vultro is a **Convex-compatible backend runtime** whose core is decoupled from the platform and can run on two platforms:
 
-- 核心运行时：`packages/core`（`@vultro/core`）——**平台无关**，包含事务、
-  查询引擎、索引、同步协议、HTTP API、官方 dashboard 兼容层；
-- Cloudflare 适配层：`packages/runtime-cf`（`@vultro/runtime-cf`）——Durable Objects + Worker；
-- Bun 适配层：`packages/runtime-bun`（`@vultro/runtime-bun`）——`Bun.serve` + `Bun.SQL`（SQLite 文件）；
-- Node 适配层：`packages/runtime-node`（`@vultro/runtime-node`）——`node:http` + `node:sqlite` + `ws`；
-- 测试工具包：`packages/test`（`@vultro/test`）；
-- CLI：`packages/cli`（`@vultro/cli`，提供 `create` / `init` / `codegen` / `check` 等命令）；
-- Vite 插件：`packages/vite-plugin`（`@vultro/vite-plugin`，`convex/` 变化时自动 codegen）；
-- UI 组件：`packages/ui`（`@vultro/ui`，shadcn + Tailwind v4）；
-- 文件存储接口：`packages/core/src/storage`（`@vultro/core/storage`）——
-  `Storage` 接口、元数据持久化与默认 `StorageService`；
-- 文件存储后端（每种一个包）：`packages/storage-r2`（Cloudflare R2）、
-  `packages/storage-local`（Bun / Node 本地文件夹）、`packages/storage-s3`
-  （S3 / MinIO）；
-- 文档存储接口：`packages/core/src/docstore.ts`（`@vultro/core/docstore`）；
-  后端每种一个包：`packages/docstore-sqlite` / `-d1` / `-postgres` /
-  `-mysql`。每个包的主入口是纯选择器（name / runtimes / module /
-  exportName），`./runtime` 子路径注册真正的 `create()` 实现；配置不匹配时
-  在启动 / 打包阶段直接报错；
-- 示例应用共享代码：`plays/play-shared`（`@vultro/play-shared`）——
-  `convex/` 业务函数、React UI、Convex components、单元测试与 Playwright 用例；
-- 示例应用（Cloudflare）：`plays/play-cloudflare`——共享代码 + `@vultro/runtime-cf`；
-- 示例应用（Bun）：`plays/play-bun`——共享代码 + `@vultro/runtime-bun`；
-- 示例应用（Node）：`plays/play-node`——共享代码 + `@vultro/runtime-node`；
-- 自定义 Bun 服务器示例：`apps/custom`——直接使用 `Bun.serve` 组合共享代码；
-- 自托管 Dashboard：`apps/dashboard-self-hosted`——TanStack Router 文件路由 +
-  `@vultro/ui` 的纯 SPA，通过 HTTP / WebSocket 连接任意部署；不新增后端，
-  不绕过 `_system/frontend/*` 与 `/api/*` 的鉴权；
-- 项目文档站：`apps/docs`——Vite + React + TanStack Router 的 **SSG** 站点，
-  生成中文文档与首页；内容在 `content/docs/`，导航在 `content/nav.ts`，
-  不依赖 Fumadocs / Next.js，构建产物为纯静态 `dist/`。
+- Core runtime: `packages/core` (`@vultro/core`) — **platform-agnostic**; contains transactions,
+  the query engine, indexes, the sync protocol, the HTTP API and the official
+  dashboard compatibility layer;
+- Cloudflare adapter: `packages/runtime-cf` (`@vultro/runtime-cf`) — Durable Objects + Worker;
+- Bun adapter: `packages/runtime-bun` (`@vultro/runtime-bun`) — `Bun.serve` + `Bun.SQL` (SQLite file);
+- Node adapter: `packages/runtime-node` (`@vultro/runtime-node`) — `node:http` + `node:sqlite` + `ws`;
+- Test toolkit: `packages/test` (`@vultro/test`);
+- CLI: `packages/cli` (`@vultro/cli`, provides `create` / `init` / `codegen` / `check` and other commands);
+- Vite plugin: `packages/vite-plugin` (`@vultro/vite-plugin`, automatic codegen when `convex/` changes);
+- UI components: `packages/ui` (`@vultro/ui`, shadcn + Tailwind v4);
+- File storage interface: `packages/core/src/storage` (`@vultro/core/storage`) —
+  the `Storage` interface, metadata persistence and the default `StorageService`;
+- File storage backends (one package each): `packages/storage-r2` (Cloudflare R2),
+  `packages/storage-local` (Bun / Node local folders), `packages/storage-s3`
+  (S3 / MinIO);
+- Document store interface: `packages/core/src/docstore.ts` (`@vultro/core/docstore`);
+  one backend package each: `packages/docstore-sqlite` / `-d1` / `-postgres` /
+  `-mysql`. Each package's main entry is a pure selector (name / runtimes / module /
+  exportName) and the `./runtime` subpath registers the real `create()` implementation;
+  a mismatched configuration fails loudly at startup / bundle time;
+- Shared example app code: `plays/play-shared` (`@vultro/play-shared`) —
+  `convex/` business functions, React UI, Convex components, unit tests and Playwright specs;
+- Example app (Cloudflare): `plays/play-cloudflare` — shared code + `@vultro/runtime-cf`;
+- Example app (Bun): `plays/play-bun` — shared code + `@vultro/runtime-bun`;
+- Example app (Node): `plays/play-node` — shared code + `@vultro/runtime-node`;
+- Custom Bun server example: `apps/custom` — composes the shared code directly with `Bun.serve`;
+- Self-hosted dashboard: `apps/dashboard-self-hosted` — TanStack Router file routes +
+  `@vultro/ui` in a pure SPA that connects to any deployment over HTTP / WebSocket;
+  it adds no backend and does not bypass the auth of `_system/frontend/*` and `/api/*`;
+- Documentation site: `apps/docs` — a **SSG** site built with Vite + React + TanStack Router
+  that generates the Chinese docs and landing page; content lives in `content/docs/`,
+  navigation in `content/nav.ts`, it does not depend on Fumadocs / Next.js, and the
+  build output is a purely static `dist/`.
 
-## 设计系统
+## Design system
 
-界面设计以仓库根目录的 [DESIGN.md](./DESIGN.md) 为准（OpenCode 设计系统：奶油画布、
-近黑墨色、全等宽字体、4px 圆角与 1px hairline 分隔线）。
+The UI follows the [DESIGN.md](./DESIGN.md) at the repository root (the OpenCode design
+system: cream canvas, near-black ink, all-monospace type, 4px radius and 1px hairline
+dividers).
 
-- 所有 UI 工作（布局、颜色、字体、间距、组件）都遵循 DESIGN.md；
-- 颜色 / 字体 / 圆角 / 间距只通过 `@vultro/ui/globals.css` 导出的 theme 变量
-  （Tailwind 工具类或 CSS 变量）使用，禁止在组件里硬编码 hex、px 或字体名；
-- 页面级的深色表面只用于 DESIGN.md 描述的单块 hero / TUI 展示，不当作暗色主题；
-- 完成 UI 改动前对照 DESIGN.md 自查：是否还有非等宽字体、大于 4px 的圆角、
-  阴影或装饰性渐变。
+- All UI work (layout, colors, typography, spacing, components) follows DESIGN.md;
+- Colors / fonts / radii / spacing are used only through the theme variables exported by
+  `@vultro/ui/globals.css` (Tailwind utilities or CSS variables); hardcoding hex values,
+  px or font names inside components is forbidden;
+- Page-level dark surfaces are only used for the single hero / TUI block described in
+  DESIGN.md; they are not a dark theme;
+- Before finishing a UI change, check it against DESIGN.md: is any non-monospace font,
+  a radius larger than 4px, a shadow or a decorative gradient left?
 
-### 分层原则
+### Layering principles
 
-**`packages/core` 不允许 import 任何 `cloudflare:*` 模块，也不允许出现
-Durable Object / Worker 专属类型。** 平台能力只能通过以下扩展点注入：
+**`packages/core` must not import any `cloudflare:*` module and must not contain
+Durable Object / Worker-specific types.** Platform capabilities can only be injected
+through these extension points:
 
-- `SqlExecutor`：同步 SQL（DO SQLite / `bun:sqlite`）；
-- `D1DatabaseLike`：异步 SQL（D1 / `Bun.SQL`）；
-- `SyncEngine` + `SyncSocketLike`：WebSocket 同步，平台只提供握手与发送；
-- `setCommitListener()`：提交后通知同步层。
+- `SqlExecutor`: synchronous SQL (DO SQLite / `bun:sqlite`);
+- `D1DatabaseLike`: asynchronous SQL (D1 / `Bun.SQL`);
+- `SyncEngine` + `SyncSocketLike`: WebSocket sync; the platform only provides the handshake and sending;
+- `setCommitListener()`: notifies the sync layer after a commit.
 
-新增平台能力时优先扩展这些接口，而不是把平台代码写进 core。
+When adding a platform capability, prefer extending these interfaces instead of putting
+platform code into core.
 
-### 外部 SQL 文档存储
+### External SQL document stores
 
-Cloudflare 运行时默认只内置 DO SQLite / D1，**不再内置 Hyperdrive 绑定**。
-外部 Postgres / MySQL 通过 `vultro.config.ts` 的 `docStore` 选择后端包：
+The Cloudflare runtime only bundles DO SQLite / D1 by default and **no longer bundles a
+Hyperdrive binding**. External Postgres / MySQL backends are selected through `docStore`
+in `vultro.config.ts`:
 
 ```ts
 import { pgStore } from "@vultro/docstore-postgres";
 export default defineConfig({ cloudflare: { docStore: pgStore() } });
 ```
 
-驱动（`pg` / `mysql2`）只装在 `packages/docstore-postgres` /
-`packages/docstore-mysql`，由自定义 Worker 入口通过
-`createRuntime({ postgres: { createClient } })` / `mysql: { createClient }`
-注入 client。运行时包只依赖自己的默认后端（CF：`docstore-sqlite` + R2；
-Bun / Node：`docstore-sqlite` + 本地文件夹），不会引入无关驱动或 Node 内建模块。
+Drivers (`pg` / `mysql2`) are only installed in `packages/docstore-postgres` /
+`packages/docstore-mysql`, and are injected by the custom Worker entry through
+`createRuntime({ postgres: { createClient } })` / `mysql: { createClient }`.
+Runtime packages only depend on their own default backends (CF: `docstore-sqlite` + R2;
+Bun / Node: `docstore-sqlite` + local folders) and never pull in unrelated drivers or
+Node built-in modules.
 
-### 本地持久化目录（统一 `.vultro/`）
+### Local persistence directory (unified `.vultro/`)
 
-三个运行时的本地开发数据都放在 app 根目录的 `.vultro/` 下，共享同一套
-gitignore / 清理 / 备份流程：
+Local development data for all three runtimes lives under `.vultro/` in the app root and
+shares the same gitignore / cleanup / backup flow:
 
-- **Cloudflare**：`.vultro/state/v3/{do,d1,r2,kv,...}` —— 由
-  `createPlayViteConfig` 给 `@cloudflare/vite-plugin` 传
-  `persistState: { path: ".vultro/state" }` 实现（Miniflare 会在后面拼
-  版本号 `v3`）；不再产生 `.wrangler/state`。
-- **Bun / Node**：`.vultro/data.sqlite` + `.vultro/blobs/objects/<id>`。
+- **Cloudflare**: `.vultro/state/v3/{do,d1,r2,kv,...}` — produced by
+  `createPlayViteConfig` passing `persistState: { path: ".vultro/state" }` to
+  `@cloudflare/vite-plugin` (Miniflare appends the version `v3`); `.wrangler/state`
+  is no longer created.
+- **Bun / Node**: `.vultro/data.sqlite` + `.vultro/blobs/objects/<id>`.
 
-**数据格式本来就是同一套**：所有运行时共用 core 的 `_vultro_*` 表
-（`_vultro_documents` / `_vultro_storage_files` 等的列完全一致）和相同的
-文档 JSON 编码，差异只在物理布局——Cloudflare 是 Miniflare 管理的
-「每个 DO 实例一个 sqlite 文件」，Bun / Node 是单个 `data.sqlite`。
-因此 DO 的 sqlite 文件不能直接复制给 Bun 用。
+**The data format is already the same**: every runtime shares core's `_vultro_*` tables
+(the columns of `_vultro_documents` / `_vultro_storage_files` etc. are identical) and
+the same document JSON encoding; only the physical layout differs — Cloudflare uses
+"one sqlite file per DO instance" managed by Miniflare, while Bun / Node use a single
+`data.sqlite`. Therefore a DO sqlite file cannot be copied directly for Bun to use.
 
-跨运行时迁移走 [`DeploymentSnapshot`](/home/atticus/projects/vultro/packages/core/src/snapshots.ts)
-（`format: "vultro-snapshot"`、version 1 的运行时无关 JSON）：从一个运行时
-导出，在另一个运行时恢复；恢复走真实事务 + schema 校验。生产环境要真正的
-「同一份数据」则用外部 SQL（D1 / Postgres / MySQL）+ R2/S3，
-见上文「Cloudflare 外部 SQL 文档存储」。
+Cross-runtime migration goes through [`DeploymentSnapshot`](/home/atticus/projects/vultro/packages/core/src/snapshots.ts)
+(`format: "vultro-snapshot"`, a version 1 runtime-independent JSON): export from one
+runtime and restore it in another; restoring goes through a real transaction + schema
+validation. If production needs genuinely "the same data", use external SQL
+(D1 / Postgres / MySQL) + R2/S3, see "External SQL document stores" above.
 
-### 绝对约束
+### Hard constraints
 
-1. **禁止新增任何 `@concavejs/*` 依赖。**
-   运行时、测试包和示例应用都不能 import `@concavejs/*`。
-   如果需要参考 Concave 的行为，下载 npm 包阅读实现即可，但不要把依赖加回来。
-2. **保持 Convex API 兼容。**
-   用户的 `convex/` 代码应继续使用 `convex/server`、`convex/values`、
-   `convex/_generated/*` 等官方路径；不要为了内部实现重命名应用代码。
-3. **核心逻辑放在 `packages/core`，平台代码放在适配层。**
-   事务、查询引擎、索引、同步协议、HTTP API、官方 dashboard 兼容层都属于 core；
-   Durable Object / Worker / RPC 属于 `packages/runtime-cf`，`Bun.serve` / `Bun.SQL`
-   属于 `packages/runtime-bun`；示例应用只负责组合和业务函数。
-4. **不要提交凭据。**
-   `VULTRO_ADMIN_TOKEN`、Cloudflare token、`.dev.vars`、`.env*` 不得出现在提交中。
+1. **Never add any `@concavejs/*` dependency.**
+   Runtimes, the test package and example apps must not import `@concavejs/*`.
+   If you need to study Concave's behavior, download the npm package and read the
+   implementation, but do not add the dependency back.
+2. **Keep the Convex API compatible.**
+   User `convex/` code should keep using `convex/server`, `convex/values`,
+   `convex/_generated/*` and the other official paths; do not rename application code
+   for internal implementation reasons.
+3. **Core logic lives in `packages/core`, platform code lives in the adapters.**
+   Transactions, the query engine, indexes, the sync protocol, the HTTP API and the
+   official dashboard compatibility layer belong to core; Durable Object / Worker / RPC
+   belong to `packages/runtime-cf`; `Bun.serve` / `Bun.SQL` belong to
+   `packages/runtime-bun`; example apps only compose things and hold business functions.
+4. **Never commit credentials.**
+   `VULTRO_ADMIN_TOKEN`, Cloudflare tokens, `.dev.vars` and `.env*` must not appear in commits.
 
-## 目录结构
+## Directory layout
 
 ```text
-packages/core/src              平台无关内核
-├── database.ts        文档存储、事务 overlay、索引、QueryBuilder
-├── runtime.ts         函数执行、事务边界、ctx 注入、执行日志
-├── sync-engine.ts     WebSocket 同步引擎（CF / Bun 共用）
-├── http.ts            Convex HTTP API + dashboard 路由
-├── storage.ts         ctx.storage 文件存储
-├── scheduler.ts       ctx.scheduler 计划任务
-├── scheduler-driver.ts 定时任务平台驱动器接口（DO alarm / setTimeout）
-├── crons.ts           convex/crons.ts 周期任务
-├── system.ts          官方 dashboard 的 _system/frontend/* 兼容层
-├── components.ts      Convex components 组合与表命名空间
-├── snapshots.ts       Deployment 快照导出 / 恢复
-└── ...                其余核心模块
+packages/core/src       platform-agnostic kernel
+├── database.ts         document storage, transaction overlay, indexes, QueryBuilder
+├── runtime.ts          function execution, transaction boundaries, ctx injection, execution logs
+├── sync-engine.ts      WebSocket sync engine (shared by CF / Bun)
+├── http.ts             Convex HTTP API + dashboard routes
+├── storage.ts          ctx.storage file storage
+├── scheduler.ts        ctx.scheduler scheduled jobs
+├── scheduler-driver.ts platform driver interface for scheduled jobs (DO alarm / setTimeout)
+├── crons.ts            convex/crons.ts periodic jobs
+├── system.ts           _system/frontend/* compatibility layer for the official dashboard
+├── components.ts       Convex components composition and table namespaces
+├── snapshots.ts        Deployment snapshot export / restore
+└── ...                 the remaining core modules
 
-packages/core/src/storage             文件存储接口（ctx.storage）
-├── storage.ts         Storage 接口 + StorageService + SQLite 元数据
-├── d1-persistence.ts  D1 / 异步 SQL 元数据持久化
-├── factory.ts         StorageContext / StorageFactory / 后端选择器
-└── blob-store.ts      BlobStore 接口
+packages/core/src/storage file storage interface (ctx.storage)
+├── storage.ts            Storage interface + StorageService + SQLite metadata
+├── d1-persistence.ts     D1 / async SQL metadata persistence
+├── factory.ts            StorageContext / StorageFactory / backend selector
+└── blob-store.ts         BlobStore interface
 
-packages/storage-r2/src              R2 后端（Cloudflare）
-packages/storage-local/src           本地文件夹后端（Bun / Node）
-packages/storage-s3/src              S3 / MinIO 后端（Bun）
-packages/core/src/docstore.ts        文档存储后端接口（name + runtimes + create）
-packages/docstore-sqlite/src         SQLite DocumentStore 实现 + 选择器
-packages/docstore-d1/src             D1 缓存 / 分片实现 + 选择器
-packages/docstore-postgres/src       Postgres 适配与实现 + 选择器
-packages/docstore-mysql/src          MySQL 适配与实现 + 选择器
+packages/storage-r2/src        R2 backend (Cloudflare)
+packages/storage-local/src     local folder backend (Bun / Node)
+packages/storage-s3/src        S3 / MinIO backend (Bun)
+packages/core/src/docstore.ts  document store backend interface (name + runtimes + create)
+packages/docstore-sqlite/src   SQLite DocumentStore implementation + selector
+packages/docstore-d1/src       D1 cached / sharded implementation + selector
+packages/docstore-postgres/src Postgres adapter and implementation + selector
+packages/docstore-mysql/src    MySQL adapter and implementation + selector
 
-packages/runtime-cf/src                Cloudflare 适配层
-├── durable-objects.ts VultroDO / VultroSyncDO（薄适配 SyncEngine）
-├── worker.ts          Worker 路由
-├── define.ts          defineWorker 组合入口
-├── config.ts          vultro.config.ts 的 defineConfig（绑定注入 + 生成入口）
-├── rpc.ts             RPC entrypoint 工厂
-└── isolated.ts        isolated UDF 执行
+packages/runtime-cf/src Cloudflare adapter
+├── durable-objects.ts  VultroDO / VultroSyncDO (thin adapters over SyncEngine)
+├── worker.ts           Worker routing
+├── define.ts           defineWorker composition entry
+├── config.ts           defineConfig for vultro.config.ts (binding injection + generated entry)
+├── rpc.ts              RPC entrypoint factory
+└── isolated.ts         isolated UDF execution
 
-packages/runtime-bun/src               Bun 适配层
-├── runtime.ts         createBunRuntime（Bun.SQL + SyncEngine）
-├── handler.ts         createBunHandler（API + WebSocket handler）
-├── scheduler.ts       进程内 setTimeout 定时任务驱动器（Node 复用）
-└── sql.ts             Bun.SQL → D1DatabaseLike 适配器
+packages/runtime-bun/src Bun adapter
+├── runtime.ts           createBunRuntime (Bun.SQL + SyncEngine)
+├── handler.ts           createBunHandler (API + WebSocket handler)
+├── scheduler.ts         in-process setTimeout scheduler driver (reused by Node)
+└── sql.ts               Bun.SQL → D1DatabaseLike adapter
 
 packages/test
-├── src/index.ts       createTestBackend 等测试 API
-└── test/*.test.ts     测试包自身的测试
+├── src/index.ts   createTestBackend and other test APIs
+└── test/*.test.ts tests for the test package itself
 
 packages/cli
-├── src/index.ts       vultro 命令入口（create / init / codegen / check / dev / build）
-├── src/codegen.ts     生成 convex/_generated/
-├── src/check.ts       项目、schema、生成文件与兼容性检查
-└── test/*.test.ts     CLI 测试（临时项目目录）
+├── src/index.ts   vultro command entry (create / init / codegen / check / dev / build)
+├── src/codegen.ts generates convex/_generated/
+├── src/check.ts   project, schema, generated file and compatibility checks
+└── test/*.test.ts CLI tests (temporary project directories)
 
 packages/vite-plugin
-├── src/index.ts       Vite 插件（dev 监听 / 构建前生成）
-├── src/codegen.ts     子进程调用 vultro codegen
-├── src/watch.ts       文件过滤 + 防抖串行调度
-└── test/*.test.ts     过滤、调度与插件集成测试
+├── src/index.ts   Vite plugin (dev watcher / generate before build)
+├── src/codegen.ts runs vultro codegen in a child process
+├── src/watch.ts   file filtering + debounced serial scheduling
+└── test/*.test.ts filtering, scheduling and plugin integration tests
 
 packages/ui
-├── src/components     shadcn 组件（Button 等）
-├── src/lib            cn / 工具函数
-├── src/hooks          hooks
-└── src/styles          Tailwind v4 + shadcn 主题变量
+├── src/components shadcn components (Button etc.)
+├── src/lib        cn / utility functions
+├── src/hooks      hooks
+└── src/styles     Tailwind v4 + shadcn theme variables
 
-packages/core/test/*.test.ts   核心单元测试
+packages/core/test/*.test.ts core unit tests
 plays/play-shared/
-├── convex/*.ts               共享业务函数 / schema / components
-├── convex/_generated/*       由 `bun run codegen` 生成，不要手改
-├── src/*.tsx                 共享 React 前端
-├── test/*.test.ts            共享业务函数单元测试
-├── e2e/*.e2e.ts              各运行时共用的 Playwright 用例
-├── scripts/e2e.ts            官方 Convex 客户端 E2E
-└── src/vite-config.ts        各 app 共用的 Vite 配置工厂
-plays/play-cloudflare/         Cloudflare 运行时 app（vultro.config.ts + Vite）
-plays/play-bun/                Bun 运行时 app
-plays/play-node/               Node 运行时 app
-apps/custom/                  自定义 Bun.serve 示例（复用 play-shared）
+├── convex/*.ts         shared business functions / schema / components
+├── convex/_generated/* generated by `bun run codegen`, do not edit by hand
+├── src/*.tsx           shared React frontend
+├── test/*.test.ts      unit tests for the shared business functions
+├── e2e/*.e2e.ts        Playwright specs shared by all runtimes
+├── scripts/e2e.ts      official Convex client E2E
+└── src/vite-config.ts  Vite config factory shared by all apps
+plays/play-cloudflare/  Cloudflare runtime app (vultro.config.ts + Vite)
+plays/play-bun/         Bun runtime app
+plays/play-node/        Node runtime app
+apps/custom/            custom Bun.serve example (reuses play-shared)
 apps/dashboard-self-hosted/
-├── src/routes/*.tsx           TanStack Router 文件路由（自动生成 routeTree.gen.ts）
-├── src/lib/deployment.tsx     登录 / Convex 客户端 / 系统 UDF 订阅
-├── src/lib/api.ts             /api/usage、日志、schema、usage limits 的 HTTP 调用
-├── src/components/            布局、登录、表格、确认框等
-├── test/*.test.ts             URL / schema 解析 / 格式化等纯函数测试
-└── vite.config.ts             router 插件 + React + Tailwind（静态 SPA 构建）
+├── src/routes/*.tsx       TanStack Router file routes (routeTree.gen.ts is generated automatically)
+├── src/lib/deployment.tsx sign-in / Convex client / system UDF subscriptions
+├── src/lib/api.ts         HTTP calls for /api/usage, logs, schema and usage limits
+├── src/components/        layout, sign-in, tables, confirm dialogs, etc.
+├── test/*.test.ts         pure function tests for URL / schema parsing / formatting
+└── vite.config.ts         router plugin + React + Tailwind (static SPA build)
 apps/docs/
-├── content/nav.ts             分区 / 分组 / 页面顺序（唯一导航来源）
-├── content/snippets.ts        首页代码示例
-├── content/docs/              中文 Markdown 文档（总览 / 核心 / CF / Bun / Node / 工具）
-├── scripts/content.ts         Markdown → HTML / TOC / 搜索索引
-├── scripts/prerender.ts       遍历路由生成 dist/**/index.html 与 404.html
-├── scripts/preview.ts         本地静态预览服务器
-├── src/components/            布局、侧边栏、搜索、主题、正文
-├── src/pages/                 首页 / 文档页 / 404
-├── src/router.tsx             TanStack Router 路由树
-├── src/entry-client.tsx       客户端入口
-├── src/entry-server.tsx       SSR 渲染入口（供 prerender 调用）
-├── src/generated/docs.json    构建期生成，勿手改
-└── vite.config.ts             React + Tailwind + 内容生成插件
+├── content/nav.ts          sections / groups / page order (single source of navigation)
+├── content/snippets.ts     landing page code samples
+├── content/docs/           Chinese Markdown docs (overview / core / CF / Bun / Node / tooling)
+├── scripts/content.ts      Markdown → HTML / TOC / search index
+├── scripts/prerender.ts    walks the routes to generate dist/**/index.html and 404.html
+├── scripts/preview.ts      local static preview server
+├── src/components/         layout, sidebar, search, theme, article body
+├── src/pages/              landing page / doc page / 404
+├── src/router.tsx          TanStack Router route tree
+├── src/entry-client.tsx    client entry
+├── src/entry-server.tsx    SSR render entry (called by prerender)
+├── src/generated/docs.json generated at build time, do not edit by hand
+└── vite.config.ts          React + Tailwind + content generation plugin
 ```
 
-## 代码注释与提交信息（英文）
+## Code comments and commit messages (English)
 
-所有**新增或修改**的代码注释必须使用**英文**，提交信息也必须使用**英文**。
+**All new or modified code comments must be written in English, and commit messages must
+also be in English.**
 
-- 存量中文注释不做与功能无关的全库批量翻译；但在改动某段代码时，
-  要顺手把它上面的中文注释一并改成英文。
+- Existing Chinese comments are not translated across the whole repository by unrelated
+  changes; but when you touch a piece of code, translate the Chinese comments above it
+  into English as well.
+- Every exported function, component, hook, type and constant needs a JSDoc-style block
+  comment explaining "what it is / what problem it solves / why it is designed this way";
+  do not just repeat the name.
+- Non-obvious places — critical business logic, transaction boundaries, auth checks,
+  concurrency / rollback, protocol versions, index maintenance, schema changes — must
+  explain the reason and background in English right next to the code.
+- Comments explain "why", not mechanically restate the code; complex algorithms or
+  protocols must be explained step by step.
+- Environment variables, config options and deploy scripts must document their purpose,
+  where the value comes from and the blast radius of a change.
+- Update the related comments when you change logic; never leave stale or misleading
+  descriptions behind.
+- Temporary debug code (`console.log` etc.) must be deleted as soon as it is no longer
+  needed and never left behind as comments.
 
-- 每个导出的函数、组件、hook、类型、常量都要有 JSDoc 风格块注释，
-  说明「是什么 / 解决什么问题 / 为什么这样设计」，不要只重复函数名。
-- 关键业务逻辑、事务边界、鉴权判断、并发/回滚、协议版本、索引维护、
-  schema 变更等非显而易见之处，必须在代码旁用英文解释原因和背景。
-- 注释解释「为什么」，而不是机械复述代码；复杂算法或协议要分步说明。
-- 环境变量、配置项、部署脚本要注明用途、取值来源和修改影响范围。
-- 修改逻辑时同步更新相关注释，禁止留下过时、误导性的说明。
-- 临时调试代码（`console.log` 等）用完立即删除，不要以注释形式残留。
+## CLI i18n and README languages
 
-## CLI 国际化与 README 语言
+- All user-visible CLI text goes through `localize("English", "中文")` in
+  `packages/cli/src/i18n.ts` and defaults to English; `--lang en|zh` or `VULTRO_LANG`
+  switches it. Do not concatenate Chinese-only messages directly.
+- Update the English and Chinese help text in `packages/cli/src/help.ts` when adding or
+  changing a command.
+- The root README only maintains two languages: `README.md` (English, default) and
+  `README.zh-CN.md` (Chinese), linked to each other; do not add other language versions.
 
-- CLI 的所有用户可见文案统一通过 `packages/cli/src/i18n.ts` 的
-  `localize("English", "中文")` 输出，默认英文；`--lang en|zh` 或
-  `VULTRO_LANG` 切换。不要直接拼接只含中文的提示。
-- 新增 / 修改命令时同步更新 `packages/cli/src/help.ts` 的中英文帮助。
-- 根 README 只维护两种语言：`README.md`（英文，默认）与
-  `README.zh-CN.md`（中文），两者互相链接；不要新增其他语言版本。
+## Testing conventions (bun:test)
 
-## 测试规范（bun:test）
+Use `bun:test` everywhere; **do not introduce vitest / jest / @concavejs/test**.
 
-统一使用 `bun:test`，**不要引入 vitest / jest / @concavejs/test**。
+### Where tests live
 
-### 放置位置
+- Core: `packages/core/test/*.test.ts`
+- Test package: `packages/test/test/*.test.ts`
+- CLI: `packages/cli/test/*.test.ts`
+- Business functions / frontend helpers: `plays/play-shared/test/*.test.ts` (when needed)
+- Pure functions of the self-hosted dashboard: `apps/dashboard-self-hosted/test/*.test.ts`
 
-- 核心：`packages/core/test/*.test.ts`
-- 测试包：`packages/test/test/*.test.ts`
-- CLI：`packages/cli/test/*.test.ts`
-- 业务函数 / 前端 helper：`plays/play-shared/test/*.test.ts`（如需要）
-- 自托管 Dashboard 的纯函数：`apps/dashboard-self-hosted/test/*.test.ts`
+### Backend tests must use `@vultro/test`
 
-### 后端测试必须使用 `@vultro/test`
+`@vultro/test` provides an in-memory test backend similar to `@concavejs/test` that runs
+the real `Runtime` / transactions / query engine without starting a server.
 
-`@vultro/test` 提供与 `@concavejs/test` 类似的内存测试后端，直接运行真实
-`Runtime` / 事务 / 查询引擎，不启动 server。
-
-> `packages/core/test/helpers.ts` 是核心内部的低层测试辅助，用于直接测试
-> DocumentStore / Transaction / QueryBuilder；业务函数（convex/ 下的 query、
-> mutation、action）测试统一使用 `@vultro/test`。
+> `packages/core/test/helpers.ts` is a low-level test helper inside core for testing
+> DocumentStore / Transaction / QueryBuilder directly; tests for business functions
+> (query, mutation, action under `convex/`) consistently use `@vultro/test`.
 
 ```ts
 import { describe, expect, test } from "bun:test";
@@ -277,7 +297,7 @@ describe("messages", () => {
   test("send and list", async () => {
     const t = createTestBackend({
       modules: { "messages.ts": messages, "schema.ts": schema },
-      // schema 也可以显式传：schema
+      // You can also pass the schema explicitly: schema
     });
     try {
       await t.mutation(api.messages.send, { body: "hi" });
@@ -289,68 +309,75 @@ describe("messages", () => {
 });
 ```
 
-主要 API：
+Main APIs:
 
 - `t.query(ref, args?)` / `t.mutation(ref, args?)` / `t.action(ref, args?)`
-  - 支持 `api.messages.send` 引用或 `"messages:send"` 字符串；
-  - 测试调用者受信，可以直接调用 internal 函数。
+  - accept an `api.messages.send` reference or a `"messages:send"` string;
+  - the test caller is trusted and may call internal functions directly.
 - `t.run(async (ctx) => ...)`
-  - 在真实写事务中执行；正常返回提交，抛错整个事务回滚。
+  - runs inside a real write transaction; a normal return commits, a throw rolls back
+    the whole transaction.
 - `t.withIdentity({ subject, email, ... })`
-  - 返回同一后端、不同身份的视图；
-  - `ctx.auth.getUserIdentity()` 会返回它，默认 issuer 为
-    `https://vultro-test.example`。
+  - returns a view of the same backend with a different identity;
+  - `ctx.auth.getUserIdentity()` returns it, with the default issuer
+    `https://vultro-test.example`.
 - `t.close()`
-  - 关闭内存数据库；每个测试结束必须调用。
+  - closes the in-memory database; it must be called at the end of every test.
 - `t.runtime` / `t.db`
-  - 高级调试用途，普通测试优先使用上面的公共 API。
+  - for advanced debugging; normal tests should prefer the public APIs above.
 
-### 测试覆盖要求
+### Coverage requirements
 
-每个业务逻辑至少覆盖：
+Every piece of business logic must cover at least:
 
-1. 正常路径；
-2. 空值 / 边界输入；
-3. 未登录 / 无权限（如适用）；
-4. 参数校验失败；
-5. 错误分支与事务回滚。
+1. the happy path;
+2. empty / boundary input;
+3. not signed in / no permission (where applicable);
+4. argument validation failures;
+5. error branches and transaction rollback.
 
-关键 CRUD、权限、索引、分页、internal 函数、并发限制、Dashboard 写操作
-必须有测试。修 bug 时先补一个能复现该 bug 的测试，再修复代码。
+Critical CRUD, permissions, indexes, pagination, internal functions, concurrency limits
+and dashboard writes must have tests. When fixing a bug, add a test that reproduces it
+first, then fix the code.
 
-### Postgres 集成测试
+### Postgres integration tests
 
-`packages/runtime-node` 与 `packages/runtime-bun` 各有一组真实 Postgres 测试，使用 `pg`
-连接 Neon Postgres。测试默认跳过；需要显式提供连接串：
+`packages/runtime-node` and `packages/runtime-bun` each have a set of real Postgres tests
+that connect to Neon Postgres with `pg`. The tests are skipped by default; provide a
+connection string explicitly:
 
 ```bash
 VULTRO_TEST_POSTGRES_URL='postgresql://...' bun run test:postgres
 ```
 
-连接串只从环境变量读取，**不要写进代码、`.env` 或提交记录**。每个测试会
-创建独立 schema，结束后 `DROP SCHEMA ... CASCADE`，不会污染 `public`。
-远端 Neon 延迟较高，单测超时为 120s。
+The connection string is only read from the environment; **never put it in code, `.env`
+or commit history**. Each test creates its own schema and runs `DROP SCHEMA ... CASCADE`
+afterwards, so it never pollutes `public`. Remote Neon has high latency, so the unit test
+timeout is 120s.
 
-### MySQL / TiDB 集成测试
+### MySQL / TiDB integration tests
 
-`packages/runtime-node` 与 `packages/runtime-bun` 各有一组真实 MySQL 测试。Node 没有内置
-SQL 客户端，测试用 `mysql2` 连接；Bun 1.4 起用内置 `SQL` 原生连接 MySQL /
-TiDB，不需要 `mysql2`。测试默认跳过；需要显式提供连接串：
+`packages/runtime-node` and `packages/runtime-bun` each have a set of real MySQL tests.
+Node has no built-in SQL client, so the tests connect with `mysql2`; since Bun 1.4 the
+built-in `SQL` connects to MySQL / TiDB natively and `mysql2` is not needed. The tests are
+skipped by default; provide a connection string explicitly:
 
 ```bash
 VULTRO_TEST_MYSQL_URL='mysql://...' bun run test:mysql
 ```
 
-连接串只从环境变量读取，**不要写进代码、`.env` 或提交记录**。`pg` /
-`mysql2` 只作为 `packages/docstore-postgres` / `packages/docstore-mysql` 的
-依赖存在，core 仅保留 `PostgresClientLike` / `MysqlClientLike` 抽象接口，
-不依赖任何驱动。
-每个测试创建独立 database，结束后 `DROP DATABASE`，不会污染连接串里的
-默认库。远端 TiDB 延迟较高，单测超时为 120s。
+The connection string is only read from the environment; **never put it in code, `.env`
+or commit history**. `pg` / `mysql2` exist only as dependencies of
+`packages/docstore-postgres` / `packages/docstore-mysql`; core keeps only the
+`PostgresClientLike` / `MysqlClientLike` abstract interfaces and depends on no driver.
+Each test creates its own database and runs `DROP DATABASE` afterwards, so it never
+pollutes the default database in the connection string. Remote TiDB has high latency,
+so the unit test timeout is 120s.
 
-### 端到端测试
+### End-to-end tests
 
-三个运行时 app 各自启动，官方 Convex 客户端脚本从共享包运行：
+Each of the three runtime apps starts on its own, and the official Convex client script
+runs from the shared package:
 
 ```bash
 # Cloudflare
@@ -366,8 +393,8 @@ cd plays/play-node && bun run dev
 VULTRO_URL=http://localhost:8789 bun ../play-shared/scripts/e2e.ts
 ```
 
-Playwright 页面测试由 Turbo 串行跑所有 play app（Cloudflare / custom 8787，
-Bun 8788，Node 8789，Cloud 8790）：
+The Playwright page tests are run serially by Turbo across every play app (Cloudflare /
+custom 8787, Bun 8788, Node 8789, Cloud 8790):
 
 ```bash
 bun run test:playwright:cloudflare
@@ -375,48 +402,54 @@ bun run test:playwright:bun
 bun run test:playwright:node
 bun run test:playwright:cloud
 bun run test:playwright:custom-cloudflare
-# 或一次跑完
+# or run them all at once
 bun run test:playwright
 ```
 
-E2E 覆盖 query / mutation / action、实时订阅、错误格式、internal 隔离和 Todo CRUD。
-涉及前端改动时，还应在浏览器中实际操作页面（添加、切换、删除、过滤等）。
+E2E covers query / mutation / action, live subscriptions, error shapes, internal isolation
+and Todo CRUD. When the change touches the frontend, also exercise the page in a real
+browser (add, toggle, delete, filter, etc.).
 
-GitHub Actions 的 `e2e` job 会按 cloudflare / bun / node 矩阵自动跑完上面的客户端
-脚本（不依赖任何外部数据库），与 `playwright` job 的页面测试互为补充。
+The GitHub Actions `e2e` job automatically runs the client scripts above in a
+cloudflare / bun / node matrix (without any external database), complementing the page
+tests in the `playwright` job.
 
-## 代码格式化
+## Code formatting
 
-格式化统一用 Bun 内置的 `bun fmt`（与 Prettier 输出一致，无需安装依赖）。
+Formatting is done everywhere with Bun's built-in `bun fmt` (identical output to Prettier,
+no dependencies needed).
 
-**每个包有自己的 `bunfig.toml`**，因为各包风格不同：
+**Every package has its own `bunfig.toml`** because their styles differ:
 
-| 包 | `printWidth` | 说明 |
+| Package | `printWidth` | Notes |
 | --- | --- | --- |
 | `packages/core` | 90 | |
 | `packages/cli` | 88 | |
 | `packages/test` | 100 | |
-| `packages/ui` | 80 + `semi = false` | shadcn 风格：不写分号，CSS 用 4 空格 |
-| `plays/play-*` / `apps/custom` | 90 | `vultro.config.ts` / `tsconfig.json` 保留 tab |
-| `plays/play-shared` | 90 | `convex/_generated/**` 不格式化 |
-| `apps/dashboard-self-hosted` | 90 | `src/routeTree.gen.ts` 由 TanStack Router 生成，不格式化 |
+| `packages/ui` | 80 + `semi = false` | shadcn style: no semicolons, 4-space CSS |
+| `plays/play-*` / `apps/custom` | 90 | `vultro.config.ts` / `tsconfig.json` keep tabs |
+| `plays/play-shared` | 90 | `convex/_generated/**` is not formatted |
+| `apps/dashboard-self-hosted` | 90 | `src/routeTree.gen.ts` is generated by TanStack Router and not formatted |
 
-关键点：**`bunfig.toml` 按运行时当前目录解析，不按文件所在目录**。
-所以 `cd` 到包目录再跑 `bun fmt` 才会用该包配置；从仓库根目录直接
-`bun fmt` 会忽略所有子包配置。这就是用 Turborepo 统一入口的原因。
+Key point: **`bunfig.toml` is resolved from the current working directory at runtime, not
+from the directory of the file being formatted.** So only `cd`-ing into a package
+directory before running `bun fmt` picks up that package's config; running `bun fmt` from
+the repository root ignores all package configs. That is why everything goes through the
+single Turborepo entry point.
 
 ```bash
-bun run format        # //#format:root 先格式化根文件，再进入每个包执行 bun fmt
-bun run format:check  # CI 用，顺序相同，只检查不写文件
+bun run format        # //#format:root formats the root files first, then runs bun fmt in every package
+bun run format:check  # used by CI, same order, check only, no writes
 ```
 
-`plays/play-shared/convex/_generated/**` 是 codegen 产物，由 `ignorePatterns` 排除，
-不要手动格式化。
+`plays/play-shared/convex/_generated/**` is a codegen artifact excluded through
+`ignorePatterns`; do not format it by hand.
 
-## 依赖版本管理（catalog）
+## Dependency version management (catalog)
 
-多个包共享的第三方依赖版本统一写在根 [package.json](/Users/atticus/projects/vultro/package.json) 的
-`catalog` 中，包内只写 `"catalog:"`：
+Third-party dependency versions shared by several packages live in the `catalog` of the
+root [package.json](/Users/atticus/projects/vultro/package.json), and packages only write
+`"catalog:"`:
 
 ```json
 {
@@ -428,7 +461,7 @@ bun run format:check  # CI 用，顺序相同，只检查不写文件
 }
 ```
 
-包内：
+Inside a package:
 
 ```json
 {
@@ -438,104 +471,116 @@ bun run format:check  # CI 用，顺序相同，只检查不写文件
 }
 ```
 
-约定：
+Conventions:
 
-- 只有 **两个及以上** 包使用的依赖才放进 `catalog`；单包依赖保留显式版本。
-- `workspace:*` 是本仓库包引用，不放进 `catalog`。
-- `peerDependencies` 表达的是兼容范围（例如 `vite: "^7.0.0 || ^8.0.0"`），
-  不要改成 `catalog:`。
-- 新增共享依赖：先加到根 `catalog`，再把各包版本改成 `"catalog:"`，最后
-  运行 `bun install`。
-- 升级共享依赖：只改根 `catalog` 并运行 `bun install`，不要逐个包改版本。
-- `bun.lock` 必须提交；CI 使用 `bun install --frozen-lockfile`。
+- Only dependencies used by **two or more** packages go into `catalog`; single-package
+  dependencies keep an explicit version.
+- `workspace:*` is an in-repo package reference and does not go into `catalog`.
+- `peerDependencies` express a compatibility range (for example `vite: "^7.0.0 || ^8.0.0"`);
+  do not change them to `catalog:`.
+- Adding a shared dependency: add it to the root `catalog` first, then change the package
+  versions to `"catalog:"`, and finally run `bun install`.
+- Upgrading a shared dependency: only change the root `catalog` and run `bun install`; do
+  not bump versions package by package.
+- `bun.lock` must be committed; CI uses `bun install --frozen-lockfile`.
 
-## Turborepo 编排
+## Turborepo orchestration
 
-根目录的批量命令统一委托给 Turbo（`turbo.json` 是任务图的唯一来源）：
+Batch commands at the root are all delegated to Turbo (`turbo.json` is the single source
+of the task graph):
 
-| 根命令                       | Turbo 任务                     | 说明 |
-| ---------------------------- | ------------------------------ | ---- |
-| `bun run content`            | `content`                      | 生成 `apps/docs/src/generated/docs.json` |
-| `bun run codegen`            | `codegen`                      | 只有 `@vultro/play-shared` 定义，避免多个 app 并发写同一批生成文件 |
-| `bun run check:backend`      | `check:backend`                | 依赖 `codegen` |
-| `bun run typecheck`          | `typecheck`                    | 依赖 `^typecheck` / `^codegen` / 同包 `codegen` |
-| `bun run test`               | `test`                         | 同上；`bun test` 是原生测试命令，不经过任务图 |
-| `bun run build`              | `build`                        | 所有带 `build` 脚本的包；产物写入 Turbo 缓存 |
-| `bun run test:playwright`    | `test:playwright`              | 串行跑所有 play app，`cache: false` |
-| `bun run test:postgres`      | `test:postgres`                | 需要 `VULTRO_TEST_POSTGRES_URL` |
-| `bun run test:mysql`         | `test:mysql`                   | 需要 `VULTRO_TEST_MYSQL_URL` |
-| `bun run format`             | `format` + `//#format:root`    | 先格式化根文件，再按各包配置格式化 |
-| `bun run format:check`       | `format:check` + `//#format:check:root` | 只检查，不写文件 |
+| Root command | Turbo task | Notes |
+| --- | --- | --- |
+| `bun run content` | `content` | generates `apps/docs/src/generated/docs.json` |
+| `bun run codegen` | `codegen` | defined only for `@vultro/play-shared`, so several apps cannot write the same generated files concurrently |
+| `bun run check:backend` | `check:backend` | depends on `codegen` |
+| `bun run typecheck` | `typecheck` | depends on `^typecheck` / `^codegen` / the package's own `codegen` |
+| `bun run test` | `test` | same as above; `bun test` is the native test command and does not go through the task graph |
+| `bun run build` | `build` | every package with a `build` script; artifacts are written to the Turbo cache |
+| `bun run test:playwright` | `test:playwright` | runs every play app serially, `cache: false` |
+| `bun run test:postgres` | `test:postgres` | requires `VULTRO_TEST_POSTGRES_URL` |
+| `bun run test:mysql` | `test:mysql` | requires `VULTRO_TEST_MYSQL_URL` |
+| `bun run format` | `format` + `//#format:root` | formats the root files first, then formats each package with its own config |
+| `bun run format:check` | `format:check` + `//#format:check:root` | check only, no writes |
 
-约定：
+Conventions:
 
-1. **根脚本只做委托**：根 `package.json` 中新增批量命令时写成
-   `turbo run <task> ...`，不要在根脚本里直接跑 `bun check` / `bun test` /
-   `tsc`。单包执行使用 `turbo run <task> --filter=<package>`。
-2. **新任务同时登记三处**：
-   - 在 `turbo.json` 的 `tasks` 里声明 `dependsOn` / `outputs` / `cache` / `env`；
-   - 在需要执行它的包 `package.json` 里加同名脚本；
-   - 在根 `package.json` 里加 `turbo run <task>`（或 `--filter`）入口。
-3. **codegen 只有一个 owner**：`codegen` / `check:backend` 只在
-   `@vultro/play-shared` 定义。play app 不再单独 `vultro codegen`，避免 5 个
-   app 并发写同一批文件；`typecheck` / `test` / `build` 通过 `^codegen`
-   和同包 `codegen` 等待它完成。
-4. **缓存策略**：codegen 不缓存（`components.manifest.json` 含本机绝对路径，
-   跨机器恢复会失效）；format / 浏览器测试 / 真实数据库测试同样不缓存
-   （`cache: false`）；纯单元测试、typecheck、build 可缓存。需要环境变量时
-   写进任务 `env` / `passThroughEnv`，Turbo 默认是 strict 模式。根级任务用
-   `//#task` 注册，例如 `//#format:root`。
-5. **产物目录**：build 的 `outputs` 统一在 `turbo.json` 维护
-   （`dist/**`、`dist-server/**`、`.output/**`）；新增产物目录时同步更新，
-   否则缓存命中会缺文件。
-6. **CI 命令与本地一致**：CI 使用 `bun run typecheck` / `bun run test` /
-   `bun run build`（或对应 Turbo filter），不要直接调用底层工具绕过任务图。
+1. **Root scripts only delegate**: a new batch command in the root `package.json` is
+   written as `turbo run <task> ...`; do not run `bun check` / `bun test` / `tsc` directly
+   in root scripts. Run a single package with `turbo run <task> --filter=<package>`.
+2. **Register a new task in three places at once**:
+   - declare `dependsOn` / `outputs` / `cache` / `env` in `turbo.json`'s `tasks`;
+   - add a script with the same name to the `package.json` of every package that must run it;
+   - add a `turbo run <task>` (or `--filter`) entry to the root `package.json`.
+3. **codegen has exactly one owner**: `codegen` / `check:backend` are defined only for
+   `@vultro/play-shared`. Play apps no longer run `vultro codegen` themselves, so 5 apps
+   do not write the same files concurrently; `typecheck` / `test` / `build` wait for it
+   through `^codegen` and their own `codegen`.
+4. **Cache policy**: codegen is not cached (`components.manifest.json` contains absolute
+   paths from the local machine, which break when restored on another machine); format /
+   browser tests / real database tests are also not cached (`cache: false`); pure unit
+   tests, typecheck and build can be cached. Environment variables a task needs belong in
+   its `env` / `passThroughEnv`; Turbo is strict by default. Root-level tasks are
+   registered as `//#task`, e.g. `//#format:root`.
+5. **Artifact directories**: build `outputs` are maintained centrally in `turbo.json`
+   (`dist/**`, `dist-server/**`, `.output/**`); update them when adding an artifact
+   directory, otherwise cache hits will be missing files.
+6. **CI commands match the local ones**: CI uses `bun run typecheck` / `bun run test` /
+   `bun run build` (or the matching Turbo filter); do not call the underlying tools
+   directly and bypass the task graph.
 
-### 远程缓存（Vercel）
+### Remote cache (Vercel)
 
-本仓库使用 Vercel Remote Cache：
+This repository uses the Vercel Remote Cache:
 
-- 本地：`bunx turbo login` + `bunx turbo link`，或者使用已写入的
-  `.turbo/config.json`（team 信息）与 `~/.turbo/config.json`（登录 token）。
-  `.turbo/` 已在 `.gitignore` 中，不要提交。
-- CI：GitHub Actions 需要 `TURBO_TOKEN` secret（Vercel Access Token）和
-  `TURBO_TEAM` variable（team slug，例如 `atticus6s-projects`）；
-  `.github/workflows/ci.yml` 顶层 `env` 已经注入这两个值。
-- `cache: false` 的任务（Playwright / E2E / 真实数据库 / format）不会上传；
-  其余任务自动读写远程缓存。首次可用
-  `bunx turbo run <task> --force` 填充，之后跨本地与 CI 复用。
-- 修改 `turbo.json` 的任务 `outputs` / `inputs` / `env` 会影响缓存键；新增
-  产物目录时必须同步更新，否则远程恢复可能缺文件。
+- Locally: `bunx turbo login` + `bunx turbo link`, or use the already written
+  `.turbo/config.json` (team info) and `~/.turbo/config.json` (login token). `.turbo/` is
+  in `.gitignore`; do not commit it.
+- CI: GitHub Actions needs the `TURBO_TOKEN` secret (Vercel Access Token) and the
+  `TURBO_TEAM` variable (team slug, e.g. `atticus6s-projects`); the top-level `env` of
+  `.github/workflows/ci.yml` already injects both values.
+- Tasks with `cache: false` (Playwright / E2E / real database / format) are not uploaded;
+  all other tasks read and write the remote cache automatically. Use
+  `bunx turbo run <task> --force` once to populate it, and it is then reused across local
+  machines and CI.
+- Changing a task's `outputs` / `inputs` / `env` in `turbo.json` changes the cache key;
+  update it when adding an artifact directory, otherwise remote restores may be missing
+  files.
 
-## 修改后的验证流程
+## Verification workflow after changes
 
-每次修改完代码都必须按顺序跑完，全部通过才算完成：
+Every change must be verified by running the following in order; it only counts as done
+when everything passes:
 
-1. **Codegen**：如果修改了 `convex/schema.ts`、`convex/*` 函数或 CLI：
+1. **Codegen**: if you changed `convex/schema.ts`, the `convex/*` functions or the CLI:
    ```bash
    bun run codegen
    ```
-   生成的 `plays/play-shared/convex/_generated/*` 必须一起提交，不要手改。
-   如果修改了 `apps/docs/content/` 或 `content/nav.ts`，同时运行：
+   The generated `plays/play-shared/convex/_generated/*` must be committed together; do
+   not edit it by hand.
+   If you changed `apps/docs/content/` or `content/nav.ts`, also run:
    ```bash
    bun run content
    ```
-   生成的 `apps/docs/src/generated/docs.json` 必须一起提交。
-2. **后端检查**：`bun run check:backend`
-3. **类型检查**：`bun run typecheck`
-   （Turbo 会逐包执行 `bun check`；Cloudflare 绑定类型由 Vite 插件在
-   dev / build 时生成到 `.cloudflare/types`，不影响包内 `bun check`）。
-   单包检查：`bunx turbo run typecheck --filter=<package>`。
-4. **单元测试**：`bun run test`（按包并行；`bun test` 只跑原生测试，不经过任务图）。
-5. **格式化**：如果改了源码，跑 `bun run format`，并在提交前确认
-   `bun run format:check` 通过。
-6. **构建**：如果修改了前端 / Worker 组合 / 配置：
+   The generated `apps/docs/src/generated/docs.json` must be committed together.
+2. **Backend check**: `bun run check:backend`
+3. **Typecheck**: `bun run typecheck`
+   (Turbo runs `bun check` in every package; Cloudflare binding types are generated into
+   `.cloudflare/types` by the Vite plugin during dev / build and do not affect the
+   in-package `bun check`).
+   Single package: `bunx turbo run typecheck --filter=<package>`.
+4. **Unit tests**: `bun run test` (packages run in parallel; `bun test` only runs the
+   native tests and does not go through the task graph).
+5. **Formatting**: if you changed source, run `bun run format` and make sure
+   `bun run format:check` passes before committing.
+6. **Build**: if you changed the frontend / Worker composition / config:
    ```bash
-   bun run build   # 所有 app / Worker / 文档；或 turbo run build --filter=<package>
+   bun run build   # all apps / Workers / docs; or turbo run build --filter=<package>
    ```
-7. **E2E**：如果修改了 HTTP / WebSocket / 函数执行 / 官方 dashboard 兼容层：
+7. **E2E**: if you changed HTTP / WebSocket / function execution / the official dashboard
+   compatibility layer:
    ```bash
-   # Cloudflare（本地 dev 自动放行系统接口，无需 .dev.vars）
+   # Cloudflare (local dev allows the system endpoints automatically, no .dev.vars needed)
    cd plays/play-cloudflare && bun run dev
    VULTRO_URL=http://localhost:8787 bun ../play-shared/scripts/e2e.ts
 
@@ -548,11 +593,12 @@ bun run format:check  # CI 用，顺序相同，只检查不写文件
    VULTRO_URL=http://localhost:8789 bun ../play-shared/scripts/e2e.ts
    ```
 
-顺序不可颠倒。任何一步失败都要先修复，再重新从失败的那一步跑完整流程。
+The order must not be changed. If any step fails, fix it first and then rerun the whole
+flow from the failing step.
 
-## 版本与 npm 发布
+## Versioning and npm publishing
 
-版本统一由 [`bumpp`](https://www.npmjs.com/package/bumpp) 管理：
+Versions are managed uniformly by [`bumpp`](https://www.npmjs.com/package/bumpp):
 
 ```bash
 bun run release:patch   # 0.1.0 -> 0.1.1
@@ -560,69 +606,76 @@ bun run release:minor   # 0.1.0 -> 0.2.0
 bun run release:major   # 0.1.0 -> 1.0.0
 ```
 
-`bump.config.ts` 开启了 `recursive` 与 `all`：根和所有 workspace 的
-`version` 会一起提升，`execute` 会运行 `bun install --lockfile-only` 更新
-`bun.lock`，`all: true` 让 release commit 把 lockfile 一起提交；随后提交
-`chore: release vX.Y.Z`、创建同版本 tag 并 push。
+`bump.config.ts` enables `recursive` and `all`: the `version` of the root and every
+workspace is bumped together, `execute` runs `bun install --lockfile-only` to update
+`bun.lock`, and `all: true` makes the release commit include the lockfile; it then commits
+`chore: release vX.Y.Z`, creates the matching tag and pushes it.
 
-tag（`v*`）会触发 `.github/workflows/release.yml`：
+The tag (`v*`) triggers `.github/workflows/release.yml`:
 
-1. 测试 job：`bun install --frozen-lockfile` → typecheck → test → build；
-2. 发布 job：校验 tag 与 `packages/*` 版本一致，然后运行
-   `bun run release:publish`。
+1. test job: `bun install --frozen-lockfile` → typecheck → test → build;
+2. publish job: verifies that the tag matches the `packages/*` versions, then runs
+   `bun run release:publish`.
 
-`packages/*` 的发布产物必须是 JavaScript，不能直接发布 `src/*.ts`：
+The publish artifacts of `packages/*` must be JavaScript; you cannot publish `src/*.ts`
+directly:
 
-- 每个包的 `build` 脚本调用 `scripts/build-package.ts`：Vite（Rolldown）用
-  `preserveModules` 把 `src/` 转译成同目录结构的 `dist/*.js`，所有裸模块
-  保持 external；随后 `tsc --emitDeclarationOnly` 生成 `.d.ts`，再由
-  `scripts/fix-dts.ts` 把声明里的 `.ts` 相对导入改成 `.js`。
-- `scripts/publish.ts` 会生成 `.release/<包名>/`，其中只包含 `dist/`、
-  README 和改写后的 `package.json`（`exports` / `bin` 指向 `dist`，
-  `workspace:*`、`catalog:` 解析成具体版本），然后按依赖顺序执行
-  `bun publish`。registry 上已存在的版本会跳过，方便失败重跑。
-- 本地检查发布内容：`bun run release:publish:dry`（只构建、打包和 dry-run，
-  不上传）。
+- Every package's `build` script calls `scripts/build-package.ts`: Vite (Rolldown) uses
+  `preserveModules` to transpile `src/` into `dist/*.js` with the same directory
+  structure, keeping every bare module external; then `tsc --emitDeclarationOnly`
+  generates the `.d.ts` files, and `scripts/fix-dts.ts` rewrites the `.ts` relative
+  imports in the declarations to `.js`.
+- `scripts/publish.ts` builds `.release/<package name>/`, which contains only `dist/`,
+  the README and a rewritten `package.json` (`exports` / `bin` point into `dist`, and
+  `workspace:*` / `catalog:` are resolved to concrete versions), then runs `bun publish`
+  in dependency order. Versions that already exist in the registry are skipped so a
+  failed run can be resumed.
+- Inspect the publish contents locally: `bun run release:publish:dry` (only builds, packs
+  and dry-runs, no upload).
 
-发布前需要在 GitHub 仓库配置：
+Before publishing, configure the GitHub repository:
 
-- secret `NPM_TOKEN`：有 `@vultro` scope 发布权限的 npm Granular Access Token
-  或 Automation Token；
-- 可选 `TURBO_TOKEN` secret / `TURBO_TEAM` variable：复用远程缓存。
+- secret `NPM_TOKEN`: an npm Granular Access Token or Automation Token with publish
+  rights for the `@vultro` scope;
+- optional `TURBO_TOKEN` secret / `TURBO_TEAM` variable: reuse the remote cache.
 
-`packages/*` 是 npm 发布包，`apps/*` 与 `plays/*` 保持 `private: true`。
-`.release/` 是发布临时目录，已在 `.gitignore` 中排除。
+`packages/*` are npm packages; `apps/*` and `plays/*` stay `private: true`. `.release/` is
+a temporary publishing directory and is already excluded in `.gitignore`.
 
-## 官方 Dashboard 兼容约定
+## Official dashboard compatibility
 
-Vultro 不自带 dashboard 页面；唯一的 dashboard 是 Convex 官方的
-<https://dashboard-embedded.convex.dev/>，通过 `_system/frontend/*` 系统 UDF
-与 `/api/shapes2`、`/api/json_schemas`、`/api/app_metrics/*`、`/api/usage`、
-`/api/check_admin_key` 连接 Vultro。
+Vultro does not ship its own dashboard pages; the only dashboard is the official Convex
+one at <https://dashboard-embedded.convex.dev/>, which connects to Vultro through the
+`_system/frontend/*` system UDFs and `/api/shapes2`, `/api/json_schemas`,
+`/api/app_metrics/*`, `/api/usage` and `/api/check_admin_key`.
 
-- 系统 UDF 与系统接口默认只对 localhost 开放；非 localhost 请求必须配置
-  `VULTRO_ADMIN_TOKEN`，并携带 `Authorization: Convex <token>`；
-- 系统 UDF 的写操作（`addDocument` / `patchDocumentsFields` /
-  `replaceDocument` / `deleteDocuments` / `clearTablePage`）必须 `await`
-  `ctx.db.*`，否则 D1 异步事务下会出现「返回成功但数据没变」；
-- Dashboard 的表编辑必须走真实事务和 schema 校验，不能直接绕过核心写入路径；
-- 不允许把 admin token、身份 token 写入日志或长期持久化存储；
-- 改动兼容层后要在真实浏览器里冒烟：打开官方 dashboard、连接本地
-  deployment、浏览 / 编辑数据、运行函数。
+- System UDFs and system endpoints are only open to localhost by default; non-localhost
+  requests must set `VULTRO_ADMIN_TOKEN` and send `Authorization: Convex <token>`;
+- Write operations of the system UDFs (`addDocument` / `patchDocumentsFields` /
+  `replaceDocument` / `deleteDocuments` / `clearTablePage`) must `await` `ctx.db.*`,
+  otherwise an async D1 transaction reports success while the data did not change;
+- Dashboard table edits must go through real transactions and schema validation; they
+  must not bypass the core write path;
+- Admin tokens and identity tokens must never be written to logs or long-term persistent
+  storage;
+- After changing the compatibility layer, smoke test it in a real browser: open the
+  official dashboard, connect a local deployment, browse / edit data and run functions.
 
-## 提交约定
+## Commit conventions
 
-- 提交信息使用英文，格式为 `<type>: <summary>`，type 用清晰的前缀：
-  `feat:` / `fix:` / `docs:` / `test:` / `refactor:`；
-  例如 `feat: deploy dashboard to Cloudflare Workers`；
-- 提交前确认 `bun run test` 与 `bun run typecheck` 通过；
-- 不要把 `node_modules`、`.cloudflare`、`.wrangler`、`.dev.vars`、构建产物提交；
-- 一次提交聚焦一个主题，避免把无关格式化混进功能提交。
+- Commit messages use English in the format `<type>: <summary>` with a clear type prefix:
+  `feat:` / `fix:` / `docs:` / `test:` / `refactor:`;
+  for example `feat: deploy dashboard to Cloudflare Workers`;
+- Make sure `bun run test` and `bun run typecheck` pass before committing;
+- Do not commit `node_modules`, `.cloudflare`, `.wrangler`, `.dev.vars` or build artifacts;
+- One commit focuses on one topic; do not mix unrelated formatting into a feature commit.
 
-## 禁止事项
+## Prohibited
 
-- 不引入 `@concavejs/*`；
-- 不删除或绕过 `packages/core` 的事务、schema 校验、系统 UDF 鉴权；
-- 不把 `ctx.auth.getUserIdentity()` 的业务鉴权建立在未经验签的 JWT 上；
-- 不在生产环境默认开放无 token 的系统 UDF / 官方 dashboard 兼容接口；
-- 不在测试中依赖真实网络、真实 Cloudflare 账号或外部服务。
+- Do not introduce `@concavejs/*`;
+- Do not delete or bypass the transactions, schema validation or system UDF auth of
+  `packages/core`;
+- Do not base business auth for `ctx.auth.getUserIdentity()` on an unverified JWT;
+- Do not leave token-less system UDFs / official dashboard compatibility endpoints open
+  in production by default;
+- Do not depend on the real network, a real Cloudflare account or external services in tests.

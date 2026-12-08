@@ -3,9 +3,9 @@
  * @vultro/runtime-bun
  * ============================================================================
  *
- * `@vultro/core` 的 Bun 运行时适配层：`Bun.serve` + `Bun.SQL`（SQLite 文件）。
+ * Bun runtime adapter layer for `@vultro/core`: `Bun.serve` + `Bun.SQL` (SQLite file).
  *
- * 典型用法（handler 由库提供，`Bun.serve` 由应用自己启动）：
+ * Typical usage (the library provides the handler, the app starts `Bun.serve` itself):
  *
  * ```ts
  * import { createBunRuntime, createBunHandler } from "@vultro/runtime-bun";
@@ -21,9 +21,9 @@
  *
  * Bun.serve({
  *   port: 3000,
- *   // 前端页面：Bun 内置打包器会按需编译 HTML 引用的 TSX / CSS。
+ *   // Frontend page: Bun's built-in bundler compiles the TSX / CSS referenced by the HTML on demand.
  *   routes: { "/": index },
- *   // 必须传 server：WebSocket 升级要用 server.upgrade()。
+ *   // server must be passed: WebSocket upgrades need server.upgrade().
  *   fetch(req, server) {
  *     return handler.fetch(req, server);
  *   },
@@ -31,9 +31,10 @@
  * });
  * ```
  *
- * 为什么库只给 handler 不给 server：路由编排（前端怎么挂、要不要额外路由）
- * 属于应用层决定；`Bun.HTMLBundle` 也只能作为 `routes` 的值使用，无法塞进
- * `Response`，所以 `Bun.serve` 必须在应用侧调用。
+ * Why the library provides a handler but no server: route composition (how the frontend is
+ * mounted, whether extra routes are needed) is an application-level decision, and
+ * `Bun.HTMLBundle` can only be used as a `routes` value, never inside a `Response`.
+ * `Bun.serve` must therefore be called by the application.
  */
 
 export {
@@ -51,17 +52,17 @@ export {
   type BunSocketData,
 } from "./handler.ts";
 export { createBunSqlDatabase, type BunSqlLike } from "./sql.ts";
-// 默认定时任务驱动器：进程内 setTimeout（Node 运行时复用）。
+// Default scheduled job driver: in-process setTimeout (reused by the Node runtime).
 export { createTimeoutSchedulerDriver } from "./scheduler.ts";
-// 默认 Storage：原生 SQLite 元数据 + 本地文件夹字节。
+// Default Storage: native SQLite metadata + local folder bytes.
 export { createBunStorage, type BunStorageOptions } from "./storage.ts";
-// 本地磁盘字节后端（实现已移到 `@vultro/storage-local`）。
+// Local disk byte backend (implementation moved to `@vultro/storage-local`).
 export {
   createLocalBlobStore,
   localBlobPath,
   type LocalBlobStoreOptions,
 } from "@vultro/storage-local";
-// 便于实现自定义后端时拿到接口类型。
+// Interface types for implementing custom backends.
 export type {
   BlobStore,
   BlobStoreObject,
@@ -69,11 +70,12 @@ export type {
   StorageFactory,
 } from "@vultro/core/storage";
 
-// 注意：`isLocalHost(hostname)` 基于可伪造的 Host 头，只适合显示 / 日志；
-// 判断连接是否受信请用 `isLocalPeer(server, request)`。
+// Note: `isLocalHost(hostname)` is based on a forgeable Host header and is only suitable
+// for display / logging; use `isLocalPeer(server, request)` to decide whether a connection
+// is trusted.
 export { isLocalHost, syncSocketDataToString } from "@vultro/core";
 
-// 从 manifest 加载组件注册（不经过 Vite 的 Bun 入口使用）。
+// Load component registrations from the manifest (for Bun entries that bypass Vite).
 export {
   componentsManifestPath,
   loadComponentsFromManifest,

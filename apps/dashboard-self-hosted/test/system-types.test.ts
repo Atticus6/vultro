@@ -6,8 +6,8 @@ import {
   parseComponentModules,
 } from "../src/lib/system-types";
 
-describe("system 返回值解析", () => {
-  test("parseActiveSchema 解析合法 schema 并忽略坏表", () => {
+describe("system return value parsing", () => {
+  test("parseActiveSchema parses a valid schema and ignores bad tables", () => {
     const raw = JSON.stringify({
       schemaValidation: true,
       tables: [
@@ -20,13 +20,13 @@ describe("system 返回值解析", () => {
     expect(schema?.tables[0]?.tableName).toBe("notes");
   });
 
-  test("parseActiveSchema 对非字符串 / 坏 JSON 返回 null", () => {
+  test("parseActiveSchema returns null for non-strings / bad JSON", () => {
     expect(parseActiveSchema(undefined)).toBeNull();
     expect(parseActiveSchema("not json")).toBeNull();
     expect(parseActiveSchema(JSON.stringify({ tables: "nope" }))).toBeNull();
   });
 
-  test("fieldsOfValidator 支持 getSchemas 的 validator 形状", () => {
+  test("fieldsOfValidator supports the getSchemas validator shape", () => {
     const fields = fieldsOfValidator({
       type: "object",
       value: {
@@ -37,7 +37,7 @@ describe("system 返回值解析", () => {
     expect(fields).toEqual(["text", "done"]);
   });
 
-  test("fieldsOfValidator 兼容 shapes2 的 Object.fields", () => {
+  test("fieldsOfValidator handles shapes2 Object.fields", () => {
     expect(
       fieldsOfValidator({
         type: "Object",
@@ -49,7 +49,7 @@ describe("system 返回值解析", () => {
     ).toEqual(["a", "b"]);
   });
 
-  test("parseComponentModules 解析元组并跳过坏数据", () => {
+  test("parseComponentModules parses tuples and skips bad data", () => {
     const parsed = parseComponentModules([
       [
         null,
@@ -77,7 +77,7 @@ describe("system 返回值解析", () => {
     expect(parsed[1]?.component).toBe("counter");
   });
 
-  test("nanosToMillis 兼容 bigint / number / 字符串", () => {
+  test("nanosToMillis accepts bigint / number / string", () => {
     expect(nanosToMillis(1_700_000_000_000_000_000n)).toBe(1_700_000_000_000);
     expect(nanosToMillis(2_000_000)).toBe(2);
     expect(nanosToMillis("3000000")).toBe(3);

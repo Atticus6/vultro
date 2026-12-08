@@ -1,27 +1,29 @@
 #!/usr/bin/env bun
 /**
- * 发布 workspace 中的 `packages/*` 到 npm。
+ * Publish the workspace `packages/*` to npm.
  *
- * 为什么不直接 `bun publish -r`：
- * - 仓库里的 `package.json#exports` 指向 `src/*.ts`，方便 Bun 测试与 Vite
- *   dev 直接消费源码；npm 消费者需要的是构建后的 `dist/*.js` + `.d.ts`。
- * - `bun publish -r` 会把源码原样打进 tarball。这里为每个包生成一个只含
- *   `dist/`、README 和改写后 `package.json` 的临时发布目录，再逐个 publish。
+ * Why not plain `bun publish -r`:
+ * - the repo's `package.json#exports` point at `src/*.ts` so Bun tests and Vite
+ *   dev consume sources directly, while npm consumers need the built
+ *   `dist/*.js` + `.d.ts`;
+ * - `bun publish -r` would pack the sources as-is. Instead this creates a
+ *   temporary release directory per package containing only `dist/`, the README
+ *   and a rewritten `package.json`, then publishes them one by one.
  *
- * 发布目录结构：
+ * Release directory layout:
  *
  * ```text
  * .release/@vultro+core/
- * ├── package.json   exports/bin 指向 dist，workspace/catalog 已解析
+ * ├── package.json   exports/bin point into dist, workspace/catalog resolved
  * ├── README.md
- * └── dist/           Vite + tsc 产物
+ * └── dist/           Vite + tsc output
  * ```
  *
- * 使用方式：
+ * Usage:
  *
  * ```bash
- * bun run release:publish          # 构建并发布
- * bun run release:publish:dry      # 只构建与打包，不真正上传
+ * bun run release:publish          # build and publish
+ * bun run release:publish:dry      # build and pack only, no upload
  * ```
  */
 import {
@@ -40,13 +42,13 @@ const packagesDir = join(rootDir, "packages");
 const releaseDir = join(rootDir, ".release");
 const dryRun = process.argv.includes("--dry-run");
 
-/** 读取并解析 JSON 文件；失败时给出明确的路径。 */
+/** Read and parse a JSON file; failures report the exact path. */
 function readJson<T>(path: string): T {
   try {
     return JSON.parse(readFileSync(path, "utf8")) as T;
   } catch (error) {
     throw new Error(
-      `无法读取 JSON：${path}（${error instanceof Error ? error.message : String(error)}）`,
+      `Cannot read JSON: ${path} (${error instanceof Error ? error.message : String(error)})`,
     );
   }
 }
@@ -94,31 +96,33 @@ const packages: WorkspacePackage[] = readdirSync(packagesDir, {
 const packageByName = new Map(packages.map((pkg) => [pkg.manifest.name, pkg]));
 
 if (packages.length === 0) {
-  throw new Error("packages/ 下没有可发布的包。");
+  throw new Error("No publishable packages under packages/.");
 }
 
-// 所有发布包必须与根版本一致：bumpp --recursive 会统一提升版本，tag 也按
-// 根版本创建；版本不一致时发布出来的依赖关系会指向错误版本。
+// Every published package must match the root version: `bumpp --recursive`
+// bumps them together and the tag is created from the root version, so a
+// mismatch would publish dependencies pointing at the wrong versions.
 for (const pkg of packages) {
   if (pkg.manifest.version !== rootManifest.version) {
     throw new Error(
-      `包 ${pkg.manifest.name} 的版本 ${pkg.manifest.version} 与根版本 ${rootManifest.version} 不一致，请先运行 release 命令。`,
+      `Package ${pkg.manifest.name} has version ${pkg.manifest.version} but the root version is ${rootManifest.version}; run the release command first.`,
     );
   }
 }
 
 /**
- * 把 `workspace:*` / `catalog:` 解析成 npm 可识别的具体版本。
+ * Resolve `workspace:*` / `catalog:` into concrete versions npm understands.
  *
- * 发布目录不再属于 workspace，npm 不会帮我们展开这两种协议；不解析会
- * 导致安装方直接报 “Unsupported URL Type workspace:”。
+ * The release directory is no longer part of the workspace, so npm will not
+ * expand these protocols for us; leaving them unresolved makes installers fail
+ * with "Unsupported URL Type workspace:".
  */
 function resolveDependencySpec(name: string, spec: string): string {
   if (spec.startsWith("workspace:")) {
     const target = packageByName.get(name);
     if (!target) {
       throw new Error(
-        `依赖 ${name} 使用了 workspace: 协议，但 packages/ 中没有该包。`,
+        `Dependency ${name} uses the workspace: protocol but no such package exists under packages/.`,
       );
     }
     return target.manifest.version;
@@ -126,12 +130,14 @@ function resolveDependencySpec(name: string, spec: string): string {
   if (spec.startsWith("catalog:")) {
     const key = spec.slice("catalog:".length);
     if (key !== "" && key !== "default") {
-      throw new Error(`依赖 ${name} 使用了不支持的 catalog 名称：${spec}`);
+      throw new Error(
+        `Dependency ${name} uses an unsupported catalog name: ${spec}`,
+      );
     }
     const version = catalog[name];
     if (!version) {
       throw new Error(
-        `依赖 ${name} 使用了 catalog:，但根 package.json#catalog 中没有该条目。`,
+        `Dependency ${name} uses catalog: but the root package.json#catalog has no such entry.`,
       );
     }
     return version;
@@ -139,7 +145,7 @@ function resolveDependencySpec(name: string, spec: string): string {
   return spec;
 }
 
-/** 解析一组依赖里的 workspace / catalog 协议。 */
+/** Resolve the workspace / catalog protocols inside a dependency map. */
 function resolveDependencyMap(
   deps: Record<string, string> | undefined,
 ): Record<string, string> | undefined {
@@ -153,14 +159,14 @@ function resolveDependencyMap(
 }
 
 /**
- * 生成发布用的 exports。
+ * Build the exports map used for publishing.
  *
- * - `./src/foo.ts` → `{ types: "./dist/foo.d.ts", import: "./dist/foo.js" }`；
- * - 通配符保持通配符（`./components/*` → `./dist/components/*.js`）；
- * - CSS 等静态资产复制到 `dist/` 并改写路径；
- * - `./package.json` 原样保留；
- * - 不在 `src/` 下的 TS 导出（例如 `@vultro/core/test`）不进入发布包，
- *   避免把只适用于仓库内部的测试辅助代码带给 npm 用户。
+ * - `./src/foo.ts` → `{ types: "./dist/foo.d.ts", import: "./dist/foo.js" }`;
+ * - wildcards stay wildcards (`./components/*` → `./dist/components/*.js`);
+ * - static assets such as CSS are copied into `dist/` and repointed;
+ * - `./package.json` is kept as-is;
+ * - TS exports outside `src/` (such as `@vultro/core/test`) are dropped from the
+ *   release so repo-internal test helpers never reach npm users.
  */
 function stageExports(
   pkg: WorkspacePackage,
@@ -171,9 +177,10 @@ function stageExports(
 
   for (const [key, value] of Object.entries(pkg.manifest.exports)) {
     if (typeof value !== "string") {
-      // 当前所有包都使用字符串写法；遇到条件导出时明确失败，避免静默丢配置。
+      // Every package currently uses the string form; fail loudly on a
+      // conditional export instead of silently dropping configuration.
       throw new Error(
-        `包 ${pkg.manifest.name} 的 exports["${key}"] 不是字符串。`,
+        `exports["${key}"] of package ${pkg.manifest.name} is not a string.`,
       );
     }
 
@@ -183,7 +190,7 @@ function stageExports(
     }
 
     if (!value.startsWith("./src/")) {
-      // core 的 `./test` 指向 test/helpers.ts，仅用于仓库内部测试。
+      // core's `./test` points at test/helpers.ts and is only for in-repo tests.
       continue;
     }
 
@@ -199,11 +206,11 @@ function stageExports(
       continue;
     }
 
-    // CSS 等非 TS 资产：复制到 dist 并指向新位置。
+    // Non-TS assets such as CSS: copy into dist and point at the new location.
     const relativePath = value.slice("./src/".length);
     if (relativePath.includes("*")) {
       throw new Error(
-        `包 ${pkg.manifest.name} 的静态资产导出不支持通配符：${value}`,
+        `Static asset exports of package ${pkg.manifest.name} do not support wildcards: ${value}`,
       );
     }
     const sourcePath = join(pkg.dir, value);
@@ -216,7 +223,7 @@ function stageExports(
   return exportsMap;
 }
 
-/** 生成发布用的 bin 映射：`./src/index.ts` → `./dist/index.js`。 */
+/** Build the bin map used for publishing: `./src/index.ts` → `./dist/index.js`. */
 function stageBin(pkg: WorkspacePackage): Record<string, string> | undefined {
   if (!pkg.manifest.bin) return undefined;
   const bin: Record<string, string> = {};
@@ -232,10 +239,10 @@ function stageBin(pkg: WorkspacePackage): Record<string, string> | undefined {
 }
 
 /**
- * 按依赖关系排序：被依赖的包先发布。
+ * Order by dependency: a package is published after the packages it depends on.
  *
- * npm 本身不要求先发依赖，但按拓扑顺序发布可以让首次安装、失败重试和
- * registry 上的依赖关系更直观。
+ * npm does not require this, but a topological order makes the first install,
+ * failed retries and the dependency graph on the registry easier to follow.
  */
 function topologicalOrder(): WorkspacePackage[] {
   const visited = new Set<string>();
@@ -245,7 +252,9 @@ function topologicalOrder(): WorkspacePackage[] {
   function visit(pkg: WorkspacePackage) {
     if (visited.has(pkg.manifest.name)) return;
     if (visiting.has(pkg.manifest.name)) {
-      throw new Error(`检测到 workspace 依赖环：${pkg.manifest.name}`);
+      throw new Error(
+        `Workspace dependency cycle detected: ${pkg.manifest.name}`,
+      );
     }
     visiting.add(pkg.manifest.name);
     const dependencyNames = new Set([
@@ -266,7 +275,7 @@ function topologicalOrder(): WorkspacePackage[] {
   return ordered;
 }
 
-/** 检查 registry 上是否已经存在某个版本，方便失败后安全重跑。 */
+/** Check whether a version already exists on the registry so a failed run can be retried safely. */
 async function versionExists(name: string, version: string): Promise<boolean> {
   const response = await fetch(
     `https://registry.npmjs.org/${encodeURIComponent(name)}/${version}`,
@@ -274,7 +283,7 @@ async function versionExists(name: string, version: string): Promise<boolean> {
   if (response.status === 404) return false;
   if (!response.ok) {
     throw new Error(
-      `查询 ${name}@${version} 失败：HTTP ${response.status} ${response.statusText}`,
+      `Failed to query ${name}@${version}: HTTP ${response.status} ${response.statusText}`,
     );
   }
   return true;
@@ -282,7 +291,7 @@ async function versionExists(name: string, version: string): Promise<boolean> {
 
 if (!dryRun && !process.env.NPM_CONFIG_TOKEN && !process.env.NODE_AUTH_TOKEN) {
   throw new Error(
-    "缺少 npm 认证：请设置 NPM_CONFIG_TOKEN（或 NODE_AUTH_TOKEN）后再发布。",
+    "Missing npm credentials: set NPM_CONFIG_TOKEN (or NODE_AUTH_TOKEN) before publishing.",
   );
 }
 
@@ -296,7 +305,7 @@ for (const pkg of topologicalOrder()) {
 
   if (!existsSync(join(pkg.dir, "dist"))) {
     throw new Error(
-      `包 ${pkg.manifest.name} 缺少 dist/，请先运行 \`bun run build:packages\`。`,
+      `Package ${pkg.manifest.name} has no dist/; run \`bun run build:packages\` first.`,
     );
   }
 
@@ -335,7 +344,9 @@ for (const pkg of topologicalOrder()) {
     !dryRun &&
     (await versionExists(pkg.manifest.name, pkg.manifest.version))
   ) {
-    console.log(`↷ ${pkg.manifest.name}@${pkg.manifest.version} 已存在，跳过`);
+    console.log(
+      `↷ ${pkg.manifest.name}@${pkg.manifest.version} already exists, skipping`,
+    );
     continue;
   }
 
@@ -344,8 +355,9 @@ for (const pkg of topologicalOrder()) {
     "publish",
     "--access",
     "public",
-    // 固定发布到官方 registry，避免本地 .npmrc / 镜像配置（例如 npmmirror）
-    // 让发布跑到错误的目标；GitHub Actions 的 NPM_TOKEN 也只对 npmjs 有效。
+    // Always publish to the official registry so a local .npmrc / mirror setup
+    // (npmmirror, for example) cannot send the release to the wrong target; the
+    // NPM_TOKEN in GitHub Actions only works against npmjs anyway.
     "--registry",
     "https://registry.npmjs.org/",
     ...(dryRun ? ["--dry-run"] : []),
@@ -360,9 +372,11 @@ for (const pkg of topologicalOrder()) {
   });
   if (result.exitCode !== 0) {
     throw new Error(
-      `发布 ${pkg.manifest.name}@${pkg.manifest.version} 失败（退出码 ${result.exitCode}）。`,
+      `Failed to publish ${pkg.manifest.name}@${pkg.manifest.version} (exit code ${result.exitCode}).`,
     );
   }
 }
 
-console.log(`\n完成：${packages.length} 个包${dryRun ? "（dry-run）" : ""}。`);
+console.log(
+  `\nDone: ${packages.length} packages${dryRun ? " (dry-run)" : ""}.`,
+);

@@ -95,7 +95,7 @@ export const list = query({
 }
 
 describe("convex.config.ts component discovery", () => {
-  test("本地组件 import ../_generated/server 时自动 bootstrap", async () => {
+  test("a local component importing ../_generated/server bootstraps automatically", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -134,7 +134,7 @@ export default app;
 
     await generate(testOptions(rootDir, { command: "codegen", typecheck: "disable" }));
 
-    // 嵌套目录模块的 ../_generated/server 也能拿到 bootstrap。
+    // A nested module's ../_generated/server also gets bootstrapped.
     expect(
       readFileSync(
         join(rootDir, "components/counter/convex/_generated/server.js"),
@@ -149,7 +149,7 @@ export default app;
     ).toContain("componentsGeneric");
   });
 
-  test("生成组件 manifest（隐藏目录），且组件模块不进入 app api", async () => {
+  test("generates the component manifest (hidden dir) and keeps component modules out of app api", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeComponentProject(rootDir);
@@ -166,7 +166,8 @@ export default app;
     expect(generated).toContain("components/counter/convex/counter");
 
     const api = readFileSync(join(rootDir, "convex/_generated/api.d.ts"), "utf8");
-    // 组件不能污染 app 的 ApiFromModules 树；components 类型树是单独导出的。
+    // Components must not pollute the app's ApiFromModules tree; the components
+    // type tree is exported separately.
     expect(api.slice(0, api.indexOf("export declare const components"))).not.toContain(
       '"counter"',
     );
@@ -178,7 +179,7 @@ export default app;
     expect(apiJs).toContain('"_reference/childComponent/counter/counter/add"');
   });
 
-  test("支持 app.use(component, { name }) 别名", async () => {
+  test("supports the app.use(component, { name }) alias", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeComponentProject(rootDir, ', { name: "myCounter" }');
@@ -192,7 +193,7 @@ export default app;
     expect(generated).not.toContain('"componentPath": "counter"');
   });
 
-  test("配置里的 `.use` 没有对应 import 时明确报错", async () => {
+  test("reports a clear error when a config `.use` has no matching import", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -211,7 +212,7 @@ export default app;
 });
 
 describe("convex.config.ts nested components", () => {
-  test("递归生成 parent.child 的 components 注册", async () => {
+  test("recursively generates parent.child component registrations", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeNestedComponentProject(rootDir);
@@ -226,7 +227,7 @@ describe("convex.config.ts nested components", () => {
     expect(generated).toContain('"componentPath": "counter/notes"');
     expect(generated).toContain("components/counter/components/notes/convex/schema");
     expect(generated).toContain('"name": "notes"');
-    // 嵌套组件的模块同样不能污染 app 的 API 树。
+    // Nested component modules must not pollute the app's API tree either.
     const api = readFileSync(join(rootDir, "convex/_generated/api.d.ts"), "utf8");
     expect(api.slice(0, api.indexOf("export declare const components"))).not.toContain(
       '"notes"',
@@ -234,7 +235,7 @@ describe("convex.config.ts nested components", () => {
     expect(api).toContain('"notes": {');
   });
 
-  test("循环 mount 会报出完整路径", async () => {
+  test("a circular mount reports the full path", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeComponentProject(rootDir);
@@ -254,8 +255,8 @@ export default counter;
   });
 });
 
-describe("convex.config.ts 解析边界", () => {
-  test("允许没有 schema 的组件", async () => {
+describe("convex.config.ts parsing edge cases", () => {
+  test("allows a component without a schema", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeProjectFile(
@@ -293,7 +294,7 @@ export const add = mutation({ args: {}, handler: async (ctx: any) => ctx.db.inse
     expect(generated).not.toContain('"schemaPath"');
   });
 
-  test("顶层 name 不会被嵌套 args.name 覆盖", async () => {
+  test("a top-level name is not overridden by a nested args.name", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeComponentProject(rootDir);
@@ -317,7 +318,7 @@ export default app;
     expect(generated).not.toContain('"componentPath": "inner"');
   });
 
-  test("注释和字符串里的 // 不会破坏组件扫描", async () => {
+  test("// inside comments and strings does not break component scanning", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeComponentProject(rootDir);
@@ -343,12 +344,14 @@ export default app;
   });
 });
 
-describe("Bun 安装目录路径归一化", () => {
+describe("Bun install path normalization", () => {
   /**
-   * Bun 把依赖放在 `node_modules/.bun/<包名>@<版本>+<哈希>/node_modules/`，
-   * `require.resolve` 返回的是这条真实路径。生成文件一旦记录版本 / 哈希，
-   * CI 重新安装依赖后 `git diff --exit-code` 就会失败（历史故障）。
-   * 这里用一个假的 `.bun` 目录 + 符号链接复现同样的布局。
+   * Bun stores dependencies under
+   * `node_modules/.bun/<pkg>@<version>+<hash>/node_modules/` and
+   * `require.resolve` returns that real path. Once a generated file records a
+   * version / hash, reinstalling dependencies on CI makes
+   * `git diff --exit-code` fail (a past incident). A fake `.bun` directory plus
+   * a symlink reproduces the same layout here.
    */
   function writeBunStylePackage(rootDir: string): {
     stableRoot: string;
@@ -396,7 +399,7 @@ describe("Bun 安装目录路径归一化", () => {
     return { stableRoot, storePath };
   }
 
-  test("把 .bun 真实路径改写成稳定的符号链接路径", () => {
+  test("rewrites a real .bun path into the stable symlink path", () => {
     const rootDir = createTempProject();
     const { stableRoot, storePath } = writeBunStylePackage(rootDir);
 
@@ -404,11 +407,11 @@ describe("Bun 安装目录路径归一化", () => {
       stabilizePackagePath(join(storePath, "dist/component/schema.js"), [rootDir]),
     ).toBe(join(stableRoot, "dist/component/schema.js"));
 
-    // 非 .bun 路径原样返回，避免影响普通 npm / 工作区依赖。
+    // Non-.bun paths are returned unchanged so normal npm / workspace deps are untouched.
     const plain = join(rootDir, "components/counter/convex/schema.ts");
     expect(stabilizePackagePath(plain, [rootDir])).toBe(plain);
 
-    // 找不到符号链接时退回真实路径，保证 codegen 不中断。
+    // When no symlink is found the real path is returned so codegen keeps working.
     const orphan = join(
       rootDir,
       "node_modules/.bun/orphan@1.0.0+def456/node_modules/orphan/index.js",
@@ -416,7 +419,7 @@ describe("Bun 安装目录路径归一化", () => {
     expect(stabilizePackagePath(orphan, [rootDir])).toBe(orphan);
   });
 
-  test("npm 组件的生成路径不包含 Bun 版本哈希", async () => {
+  test("npm component paths in generated output carry no Bun version hash", async () => {
     const rootDir = createTempProject();
     writeStandardProject(rootDir);
     writeBunStylePackage(rootDir);

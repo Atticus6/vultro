@@ -17,13 +17,13 @@ import {
 import { runTypecheck, type TypecheckResult } from "./typecheck.ts";
 
 /**
- * `vultro codegen` 的实现。
+ * Implementation of `vultro codegen`.
  *
- * 流程：
- * 1. 找到项目与 schema；
- * 2. 加载 `convex/` 下的模块，读取函数元数据；
- * 3. 生成 `_generated/` 下的五个文件；
- * 4. 按 `--typecheck` 策略决定是否运行类型检查。
+ * Flow:
+ * 1. Find the project and its schema;
+ * 2. Load the modules under `convex/` and read their function metadata;
+ * 3. Generate the five files under `_generated/`;
+ * 4. Decide by the `--typecheck` policy whether to run a typecheck.
  */
 
 export type FileStatus = "created" | "updated" | "unchanged";
@@ -40,23 +40,23 @@ export interface CodegenResult {
   typecheck?: TypecheckResult;
 }
 
-/** 执行 codegen，返回可供 check / 测试复用的结构化结果。 */
+/** Runs codegen and returns a structured result reusable by check / tests. */
 export async function generate(
   options: CliOptions,
   runtime: { refreshModules?: boolean } = {},
 ): Promise<CodegenResult> {
-  // 记录 bootstrap 前 server.js 是否存在：如果不存在，它其实是本次
-  // 新建的文件，输出时应该标成 created 而不是 unchanged。
+  // Remember whether server.js existed before bootstrapping: if not, this run
+  // created it, so it must be reported as created rather than unchanged.
   const rootDir = findProjectDir(options.dir);
   const serverExisted = existsSync(join(rootDir, "convex", "_generated", "server.js"));
 
   const project = await loadProject({
     dir: rootDir,
-    // 首次 codegen 时 `_generated/server.js` 可能还不存在；先补一个最小
-    // 文件，用户模块才能被 import。
+    // `_generated/server.js` may not exist on the first codegen run; a minimal
+    // file is written first so user modules can be imported.
     bootstrapGeneratedServer: true,
-    // 常驻进程（Vite 插件）必须清缓存才能读到最新源码；单次 CLI 执行
-    // 保持默认开启，行为一致。
+    // Long-lived processes (the Vite plugin) must clear the cache to see fresh
+    // sources; a one-shot CLI run keeps the default on for consistent behavior.
     refreshModules: runtime.refreshModules,
   });
 
@@ -111,9 +111,10 @@ export async function generate(
   });
   const files = writeGeneratedFiles(project.convexDir, generated);
 
-  // 组件 manifest 是构建期产物：写到 convex 项目根目录的隐藏目录
-  // `node_modules/.vultro/`，不进 `_generated/`（与 Convex 官方的生成文件
-  // 清单保持一致）。Vite 入口 / 自定义入口从这里读取。
+  // The component manifest is a build-time artifact: it goes into the hidden
+  // `node_modules/.vultro/` directory next to the convex project root, not into
+  // `_generated/` (matching Convex's own generated file list). Vite entries /
+  // custom entries read it from there.
   const manifestPath = componentsManifestPath(project.convexDir);
   mkdirSync(dirname(manifestPath), { recursive: true });
   writeFileSync(manifestPath, renderComponentsManifest(project));
@@ -137,9 +138,10 @@ export async function generate(
 }
 
 /**
- * 把生成内容写入 `convex/_generated/`。
+ * Writes the generated content into `convex/_generated/`.
  *
- * 只有内容变化时才写文件，避免每次 codegen 都触发编辑器和文件监听器。
+ * Files are only written when content changes, so codegen does not wake editors
+ * and file watchers every run.
  */
 export function writeGeneratedFiles(
   convexDir: string,
@@ -164,7 +166,7 @@ export function writeGeneratedFiles(
   });
 }
 
-/** CLI 入口调用的包装：负责打印结果并返回退出码。 */
+/** Wrapper for the CLI entry: prints the result and returns the exit code. */
 export async function runCodegen(options: CliOptions): Promise<number> {
   let result: CodegenResult;
   try {
@@ -249,12 +251,12 @@ export async function runCodegen(options: CliOptions): Promise<number> {
     }
   }
 
-  // `enable` 模式下类型错误必须让 codegen 失败；`try` 只提示，方便
-  // 用户先看到生成结果，符合 Concave 的默认行为。
+  // With `enable` a type error must fail codegen; `try` only reports it so the
+  // user sees the generated output first, matching Concave's default.
   return typecheckFailed ? 1 : 0;
 }
 
-/** 打印类型检查结果（codegen 与 check 共用同一套格式）。 */
+/** Prints a typecheck result (codegen and check share this format). */
 export function printTypecheck(
   result: TypecheckResult,
   mode: "enable" | "try" | "disable",

@@ -3,19 +3,19 @@ import type { BlobStore } from "@vultro/core";
 import { createS3BlobStore } from "../src/index.ts";
 
 /**
- * `createS3BlobStore` 的测试。
+ * Tests for `createS3BlobStore`.
  *
- * 适配器直接使用 Bun 原生的 `Bun.S3Client`，所以这里替换掉
- * `globalThis.Bun.S3Client`，用一个内存实现记录调用并模拟 S3 语义。
- * 这样能验证：
+ * The adapter uses Bun's native `Bun.S3Client` directly, so these tests replace
+ * `globalThis.Bun.S3Client` with an in-memory implementation that records calls
+ * and emulates S3 semantics. That verifies:
  *
- * - 凭据 / bucket / endpoint 是否正确传给了原生客户端；
- * - 逻辑 key 是否加上了配置的前缀；
- * - 「对象不存在」是否被正确表达成 `null`（而不是抛错）；
- * - 删除的幂等语义。
+ * - credentials / bucket / endpoint are forwarded to the native client;
+ * - logical keys get the configured prefix;
+ * - "object missing" is expressed as `null` (instead of throwing);
+ * - delete stays idempotent.
  */
 
-/** 内存版 S3：记录写入的对象和客户端构造参数。 */
+/** In-memory S3: records written objects and client constructor options. */
 function installFakeS3Client() {
   const objects = new Map<string, { bytes: Uint8Array; type?: string }>();
   const constructorOptions: Array<Record<string, unknown>> = [];
@@ -35,8 +35,9 @@ function installFakeS3Client() {
       return new TextDecoder().decode(new Uint8Array(await this.arrayBuffer()));
     }
     /**
-     * 与 Bun 原生一致：`S3File.type` 永远是空字符串（惰性属性，不发请求）。
-     * 适配器必须用 `stat()` 拿 MIME 类型，这个 fake 也要如实模拟。
+     * Matches native Bun: `S3File.type` is always an empty string (it is a lazy
+     * property and never issues a request). The adapter must use `stat()` to get
+     * the MIME type, so this fake mimics that faithfully.
      */
     get type(): string {
       return "";
@@ -117,8 +118,8 @@ const baseOptions = {
   secretAccessKey: "secret",
 };
 
-describe("S3 BlobStore（Bun 原生 S3Client）", () => {
-  test("凭据与 endpoint 会传给原生客户端", () => {
+describe("S3 BlobStore (native Bun S3Client)", () => {
+  test("credentials and endpoint are forwarded to the native client", () => {
     const fake = setup();
     createS3BlobStore({
       ...baseOptions,
@@ -136,13 +137,13 @@ describe("S3 BlobStore（Bun 原生 S3Client）", () => {
     });
   });
 
-  test("put / get / head / delete 完整流程", async () => {
+  test("full put / get / head / delete flow", async () => {
     const fake = setup();
     const store = createS3BlobStore(baseOptions);
     const bytes = new TextEncoder().encode("hello s3");
 
     await store.put("objects/abc", bytes, { contentType: "text/plain" });
-    // 写入时把 contentType 作为 `type` 传给原生客户端。
+    // Writes pass contentType to the native client as `type`.
     expect(fake.calls).toContain("write:objects/abc");
     expect(fake.objects.get("objects/abc")?.type).toBe("text/plain");
 
@@ -157,39 +158,42 @@ describe("S3 BlobStore（Bun 原生 S3Client）", () => {
     expect(fake.objects.has("objects/abc")).toBe(false);
   });
 
-  test("读取不存在的对象返回 null（不抛错）", async () => {
+  test("reading a missing object returns null (does not throw)", async () => {
     setup();
     const store = createS3BlobStore(baseOptions);
-    // 这是关键语义：StorageService 依赖 null 回退到 SQLite 副本。
+    // This is the key semantic: StorageService relies on null to fall back to
+    // the SQLite copy.
     expect(await store.get("objects/missing")).toBeNull();
     expect(await store.head!("objects/missing")).toBeNull();
   });
 
-  test("prefix 会加在逻辑 key 前面", async () => {
+  test("the prefix is prepended to logical keys", async () => {
     const fake = setup();
     const store = createS3BlobStore({ ...baseOptions, prefix: "play/" });
     await store.put("objects/x", new TextEncoder().encode("x"));
-    // 首尾斜杠会被规范化掉，不会出现 `play//objects/x`。
+    // Leading and trailing slashes are normalized away, so `play//objects/x`
+    // never appears.
     expect(fake.calls).toContain("write:play/objects/x");
     expect(await store.get("objects/x")).not.toBeNull();
   });
 
-  test("删除不存在的对象是幂等的", async () => {
+  test("deleting a missing object is idempotent", async () => {
     setup();
     const store = createS3BlobStore(baseOptions);
     await store.delete("objects/never-existed");
   });
 
-  test("没有 contentType 时不臆造 MIME 类型", async () => {
+  test("no MIME type is invented when contentType is absent", async () => {
     setup();
     const store = createS3BlobStore(baseOptions);
     await store.put("objects/plain", new TextEncoder().encode("x"));
     const got = await store.get("objects/plain");
-    // 原生客户端回退成 application/octet-stream 时，不应把它当成「有类型」。
+    // When the native client falls back to application/octet-stream it must not
+    // be treated as "has a type".
     expect(got!.contentType).toBeUndefined();
   });
 
-  test("Bun.S3Client 不可用时明确报错", () => {
+  test("throws clearly when Bun.S3Client is unavailable", () => {
     const original = (globalThis as { Bun?: { S3Client?: unknown } }).Bun?.S3Client;
     (globalThis as { Bun: { S3Client?: unknown } }).Bun.S3Client = undefined;
     try {
@@ -199,7 +203,7 @@ describe("S3 BlobStore（Bun 原生 S3Client）", () => {
     }
   });
 
-  test("满足 BlobStore 接口", () => {
+  test("satisfies the BlobStore interface", () => {
     setup();
     const store: BlobStore = createS3BlobStore(baseOptions);
     expect(store.kind).toBe("s3");

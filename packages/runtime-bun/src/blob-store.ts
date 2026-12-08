@@ -1,8 +1,8 @@
 /**
- * 兼容入口：本地磁盘 BlobStore 已移到 `@vultro/storage-local`。
+ * Compatibility entry: the local-disk BlobStore moved to `@vultro/storage-local`.
  *
- * 保留 `@vultro/runtime-bun/blob-store` 这个子路径，避免已有应用改 import；
- * 新代码建议直接从 `@vultro/storage-local` 引入。
+ * The `@vultro/runtime-bun/blob-store` subpath is kept so existing apps do not have to
+ * change their imports; new code should import from `@vultro/storage-local` directly.
  */
 export {
   createLocalBlobStore,

@@ -1,7 +1,7 @@
 {
-  // 插件同时运行在 Vite 配置加载器（Node / Bun）与开发服务器里，
-  // 因此需要 DOM 的 `Request` / `Response` 等 Web 标准类型；
-  // `vite` 自身的类型从 peerDependency 引入。
+  // The plugin runs both inside the Vite config loader (Node / Bun) and inside
+  // the dev server, so it needs the Web standard types provided by DOM such as
+  // `Request` / `Response`. Types for `vite` itself come from the peerDependency.
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],

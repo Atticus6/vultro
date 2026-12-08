@@ -4,7 +4,7 @@ import { api } from "../convex/_generated/api";
 import * as documents from "../convex/documents";
 import schema from "../convex/schema";
 
-/** 用真实 documents 模块验证 action ctx.vectorSearch。 */
+/** Verify action ctx.vectorSearch with the real documents module. */
 function setup() {
   return createTestBackend({
     modules: {
@@ -17,8 +17,8 @@ function setup() {
 const embedding = (axis: number): number[] =>
   Array.from({ length: 32 }, (_, index) => (index === axis ? 1 : 0));
 
-describe("documents: 向量搜索", () => {
-  test("返回 cosine top-k 并支持 filter", async () => {
+describe("documents: vector search", () => {
+  test("returns the cosine top-k and supports filters", async () => {
     const t = setup();
     try {
       await t.mutation(api.documents.add, {

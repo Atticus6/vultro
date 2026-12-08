@@ -1,17 +1,19 @@
 /**
- * 测试环境的 Bun WASM 兼容层。
+ * Bun WASM compatibility shim for the test environment.
  *
- * `bun test` 直接由 Bun 加载源码，不经过 Vite；有些包（Convex Auth 依赖的
- * `password-hash-wasm`）会 `import wasm from "./xxx_bg.wasm"`，Bun 把它解析
- * 成绝对路径字符串，库随后 `fetch(path)` 会失败。这里把本地 `.wasm` 路径
- * 交给 `Bun.file()` 读取，返回标准 `Response`。
+ * `bun test` loads source files through Bun directly, without Vite. Some
+ * packages (such as `password-hash-wasm`, used by Convex Auth) do
+ * `import wasm from "./xxx_bg.wasm"`; Bun resolves that to an absolute path
+ * string and the library's later `fetch(path)` fails. This shim serves local
+ * `.wasm` paths through `Bun.file()` and returns a standard `Response`.
  *
- * `createTestBackend()` 会自动调用它；单独使用 Runtime 的测试可以手动调用。
+ * `createTestBackend()` installs it automatically; tests that drive Runtime
+ * directly can call it themselves.
  */
 
 let installed = false;
 
-/** 幂等安装兼容层；多次调用只包一层 fetch。 */
+/** Idempotently installs the shim; repeated calls only wrap fetch once. */
 export function installBunWasmFetch(): void {
   if (installed) return;
   if (typeof Bun === "undefined" || typeof globalThis.fetch !== "function") return;
@@ -31,14 +33,14 @@ export function installBunWasmFetch(): void {
     }
     return await originalFetch(input, init);
   }) as typeof fetch;
-  // 保留原生 fetch 上的附加方法（例如 Bun 的 preconnect）。
+  // Keep extra methods on the native fetch (such as Bun's preconnect).
   for (const key of Object.getOwnPropertyNames(originalFetch)) {
     const descriptor = Object.getOwnPropertyDescriptor(originalFetch, key);
     if (!descriptor) continue;
     try {
       Object.defineProperty(wrappedFetch, key, descriptor);
     } catch {
-      // 某些内建属性不可重定义，忽略即可。
+      // Some built-in properties are not redefinable; ignore those.
     }
   }
   globalThis.fetch = wrappedFetch;

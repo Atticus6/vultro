@@ -1,12 +1,12 @@
 /**
- * 最小 SQL 抽象。
+ * Minimal SQL abstraction.
  *
- * 核心存储逻辑只依赖这个接口，因此同一份代码可以运行在：
- * - Cloudflare Durable Object SQLite（生产）；
- * - Bun 的 `bun:sqlite`（单元测试）。
+ * Core storage logic depends only on this interface, so one codebase can run on:
+ * - Cloudflare Durable Object SQLite (production);
+ * - Bun's `bun:sqlite` (unit tests).
  *
- * 这样做避免把 workerd / Cloudflare 绑定类型带进内核，也让事务、索引、
- * 查询构建器能够在毫秒级单元测试里被充分覆盖。
+ * This keeps workerd / Cloudflare binding types out of the kernel, and lets transactions,
+ * indexes, and the query builder be thoroughly covered by millisecond-level unit tests.
  */
 
 export type SqlValue = string | number | null;
@@ -20,19 +20,19 @@ export interface SqlStorageLike {
 }
 
 export interface SqlExecutor {
-  /** 执行 SQL；SELECT 返回行数组，DDL/DML 返回空数组。 */
+  /** Executes SQL; SELECT returns an array of rows, while DDL/DML returns an empty array. */
   exec<T = Record<string, unknown>>(sql: string, ...params: SqlValue[]): T[];
   /**
-   * 可选的同步事务包装器。
+   * Optional synchronous transaction wrapper.
    *
-   * Durable Object 的 `storage.transactionSync` 可以把多条 SQL 包成一个
-   * 原子提交；测试环境没有该 API 时，DocumentStore 会退化为标准
-   * `BEGIN IMMEDIATE / COMMIT / ROLLBACK`。
+   * A Durable Object's `storage.transactionSync` can wrap multiple SQL statements into a
+   * single atomic commit; when the test environment lacks this API, DocumentStore falls
+   * back to standard `BEGIN IMMEDIATE / COMMIT / ROLLBACK`.
    */
   transactionSync?<T>(fn: () => T): T;
 }
 
-/** 把 Durable Object 的 SqlStorage 适配成 SqlExecutor。 */
+/** Adapt a Durable Object's SqlStorage to SqlExecutor. */
 export function createDurableObjectSqlExecutor(
   sql: SqlStorageLike,
   transactionSync?: <T>(fn: () => T) => T,
@@ -46,13 +46,14 @@ export function createDurableObjectSqlExecutor(
 }
 
 /**
- * 测试适配器：把 `bun:sqlite` 的 Database 包装成 SqlExecutor。
+ * Test adapter: wraps a `bun:sqlite` Database as a SqlExecutor.
  *
- * 通过语句首单词区分查询和写入：
- * - SELECT / WITH / PRAGMA 使用 `.all()` 取结果；
- * - 其他语句使用 `.run()`。
+ * Queries and writes are told apart by the statement's first word:
+ * - SELECT / WITH / PRAGMA fetch results via `.all()`;
+ * - everything else goes through `.run()`.
  *
- * 生产入口不会导入 `bun:sqlite`，因此这个函数只会在测试中使用。
+ * The production entry point never imports `bun:sqlite`, so this function is only used in
+ * tests.
  */
 export function createSqlExecutorFromQueryable(queryable: {
   query(sql: string): { all(...params: SqlValue[]): unknown[] };

@@ -7,32 +7,32 @@ import { WebSocketServer } from "ws";
 import type { NodeRuntime } from "./runtime.ts";
 
 /**
- * Node HTTP / WebSocket 外壳。
+ * Node HTTP / WebSocket shell.
  *
- * 与 Bun 版保持一致：`runtime.handle(request, { local })` 处理 HTTP API，
- * `runtime.sync` 处理 `/api/<version>/sync` 的 WebSocket。页面静态资源由
- * 构建产物 `dist/client` 提供（构建入口会把 staticDir 指过去）。
+ * Consistent with the Bun version: `runtime.handle(request, { local })` serves the HTTP
+ * API and `runtime.sync` serves the `/api/<version>/sync` WebSocket. Page assets are
+ * served from the build output `dist/client` (the build entry points staticDir there).
  */
 
-/** `createNodeServer` 的选项。 */
+/** Options for `createNodeServer`. */
 export interface NodeServerOptions {
-  /** TCP 端口；与 `unix` 二选一。 */
+  /** TCP port; mutually exclusive with `unix`. */
   port?: number;
-  /** 监听地址，默认 `0.0.0.0`。 */
+  /** Listen address; defaults to `0.0.0.0`. */
   hostname?: string;
-  /** Unix socket 路径；dev 模式与 Vite 共用端口时使用。 */
+  /** Unix socket path; used in dev mode when sharing the port with Vite. */
   unix?: string;
-  /** 静态资源目录（构建产物 dist/client）；不传则只提供 API。 */
+  /** Static asset directory (the dist/client build output); only the API is served when omitted. */
   staticDir?: string;
 }
 
-/** 一个已启动的 Node 服务器。 */
+/** A started Node server. */
 export interface NodeServer {
   server: ReturnType<typeof createServer>;
   close(): Promise<void>;
 }
 
-/** 创建并启动 Node 服务器。 */
+/** Creates and starts the Node server. */
 export async function createNodeServer(
   runtime: NodeRuntime,
   options: NodeServerOptions = {},
@@ -64,7 +64,7 @@ export async function createNodeServer(
   };
 }
 
-/** 处理普通 HTTP 请求：先交给运行时，再回退到静态资源。 */
+/** Handles a plain HTTP request: the runtime first, then the static assets. */
 async function handleHttp(
   runtime: NodeRuntime,
   options: NodeServerOptions,
@@ -113,7 +113,7 @@ async function handleHttp(
   }
 }
 
-/** 把 Node WebSocket 升级请求交给 `SyncEngine`。 */
+/** Hands a Node WebSocket upgrade request to `SyncEngine`. */
 function attachWebSockets(
   server: ReturnType<typeof createServer>,
   runtime: NodeRuntime,
@@ -125,7 +125,7 @@ function attachWebSockets(
       request.url ?? "/",
       `http://${request.headers.host ?? "localhost"}`,
     ).pathname;
-    // 只有 Convex 客户端的 sync 端点需要 WebSocket。
+    // Only the Convex client's sync endpoint needs a WebSocket.
     if (!pathname.endsWith("/sync")) {
       socket.destroy();
       return;
@@ -150,13 +150,14 @@ function attachWebSockets(
   return webSockets;
 }
 
-/** Node 请求 → Web 标准 Request。 */
+/** Node request -> Web standard Request. */
 function toFetchRequest(request: IncomingMessage, prefix: string): Request | null {
   const url = new URL(
     request.url ?? "/",
     `http://${request.headers.host ?? "localhost"}`,
   );
-  // 与 Bun handler 相同：先剥掉路由前缀，再交给内核（内核只认识 /api/...）。
+  // Same as the Bun handler: strip the route prefix first, then hand it to the kernel
+  // (the kernel only knows /api/...).
   if (prefix) {
     if (url.pathname !== prefix && !url.pathname.startsWith(`${prefix}/`)) {
       return null;
@@ -181,7 +182,7 @@ function toFetchRequest(request: IncomingMessage, prefix: string): Request | nul
   return new Request(url, init);
 }
 
-/** 判断请求是否来自本机（与 Bun handler 的转发头规则一致）。 */
+/** Decides whether the request is local (same forwarding-header rules as the Bun handler). */
 function isLocalRequest(request: IncomingMessage): boolean {
   if (
     request.headers["x-forwarded-for"] ||
@@ -191,13 +192,13 @@ function isLocalRequest(request: IncomingMessage): boolean {
     return false;
   }
   const address = request.socket.remoteAddress ?? "";
-  // Unix socket 没有 remoteAddress（只可能来自本机代理，例如 Vite dev）。
+  // A Unix socket has no remoteAddress (it can only come from a local proxy such as Vite dev).
   if (!address) return true;
   const normalized = address.replace(/^::ffff:/, "");
   return normalized === "127.0.0.1" || normalized === "::1" || normalized === "localhost";
 }
 
-/** 静态文件 / SPA 回退；返回 false 表示没有命中。 */
+/** Static files / SPA fallback; returns false when nothing matched. */
 async function serveStatic(
   request: IncomingMessage,
   response: ServerResponse,
@@ -223,7 +224,7 @@ async function serveStatic(
     return true;
   }
 
-  // SPA 回退：未知路径统一返回 index.html。
+  // SPA fallback: unknown paths all return index.html.
   const indexFile = join(staticDir, "index.html");
   if (!isFile(indexFile)) return false;
   response.statusCode = 200;
@@ -244,7 +245,7 @@ function isFile(path: string): boolean {
   }
 }
 
-/** 最小 MIME 表；覆盖 Vite 常见产物即可。 */
+/** Minimal MIME table; covering the common Vite outputs is enough. */
 function contentTypeOf(filePath: string): string {
   switch (extname(filePath)) {
     case ".html":

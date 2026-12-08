@@ -9,16 +9,16 @@ import {
 } from "react";
 
 /**
- * 主题状态（浅色 / 深色 / 跟随系统）。
+ * Theme state (light / dark / follow system).
  *
- * Dashboard 是纯客户端 SPA，不需要 next-themes 为 SSR 注入的那段内联
- * `<script>`；在 React 19 里那段 script 还会触发 “Encountered a script tag
- * while rendering React component” 警告。这里用最小实现替换：
+ * The dashboard is a pure client-side SPA and does not need the inline `<script>`
+ * next-themes injects for SSR; in React 19 that script also triggers the
+ * "Encountered a script tag while rendering React component" warning. A minimal replacement:
  *
- * - 主题写入 `localStorage`（跨标签页共享）；
- * - `<html>` 上加 `dark` class，与 `@vultro/ui` 的 `@custom-variant dark`
- *   约定一致；
- * - 跟随系统时监听 `prefers-color-scheme` 变化。
+ * - the theme is stored in `localStorage` (shared across tabs);
+ * - a `dark` class on `<html>`, matching `@vultro/ui`'s `@custom-variant dark`
+ *   convention;
+ * - listening for `prefers-color-scheme` changes when following the system.
  */
 
 export type Theme = "light" | "dark" | "system";
@@ -47,7 +47,7 @@ function readStoredTheme(): Theme {
       return stored;
     }
   } catch {
-    // 隐私模式下 localStorage 不可读，回退到跟随系统。
+    // localStorage is unreadable in private mode; fall back to following the system.
   }
   return "system";
 }
@@ -62,7 +62,7 @@ function applyTheme(resolved: ResolvedTheme): void {
   root.style.colorScheme = resolved;
 }
 
-/** 在 React 挂载前应用一次主题，避免首帧闪白。 */
+/** Apply the theme once before React mounts to avoid a white flash on the first frame. */
 export function applyInitialTheme(): void {
   applyTheme(resolveTheme(readStoredTheme()));
 }
@@ -78,7 +78,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     try {
       window.localStorage.setItem(STORAGE_KEY, next);
     } catch {
-      // 忽略写入失败；当前会话仍然生效。
+      // Ignore write failures; the current session still applies.
     }
   }, []);
 

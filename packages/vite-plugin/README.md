@@ -1,13 +1,14 @@
 # @vultro/vite-plugin
 
-在 `convex/` 源码变化时自动运行 `vultro codegen` 的 Vite 插件。
+A Vite plugin that runs `vultro codegen` automatically whenever sources under `convex/` change.
 
-`convex/_generated/` 是由 `vultro codegen` 根据当前模块与 schema 推导出来的：
-新增一个函数文件、删除一个导出、或者在 `schema.ts` 里加一张表，都需要重新
-生成，否则 TypeScript 与运行时都会看到过期的 API。这个插件把生成接进 Vite
-dev server，省掉单独开一个 `vultro codegen --watch` 进程。
+`convex/_generated/` is derived by `vultro codegen` from the current modules and schema:
+adding a function file, removing an export, or adding a table in `schema.ts` all require a
+new generation, otherwise TypeScript and the runtime see a stale API. This plugin wires
+generation into the Vite dev server, so no separate `vultro codegen --watch` process is
+needed.
 
-## 使用
+## Usage
 
 ```bash
 bun add -d @vultro/vite-plugin
@@ -20,64 +21,72 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [
-    // 放在前面：dev server 启动时先完成一次生成
+    // Keep it first: generation finishes while the dev server starts
     vultro(),
-    // ...其它插件
+    // ...other plugins
   ],
 });
 ```
 
-插件会自动：
+The plugin automatically:
 
-- dev 启动时生成一次（`configureServer` 是 async，等生成结束后才开始服务）；
-- 监听 `<root>/convex/`，在文件新增 / 修改 / 删除后防抖生成；
-- 构建前再生成一次（可用 `build: false` 关闭）；
-- 生成失败时只打印错误、不中断 dev server，下次保存继续尝试；构建失败则中断。
+- generates once when dev starts (`configureServer` is async, so serving begins after
+  generation finishes);
+- watches `<root>/convex/` and regenerates (debounced) after files are added / changed /
+  removed;
+- generates once more before a build (disable with `build: false`);
+- on failure only logs the error and keeps the dev server running, retrying on the next
+  save; a failed generation during a build aborts the build.
 
-## 选项
+## Options
 
-| 选项              | 默认值                | 说明                                                |
-| ----------------- | --------------------- | --------------------------------------------------- |
-| `root`            | Vite `root`           | 项目根目录（包含 `convex/`）                        |
-| `convexDir`       | `<root>/convex`       | `convex/` 目录，相对路径按 `root` 解析              |
-| `staticApi`       | `false`               | 透传 `vultro codegen --static-api`                  |
-| `staticDataModel` | `false`               | 透传 `vultro codegen --static-data-model`           |
-| `typecheck`       | `false`               | 生成后是否跑类型检查（每次保存都跑会很慢）          |
-| `debounceMs`      | `120`                 | watcher 事件合并窗口                                |
-| `build`           | `true`                | 构建前是否生成一次                                  |
-| `watch`           | `[]`                  | 额外监听的目录，例如 Convex components 的 `convex/` |
-| `bunBinary`       | `VULTRO_BUN` 或 `bun` | Bun 可执行文件（子进程策略用）                      |
-| `cliEntry`        | 自动解析              | 覆盖 CLI 入口，测试用                               |
-| `strategy`        | `auto`                | `auto` / `api` / `process`，见下节                  |
-| `configFile`      | `vultro.config.ts`    | 读取应用配置；传 `false` 关闭                       |
-| `verbose`         | `false`               | 打印「生成文件已是最新」等细节                      |
-| `onGenerated`     | —                     | 每次生成结束后的回调                                |
-| `onError`         | —                     | 生成失败时的回调                                    |
+| Option            | Default                | Description                                                     |
+| ----------------- | ---------------------- | --------------------------------------------------------------- |
+| `root`            | Vite `root`            | Project root (the directory containing `convex/`)               |
+| `convexDir`       | `<root>/convex`        | The `convex/` directory; relative paths resolve against `root`  |
+| `staticApi`       | `false`                | Passed through to `vultro codegen --static-api`                 |
+| `staticDataModel` | `false`                | Passed through to `vultro codegen --static-data-model`          |
+| `typecheck`       | `false`                | Whether to type check after generating (on every save is slow)  |
+| `debounceMs`      | `120`                  | Watcher event coalescing window                                 |
+| `build`           | `true`                 | Whether to generate once before a build                         |
+| `watch`           | `[]`                   | Extra directories to watch, e.g. a Convex component's `convex/` |
+| `bunBinary`       | `VULTRO_BUN` or `bun`  | The Bun executable (used by the child-process strategy)         |
+| `cliEntry`        | resolved automatically | CLI entry override, for tests                                   |
+| `strategy`        | `auto`                 | `auto` / `api` / `process`, see the next section                |
+| `configFile`      | `vultro.config.ts`     | Reads the app config; pass `false` to disable                   |
+| `verbose`         | `false`                | Log details such as "generated files already up to date"        |
+| `onGenerated`     | —                      | Called after every generation                                   |
+| `onError`         | —                      | Called when generation fails                                    |
 
-> `runtime: "cloud"` 且使用自定义入口时，只有入口文件本身和 `convex/`
-> 会触发 workerd 重载；入口 import 的其它依赖文件需要把所在目录显式
-> 加入 `watch`，否则改完代码 workerd 仍运行旧产物。
+> With `runtime: "cloud"` and a custom entry, only the entry file itself and
+> `convex/` trigger a workerd reload; for other files the entry imports, add their
+> directory to `watch` explicitly, otherwise workerd keeps running the old output after
+> an edit.
 
-## 执行策略：API 还是子进程
+## Execution strategy: API or child process
 
-`@vultro/cli` 通过真实 `import()` 加载用户的 `convex/*.ts` 读取函数元数据，
-所以能否复用进程内 API 完全取决于运行时能否让模块缓存失效：
+`@vultro/cli` loads the user's `convex/*.ts` through a real `import()` to read function
+metadata, so whether the in-process API can be reused depends entirely on whether the
+runtime can invalidate its module cache:
 
-- **Bun**：`import()` 的结果会登记在 `require.cache`，CLI 在加载前删除项目
-  源码的缓存条目，下一次导入就会重新读取磁盘。插件默认在 Bun 下直接调用
-  `generate()` API（`strategy: "auto"`），没有子进程启动开销。
-- **Node**：ESM 缓存不暴露、也没有失效 API；同一进程里第二次 `import()`
-  一定拿到旧模块（改文件、加查询参数都无效）。Vite 的配置加载器、
-  `vite dev`、`vite build` 的配置加载器都运行在 Node 下，因此这时必须起独立的
-  `bun vultro codegen` 子进程才能拿到干净的模块图。
+- **Bun**: the result of `import()` is recorded in `require.cache`, and the CLI drops the
+  project sources' cache entries before loading, so the next import reads them from disk
+  again. On Bun the plugin calls the `generate()` API directly by default
+  (`strategy: "auto"`), with no child-process startup cost.
+- **Node**: the ESM cache is neither exposed nor invalidatable; a second `import()` in the
+  same process always returns the old module (changing the file or adding a query
+  parameter makes no difference). Vite's config loader — for both `vite dev` and
+  `vite build` — runs on Node, so a separate `bun vultro codegen` child process is the
+  only way to get a clean module graph.
 
-两条路径输出同样的 `CodegenRunResult`，调用方不需要区分。可以用
-`strategy: "api"` / `"process"` 强制指定（主要给测试和排障用）。
+Both paths produce the same `CodegenRunResult`, so callers never need to tell them apart.
+`strategy: "api"` / `"process"` forces one (mainly for tests and troubleshooting).
 
-## 读取 vultro.config.ts 与编译期注入
+## Reading vultro.config.ts and compile-time injection
 
-`vite.config.ts` **不需要** import `vultro.config.ts`，插件会自己读取
-`<root>/vultro.config.ts`（可用 `configFile` 改路径，传 `false` 关闭）：
+`vite.config.ts` does **not** need to import `vultro.config.ts`; the plugin reads
+`<root>/vultro.config.ts` itself (change the path with `configFile`, disable with
+`false`):
 
 ```ts
 import { cloudflare } from "@cloudflare/vite-plugin";
@@ -88,103 +97,113 @@ export default defineConfig({
 });
 ```
 
-`@cloudflare/vite-plugin` 由应用自己安装，直接 `cloudflare()` 即可。Vultro
-在 `configResolved` 阶段把该插件默认的 `.wrangler/state` 重定向到
-`.vultro/state`（Miniflare 会再拼 `v3`），三个运行时的本地数据目录因此统一。
+`@cloudflare/vite-plugin` is installed by the app itself, so a plain `cloudflare()` call is
+enough. In `configResolved` Vultro redirects that plugin's default `.wrangler/state` to
+`.vultro/state` (Miniflare appends `v3`), which unifies the local data directory of all
+three runtimes.
 
-插件在 Vite `config` 钩子里完成三件事：
+The plugin does three things inside Vite's `config` hook:
 
-1. 用 `resolveVultroConfig()` 把用户配置归一化（`defineConfig` 只是恒等
-   函数；默认值 / 运行时预设 / 路径解析都在 resolver 里，类似 Nitro 的
-   `loadOptions`），再应用挂在结果上的不可枚举元数据：
-   - `runtime`：`cloudflare` / `bun` / `node`；命令行可通过 `VULTRO_RUNTIME`
-     覆盖（`vultro dev --bun`），优先级高于配置文件，默认 `node`；
+1. normalize the user config with `resolveVultroConfig()` (`defineConfig` is only the
+   identity function; defaults / runtime presets / path resolution all live in the
+   resolver, much like Nitro's `loadOptions`), then apply the non-enumerable metadata
+   attached to the result:
+   - `runtime`: `cloudflare` / `bun` / `node`; the CLI can override it through
+     `VULTRO_RUNTIME` (`vultro dev --bun`), which beats the config file, default `node`;
 
-- `convexDir`：codegen 与 watcher 使用的 `convex/` 目录；
-  - `entryPath`：虚拟入口 `virtual:vultro/entry`（或自定义入口路径）；
-  - `entryOptions`：传给 `createRuntime` 的 `prefix` / `docstore` 等选项；
+- `convexDir`: the `convex/` directory used by codegen and the watcher;
+  - `entryPath`: the virtual entry `virtual:vultro/entry` (or a custom entry path);
+  - `entryOptions`: options such as `prefix` / `docstore` passed to `createRuntime`;
 
-2. 把 wrangler 配置合并上 Vultro 的 `run_worker_first` 路由，写到项目根目录
-   的隐藏文件 `node_modules/.vultro/vultro-wrangler.jsonc`；
-3. 设置 `CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH`，`cloudflare()` 在自己的
-   `config` 钩子里读取它。
+2. merge Vultro's `run_worker_first` routes into the wrangler config and write it to the
+   hidden file `node_modules/.vultro/vultro-wrangler.jsonc` at the project root;
+3. set `CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH`, which `cloudflare()` reads inside its own
+   `config` hook.
 
-隐藏文件放在项目根目录而不是 `.wrangler/`，是因为 Cloudflare 插件按
-**wrangler 配置文件所在目录**查找 `.dev.vars`；放到子目录会让根目录的
-`.dev.vars` 失效。文件名刻意不叫 `wrangler.jsonc`。
+The hidden file sits at the project root instead of in `.wrangler/` because the Cloudflare
+plugin looks for `.dev.vars` in the **directory that holds the wrangler config file**;
+putting the config in a subdirectory would break the root `.dev.vars`. The file name
+deliberately is not `wrangler.jsonc`.
 
-最终部署配置仍然只在构建产物里：
+The final deployment config still only exists in the build output:
 
 ```text
 dist/play/wrangler.json
-.wrangler/deploy/config.json   # wrangler deploy 的指针
+.wrangler/deploy/config.json   # pointer used by wrangler deploy
 ```
 
-`vultro({ config })` 仍然支持传入预先加载的配置对象（测试或特殊
-运行方式），省略时才会读取文件。
+`vultro({ config })` still accepts a preloaded config object (for tests or unusual launch
+setups); only when it is omitted does the plugin read the file.
 
-`vultro.config.ts` 的 `runtime` 不是 `"cloudflare"` 时（例如 `"bun"`），插件会
-移除 `@cloudflare/vite-plugin` 对象（自动挂载的和应用显式传入的 `cloudflare()` 都包括）上的全部钩子，让它在本次 Vite
-生命周期里失效：同一个 `vite.config.ts` 既能构建 Cloudflare Worker，也能在
-Bun 运行时下工作，不需要条件展开 Cloudflare 插件。
+When `runtime` in `vultro.config.ts` is not `"cloudflare"` (for example `"bun"`), the plugin
+removes every hook from the `@cloudflare/vite-plugin` object (both the automatically
+mounted one and an explicit `cloudflare()` from the app), making it inert for this Vite
+lifecycle: the same `vite.config.ts` builds a Cloudflare Worker and also works under the
+Bun runtime, with no conditional spreading of the Cloudflare plugin.
 
-`runtime: "bun"` / `"node"` 的 dev 模式不会另起子进程，也不会创建 Unix
-socket：
+Dev mode for `runtime: "bun"` / `"node"` starts no child process and creates no Unix
+socket:
 
-1. 生成 `node_modules/.vultro/bun-entry.ts` / `node-entry.ts`，只导出 runtime；
-2. 通过 Vite 的 `ssrLoadModule` 在 dev server 进程内加载 runtime；
-3. connect middleware 直接调用 `runtime.handle()`，WebSocket upgrade 复用
-   Vite 自己的 `httpServer`；
-4. 页面与 HMR 仍由 Vite 提供；convex 文件变化时只重新加载 runtime。
+1. generate `node_modules/.vultro/bun-entry.ts` / `node-entry.ts`, which only exports the
+   runtime;
+2. load the runtime inside the dev server process through Vite's `ssrLoadModule`;
+3. the connect middleware calls `runtime.handle()` directly, and WebSocket upgrades reuse
+   Vite's own `httpServer`;
+4. pages and HMR are still served by Vite; a convex file change only reloads the runtime.
 
-`runtime: "bun"` 需要 Vite 本身运行在 Bun 下，`play-bun` 的 dev 脚本使用
-`vultro dev --bun`。
+`runtime: "bun"` requires Vite itself to run on Bun; the `play-bun` dev script uses
+`vultro dev --bun`.
 
-`runtime: "bun"` / `"node"` 的 `vite build` 与 Worker 构建对齐，产出两份：
+`vite build` for `runtime: "bun"` / `"node"` matches the Worker build and emits two parts:
 
 ```text
-dist/client/          前端静态资源
-dist/server/index.js  Bun / Node 服务端（API + dist/client 静态托管）
-dist/server/assets/   服务端拆分 chunk
+dist/client/          frontend static assets
+dist/server/index.js  Bun / Node server (API + static hosting of dist/client)
+dist/server/assets/   server code-split chunks
 ```
 
-- `runtime: "bun"` → `@vultro/runtime-bun`（`Bun.serve` + `Bun.SQL`）；
-- `runtime: "node"` → `@vultro/runtime-node`（`node:http` + `node:sqlite` + `ws`）；
-- 服务端只包含当前运行时的适配层：Node 不会打包 `Bun.SQL` / `Bun.serve`，
-  Bun 也不会打包 `node:sqlite` / `ws`；
-- Custom Query 只执行已经 codegen / 构建好的 query，不在运行时执行任意
-  源码，因此产物不需要 QuickJS 或额外的 `.wasm` 沙箱资产；
-- dev 时两种运行时都直接挂在 Vite dev server 的 middleware 上，监听同一个
-  HTTP 端口；不经过子进程、Unix socket 或反向代理。
+- `runtime: "bun"` → `@vultro/runtime-bun` (`Bun.serve` + `Bun.SQL`);
+- `runtime: "node"` → `@vultro/runtime-node` (`node:http` + `node:sqlite` + `ws`);
+- the server bundles only the current runtime's adapter: Node never pulls in `Bun.SQL` /
+  `Bun.serve`, and Bun never pulls in `node:sqlite` / `ws`;
+- Custom Query only executes already generated / built queries and never runs arbitrary
+  source at runtime, so the output needs neither QuickJS nor extra `.wasm` sandbox
+  assets;
+- in dev both runtimes mount directly on the Vite dev server middleware and share its HTTP
+  port; there is no child process, Unix socket or reverse proxy.
 
-部署后直接用 Bun 运行：
+After deploying, run it directly with Bun:
 
 ```bash
 PORT=3000 VULTRO_DATA_DIR=.vultro bun dist/server/index.js
 ```
 
-`PORT` / `HOST` / `VULTRO_DATA_DIR` 都在运行时读取，不会烘焙构建机路径。
+`PORT` / `HOST` / `VULTRO_DATA_DIR` are read at runtime and never bake in the build
+machine's paths.
 
-Worker 入口不落盘：插件通过 `resolveId` / `load` 注入
-`virtual:vultro/entry`，内容来自对 `convex/` 的静态扫描（schema、所有函数
-模块、组件 manifest 放在 `node_modules/.vultro/`）。`convex/_generated/` 因此保持 Convex 标准
-结构（api / dataModel / server / components），不会多出 `app.ts` / `worker.ts`。
+The Worker entry is never written to disk: the plugin injects
+`virtual:vultro/entry` through `resolveId` / `load`, with content produced from a static
+scan of `convex/` (schema, all function modules, and the component manifest stored in
+`node_modules/.vultro/`). `convex/_generated/` therefore keeps the standard Convex layout
+(api / dataModel / server / components) without extra `app.ts` / `worker.ts` files.
 
-新增 / 删除 `convex/` 文件后，插件会重启一次 dev server，让 Worker 环境
-重新读取虚拟入口的 import 列表。
+After a `convex/` file is added or removed, the plugin restarts the dev server once so the
+Worker environment re-reads the virtual entry's import list.
 
-插件还会按 `entryOptions.prefix` 自动把 Vultro 的运行时路由（`/api/*`、
-`/_dashboard*`、`/_storage/*`、`/_http*`、`/_sync/*`、`/health`、usage /
-deployment / log stream 管理接口等）合并进 `worker.assets.run_worker_first`。
-应用不需要在 `vultro.config.ts` 里手写这份列表，也不会因为漏写前缀路径
-导致请求被 Assets 以 405 拦掉。
+The plugin also merges Vultro's runtime routes (`/api/*`, `/_dashboard*`, `/_storage/*`,
+`/_http*`, `/_sync/*`, `/health`, the usage / deployment / log stream management
+endpoints, and so on) into `worker.assets.run_worker_first` according to
+`entryOptions.prefix`. Apps need not write that list by hand in `vultro.config.ts`, and a
+request can no longer be blocked by Assets with a 405 because a prefix was missing.
 
-没有 `vultro.config.ts` 时完全按插件自己的 `root` / `convexDir` 选项工作。
+Without a `vultro.config.ts` the plugin works purely from its own `root` / `convexDir`
+options.
 
-## 注意
+## Notes
 
-- 插件只负责「生成文件跟上源码」，不替代 `vultro check`（schema、类型、
-  兼容性检查仍然在提交前跑）。
-- `_generated/` 自身的文件变化会被忽略，不会触发递归生成。
-- 生成的 `.d.ts` 变化不会触发浏览器刷新；`api.js` / `server.js` 变化会主动
-  让 Vite 模块图失效，后续刷新由 Vite / `@cloudflare/vite-plugin` 处理。
+- The plugin only keeps generated files in step with the sources; it does not replace
+  `vultro check` (schema, type and compatibility checks still run before committing).
+- Changes inside `_generated/` itself are ignored and never trigger recursive generation.
+- Generated `.d.ts` changes do not refresh the browser; `api.js` / `server.js` changes
+  invalidate Vite's module graph eagerly, and the following refresh is left to Vite /
+  `@cloudflare/vite-plugin`.

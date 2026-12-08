@@ -4,13 +4,13 @@ import { json } from "@codemirror/lang-json";
 import { useTheme } from "@/lib/theme";
 
 /**
- * 官方 dashboard 的代码编辑器替代。
+ * Drop-in replacement for the official dashboard's code editor.
  *
- * 官方用 Monaco；这里用 CodeMirror 6（组件库允许不同），能力保持一致：
- * - 行号 / 当前行高亮 / 括号匹配 / 折叠；
- * - JSON / JavaScript(TypeScript) 语法高亮；
- * - 深浅色跟随 dashboard 主题；
- * - 只读模式用于 Schema / Generated 视图。
+ * The official one uses Monaco; this uses CodeMirror 6 (the component library may differ), with the same capabilities:
+ * - line numbers / active line highlight / bracket matching / folding;
+ * - JSON / JavaScript (TypeScript) syntax highlighting;
+ * - light and dark follow the dashboard theme;
+ * - a read-only mode for the Schema / Generated views.
  */
 export function CodeEditor({
   value,

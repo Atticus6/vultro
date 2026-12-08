@@ -1,17 +1,20 @@
-# 本包的 `bun fmt` 配置。
+# `bun fmt` configuration for this package.
 #
-# `bunfig.toml` 按运行时当前目录解析，只在 `cd packages/ui && bun fmt`
-# 或 Turbo 在包目录内执行 `format` 任务时生效。统一入口见根目录
-# `bun run format`。
+# `bunfig.toml` is resolved from the runtime's current working directory, so it
+# only applies when you run `cd packages/ui && bun fmt` or when Turbo runs the
+# `format` task inside this package. The unified entry point is
+# `bun run format` at the repository root.
 [fmt]
-# 与 shadcn 官方生成代码保持一致：80 列、不写行尾分号。
-# 本包的组件是 shadcn 风格（`npx shadcn add` 的产物），官方模板不带分号；
-# 一旦开启分号，后续 `shadcn add` 覆盖组件时会产生大量风格冲突 diff。
+# Match the code shadcn generates: 80 columns and no trailing semicolons.
+# Components here follow the shadcn style (the output of `npx shadcn add`) and
+# the official templates omit semicolons; enabling them would produce large
+# style-conflict diffs whenever `shadcn add` overwrites a component.
 printWidth = 80
 semi = false
 
-# Tailwind v4 的主题变量块（`@theme inline { ... }`）沿用 shadcn 模板的
-# 4 空格缩进，与组件代码的 2 空格分开，避免整份 globals.css 被重排。
+# The Tailwind v4 theme block (`@theme inline { ... }`) keeps the shadcn
+# template's 4-space indentation, separate from the 2-space component code, so
+# the whole globals.css is not reflowed.
 [[fmt.overrides]]
 files = ["src/styles/*.css"]
 options = { tabWidth = 4 }

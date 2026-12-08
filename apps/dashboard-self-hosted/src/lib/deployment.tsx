@@ -21,18 +21,18 @@ import { useI18n } from "./i18n";
 import { translate, type Locale } from "./i18n/messages";
 
 /**
- * Dashboard 的部署连接状态。
+ * Deployment connection state for the dashboard.
  *
- * 自托管 dashboard 可以在运行时连接任意部署，所以「连接哪一个」本身
- * 就是应用状态，而不是构建期常量。这个 Provider 负责：
+ * The self-hosted dashboard can connect to any deployment at runtime, so "which
+ * one" is application state rather than a build-time constant. This provider:
  *
- * 1. 从 sessionStorage / 环境变量 / URL 参数 / iframe 消息里找出初始凭据；
- * 2. 用 `/api/check_admin_key` + `/api/usage` 校验账号密码；
- * 3. 校验通过后创建 `ConvexReactClient` 并 `setAdminAuth`，供所有页面订阅；
- * 4. 登出时清空 storage 并关闭 WebSocket。
+ * 1. finds initial credentials in sessionStorage / env vars / URL params / iframe messages;
+ * 2. validates the URL + admin key with `/api/check_admin_key` + `/api/usage`;
+ * 3. once validated, creates `ConvexReactClient` and calls `setAdminAuth` for all pages;
+ * 4. clears storage and closes the WebSocket on logout.
  *
- * admin key 只写入 `sessionStorage`（关闭标签页即失效），不写 localStorage，
- * 也不进入 URL；日志和错误信息里都不会打印它。
+ * The admin key is written to `sessionStorage` only (gone when the tab closes), never
+ * to localStorage and never to the URL; it is not printed in logs or error messages.
  */
 
 const STORAGE_URL_KEY = "vultro.dashboard.deploymentUrl";
@@ -56,7 +56,7 @@ interface DeploymentContextValue {
 
 const DeploymentContext = createContext<DeploymentContextValue | null>(null);
 
-/** 读取 sessionStorage，SSR / 隐私模式下失败时返回空串。 */
+/** Read sessionStorage, returning "" when it fails (SSR / private mode). */
 function readSession(key: string): string {
   try {
     return window.sessionStorage.getItem(key) ?? "";
@@ -70,7 +70,7 @@ function writeSession(key: string, value: string): void {
     if (value) window.sessionStorage.setItem(key, value);
     else window.sessionStorage.removeItem(key);
   } catch {
-    // 隐私模式下 sessionStorage 可能不可写；退化为仅内存状态。
+    // sessionStorage may be unwritable in private mode; fall back to in-memory state.
   }
 }
 
@@ -78,15 +78,15 @@ interface BootstrapCredentials {
   url: string;
   key: string;
   name?: string;
-  /** 来源，用于决定是否覆盖已保存的凭据。 */
+  /** Source, used to decide whether saved credentials should be overwritten. */
   source: "query" | "env" | "storage" | "iframe";
 }
 
 /**
- * 从 URL 查询参数里取出凭据并从地址栏删除。
+ * Extract credentials from URL query params and remove them from the address bar.
  *
- * 凭据留在地址栏会被浏览器历史、截图、聊天窗口记录，因此在首次读取后
- * 立即 `replaceState` 清掉。`url` / `key` 是简写，兼容手工调试。
+ * Credentials left in the address bar end up in browser history, screenshots and
+ * chat logs, so `replaceState` clears them right after the first read; `url` / `key` are shorthands for manual debugging.
  */
 function readQueryCredentials(): BootstrapCredentials | null {
   const params = new URLSearchParams(window.location.search);
@@ -138,7 +138,7 @@ export function DeploymentProvider({ children }: { children: ReactNode }) {
     isReadOnly: false,
   });
   const [error, setError] = useState<string | null>(null);
-  // 防止 React StrictMode 的二次 effect 重复发起登录 / 覆盖用户输入。
+  // Stop React StrictMode's double effect from logging in twice / overwriting user input.
   const bootstrapped = useRef(false);
 
   const applyCredentials = useCallback(
@@ -153,12 +153,12 @@ export function DeploymentProvider({ children }: { children: ReactNode }) {
       setError(null);
       const result = await checkDeploymentInfo(normalized, credentials.key);
       if (!result.ok) {
-        // 只清理同一份凭据，避免用户刚在表单里输入新值又被旧请求清空。
+        // Only clear the same credentials, so a value just typed is not wiped by an old request.
         clearStoredCredentials();
         setTarget(null);
         setStatus("unauthenticated");
-        // 自动登录（query / env / storage / iframe）失败时保持一致：静默
-        // 回到登录页，不把上一次尝试的错误当成当前输入的错误展示。
+        // Auto-login (query / env / storage / iframe) failures behave consistently: quietly
+        // return to the login page without showing the previous attempt as a current-input error.
         setError(null);
         return result.reason;
       }
@@ -226,8 +226,8 @@ export function DeploymentProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    // 官方 self-hosted dashboard 的 `build:export` 模式会尝试从 CLI 暴露的
-    // `/api/current_deployment` 自动登录；默认关闭，避免每个部署都多一次 404。
+    // The official self-hosted dashboard's `build:export` mode tries to auto-login from
+    // `/api/current_deployment` exposed by the CLI; off by default to avoid a 404 on every deployment.
     if (import.meta.env.VITE_USE_CURRENT_DEPLOYMENT_API === "true") {
       void fetchCurrentDeployment().then((current) => {
         if (!current) {
@@ -247,8 +247,8 @@ export function DeploymentProvider({ children }: { children: ReactNode }) {
     setStatus("unauthenticated");
   }, [applyCredentials]);
 
-  // 允许父窗口通过 postMessage 把凭据传给 iframe 里的 dashboard。
-  // 协议与官方 self-hosted dashboard 一致：先请求，再接收。
+  // Lets a parent window pass credentials to the dashboard inside an iframe via postMessage.
+  // Protocol matches the official self-hosted dashboard: request first, then receive.
   useEffect(() => {
     window.parent.postMessage({ type: "dashboard-credentials-request" }, "*");
     const handleMessage = (event: MessageEvent) => {
@@ -300,12 +300,12 @@ function clearStoredCredentials(): void {
 }
 
 /**
- * 创建并持有 Convex 客户端。
+ * Create and own the Convex client.
  *
- * `setAdminAuth` 必须在组件树挂载之前调用：页面的 `useQuery` 会立刻订阅
- * `_system/frontend/*`，如果认证晚一拍，服务端会先返回一次 403，日志页
- * 就会出现闪一下的错误。这里在 `useMemo` 里同步设置，`key` 变化时整体
- * 重建 Provider，旧客户端由 effect 关闭。
+ * `setAdminAuth` must run before the component tree mounts: a page's `useQuery` subscribes
+ * to `_system/frontend/*` immediately, and if auth arrives a beat late the server returns
+ * a 403 first, making the logs page flash an error. It is set synchronously in `useMemo`
+ * and the whole provider is rebuilt when `key` changes; the old client is closed by an effect.
  */
 function ConnectedDeployment({
   target,
@@ -314,21 +314,21 @@ function ConnectedDeployment({
   target: DeploymentTarget;
   children: ReactNode;
 }) {
-  // 客户端在 effect 里创建，而不是 useMemo：
+  // The client is created in an effect rather than useMemo:
   //
-  // React StrictMode 在开发环境会「挂载 → 清理 → 再挂载」同一个组件。
-  // 如果在 cleanup 里 `close()` 一个 useMemo 缓存的实例，第二次挂载得到
-  // 的仍是那个已关闭的 client，所有订阅都会报 “already been closed”。
-  // 每次 effect 执行都新建实例，cleanup 关闭自己的实例，语义最简单。
+  // React StrictMode mounts -> cleans up -> remounts the same component in development.
+  // If cleanup `close()`s an instance cached by useMemo, the second mount receives
+  // that already-closed client and every subscription reports "already been closed".
+  // One instance per effect run, closed by its own cleanup, is the simplest semantics.
   const [client, setClient] = useState<ConvexReactClient | null>(null);
 
   useEffect(() => {
     const instance = new ConvexReactClient(target.url, {
       skipConvexDeploymentUrlCheck: true,
     });
-    // `setAdminAuth` 是官方 dashboard 使用的内部 API（类型定义里标了
-    // @internal，但浏览器运行时一直存在）。用最小结构断言而不是 any，
-    // 这样以后升级 convex 时如果方法改名，TS 会在这一行提醒。
+    // `setAdminAuth` is the internal API used by the official dashboard (marked
+    // @internal in the types but always present at runtime). A minimal structural
+    // assertion instead of any means a rename in a future convex upgrade fails this line.
     (instance as unknown as { setAdminAuth(token: string): void }).setAdminAuth(
       target.adminKey,
     );
@@ -344,11 +344,11 @@ function ConnectedDeployment({
 }
 
 /**
- * 把登录失败原因转成用户能直接照做的提示。
+ * Turn a login failure reason into advice the user can act on.
  *
- * 以前所有失败都显示「URL 或 admin key 无效」，而最常见的真实原因是
- * 本地部署没有配置 `VULTRO_TRUST_LOCALHOST=true`，用户改 key 也改不好。
- * 这里按原因给出不同的排查方向。
+ * It used to show "invalid URL or admin key" for everything, while the most common
+ * real cause is a local deployment without `VULTRO_TRUST_LOCALHOST=true`, where
+ * changing the key cannot help. Each reason now suggests its own investigation path.
  */
 function failureMessage(reason: DeploymentCheckFailure, locale: Locale): string {
   switch (reason) {
@@ -361,7 +361,7 @@ function failureMessage(reason: DeploymentCheckFailure, locale: Locale): string 
   }
 }
 
-/** 读取部署连接上下文；必须在 `DeploymentProvider` 内使用。 */
+/** Read the deployment connection context; must be used inside `DeploymentProvider`. */
 export function useDeployment(): DeploymentContextValue {
   const value = useContext(DeploymentContext);
   if (!value) {
@@ -371,11 +371,11 @@ export function useDeployment(): DeploymentContextValue {
 }
 
 /**
- * 订阅一个系统 UDF。
+ * Subscribe to a system UDF.
  *
- * 系统函数没有 codegen 产物，路径只能写成字符串。这里集中做一次类型
- * 断言，页面里就不会到处出现 `as never`；参数默认 `{}`，因为绝大多数
- * 系统 query 不需要参数。
+ * System functions have no codegen output, so paths are strings. Doing the type
+ * assertion once here keeps `as never` out of every page; params default to `{}`
+ * because almost every system query takes none.
  */
 export function useSystemQuery<T>(
   path: string,

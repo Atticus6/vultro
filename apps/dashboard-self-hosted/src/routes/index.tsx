@@ -21,18 +21,18 @@ import { fetchMetrics } from "@/lib/metrics";
 import { useAsyncResource } from "@/lib/use-async";
 
 /**
- * Health 页。
+ * Health page.
  *
- * 布局对齐官方 Convex dashboard：
+ * Layout matches the official Convex dashboard:
  *
  * - Functions：Function Calls / Failure Rate / Cache Hit Rate；
  * - Concurrency：Scheduler Status / Running Functions / Queued Functions；
  * - Subscription Cache Invalidations。
  *
- * 所有指标来自 `/api/app_metrics/*`，每 2 秒刷新。后端没有时间序列的
- * 卡片（Running / Queued Functions、Subscription Cache Invalidations）
- * 显示官方同样的 “Data will appear here as your functions are called.”，
- * 而不是伪造数据。
+ * All metrics come from `/api/app_metrics/*` and refresh every 2 seconds. Cards whose
+ * series the backend does not provide (Running / Queued Functions, Subscription Cache
+ * Invalidations) show the official "Data will appear here as your functions are called."
+ * instead of made-up data.
  */
 export const Route = createFileRoute("/")({
   component: HealthPage,
@@ -41,7 +41,7 @@ export const Route = createFileRoute("/")({
 function HealthPage() {
   const { target } = useDeployment();
   const { t } = useI18n();
-  // 官方 Health 固定展示最近 1 小时；不额外提供时间范围切换。
+  // The official Health page is fixed to the last hour; no extra range switch.
   const rangeMinutes = 60;
   const [functionsOpen, setFunctionsOpen] = useState(true);
   const [concurrencyOpen, setConcurrencyOpen] = useState(true);
@@ -192,7 +192,7 @@ function HealthPage() {
                 series={schedulerStatus}
                 valueFormat={formatMetricNumber}
                 emptyLabel={t("health.schedulerEmpty")}
-                // 官方 Scheduler 即使全 0 也显示坐标轴与图例。
+                // The official Scheduler shows axes and legend even when everything is 0.
                 showEmptyLabel={false}
               />
             </ChartCard>
@@ -276,7 +276,7 @@ function EmptyChart({ text }: { text?: string }) {
   );
 }
 
-/** 图表刻度：整数原样输出，小数最多保留两位并去掉尾随零。 */
+/** Chart ticks: integers verbatim, decimals to at most two places with trailing zeros removed. */
 function formatMetricNumber(value: number): string {
   if (!Number.isFinite(value)) return "0";
   return Number.isInteger(value)

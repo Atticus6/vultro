@@ -1,29 +1,33 @@
 # @vultro/runtime-cf
 
-`@vultro/core` 的 **Cloudflare Workers / Durable Objects 适配层**。
+The **Cloudflare Workers / Durable Objects adapter layer** for `@vultro/core`.
 
-## 职责
+## Responsibilities
 
-把平台无关的内核装配到 Cloudflare 上：
+Wires the platform-agnostic kernel onto Cloudflare:
 
-- `createRuntime()`：返回 `VultroDO` / `VultroSyncDO` / Worker 三件套；
-- `defineWorker()`：更高层的组合入口（一次返回 DO + RPC entrypoint + Worker）；
-- `defineConfig()`（`@vultro/runtime-cf/config`）：恒等函数，仅提供 `VultroConfig`
-  类型；真正的默认值 / 运行时预设 / 路径归一化由 `resolveVultroConfig()`
-  完成（参考 Nitro 的 `defineConfig` + `loadOptions` 设计）；Cloudflare 分支
-  注入绑定并生成不依赖 `src/index.ts` 模板的 Worker 入口；
-- `createRuntimeWorker()`：Worker 路由（HTTP API 转发、WebSocket 按 shard 转发）；
-- `createSyncCoordinatorDO()`：`global-auto` 拓扑的 shard 协调器；
-- `isolated.ts`：isolated UDF 执行（UDF 跑在独立 Worker，经 RPC 访问数据服务）。
+- `createRuntime()`: returns the `VultroDO` / `VultroSyncDO` / Worker trio;
+- `defineWorker()`: the higher-level composition entry (returns DOs + RPC entrypoints +
+  Worker in one call);
+- `defineConfig()` (`@vultro/runtime-cf/config`): an identity function that only provides
+  the `VultroConfig` type; the real defaults / runtime presets / path normalization are
+  done by `resolveVultroConfig()` (following Nitro's `defineConfig` +
+  `loadOptions` design); the Cloudflare branch injects bindings and generates a Worker
+  entry that does not depend on the `src/index.ts` template;
+- `createRuntimeWorker()`: Worker routing (forwards the HTTP API, forwards WebSocket by shard);
+- `createSyncCoordinatorDO()`: the shard coordinator for the `global-auto` topology;
+- `isolated.ts`: isolated UDF execution (UDFs run in a separate Worker and reach the data
+  service over RPC).
 
-## 为什么不放在 core
+## Why it is not in core
 
-`packages/core` 不允许出现任何 `cloudflare:*` 导入或 Durable Object 专属类型，
-这样 Bun 运行时才能复用同一份内核。Cloudflare 的 `WebSocketPair`、DO alarm、
-`DurableObjectNamespace` 等只在本包里出现。
+`packages/core` may not contain any `cloudflare:*` import or Durable Object-specific
+type, so the Bun runtime can reuse the same kernel. Cloudflare's `WebSocketPair`, DO
+alarms, `DurableObjectNamespace` and friends only appear in this package.
 
-## 同步逻辑在哪
+## Where the sync logic lives
 
-**不在这里。** 订阅 / 广播 / 认证协议全部在 `@vultro/core` 的 `SyncEngine` 里，
-本包的 `VultroSyncDO` 只是把 `WebSocketPair` 握手和 DO alarm 接到引擎上。
-这样 CF 与 Bun 的协议行为天然一致。
+**Not here.** The subscription / broadcast / auth protocol all lives in
+`@vultro/core`'s `SyncEngine`; this package's `VultroSyncDO` only attaches the
+`WebSocketPair` handshake and DO alarms to the engine. That keeps the protocol behavior
+of CF and Bun identical by construction.

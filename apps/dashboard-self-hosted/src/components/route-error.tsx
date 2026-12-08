@@ -4,18 +4,18 @@ import { errorMessage } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
 /**
- * 路由错误边界。
+ * Route error boundary.
  *
- * TanStack Router 的 `errorComponent` 接收 `error` 与 `reset`，后者只重渲染
- * 出错的路由，不需要整页刷新。admin key 失效（401 / not permitted）时
- * 额外显示「Log in again」按钮。
+ * TanStack Router's `errorComponent` receives `error` and `reset`; the latter re-renders only
+ * the failing route without a full page reload. When the admin key is no longer valid
+ * (401 / not permitted) it also shows a "Log in again" button.
  */
 export function RouteError({
   error,
   reset,
 }: {
-  // TanStack Router 把 unknown 原样传进来（可能是字符串 / 响应对象），
-  // 统一交给 errorMessage 归一化，避免在这里假设一定是 Error。
+  // TanStack Router passes `unknown` through (a string / response object is possible),
+  // so normalise it with errorMessage rather than assuming it is an Error.
   error: unknown;
   reset?: () => void;
 }) {

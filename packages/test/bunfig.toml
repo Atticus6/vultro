@@ -1,9 +1,11 @@
-# 本包的 `bun fmt` 配置。
+# `bun fmt` configuration for this package.
 #
-# `bunfig.toml` 按运行时当前目录解析，只在 `cd packages/test && bun fmt`
-# 或 Turbo 在包目录内执行 `format` 任务时生效。统一入口见根目录
-# `bun run format`。
+# `bunfig.toml` is resolved from the runtime's current working directory, so it
+# only applies when you run `cd packages/test && bun fmt` or when Turbo runs the
+# `format` task inside this package. The unified entry point is
+# `bun run format` at the repository root.
 [fmt]
-# 100 列：本包文件少、长链式调用多（`t.query(...)` / `t.mutation(...)`），
-# 100 列能保持单行可读性，改动量也最小。
+# 100 columns: this package has few files but many long chained calls
+# (`t.query(...)` / `t.mutation(...)`), so 100 columns keeps them readable on
+# one line and minimizes churn.
 printWidth = 100

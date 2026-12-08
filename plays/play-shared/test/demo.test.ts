@@ -5,7 +5,7 @@ import * as demo from "../convex/demo";
 import schema from "../convex/schema";
 import * as todos from "../convex/todos";
 
-/** 使用与生产相同的 convex/ 模块，验证 storage / scheduler 示例函数。 */
+/** Use the production convex/ modules to verify the storage / scheduler examples. */
 function setup() {
   return createTestBackend({
     modules: {
@@ -17,7 +17,7 @@ function setup() {
 }
 
 describe("demo: ctx.storage / ctx.scheduler", () => {
-  test("保存并读取文件", async () => {
+  test("stores and reads a file", async () => {
     const t = setup();
     try {
       const saved = await t.action<{ storageId: string; url: string }>(
@@ -38,7 +38,7 @@ describe("demo: ctx.storage / ctx.scheduler", () => {
     }
   });
 
-  test("延迟添加 todo，并在到点后执行", async () => {
+  test("schedules a todo and runs it when due", async () => {
     const t = setup();
     try {
       expect(await t.query(api.todos.list)).toHaveLength(0);

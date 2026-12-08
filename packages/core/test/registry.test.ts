@@ -8,8 +8,8 @@ import {
   normalizeModuleName,
 } from "../src/registry.ts";
 
-describe("模块路径与函数注册", () => {
-  test("normalizeModuleName 处理 glob 键、扩展名与 index", () => {
+describe("module paths and function registry", () => {
+  test("normalizeModuleName handles glob keys, extensions and index", () => {
     expect(normalizeModuleName("../convex/messages.ts")).toBe("messages");
     expect(normalizeModuleName("/abs/app/convex/chat/rooms.ts")).toBe("chat/rooms");
     expect(normalizeModuleName("convex/chat/rooms/index.ts")).toBe("chat/rooms");
@@ -18,7 +18,7 @@ describe("模块路径与函数注册", () => {
     expect(normalizeModuleName("convex/_generated/api.ts")).toBeNull();
   });
 
-  test("注册 query / mutation，并生成 module:export 路径", () => {
+  test("registers query / mutation and generates module:export paths", () => {
     const registry = new FunctionRegistry({
       "../convex/messages.ts": {
         send: mutation({ args: {}, handler: async () => null }),
@@ -35,7 +35,7 @@ describe("模块路径与函数注册", () => {
     expect(() => registry.require("messages:missing")).toThrow(/not registered/);
   });
 
-  test("默认导出使用模块路径本身", () => {
+  test("a default export uses the module path itself", () => {
     const registry = new FunctionRegistry({
       "convex/defaults.ts": {
         default: query({ args: {}, handler: async () => 1 }),
@@ -44,7 +44,7 @@ describe("模块路径与函数注册", () => {
     expect(registry.get("defaults")?.kind).toBe("query");
   });
 
-  test("懒加载模块会给出明确错误", () => {
+  test("a lazily loaded module gives a clear error", () => {
     expect(
       () =>
         new FunctionRegistry({
@@ -53,7 +53,7 @@ describe("模块路径与函数注册", () => {
     ).toThrow(/lazy loader/);
   });
 
-  test("api 代理生成与 Convex 一致的函数引用", () => {
+  test("the api proxy generates function references identical to Convex", () => {
     const api = createApiProxy();
     expect(getFunctionName(api.messages.send)).toBe("messages:send");
     expect(getFunctionName(api.chat.rooms.list)).toBe("chat/rooms:list");

@@ -3,18 +3,18 @@ import { join } from "node:path";
 import { defaultOptions, type CliOptions } from "../src/args.ts";
 
 /**
- * 测试辅助：在 `packages/cli/.tmp` 下创建临时 Convex 项目。
+ * Test helpers: create temporary Convex projects under `packages/cli/.tmp`.
  *
- * 放在仓库内部而不是系统临时目录，是因为用户模块会 import
- * `convex/values` 和 `@vultro/core`；Bun 需要从临时项目向上找到
- * 仓库根目录的 node_modules。
+ * They live inside the repository rather than in the system temp directory
+ * because user modules import `convex/values` and `@vultro/core`, and Bun must
+ * be able to walk up from the temporary project to the repo-root node_modules.
  */
 
 const TMP_ROOT = join(import.meta.dir, "../.tmp");
 
 const created: string[] = [];
 
-/** 创建一个空的临时目录（由 cleanupTempProjects 统一清理）。 */
+/** Creates an empty temp directory (cleaned up by cleanupTempProjects). */
 export function createTempDir(): string {
   mkdirSync(TMP_ROOT, { recursive: true });
   const directory = mkdtempSync(join(TMP_ROOT, "dir-"));
@@ -22,14 +22,14 @@ export function createTempDir(): string {
   return directory;
 }
 
-/** 创建一个空的临时项目目录（已包含 convex/）。 */
+/** Creates an empty temp project directory (already containing convex/). */
 export function createTempProject(): string {
   const directory = createTempDir();
   mkdirSync(join(directory, "convex"), { recursive: true });
   return directory;
 }
 
-/** 写入相对项目根目录的文件，自动创建父目录。 */
+/** Writes a file relative to the project root, creating parent directories. */
 export function writeProjectFile(
   rootDir: string,
   relativePath: string,
@@ -40,14 +40,14 @@ export function writeProjectFile(
   writeFileSync(target, content, "utf8");
 }
 
-/** 清理本测试文件创建的所有临时项目。 */
+/** Removes every temp project created by this test file. */
 export function cleanupTempProjects(): void {
   for (const directory of created.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
   }
 }
 
-/** 标准 fixture：2 张表 + 3 个函数模块（含嵌套目录与 internal 函数）。 */
+/** Standard fixture: 2 tables + 3 function modules (with a nested directory and an internal function). */
 export function writeStandardProject(rootDir: string): void {
   writeProjectFile(
     rootDir,
@@ -131,7 +131,7 @@ export const seed = internalMutation({
   );
 }
 
-/** 构造测试用 CLI 参数；默认关闭类型检查以保持测试快速。 */
+/** Builds CLI arguments for tests; typechecking is off by default to keep tests fast. */
 export function testOptions(
   dir: string,
   overrides: Partial<CliOptions> = {},

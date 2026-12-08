@@ -4,14 +4,14 @@ import type { ViteDevServer } from "vite";
 import { WebSocketServer } from "ws";
 
 /**
- * 把 Bun / Node 后端直接接进 Vite dev server。
+ * Plugs a Bun / Node backend directly into the Vite dev server.
  *
- * 参考 Nitro 的做法：不再启动子进程、不再监听 Unix socket，也不在每个
- * 请求上做一次 proxy。Vite 的 connect middleware 直接调用运行时的
- * `handle(request)`，WebSocket 升级复用 Vite 自己的 `httpServer`。
+ * Following Nitro's approach: no child process, no Unix socket, and no proxy hop
+ * per request. Vite's connect middleware calls the runtime's `handle(request)`
+ * directly, and WebSocket upgrades reuse Vite's own `httpServer`.
  */
 
-/** 后端运行时中 Vite 开发集成需要的最小接口。 */
+/** The minimal backend runtime interface the Vite dev integration needs. */
 export interface ViteRuntimeLike {
   prefix: string;
   handle(request: Request, context?: { local?: boolean }): Promise<Response>;
@@ -27,18 +27,19 @@ export interface ViteRuntimeLike {
 }
 
 export interface InstallRuntimeDevOptions {
-  /** 当前运行时；重载期间会返回 undefined。 */
+  /** The current runtime; returns undefined while reloading. */
   getRuntime: () => ViteRuntimeLike | undefined;
-  /** 是否由 Vultro 处理这个 pathname。 */
+  /** Whether Vultro handles this pathname. */
   shouldHandle: (pathname: string) => boolean;
-  /** 运行时加载失败时的错误信息。 */
+  /** Error message when loading the runtime failed. */
   getError: () => string | undefined;
 }
 
 /**
- * 安装 HTTP middleware 与 WebSocket upgrade 监听。
+ * Installs the HTTP middleware and the WebSocket upgrade listener.
  *
- * 只安装一次；运行时重载时通过 `getRuntime()` 拿到最新实例。
+ * Installed once only; after a runtime reload, `getRuntime()` yields the newest
+ * instance.
  */
 export function installRuntimeDev(
   devServer: ViteDevServer,
@@ -105,7 +106,7 @@ export function installRuntimeDev(
   };
 }
 
-/** 把一个 Node IncomingMessage 交给 runtime.handle，并写回 ServerResponse。 */
+/** Passes a Node IncomingMessage to runtime.handle and writes back the ServerResponse. */
 async function handleNodeRequest(
   runtime: ViteRuntimeLike,
   request: IncomingMessage,
@@ -134,7 +135,7 @@ async function handleNodeRequest(
   });
 }
 
-/** Node 请求 → Web 标准 Request；与 packages/runtime-node 的处理保持一致。 */
+/** Node request → standard Web Request; kept in sync with packages/runtime-node. */
 function toFetchRequest(request: IncomingMessage, prefix: string): Request | null {
   const url = new URL(
     request.url ?? "/",
@@ -164,7 +165,7 @@ function toFetchRequest(request: IncomingMessage, prefix: string): Request | nul
   return new Request(url, init);
 }
 
-/** 与 packages/runtime-node 相同：转发头 / 非本机地址都视为外部请求。 */
+/** Same as packages/runtime-node: forwarding headers / non-local addresses count as external requests. */
 function isLocalRequest(request: IncomingMessage): boolean {
   if (
     request.headers["x-forwarded-for"] ||

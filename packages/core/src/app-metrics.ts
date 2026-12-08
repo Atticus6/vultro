@@ -1,86 +1,93 @@
 /**
  * ============================================================================
- * 官方 dashboard 的 app metrics 聚合
+ * App metrics aggregation for the official dashboard
  * ============================================================================
  *
- * 官方 dashboard 的 Functions / Health 页会直接请求 deployment 上的
- * `/api/app_metrics/*` 拿指标时间序列。这些数据在 Convex Cloud 上由托管平台
- * 的监控管道产生；Vultro 没有独立的指标库，但执行日志（`ExecutionLog`）
- * 已经记录了每次调用的函数路径、类型、耗时、成功/失败和时间戳，足够在
- * 本地聚合出同样的形状。
+ * The Functions / Health pages of the official dashboard request
+ * `/api/app_metrics/*` on the deployment to fetch metric time series. On Convex
+ * Cloud these numbers come from the hosted platform's monitoring pipeline.
+ * Vultro has no separate metrics store, but the execution log (`ExecutionLog`)
+ * already records the function path, type, duration, success/failure and
+ * timestamp of every call, which is enough to aggregate the same shape
+ * locally.
  *
- * 为什么必须自己实现而不是一律返回空数组：
- * 前端 `latency_percentiles` 的数据源是
+ * Why this must be implemented instead of always returning empty arrays:
+ * the frontend data source for `latency_percentiles` is
  *
- *   let n = await P(...)                      // n 是 Map
+ *   let n = await P(...)                      // n is a Map
  *   let s = [...n.keys()]
- *   for (let [e, t] of n.get(s[0]).entries()) // ← 没有空 Map 保护
+ *   for (let [e, t] of n.get(s[0]).entries()) // ← no guard for an empty Map
  *
- * 返回 `[]` 会得到空 Map，`s[0]` 是 `undefined`，`n.get(undefined).entries()`
- * 直接抛 `TypeError: Cannot read properties of undefined (reading 'entries')`。
- * 因此该接口**必须**至少返回一个 percentile 键，没有数据时用全空序列填充。
+ * Returning `[]` yields an empty Map, `s[0]` is `undefined`, and
+ * `n.get(undefined).entries()` throws
+ * `TypeError: Cannot read properties of undefined (reading 'entries')`.
+ * The endpoint therefore **must** return at least one percentile key, padded
+ * with an empty series when there is no data.
  *
- * 协议约定（来自 dashboard 前端 bundle，务必保持一致）：
+ * Protocol contract (taken from the dashboard frontend bundle; keep in sync):
  *
- * - 时间戳是 `{ secs_since_epoch, nanos_since_epoch }`，不是毫秒数；
- * - 时间序列是 `[时间戳, 指标值]` 的数组；
- * - `udf_rate` 的指标是**每秒速率**，前端会乘以桶时长（`timeMultiplier`）
- *   还原成该桶的调用次数；
- * - `latency_percentiles` 的指标是**毫秒**，前端直接展示；
- * - `cache_hit_percentage` 的指标是**百分比**（0-100），前端直接展示；
- * - `*_top_k` 返回 `[名字, 时间序列]` 的数组，前端转成 Map。
+ * - Timestamps are `{ secs_since_epoch, nanos_since_epoch }`, not milliseconds;
+ * - A time series is an array of `[timestamp, metric value]`;
+ * - `udf_rate` metrics are **per-second rates**; the frontend multiplies by the
+ *   bucket length (`timeMultiplier`) to recover the call count of that bucket;
+ * - `latency_percentiles` metrics are in **milliseconds**, displayed directly by
+ *   the frontend;
+ * - `cache_hit_percentage` metrics are **percentages** (0-100), shown as-is;
+ * - `*_top_k` returns an array of `[name, time series]`, which the frontend
+ *   turns into a Map.
  */
 
 import type { ExecutionLog } from "./runtime.ts";
 
-/** 执行日志加上组件路径；与 `Runtime.getAllExecutionLogs()` 的返回一致。 */
+/** An execution log with the component path; matches `Runtime.getAllExecutionLogs()`. */
 export type MetricsLog = ExecutionLog & { component?: string };
 
-/** dashboard 使用的时间戳：秒 + 纳秒，避免毫秒浮点在序列化时丢精度。 */
+/** Timestamp shape used by the dashboard: seconds + nanos, avoiding float drift in JSON. */
 export interface DashboardTimestamp {
   secs_since_epoch: number;
   nanos_since_epoch: number;
 }
 
-/** 一条时间序列：`[时间戳, 指标值]`；`null` 表示该桶没有样本。 */
+/** One time series: `[timestamp, metric value]`; `null` means the bucket had no samples. */
 export type DashboardSeries = Array<[DashboardTimestamp, number | null]>;
 
-/** 解析后的查询窗口。 */
+/** A parsed query window. */
 export interface MetricsWindow {
-  /** 窗口起点（epoch 毫秒）。 */
+  /** Window start (epoch milliseconds). */
   start: number;
-  /** 窗口终点（epoch 毫秒），左闭右开。 */
+  /** Window end (epoch milliseconds), exclusive. */
   end: number;
-  /** 分桶数量。 */
+  /** Number of buckets. */
   numBuckets: number;
-  /** 每个桶的时长（毫秒）。 */
+  /** Length of each bucket in milliseconds. */
   bucketMs: number;
 }
 
-/** dashboard 支持的 UDF 类型字符串。 */
+/** UDF type strings understood by the dashboard. */
 export type UdfType = "Query" | "Mutation" | "Action" | "HttpAction";
 
-/** 按函数筛选日志的条件。 */
+/** Conditions for filtering logs by function. */
 export interface MetricsFilter {
-  /** 函数路径，等于 dashboard 的 `udfIdentifier`（例如 `todos:list`）。 */
+  /** Function path, equal to the dashboard's `udfIdentifier` (e.g. `todos:list`). */
   path?: string;
-  /** 组件路径；缺省表示根组件。 */
+  /** Component path; omitted means the root component. */
   componentPath?: string;
-  /** 只保留指定类型的调用。 */
+  /** Keep only calls of the given type. */
   udfType?: UdfType;
 }
 
-/** 把毫秒时间戳转成 dashboard 的 `{ secs, nanos }` 结构。 */
+/** Converts a millisecond timestamp into the dashboard's `{ secs, nanos }` shape. */
 function toTimestamp(ms: number): DashboardTimestamp {
   const secs = Math.floor(ms / 1000);
   return {
     secs_since_epoch: secs,
-    // 取非负余数，避免毫秒为负（理论上不会出现）时 nanos 变成负数。
+    // Take a non-negative remainder so nanos never go negative if ms is
+    // negative (which should not happen in practice).
     nanos_since_epoch: Math.floor(((ms - secs * 1000) % 1000) * 1_000_000),
   };
 }
 
-/** 从 `window` 参数里读一个 `{ secs_since_epoch, nanos_since_epoch }`。 */
+/** Reads a `{ secs_since_epoch, nanos_since_epoch }` value from `window`. */
 function readTimestamp(value: unknown): number | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as {
@@ -93,12 +100,13 @@ function readTimestamp(value: unknown): number | null {
 }
 
 /**
- * 解析 `window` 查询参数。
+ * Parses the `window` query parameter.
  *
- * dashboard 传入的是
- * `{"start":{"secs_since_epoch":..,"nanos_since_epoch":..},"end":{..},"num_buckets":60}`。
- * 任何字段非法都退回「最近 1 小时 / 60 桶」，保证后续计算不会除零或产生
- * 负长度数组——指标接口宁可返回空图，也不能 500。
+ * The dashboard sends
+ * `{"start":{"secs_since_epoch":..,"nanos_since_epoch":..},"end":{..},"num_buckets":60}`.
+ * Any invalid field falls back to "last hour / 60 buckets" so later
+ * calculations never divide by zero or build negative-length arrays — these
+ * metrics endpoints would rather return an empty chart than a 500.
  */
 export function parseMetricsWindow(url: URL): MetricsWindow {
   const now = Date.now();
@@ -119,9 +127,9 @@ export function parseMetricsWindow(url: URL): MetricsWindow {
       numBuckets = Math.min(Math.max(Math.floor(raw.num_buckets), 1), 500);
     }
   } catch {
-    // 非法 JSON 直接用默认窗口。
+    // Invalid JSON falls straight back to the default window.
   }
-  // 起止时间颠倒或相等时退回默认窗口，否则 bucketMs 会是 0 或负数。
+  // Also fall back when start >= end, otherwise bucketMs would be zero or negative.
   if (!(end > start)) {
     end = now;
     start = now - 60 * 60 * 1000;
@@ -134,7 +142,7 @@ export function parseMetricsWindow(url: URL): MetricsWindow {
   };
 }
 
-/** 生成一条全 0 的时间序列，用于没有样本的指标。 */
+/** Builds an all-zero time series, used for metrics without samples. */
 export function emptySeries(window: MetricsWindow): DashboardSeries {
   return Array.from({ length: window.numBuckets }, (_, index) => [
     toTimestamp(window.start + window.bucketMs * index),
@@ -142,19 +150,19 @@ export function emptySeries(window: MetricsWindow): DashboardSeries {
   ]);
 }
 
-/** 把日志按窗口分桶；窗口外的日志直接丢弃。 */
+/** Groups logs into window buckets; logs outside the window are dropped. */
 function groupByBucket(window: MetricsWindow, logs: MetricsLog[]): MetricsLog[][] {
   const buckets: MetricsLog[][] = Array.from({ length: window.numBuckets }, () => []);
   for (const log of logs) {
     if (log.at < window.start || log.at >= window.end) continue;
     const index = Math.floor((log.at - window.start) / window.bucketMs);
-    // 浮点误差可能让最后一个样本算出 numBuckets，夹到合法范围。
+    // Float error can push the last sample to numBuckets; clamp to a valid range.
     buckets[Math.min(window.numBuckets - 1, Math.max(0, index))]!.push(log);
   }
   return buckets;
 }
 
-/** 把 `ExecutionLog.kind` 映射成 dashboard 的 `udfType`。 */
+/** Maps `ExecutionLog.kind` to the dashboard's `udfType`. */
 function toUdfType(kind: ExecutionLog["kind"]): UdfType {
   switch (kind) {
     case "mutation":
@@ -167,10 +175,11 @@ function toUdfType(kind: ExecutionLog["kind"]): UdfType {
 }
 
 /**
- * 按函数 / 组件 / 类型筛选日志。
+ * Filters logs by function / component / type.
  *
- * `componentPath` 缺省时只匹配根组件的调用：官方 dashboard 的 `componentPath`
- * 为空表示「app 本身」，不能把同名组件函数的调用也算进去。
+ * When `componentPath` is omitted only root-component calls match: for the
+ * dashboard an empty `componentPath` means "the app itself", so calls to a
+ * component function with the same name must not be included.
  */
 export function selectMetricsLogs(
   logs: MetricsLog[],
@@ -189,10 +198,11 @@ export function selectMetricsLogs(
 }
 
 /**
- * `udf_rate`：每个桶内的调用次数换算成每秒速率。
+ * `udf_rate`: converts the number of calls per bucket into a per-second rate.
  *
- * 前端拿到后乘以桶时长（`timeMultiplier`）还原成次数，所以这里必须先除。
- * `metric=errors` 只统计失败调用。
+ * The frontend multiplies by the bucket length (`timeMultiplier`) to restore
+ * the count, so the division has to happen here. `metric=errors` counts only
+ * failed calls.
  */
 export function udfRate(
   window: MetricsWindow,
@@ -208,18 +218,20 @@ export function udfRate(
         : bucket.length;
     return [
       toTimestamp(window.start + window.bucketMs * index),
-      // bucketSeconds 恒为正（parseMetricsWindow 保证），不会出现 Infinity。
+      // bucketSeconds is always positive (guaranteed by parseMetricsWindow), so
+      // this never becomes Infinity.
       count / bucketSeconds,
     ];
   });
 }
 
 /**
- * `cache_hit_percentage`：查询缓存命中率。
+ * `cache_hit_percentage`: query cache hit rate.
  *
- * Vultro 目前不做查询结果缓存（`stream_function_logs` 里 `cachedResult`
- * 恒为 false），因此真实命中率就是 0。这里返回全 0 而不是空数组，保持
- * 序列长度与其他图表一致。
+ * Vultro does not cache query results yet (`cachedResult` in
+ * `stream_function_logs` is always false), so the real hit rate is 0. Return
+ * all zeros rather than an empty array so the series length matches the other
+ * charts.
  */
 export function cacheHitPercentage(
   window: MetricsWindow,
@@ -228,7 +240,7 @@ export function cacheHitPercentage(
   return emptySeries(window);
 }
 
-/** 计算一组耗时（毫秒）的最近秩百分位。 */
+/** Computes the nearest-rank percentile of a set of durations (milliseconds). */
 function percentile(sorted: number[], p: number): number {
   if (sorted.length === 0) return 0;
   const rank = Math.ceil((p / 100) * sorted.length) - 1;
@@ -236,19 +248,20 @@ function percentile(sorted: number[], p: number): number {
 }
 
 /**
- * `latency_percentiles`：每个桶的 P50/P90/P95/P99 执行耗时。
+ * `latency_percentiles`: P50/P90/P95/P99 execution duration per bucket.
  *
- * 单位是**秒**，不是毫秒。dashboard 前端对每个值做
- * `Math.round((t + Number.EPSILON) * 1e5) / 100`，也就是乘以 1000，
- * 图例写的是 “ms p50”。所以接口必须给秒，前端换算后才是毫秒；
- * 若直接给毫秒，图表会显示成 “7K” 而不是 “7 ms”。
- * 这也和 `stream_function_logs` 里 `executionTime: durationMs / 1000`
- * 的官方单位约定一致。
+ * The unit is **seconds**, not milliseconds. The dashboard frontend applies
+ * `Math.round((t + Number.EPSILON) * 1e5) / 100` to every value, i.e. multiplies
+ * by 1000, and the legend says "ms p50". The endpoint must therefore emit
+ * seconds so the conversion yields milliseconds; emitting milliseconds makes
+ * the chart show "7K" instead of "7 ms". This also matches the official unit
+ * convention of `executionTime: durationMs / 1000` in `stream_function_logs`.
  *
- * **必须**为每个请求的 percentile 都返回一条序列，即使整个窗口没有样本：
- * dashboard 前端用 `n.get([...n.keys()][0]).entries()` 直接解引用，空 Map
- * 会抛 TypeError（见文件头注释）。没有样本的桶返回 `null`，前端会渲染成 0，
- * 这样既不会崩也不会伪造出「0ms」的假数据点。
+ * Every requested percentile **must** get a series even when the whole window
+ * has no samples: the dashboard frontend dereferences
+ * `n.get([...n.keys()][0]).entries()` directly, and an empty Map throws a
+ * TypeError (see the file header). Buckets without samples return `null`, which
+ * the frontend renders as 0 — no crash and no fake "0ms" data points.
  */
 export function latencyPercentiles(
   window: MetricsWindow,
@@ -262,17 +275,19 @@ export function latencyPercentiles(
     p,
     buckets.map((sorted, index) => [
       toTimestamp(window.start + window.bucketMs * index),
-      // 毫秒 → 秒；保留小数，前端再乘回 1000 时不会丢精度。
+      // Milliseconds → seconds; keep the fraction so the frontend loses no
+      // precision when it multiplies by 1000 again.
       sorted.length === 0 ? null : percentile(sorted, p) / 1000,
     ]) as DashboardSeries,
   ]);
 }
 
 /**
- * `function_call_count_top_k`：调用次数最多的前 k 个函数，其余归入 `_rest`。
+ * `function_call_count_top_k`: the top k functions by call count, everything
+ * else folded into `_rest`.
  *
- * 返回 `[函数路径, 每桶调用次数]` 的数组。前端按次数排序展示，并给
- * `_rest` 分配固定颜色。
+ * Returns an array of `[function path, calls per bucket]`. The frontend sorts
+ * by count for display and gives `_rest` a fixed color.
  */
 export function functionCallCountTopK(
   window: MetricsWindow,
@@ -280,7 +295,7 @@ export function functionCallCountTopK(
   k: number,
 ): Array<[string, DashboardSeries]> {
   const limit = Math.min(Math.max(Math.floor(k), 1), 50);
-  // 先按函数汇总窗口内的总调用次数，再排序取前 k。
+  // Sum the call counts of the window per function first, then take the top k.
   const totals = new Map<string, number>();
   for (const log of logs) {
     if (log.at < window.start || log.at >= window.end) continue;
@@ -311,7 +326,8 @@ export function functionCallCountTopK(
     name,
     seriesFor(name, false),
   ]);
-  // `_rest` 是前端约定的聚合桶名字；没有溢出时不要返回空序列。
+  // `_rest` is the aggregate bucket name expected by the frontend; do not return
+  // an empty series when nothing overflowed.
   if (rest.size > 0) result.push(["_rest", seriesFor("", true)]);
   return result;
 }

@@ -7,31 +7,34 @@ import {
 
 /**
  * ============================================================================
- * Cloudflare R2 存储后端（`@vultro/storage-r2`）
+ * Cloudflare R2 storage backend (`@vultro/storage-r2`)
  * ============================================================================
  *
- * 只负责文件**字节**：把 R2 bucket 包装成 `BlobStore`，再交给
- * `createStorageFromContext` 与 DO SQLite / D1 的元数据组合。
+ * Only handles file **bytes**: it wraps an R2 bucket as a `BlobStore` and lets
+ * `createStorageFromContext` combine it with DO SQLite / D1 metadata.
  *
- * 配置里可以写：
+ * The configuration looks like:
  *
  * ```ts
  * import { r2Storage } from "@vultro/storage-r2";
  * export default defineConfig({ cloudflare: { storage: r2Storage() } });
  * ```
  *
- * 运行时绑定名默认 `VULTRO_R2`，前缀默认读 `VULTRO_R2_PREFIX`；bucket 不存在
- * 时回退到元数据表里的 base64 副本（本地开发零配置）。
+ * The runtime binding name defaults to `VULTRO_R2` and the prefix is read from
+ * `VULTRO_R2_PREFIX`; when the bucket is absent it falls back to base64 copies
+ * stored in the metadata table (zero-config local development).
  *
- * 约定：**key 不含前缀**。`StorageService` 只产出 `objects/<id>` 这样的逻辑
- * key，前缀由本适配器统一加。
+ * Convention: **keys never contain the prefix**. `StorageService` only produces
+ * logical keys such as `objects/<id>`, and this adapter adds the prefix in one
+ * place.
  */
 
 /**
- * R2 bucket 的最小结构化类型。
+ * Minimal structural type for an R2 bucket.
  *
- * 只依赖对象存储真正需要的 put/get/delete/head，不引入 workers-types，
- * 这样测试可以用内存 fake，生产直接传 `env.VULTRO_R2`。
+ * Only depends on the object-store operations actually needed (put/get/delete/
+ * head) and never pulls in workers-types, so tests can use an in-memory fake
+ * while production passes `env.VULTRO_R2` directly.
  */
 export interface R2ObjectBodyLike {
   arrayBuffer(): Promise<ArrayBuffer>;
@@ -52,27 +55,28 @@ export interface R2BucketLike {
 
 export interface R2StorageOptions {
   bucket: R2BucketLike;
-  /** 对象 key 前缀，便于同一 bucket 放多个 deployment。 */
+  /** Object key prefix so one bucket can host several deployments. */
   prefix?: string;
 }
 
-/** 创建 R2 Storage 工厂的选项。 */
+/** Options for creating the R2 storage factory. */
 export interface CreateR2StorageOptions {
-  /** 直接传入 bucket；生成入口 / 运行时默认值从 env 读取时不需要。 */
+  /** Pass a bucket directly; not needed when the generated entry or runtime defaults read it from env. */
   bucket?: R2BucketLike;
-  /** Worker binding 名；默认 `VULTRO_R2`。 */
+  /** Worker binding name; defaults to `VULTRO_R2`. */
   binding?: string;
-  /** 对象 key 前缀；不传时读 `VULTRO_R2_PREFIX`。 */
+  /** Object key prefix; read from `VULTRO_R2_PREFIX` when omitted. */
   prefix?: string;
-  /** 读取前缀的环境变量名；默认 `VULTRO_R2_PREFIX`。 */
+  /** Environment variable that holds the prefix; defaults to `VULTRO_R2_PREFIX`. */
   prefixEnv?: string;
 }
 
 /**
- * 创建 R2 Storage 工厂。
+ * Create the R2 storage factory.
  *
- * `ctx.env` 里没有 bucket 时不报错，而是回退到 SQLite 的 base64 副本，
- * 这样本地 `vite dev` 不配置 R2 也能上传 / 下载文件。
+ * A missing bucket in `ctx.env` is not an error: it falls back to the SQLite
+ * base64 copy, so local `vite dev` can upload / download files without any R2
+ * configuration.
  */
 export function createR2Storage(options: CreateR2StorageOptions = {}): StorageFactory {
   const binding = options.binding ?? "VULTRO_R2";
@@ -90,7 +94,7 @@ export function createR2Storage(options: CreateR2StorageOptions = {}): StorageFa
   };
 }
 
-/** 配置层选择器：`cloudflare.storage: r2Storage()`。 */
+/** Config-level selector: `cloudflare.storage: r2Storage()`. */
 export function r2Storage(options: CreateR2StorageOptions = {}): StorageBackend {
   return {
     name: "r2",
@@ -111,7 +115,7 @@ export function r2Storage(options: CreateR2StorageOptions = {}): StorageBackend 
   };
 }
 
-/** 把 R2 bucket 包装成 `BlobStore`；前缀在这里统一加上。 */
+/** Wrap an R2 bucket as a `BlobStore`; the prefix is applied in one place here. */
 export function createR2BlobStore(options: R2StorageOptions): BlobStore {
   const prefix = options.prefix?.replace(/^\/+|\/+$/g, "");
   const keyOf = (key: string) => (prefix ? `${prefix}/${key}` : key);

@@ -2,7 +2,7 @@ import type { DocumentStore } from "@vultro/core";
 import { registerDocStore, registerDocStoreDatabase } from "@vultro/core/docstore";
 import { createMysqlDocumentStore, MysqlD1Database } from "./mysql.ts";
 
-/** MySQL / TiDB 文档存储实现。 */
+/** MySQL / TiDB document store implementation. */
 registerDocStore("mysql", (_runtime, context) => {
   if (!context.mysql) throw new Error("mysqlStore requires a MySQL client");
   return createMysqlDocumentStore(
@@ -11,7 +11,7 @@ registerDocStore("mysql", (_runtime, context) => {
   ) as unknown as DocumentStore;
 });
 
-/** MySQL client → D1DatabaseLike，供运行时内部服务复用。 */
+/** MySQL client → D1DatabaseLike, reused by internal runtime services. */
 registerDocStoreDatabase("mysql", (_runtime, context) => {
   if (!context.mysql) throw new Error("mysqlStore requires a MySQL client");
   return new MysqlD1Database(context.mysql);

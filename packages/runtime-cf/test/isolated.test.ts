@@ -99,8 +99,8 @@ function createFakeService() {
       kind: "mutation" | "action",
       id?: string,
     ) {
-      // isolated runtime 会把本地生成的 job id 一起传过来，保证 mutation
-      // 返回值与最终落库的 id 一致。
+      // The isolated runtime passes the locally generated job id along so the mutation
+      // return value matches the id that is finally persisted.
       const jobId = id ?? `job-${jobs.length + 1}`;
       jobs.push({ id: jobId, runAt, path, kind });
       return jobId;
@@ -132,7 +132,7 @@ function createFakeService() {
 }
 
 describe("isolated UDF executor", () => {
-  test("query / mutation / action 在隔离 executor 中执行，通过 data service 读写", async () => {
+  test("query / mutation / action run in the isolated executor and read/write through the data service", async () => {
     executions = 0;
     const service = createFakeService();
     const Executor = createIsolatedUdfExecutor({ schema, modules });
@@ -181,7 +181,7 @@ describe("isolated UDF executor", () => {
     });
   });
 
-  test("缺少 DATA_SERVICE 时明确报错", async () => {
+  test("throws a clear error when DATA_SERVICE is missing", async () => {
     const Executor = createIsolatedUdfExecutor({ schema, modules });
     const executor = new Executor({}, {} as any);
     await expect(executor.query("docs:list", "{}")).rejects.toThrow(/DATA_SERVICE/);

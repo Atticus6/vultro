@@ -1,56 +1,57 @@
 # @vultro/play-shared
 
-各个 play 示例共享的业务代码：
+Business code shared by every play example:
 
 ```text
-convex/           Convex 函数、schema、components 与 _generated
-src/              React UI（App / FilesPage / client / route-prefix / styles）
-components/       Convex component 示例（counter）
-test/             业务函数单元测试（bun:test + @vultro/test）
-e2e/              Playwright 页面测试（各 app 共用）
-scripts/          官方 Convex 客户端 E2E 脚本
-src/vite-config.ts 各 app 共用的 Vite 配置工厂
+convex/           Convex functions, schema, components and _generated
+src/              React UI (App / FilesPage / client / route-prefix / styles)
+components/       Convex component example (counter)
+test/             unit tests for the business functions (bun:test + @vultro/test)
+e2e/              Playwright page tests (shared by every app)
+scripts/          official Convex client E2E scripts
+src/vite-config.ts Vite config factory shared by every app
 ```
 
-## 运行时 app
+## Runtime apps
 
-- `plays/play-cloudflare`：`http://localhost:8787`
-- `plays/play-bun`：`http://localhost:8788`
-- `plays/play-node`：`http://localhost:8789`
+- `plays/play-cloudflare`: `http://localhost:8787`
+- `plays/play-bun`: `http://localhost:8788`
+- `plays/play-node`: `http://localhost:8789`
 
-各个 app 的 `vultro.config.ts` 都把 `convexDir` 指向本包的 `convex/`，并由
-`@vultro/vite-plugin` 在编译期注入虚拟入口。
+Every app's `vultro.config.ts` points `convexDir` at this package's `convex/`, and
+`@vultro/vite-plugin` injects the virtual entry at compile time.
 
-## Workflow 组件
+## Workflow component
 
-`convex/convex.config.ts` 通过 npm 包直接 mount 了官方 Workflow 组件：
+`convex/convex.config.ts` mounts the official Workflow component straight from the npm
+package:
 
 ```ts
 import workflow from "@convex-dev/workflow/convex.config";
 app.use(workflow);
 ```
 
-`vultro codegen` 会递归解析 npm 组件包（包括内部 mount 的
-`@convex-dev/workpool` / `@convex-dev/batch-worker`），把编译后的组件模块
-注册到 `node_modules/.vultro/components.manifest.json`。`test/workflow.test.ts` 使用真实的
-workflow / workpool 组件模块，覆盖官方客户端的 start、status、list、
-listSteps、sendEvent、createEvent、cancel、restart、cleanup、onComplete，
-以及 runQuery / runMutation / runAction / sleep / awaitEvent / runWorkflow
-等 step API。
+`vultro codegen` resolves npm component packages recursively (including the
+internally mounted `@convex-dev/workpool` / `@convex-dev/batch-worker`) and registers
+the compiled component modules in `node_modules/.vultro/components.manifest.json`.
+`test/workflow.test.ts` uses the real workflow / workpool component modules and covers
+the official client's start, status, list, listSteps, sendEvent, createEvent, cancel,
+restart, cleanup and onComplete, plus the runQuery / runMutation / runAction / sleep /
+awaitEvent / runWorkflow step APIs.
 
-## 测试
+## Tests
 
 ```bash
-# 共享业务函数单元测试
+# unit tests for the shared business functions
 bun test
 
-# 每个运行时单独跑 Playwright
+# Playwright per runtime
 cd plays/play-cloudflare && bun run test:playwright
 cd plays/play-bun && bun run test:playwright
 cd plays/play-node && bun run test:playwright
 ```
 
-首次运行 Playwright 前需要安装浏览器：
+Install the browser before running Playwright for the first time:
 
 ```bash
 bunx playwright install chromium
@@ -58,8 +59,9 @@ bunx playwright install chromium
 
 ## Dashboard
 
-本地 dashboard 通过 `_system/frontend/*` 连接任一 app。本地开发对来自本机的
-请求**直接放行**（bun/node 的 runtime 直接挂在 Vite middleware 上，
-Cloudflare dev 由 vite 插件注入 trust 变量），无需任何环境变量。
+The local dashboard connects to any app through `_system/frontend/*`. In local
+development requests from this machine are **allowed directly** (the bun/node runtime
+mounts on Vite middleware, and Cloudflare dev gets a trust variable injected by the Vite
+plugin), so no environment variable is needed.
 
-生产环境必须设置 `VULTRO_ADMIN_TOKEN`（`Authorization: Convex <key>`）。
+Production must set `VULTRO_ADMIN_TOKEN` (`Authorization: Convex <key>`).

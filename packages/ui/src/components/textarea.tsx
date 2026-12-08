@@ -2,11 +2,12 @@ import * as React from "react"
 import { cn } from "cn"
 
 /**
- * 多行文本输入框。
+ * Multi-line text input.
  *
- * 样式与 `Input` 共用一套边框 / focus ring 变量，保证在表单里混排时高度
- * 视觉一致。`field-sizing-content` 让高度随内容增长，编辑 JSON 时不用手动
- * 拖拽右下角。
+ * Shares the same border / focus-ring variables as `Input` so mixed forms keep
+ * a consistent visual height. `field-sizing-content` lets the height grow with
+ * the content, so editing JSON no longer requires dragging the bottom-right
+ * corner by hand.
  */
 function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
   return (

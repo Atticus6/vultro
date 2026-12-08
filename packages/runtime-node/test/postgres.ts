@@ -3,33 +3,33 @@ import { Client } from "../../docstore-postgres/src/driver.ts";
 import type { PostgresClientLike } from "@vultro/core";
 
 /**
- * 真实 Postgres（Neon）测试上下文。
+ * Real Postgres (Neon) test context.
  *
- * 为什么每个测试用独立 schema：
- * - `AsyncCachedDocumentStore` 使用固定的 `_vultro_*` / 表名，多个测试共用一个
- *   database 会互相看到数据；
- * - 通过 `SET search_path` 把本次测试的建表 / 查询限定在独立 schema 里，
- *   测试结束 `DROP SCHEMA ... CASCADE`，不会污染 Neon 的 `public`。
+ * Why every test uses its own schema:
+ * - `AsyncCachedDocumentStore` uses fixed `_vultro_*` / table names, so several tests
+ *   sharing one database would see each other's data;
+ * - `SET search_path` confines this test's DDL / queries to a dedicated schema, and
+ *   `DROP SCHEMA ... CASCADE` at the end never pollutes Neon's `public`.
  *
- * 连接串从环境变量传入，**不要写进代码或提交**：
+ * The connection string comes from the environment, **never put it in code or a commit**:
  *
  * ```bash
  * VULTRO_TEST_POSTGRES_URL='postgresql://...' bun test
  * ```
  *
- * 没有设置环境变量时，调用方应该跳过测试（见 Node / Bun 的
- * `postgres.test.ts`）。
+ * When the environment variable is not set, the caller should skip the tests (see the
+ * Node / Bun `postgres.test.ts`).
  */
 export interface PostgresTestContext {
-  /** 适配 `PostgresD1Database` 的最小 client。 */
+  /** Minimal client adapted for `PostgresD1Database`. */
   client: PostgresClientLike;
-  /** 本次测试独占的 schema 名称。 */
+  /** Schema name dedicated to this test. */
   schema: string;
-  /** 删除 schema 并关闭连接。 */
+  /** Drops the schema and closes the connections. */
   close(): Promise<void>;
 }
 
-/** 创建一个隔离 schema 的 Postgres 测试上下文。 */
+/** Creates a Postgres test context with an isolated schema. */
 export async function createPostgresTestContext(
   connectionString: string,
 ): Promise<PostgresTestContext> {

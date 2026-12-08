@@ -3,11 +3,11 @@
  * @vultro/runtime-cloud/worker
  * ============================================================================
  *
- * 运行在 `workerd` 沙箱内部的极简 Vultro Worker 入口。
+ * A minimal Vultro Worker entry point that runs inside the `workerd` sandbox.
  *
- * 复用 `@vultro/runtime-cf` 的 `VultroDO` / `VultroSyncDO` 与路由分发，
- * 不包含任何 Node / 宿主侧打包或进程依赖，确保 Vite 打进 `workerd` 时
- * 产物体积最小、结构清晰。
+ * It reuses `VultroDO` / `VultroSyncDO` and the routing dispatch from
+ * `@vultro/runtime-cf` and contains no Node / host-side bundling or process
+ * dependencies, keeping the Vite bundle for `workerd` small and its structure clear.
  */
 
 export {

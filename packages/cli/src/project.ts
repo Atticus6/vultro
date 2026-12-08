@@ -6,19 +6,19 @@ import { pathToFileURL } from "node:url";
 import { readSchema, type AnyValidator, type SchemaInfo } from "@vultro/core";
 
 /**
- * 项目发现与模块加载。
+ * Project discovery and module loading.
  *
- * CLI 需要复用真实的用户代码（而不是解析 AST）：
- * - schema 通过 `defineSchema()` 运行后可以直接读取表 / 索引 / 校验器；
- * - 函数通过 `query()` / `mutation()` 运行后带有 `_type` / `_visibility`
- *   元数据，codegen 不需要猜测导出类型。
+ * The CLI reuses the user's real code instead of parsing an AST:
+ * - Running `defineSchema()` yields tables / indexes / validators directly;
+ * - Functions returned by `query()` / `mutation()` carry `_type` /
+ *   `_visibility` metadata, so codegen never has to infer export types.
  *
- * 代价是模块加载会执行用户顶层代码。Convex 的官方 codegen 也是运行
- * 模块来读取函数元数据的，因此这里保持一致；如果模块顶层有副作用，
- * 应该放到 handler 内部。
+ * The cost is that loading a module executes its top-level code. Convex's own
+ * codegen also runs modules to read function metadata, so we stay consistent;
+ * any top-level side effects belong inside handlers instead.
  */
 
-/** 支持的源码扩展名。 */
+/** Supported source extensions. */
 const SOURCE_EXTENSIONS = new Set([
   ".ts",
   ".tsx",
@@ -30,9 +30,9 @@ const SOURCE_EXTENSIONS = new Set([
   ".cjs",
 ]);
 
-/** 用户函数元数据。 */
+/** Metadata of a user function export. */
 export interface FunctionExport {
-  /** 导出名，例如 `send`。 */
+  /** Export name, e.g. `send`. */
   name: string;
   kind: "query" | "mutation" | "action" | "httpAction";
   visibility: "public" | "internal";
@@ -40,18 +40,18 @@ export interface FunctionExport {
   returnsValidator?: AnyValidator;
 }
 
-/** 一个 `convex/` 模块。 */
+/** A single `convex/` module. */
 export interface ConvexModule {
-  /** 相对 `convex/` 的路径（无扩展名，使用 `/`），例如 `admin/users`。 */
+  /** Path relative to `convex/` (no extension, `/` separators), e.g. `admin/users`. */
   name: string;
-  /** 相对项目根目录的路径，用于错误提示。 */
+  /** Path relative to the project root, used in error messages. */
   relativePath: string;
-  /** 绝对路径。 */
+  /** Absolute path. */
   filePath: string;
   functions: FunctionExport[];
 }
 
-/** 原始 schema 的宽松形状；只用来读取 check 需要的元数据。 */
+/** Loose shape of the raw schema; only used to read the metadata check needs. */
 export interface RawSchemaLike {
   tables?: Record<string, RawTableLike>;
 }
@@ -68,60 +68,59 @@ interface RawTableLike {
   };
 }
 
-/** 加载后的项目。 */
-/** 通过 `convex/convex.config.ts` 发现的一个组件。 */
+/** A component discovered through `convex/convex.config.ts`. */
 export interface ProjectComponent {
-  /** 当前层级内的挂载名（`app.use(component, { name })` 或默认名）。 */
+  /** Mount name within the current level (`app.use(component, { name })` or the default). */
   name: string;
-  /** 完整组件路径，例如 `counter` 或 `counter.notes`。 */
+  /** Full component path, e.g. `counter` or `counter.notes`. */
   path: string;
-  /** defineComponent("...") 中的默认名称。 */
+  /** Default name from defineComponent("..."). */
   defaultName: string;
-  /** 组件自身的 `convex.config.ts`。 */
+  /** The component's own `convex.config.ts`. */
   configPath: string;
-  /** 组件包根目录（包含 convex/ 的目录）。 */
+  /** Component package root (the directory containing convex/). */
   rootDir: string;
-  /** 组件的 convex/ 目录。 */
+  /** The component's convex/ directory. */
   convexDir: string;
   schemaPath?: string;
   schemaExportName?: "default" | "schema";
-  /** 组件的函数模块（不含 schema / _generated）。 */
+  /** The component's function modules (excluding schema / _generated). */
   modules: Array<{
     name: string;
     filePath: string;
-    /** 函数导出元数据，用于生成带类型的组件引用树。 */
+    /** Function export metadata, used to build the typed component reference tree. */
     functions: FunctionExport[];
   }>;
-  /** 组件继续 mount 的子组件。 */
+  /** Child components mounted by this component. */
   children: ProjectComponent[];
 }
 
 export interface ConvexProject {
-  /** 包含 `convex/` 的项目根目录（绝对路径）。 */
+  /** Project root containing `convex/` (absolute path). */
   rootDir: string;
-  /** `convex/` 目录（绝对路径）。 */
+  /** The `convex/` directory (absolute path). */
   convexDir: string;
-  /** `convex/schema.ts`（如果存在）。 */
+  /** `convex/schema.ts`, when present. */
   schemaPath?: string;
-  /** schema 模块使用 default 导出还是具名 `schema` 导出。 */
+  /** Whether the schema module uses a default export or a named `schema` export. */
   schemaExportName?: "default" | "schema";
-  /** 原始 schema 定义。 */
+  /** Raw schema definition. */
   rawSchema?: RawSchemaLike;
-  /** 归一化后的 schema。 */
+  /** Normalized schema. */
   schema: SchemaInfo;
-  /** 所有包含函数的模块，按路径排序。 */
+  /** All modules containing functions, sorted by path. */
   modules: ConvexModule[];
-  /** 所有源码文件（包含没有函数的 helper / schema），用于静态扫描。 */
+  /** All source files (including helpers / schema without functions), for static scans. */
   sourceFiles: string[];
-  /** 加载失败的模块；check 会逐条报告，codegen 则直接拒绝生成。 */
+  /** Modules that failed to load; check reports each one, codegen refuses to generate. */
   moduleErrors: ModuleLoadError[];
-  /** `convex/convex.config.ts` 中 mount 的组件。 */
+  /** Components mounted in `convex/convex.config.ts`. */
   components: ProjectComponent[];
 }
 
-/** 单个模块的加载错误。 */
+/** Load error for a single module. */
 export interface ModuleLoadError {
-  /** 相对项目根目录的路径。 */
+  /** Path relative to the project root. */
   relativePath: string;
   message: string;
 }
@@ -129,33 +128,37 @@ export interface ModuleLoadError {
 export class ProjectError extends Error {}
 
 export interface LoadProjectOptions {
-  /** 起始目录；默认当前工作目录。 */
+  /** Starting directory; defaults to the current working directory. */
   dir?: string;
   /**
-   * codegen 在首次运行时需要先生成 `_generated/server.js`，否则用户模块
-   * 顶部的 `import { query } from "./_generated/server"` 会加载失败。
-   * check 不会自动写文件，因此传 false。
+   * The first codegen run must create `_generated/server.js` first, otherwise
+   * the `import { query } from "./_generated/server"` at the top of user
+   * modules fails to load. check never writes files, so it passes false.
    */
   bootstrapGeneratedServer?: boolean;
   /**
-   * 导入模块前清空项目源码的模块缓存。
+   * Clears the module cache for project sources before importing them.
    *
-   * 常驻进程（Vite dev server / 测试）会反复调用 codegen；运行时的 `import()`
-   * 缓存不会因为文件改动自动失效，不清缓存就会一直读到旧模块。CLI 单次
-   * 执行时清缓存几乎没有成本，因此默认开启。
+   * Long-lived processes (Vite dev server / tests) call codegen repeatedly;
+   * the runtime `import()` cache does not invalidate on file changes, so
+   * without clearing it stale modules are read forever. For a one-shot CLI
+   * run clearing costs almost nothing, so it defaults to on.
    */
   refreshModules?: boolean;
 }
 
 /**
- * 清空 `roots` 目录下（不含 `node_modules`）已加载模块的缓存。
+ * Clears cached modules loaded from the `roots` directories (excluding
+ * `node_modules`).
  *
- * Bun 会把 ESM `import()` 的结果同样登记在 `require.cache` 里，删除条目后
- * 下一次 `import()` 会重新读取磁盘；Node 的 ESM 缓存不暴露且无法失效，
- * 因此这个函数只对 Bun 生效（其它运行时返回 0，由调用方回退到子进程）。
+ * Bun also registers ESM `import()` results in `require.cache`; deleting an
+ * entry makes the next `import()` re-read from disk. Node's ESM cache is not
+ * exposed and cannot be invalidated, so this only works on Bun (other runtimes
+ * return 0 and the caller falls back to a child process).
  *
- * 只清理项目自己的源码，避免把 `@vultro/core`、`convex` 等依赖也重新求值，
- * 那会破坏模块单例（例如 `instanceof` 判断、运行时全局状态）。
+ * Only project sources are cleared, so dependencies such as `@vultro/core` and
+ * `convex` are not re-evaluated; doing so would break module singletons (e.g.
+ * `instanceof` checks and runtime global state).
  */
 export function clearModuleCache(roots: string[]): number {
   const cache = createRequire(import.meta.url).cache;
@@ -177,15 +180,17 @@ export function clearModuleCache(roots: string[]): number {
 }
 
 /**
- * 从任意目录向上寻找包含 `convex/` 的项目根目录。
+ * Walks up from an arbitrary directory to find the project root containing
+ * `convex/`.
  *
- * 允许在项目子目录里执行 `vultro codegen`，行为与 `convex`
- * 的“从当前目录开始向上找”一致。
+ * This lets `vultro codegen` run inside a subdirectory, matching `convex`'s
+ * "search upward from the current directory" behavior.
  */
 export function findProjectDir(start = process.cwd()): string {
   let current = resolve(start);
 
-  // 如果用户直接传了 `convex/` 目录，则项目根目录是它的父目录。
+  // If the user passed the `convex/` directory itself, the project root is its
+  // parent directory.
   if (current.split(sep).pop() === "convex" && isDirectory(current)) {
     return dirname(current);
   }
@@ -205,7 +210,7 @@ export function findProjectDir(start = process.cwd()): string {
   );
 }
 
-/** 递归列出 `convex/` 下的源码文件。 */
+/** Recursively lists source files under `convex/`. */
 export function discoverSourceFiles(convexDir: string): string[] {
   const files: string[] = [];
 
@@ -225,14 +230,17 @@ export function discoverSourceFiles(convexDir: string): string[] {
       const extension = extname(entry.name);
       if (!SOURCE_EXTENSIONS.has(extension)) continue;
       if (entry.name.endsWith(".d.ts")) continue;
-      // 应用 / 组件的 convex.config.ts 由 CLI 静态解析；直接 import 会触发
-      // defineApp().use() 对构建期元数据的依赖。
+      // App / component convex.config.ts files are parsed statically by the
+      // CLI; importing them would trigger defineApp().use()'s dependency on
+      // build-time metadata.
       if (/^convex\.config\.[^.]+$/.test(entry.name)) continue;
-      // `auth.config.ts` 是 Convex 的身份提供方配置，不是函数模块；它不是
-      // Vultro 的运行时配置（Vultro 自动校验 deployment 自己签发的 token），
-      // 加载它反而会因为缺少 CONVEX_CLOUD_URL 等环境变量失败。
+      // `auth.config.ts` is Convex's identity-provider config, not a function
+      // module, and it is not Vultro runtime config (Vultro validates tokens the
+      // deployment issues itself). Loading it would just fail on missing env
+      // vars such as CONVEX_CLOUD_URL.
       if (/^auth\.config\.[^.]+$/.test(entry.name)) continue;
-      // 测试文件不是 Convex 模块，加载它们会引入 bun:test 等副作用。
+      // Test files are not Convex modules; loading them would drag in
+      // bun:test and similar side effects.
       if (/\.(test|spec)\.[^.]+$/.test(entry.name)) continue;
 
       files.push(fullPath);
@@ -244,10 +252,10 @@ export function discoverSourceFiles(convexDir: string): string[] {
 }
 
 /**
- * 加载项目 schema 与函数模块。
+ * Loads the project schema and function modules.
  *
- * 任一模块加载失败都会抛出 `ProjectError`，并在消息中带上相对路径，
- * 避免用户只看到一个裸的 `Cannot find module`。
+ * Any module load failure raises `ProjectError` including the relative path,
+ * so users never see a bare `Cannot find module`.
  */
 export async function loadProject(
   options: LoadProjectOptions = {},
@@ -260,9 +268,10 @@ export async function loadProject(
     await ensureGeneratedServer(convexDir);
   }
 
-  // 常驻进程里必须清掉旧模块，否则改完函数后读取的仍是第一次加载的版本。
-  // 清整个项目根目录（跳过 node_modules）：用户模块经常 import 项目内的
-  // 共享校验器，只清 `convex/` 会让这些依赖保持旧值。
+  // Long-lived processes must drop stale modules, otherwise edits still read
+  // the version loaded first. The whole project root is cleared (skipping
+  // node_modules): user modules often import shared validators from the
+  // project, and clearing only `convex/` would leave those stale.
   if (options.refreshModules !== false) {
     clearModuleCache([rootDir]);
   }
@@ -292,8 +301,9 @@ export async function loadProject(
     try {
       loaded = await importModule(filePath, rootDir);
     } catch (error) {
-      // 单个模块失败不应该阻断整个 check；记录后继续加载其它模块，
-      // 让用户一次看到所有问题。codegen 会在此基础上拒绝生成。
+      // A single module failure must not abort the whole check; record it and
+      // keep loading the rest so users see every problem at once. codegen
+      // refuses to generate when any of these are present.
       moduleErrors.push({
         relativePath: relative(rootDir, filePath).split(sep).join("/"),
         message: error instanceof Error ? error.message : String(error),
@@ -331,14 +341,17 @@ export async function loadProject(
 }
 
 /**
- * 静态解析 `convex/convex.config.ts` 的 `defineApp()` / `app.use(...)`。
+ * Statically parses `defineApp()` / `app.use(...)` in
+ * `convex/convex.config.ts`.
  *
- * 不执行配置模块（`defineApp().use()` 依赖 Convex 构建期注入的
- * `componentDefinitionPath`），只解析 import 与 use 声明，然后回到组件
- * 包目录读取它自己的 schema / 函数模块。
+ * The config module is never executed (`defineApp().use()` depends on the
+ * `componentDefinitionPath` Convex injects at build time); only imports and use
+ * declarations are parsed, then the component package directory is visited to
+ * read its own schema / function modules.
  *
- * 解析是递归的：组件配置里的 `.use(...)` 会生成 `parent.child` 子组件。
- * 循环 mount（A 使用 B、B 又使用 A）会被检测并报错，避免生成无限嵌套。
+ * Parsing is recursive: a `.use(...)` inside a component config produces a
+ * `parent.child` child component. Circular mounts (A uses B, B uses A) are
+ * detected and reported so generation cannot nest infinitely.
  */
 async function loadComponentRegistrations(
   convexDir: string,
@@ -349,7 +362,7 @@ async function loadComponentRegistrations(
   return loadConfigRegistrations(configPath, rootDir, "", []);
 }
 
-/** 在目录中寻找 convex.config.*。 */
+/** Finds convex.config.* in a directory. */
 function findConfigPath(directory: string): string | undefined {
   return [
     "convex.config.ts",
@@ -361,7 +374,7 @@ function findConfigPath(directory: string): string | undefined {
     .find((candidate) => existsSync(candidate));
 }
 
-/** 递归解析一个 config 文件中的 `.use(...)`。 */
+/** Recursively parses `.use(...)` calls in one config file. */
 async function loadConfigRegistrations(
   configPath: string,
   rootDir: string,
@@ -409,10 +422,11 @@ async function loadConfigRegistrations(
       );
     }
     const componentRoot = dirname(componentConfigPath);
-    // 本地组件的目录约定是 `<root>/convex/`；npm 包通常把编译产物直接
-    // 放在 `dist/component/`（schema.js 与函数模块同级）。后者没有
-    // `convex/` 子目录时，把配置所在目录当作模块目录。
-    // schema 是可选的：组件可以只有函数、没有表。
+    // Local components follow the `<root>/convex/` convention; npm packages
+    // usually emit compiled output straight into `dist/component/` (schema.js
+    // sits next to the function modules). When there is no `convex/`
+    // subdirectory, the config's own directory is treated as the module dir.
+    // schema is optional: a component may only have functions, no tables.
     const localConvexDir = join(componentRoot, "convex");
     const componentConvexDir = existsSync(localConvexDir)
       ? localConvexDir
@@ -460,12 +474,14 @@ async function loadConfigRegistrations(
       schemaExportName = loaded.default !== undefined ? "default" : "schema";
     }
 
-    // 本地组件的函数模块可能 import "./_generated/server"（Convex 习惯）；
-    // 干净检出时该文件还不存在，先按需 bootstrap，避免 codegen 被卡住。
+    // Local component function modules may import "./_generated/server" (the
+    // Convex convention); that file does not exist in a clean checkout, so
+    // bootstrap it on demand to keep codegen unblocked.
     const needsServerBootstrap = componentFiles.some((file) => {
       try {
-        // 兼容 `./_generated/server`、嵌套目录的 `../_generated/server`，
-        // 以及 `./_generated/api`（本地组件在干净检出时两者都可能缺失）。
+        // Covers `./_generated/server`, `../_generated/server` from nested
+        // directories, and `./_generated/api` (a clean checkout of a local
+        // component may lack both).
         return /["'](\.\.?\/)*_generated\/(server|api)/.test(
           readFileSync(file, "utf8"),
         );
@@ -499,8 +515,9 @@ async function loadConfigRegistrations(
       absoluteConfig,
     ]);
 
-    // 挂载名与组件模块同名会让生成的引用树互相覆盖（模块 vs 子组件），
-    // 与 findModulePathConflicts 的模块路径冲突一样提前报错。
+    // A mount name matching a component module name makes the generated
+    // reference tree collide (module vs child component), so fail early much
+    // like findModulePathConflicts does for module paths.
     const moduleRoots = new Set(modules.map((module) => module.name.split("/")[0]!));
     for (const child of children) {
       if (moduleRoots.has(child.name)) {
@@ -517,9 +534,10 @@ async function loadConfigRegistrations(
       name,
       path,
       defaultName: definedName,
-      // 生成文件里记录的是稳定路径：把 Bun `.bun/<版本>+<哈希>/` 换成
-      // `node_modules/<包名>/`，避免重新安装依赖就让 `git diff` 变化。
-      // 解析阶段仍使用真实路径，否则嵌套组件的依赖无法从符号链接目录找到。
+      // Generated files record stable paths: Bun's `.bun/<version>+<hash>/`
+      // becomes `node_modules/<pkg>/` so reinstalling dependencies does not
+      // change `git diff`. Resolution still uses real paths, otherwise nested
+      // components could not find their own dependencies from a symlinked dir.
       configPath: stabilizePackagePath(componentConfigPath, [rootDir]),
       rootDir: componentRoot,
       convexDir: componentConvexDir,
@@ -537,11 +555,12 @@ async function loadConfigRegistrations(
 }
 
 /**
- * 去掉 JS / TS 注释，但完整保留字符串和模板字符串。
+ * Strips JS / TS comments while preserving strings and template literals.
  *
- * 不能用简单正则直接删 `//`：`{ env: { PREFIX: "a//b" } }` 里的协议
- * 片段也会被删掉，进而破坏后面的括号匹配。这里逐字符扫描，只有真正
- * 位于字符串之外时才跳过注释。
+ * A naive regex removing `//` would also eat the protocol fragment in
+ * `{ env: { PREFIX: "a//b" } }` and break the later parenthesis matching. This
+ * scans character by character and only skips comments that really sit outside
+ * strings.
  */
 function stripComments(source: string): string {
   let result = "";
@@ -583,7 +602,7 @@ function stripComments(source: string): string {
   return result;
 }
 
-/** 从字符串字面量起始位置读取内容；不是字符串时返回 undefined。 */
+/** Reads a string literal starting at `start`; returns undefined when it is not a string. */
 function readStringLiteral(
   source: string,
   start: number,
@@ -610,11 +629,11 @@ function readStringLiteral(
 }
 
 /**
- * 读取 `.use(component, options)` 里 **顶层** 的 `name` 选项。
+ * Reads the **top-level** `name` option of `.use(component, options)`.
  *
- * 不能直接正则第一个 `name:`：options 可能包含
- * `{ args: { name: "inner" }, name: "outer" }`，嵌套值不该被当成
- * 组件挂载名。
+ * Regexing the first `name:` is wrong: options may look like
+ * `{ args: { name: "inner" }, name: "outer" }`, and a nested value must not be
+ * treated as the component mount name.
  */
 function topLevelComponentName(options: string): string | undefined {
   const objectStart = options.indexOf("{");
@@ -659,19 +678,21 @@ function topLevelComponentName(options: string): string | undefined {
 }
 
 /**
- * 扫描 `component.use(...)` 调用。
+ * Scans `component.use(...)` calls.
  *
- * 不能简单用正则匹配到第一个 `)`：npm 组件经常把 env / args 对象作为
- * 第二个参数（例如 `use(workpool, { env: { LOG_LEVEL: ... } })`）。这里
- * 按括号配对找到完整的参数文本，再从中提取 `name: "..."` 别名。
+ * A regex stopping at the first `)` is not enough: npm components often pass
+ * env / args objects as the second argument (e.g.
+ * `use(workpool, { env: { LOG_LEVEL: ... } })`). This matches parentheses to
+ * find the full argument text, then extracts the `name: "..."` alias from it.
  */
 function findComponentUses(
   source: string,
 ): Array<{ identifier: string; options: string }> {
   const result: Array<{ identifier: string; options: string }> = [];
-  // npm 包里的 config 注释经常出现 `app.use(workpool, ...)` 示例，不能
-  // 把它当成真实注册。这里只剥离真正的注释，保留字符串里的 "//"，
-  // 否则 `{ env: { PREFIX: "a//b" } }` 会把后面的括号一起吃掉。
+  // Config comments in npm packages often contain `app.use(workpool, ...)`
+  // examples, which must not count as real registrations. Only real comments
+  // are stripped here, keeping "//" inside strings, otherwise
+  // `{ env: { PREFIX: "a//b" } }` would swallow the following parentheses.
   const code = stripComments(source);
   const pattern = /\.use\(\s*([A-Za-z_$][\w$]*)/g;
   for (const match of code.matchAll(pattern)) {
@@ -712,20 +733,24 @@ function findComponentUses(
 }
 
 /**
- * 把 Bun 安装器返回的真实路径还原成包管理器提供的稳定符号链接路径。
+ * Maps the real path returned by Bun's installer back to the stable symlink
+ * path the package manager exposes.
  *
- * Bun 把依赖放在 `node_modules/.bun/<包名>@<版本>+<内容哈希>/node_modules/`
- * 下，`require.resolve` 默认返回这个真实路径。codegen 会把组件的
- * schema / 函数模块路径写进已提交的 `_generated/components.ts`，一旦
- * 路径里带上版本或内容哈希，重新安装依赖（例如 CI 上）就会让同样的源码
- * 生成出不同的 import 路径，`git diff --exit-code` 随之失败。
+ * Bun stores dependencies under
+ * `node_modules/.bun/<pkg>@<version>+<content hash>/node_modules/`, and
+ * `require.resolve` returns that real path by default. codegen writes the
+ * component schema / module paths into the committed
+ * `_generated/components.ts`; once a path carries a version or content hash,
+ * reinstalling dependencies (on CI, say) makes the same sources generate
+ * different import paths and `git diff --exit-code` fails.
  *
- * 因此这里按「包内相对路径」反查项目里的符号链接目录
- * （`node_modules/<包名>/...`），输出只和包名、文件位置有关。
- * 找不到对应符号链接时退回真实路径，保证 codegen 仍然可用。
+ * So the package-internal relative path is used to look up the project's
+ * symlink directory (`node_modules/<pkg>/...`); the result depends only on the
+ * package name and file location. When no symlink is found the real path is
+ * returned so codegen still works.
  *
- * @param resolvedPath `require.resolve` 得到的绝对路径
- * @param searchDirs 依次尝试的起始目录（项目根目录优先，其次组件所在目录）
+ * @param resolvedPath Absolute path returned by `require.resolve`
+ * @param searchDirs Directories to try in order (project root first, then the component directory)
  */
 export function stabilizePackagePath(
   resolvedPath: string,
@@ -735,8 +760,8 @@ export function stabilizePackagePath(
   const markerIndex = resolvedPath.indexOf(bunMarker);
   if (markerIndex === -1) return resolvedPath;
 
-  // `.bun` 之后形如 `<包名>@<版本>+<哈希>/node_modules/<包内路径>`；
-  // 取第二段 `node_modules/` 之后的部分，就是包内的相对路径。
+  // After `.bun` the shape is `<pkg>@<version>+<hash>/node_modules/<inner path>`;
+  // everything after the second `node_modules/` is the package-internal path.
   const storeRelative = resolvedPath.slice(markerIndex + bunMarker.length);
   const innerMarker = `${sep}node_modules${sep}`;
   const innerIndex = storeRelative.indexOf(innerMarker);
@@ -758,15 +783,17 @@ export function stabilizePackagePath(
 }
 
 /**
- * 解析组件 import spec。
+ * Resolves a component import spec.
  *
- * - 相对路径：支持省略扩展名 / index（本地 `components/` 目录）；
- * - npm 包：通过 Node/Bun 的 `require.resolve` 解析 package exports，
- *   例如 `@convex-dev/workflow/convex.config`。
+ * - Relative paths: extensions / index may be omitted (local `components/`
+ *   directories);
+ * - npm packages: resolved through Node/Bun `require.resolve` so package
+ *   exports apply, e.g. `@convex-dev/workflow/convex.config`.
  *
- * npm 包解析结果保持真实路径（见 {@link stabilizePackagePath}），
- * 因为嵌套组件需要在真实安装目录里继续解析自己的依赖；生成文件里的
- * 路径会在注册组件时单独归一化。
+ * npm results keep their real paths (see {@link stabilizePackagePath}) because
+ * nested components must resolve their own dependencies from the real install
+ * directory; paths written to generated files are normalized separately when
+ * components are registered.
  */
 function resolveComponentSpec(spec: string, baseDir: string): string | undefined {
   if (!spec.startsWith(".")) {
@@ -798,10 +825,11 @@ function resolveComponentSpec(spec: string, baseDir: string): string | undefined
 }
 
 /**
- * 检查 `foo.ts` 与 `foo/bar.ts` 这种文件 / 目录同名冲突。
+ * Detects file / directory name clashes such as `foo.ts` and `foo/bar.ts`.
  *
- * Convex 的 API 树用模块路径作为命名空间；一个路径不能同时是函数模块
- * 和目录。提前报告比让 codegen 生成出错误类型更友好。
+ * Convex's API tree uses module paths as namespaces; a path cannot be both a
+ * function module and a directory. Reporting early beats letting codegen emit
+ * broken types.
  */
 export function findModulePathConflicts(modules: ConvexModule[]): string[] {
   const names = new Set(modules.map((module) => module.name));
@@ -825,7 +853,7 @@ export function findModulePathConflicts(modules: ConvexModule[]): string[] {
   return conflicts;
 }
 
-/** 判断路径是否是目录。 */
+/** Returns whether a path is a directory. */
 function isDirectory(path: string): boolean {
   try {
     return statSync(path).isDirectory();
@@ -834,21 +862,21 @@ function isDirectory(path: string): boolean {
   }
 }
 
-/** 在源码列表中寻找 schema 文件。 */
+/** Finds the schema file among the source files. */
 function findSchemaFile(sourceFiles: string[]): string | undefined {
   return sourceFiles.find((file) =>
     /(^|\/)schema\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(file),
   );
 }
 
-/** 动态 import 一个源码文件，并把加载错误包装成可读信息。 */
+/** Dynamically imports a source file, wrapping load errors into readable messages. */
 async function importModule(
   filePath: string,
   rootDir: string,
 ): Promise<Record<string, unknown>> {
   const displayPath = relative(rootDir, filePath).split(sep).join("/");
   try {
-    // 使用 file URL 可以正确处理空格、中文路径和 Windows 盘符。
+    // A file URL handles spaces, non-ASCII paths and Windows drive letters.
     return (await import(pathToFileURL(filePath).href)) as Record<string, unknown>;
   } catch (error) {
     throw new ProjectError(
@@ -860,7 +888,7 @@ async function importModule(
   }
 }
 
-/** 从 schema 模块中取默认导出（也兼容具名 `schema`）。 */
+/** Picks the default export of a schema module (the named `schema` export also works). */
 function pickSchemaExport(
   loaded: Record<string, unknown>,
   schemaPath: string,
@@ -876,7 +904,7 @@ function pickSchemaExport(
   );
 }
 
-/** 收集模块中所有 Vultro 函数导出。 */
+/** Collects all Vultro function exports of a module. */
 export function collectFunctions(loaded: Record<string, unknown>): FunctionExport[] {
   const functions: FunctionExport[] = [];
 
@@ -888,7 +916,7 @@ export function collectFunctions(loaded: Record<string, unknown>): FunctionExpor
   return functions;
 }
 
-/** 读取函数对象上的运行时元数据。 */
+/** Reads the runtime metadata attached to a function object. */
 function readFunctionMeta(value: unknown): Omit<FunctionExport, "name"> | undefined {
   if (typeof value !== "function" && (typeof value !== "object" || value === null)) {
     return undefined;
@@ -922,7 +950,7 @@ function readFunctionMeta(value: unknown): Omit<FunctionExport, "name"> | undefi
 
   if (visibility !== "public" && visibility !== "internal") return undefined;
 
-  // Convex 官方 builder 的函数对象把 handler 放在 `_handler`，Vultro 的放在 `handler`。
+  // Convex's official builders put the handler on `_handler`; Vultro uses `handler`.
   if (typeof record.handler !== "function" && typeof record._handler !== "function") {
     return undefined;
   }
@@ -935,7 +963,7 @@ function readFunctionMeta(value: unknown): Omit<FunctionExport, "name"> | undefi
   };
 }
 
-/** 把绝对路径转换成 `admin/users` 这样的模块名。 */
+/** Turns an absolute path into a module name such as `admin/users`. */
 function moduleName(convexDir: string, filePath: string): string {
   const relativePath = relative(convexDir, filePath);
   const withoutExtension = relativePath.slice(0, -extname(relativePath).length);
@@ -943,11 +971,12 @@ function moduleName(convexDir: string, filePath: string): string {
 }
 
 /**
- * 首次 codegen 时，用户模块可能还不存在 `_generated/server.js`。
+ * On the first codegen run `_generated/server.js` may not exist yet for user
+ * modules.
  *
- * 这里先写一个最小的 server.js（与最终生成内容一致），让 `import` 能成功；
- * `server.d.ts` / `api.d.ts` / `dataModel.d.ts` 仍由 codegen 后续正常生成，
- * 避免在类型层面提前写出一份不完整的声明。
+ * A minimal server.js (identical to the final generated content) is written
+ * first so `import` succeeds; `server.d.ts` / `api.d.ts` / `dataModel.d.ts`
+ * are still produced by codegen afterwards, avoiding a half-written type layer.
  */
 async function ensureGeneratedServer(
   convexDir: string,
@@ -964,14 +993,15 @@ async function ensureGeneratedServer(
   if (!existsSync(serverJs)) {
     writeFileSync(serverJs, renderServerJs(), "utf8");
   }
-  // 本地组件的函数模块还可能 import "./_generated/api"（例如通过
-  // components.x 引用兄弟组件）；codegen 会在生成阶段覆盖成完整版本。
+  // Local component modules may also import "./_generated/api" (e.g. to
+  // reference a sibling component via components.x); codegen overwrites it
+  // with the full version during generation.
   if (options.api && !existsSync(apiJs)) {
     writeFileSync(apiJs, renderApiBootstrapJs(), "utf8");
   }
 }
 
-/** 读取文本文件；check 的静态扫描使用。 */
+/** Reads a text file; used by check's static scans. */
 export function readSource(filePath: string): string {
   try {
     return readFileSync(filePath, "utf8");

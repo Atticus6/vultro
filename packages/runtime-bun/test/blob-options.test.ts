@@ -8,13 +8,13 @@ import { createBunRuntime } from "../src/index.ts";
 import { createLocalBlobStore } from "@vultro/storage-local";
 
 /**
- * `createBunRuntime` 的 `blobs` 选项测试。
+ * Tests for the `blobs` option of `createBunRuntime`.
  *
- * 重点验证两件事：
- * 1. **默认就是 `local`**——不传 `blobs` 时字节写到数据库同级的 `blobs/`，
- *    而不是退回 SQLite base64；
- * 2. `createLocalBlobStore` 返回的实例能被直接接受，
- *    应用侧显式构造适配器，runtime 只负责接线。
+ * Two things matter most:
+ * 1. **the default is `local`** — without `blobs` the bytes go to the `blobs/` directory
+ *    next to the database instead of falling back to SQLite base64;
+ * 2. an instance returned by `createLocalBlobStore` is accepted directly: the application
+ *    constructs the adapter explicitly and the runtime only wires it up.
  */
 
 const schema = defineSchema({
@@ -33,19 +33,19 @@ function tempDir(): string {
   return dir;
 }
 
-describe("blobs 选项", () => {
-  test("默认使用本地磁盘，目录在数据目录下", async () => {
+describe("blobs option", () => {
+  test("local disk is the default, located under the data directory", async () => {
     const dir = tempDir();
     const database = join(dir, "data.sqlite");
     const runtime = await createBunRuntime({ schema, modules, database });
     try {
-      // 默认值是 local，不是 false。
+      // The default is local, not false.
       expect(runtime.runtime.storage.blobstore).toBe("local");
 
       const storageId = await runtime.runtime.storage.store(
         new TextEncoder().encode("default local"),
       );
-      // 字节应该落在 `<dir>/blobs/objects/<id>`，而不是只在 SQLite 里。
+      // The bytes must land in `<dir>/blobs/objects/<id>`, not only in SQLite.
       const onDisk = join(dir, "blobs", "objects", storageId);
       expect(await Bun.file(onDisk).text()).toBe("default local");
     } finally {
@@ -53,7 +53,7 @@ describe("blobs 选项", () => {
     }
   });
 
-  test('blobs: "none" 退回只存 SQLite', async () => {
+  test('blobs: "none" falls back to SQLite only', async () => {
     const dir = tempDir();
     const runtime = await createBunRuntime({
       schema,
@@ -66,11 +66,11 @@ describe("blobs 选项", () => {
       const storageId = await runtime.runtime.storage.store(
         new TextEncoder().encode("sqlite only"),
       );
-      // 没有产生 blobs 目录。
+      // No blobs directory is created.
       expect(await Bun.file(join(dir, "blobs", "objects", storageId)).exists()).toBe(
         false,
       );
-      // 但仍能从 SQLite 副本读出来。
+      // It is still readable from the SQLite copy.
       const bytes = await runtime.runtime.storage.get(storageId);
       expect(new TextDecoder().decode(bytes!)).toBe("sqlite only");
     } finally {
@@ -78,7 +78,7 @@ describe("blobs 选项", () => {
     }
   });
 
-  test("createLocalBlobStore 指定目录", async () => {
+  test("createLocalBlobStore with a custom directory", async () => {
     const dir = tempDir();
     const custom = join(dir, "custom-blobs");
     const runtime = await createBunRuntime({
@@ -100,16 +100,16 @@ describe("blobs 选项", () => {
     }
   });
 
-  test("传 dataDir 时 SQLite 与 blobs 都在同一目录", async () => {
+  test("with dataDir, SQLite and blobs share the same directory", async () => {
     const dir = tempDir();
     const runtime = await createBunRuntime({ schema, modules, dataDir: dir });
     try {
       const storageId = await runtime.runtime.storage.store(
         new TextEncoder().encode("both in dataDir"),
       );
-      // 数据库在 <dir>/data.sqlite
+      // The database is at <dir>/data.sqlite
       expect(await Bun.file(join(dir, "data.sqlite")).exists()).toBe(true);
-      // 字节在 <dir>/blobs/objects/<id>
+      // The bytes are at <dir>/blobs/objects/<id>
       expect(await Bun.file(join(dir, "blobs", "objects", storageId)).text()).toBe(
         "both in dataDir",
       );
@@ -118,9 +118,9 @@ describe("blobs 选项", () => {
     }
   });
 
-  test("database 传目录时也按数据目录处理", async () => {
+  test("a directory passed as database is treated as a data directory", async () => {
     const dir = tempDir();
-    // 传目录（没有 .sqlite 后缀）：数据库自动叫 data.sqlite。
+    // Passing a directory (no .sqlite suffix): the database is named data.sqlite automatically.
     const runtime = await createBunRuntime({ schema, modules, database: dir });
     try {
       const storageId = await runtime.runtime.storage.store(
@@ -135,7 +135,7 @@ describe("blobs 选项", () => {
     }
   });
 
-  test("dataDir 与 database 文件路径不能同时传", async () => {
+  test("dataDir and a database file path cannot be combined", async () => {
     const dir = tempDir();
     await expect(
       createBunRuntime({
@@ -144,10 +144,10 @@ describe("blobs 选项", () => {
         dataDir: dir,
         database: join(dir, "other.sqlite"),
       }),
-    ).rejects.toThrow(/只能选一个/);
+    ).rejects.toThrow(/pick only one/);
   });
 
-  test("直接传 BlobStore 实例仍然有效", async () => {
+  test("passing a BlobStore instance directly still works", async () => {
     const dir = tempDir();
     const custom = join(dir, "instance-blobs");
     const store = createLocalBlobStore({ root: custom });

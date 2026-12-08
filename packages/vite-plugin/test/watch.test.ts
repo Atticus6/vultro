@@ -2,14 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { CodegenQueue, shouldTriggerCodegen } from "../src/watch.ts";
 
 describe("shouldTriggerCodegen", () => {
-  test("源码文件触发，嵌套目录也算", () => {
+  test("source files trigger, nested directories included", () => {
     expect(shouldTriggerCodegen("messages.ts")).toBe(true);
     expect(shouldTriggerCodegen("admin/users.tsx")).toBe(true);
     expect(shouldTriggerCodegen("lib/helpers.mjs")).toBe(true);
     expect(shouldTriggerCodegen("convex.config.ts")).toBe(true);
   });
 
-  test("生成目录、隐藏目录、测试与声明文件被忽略", () => {
+  test("the generated directory, hidden directories, tests and declarations are ignored", () => {
     expect(shouldTriggerCodegen("_generated/api.d.ts")).toBe(false);
     expect(shouldTriggerCodegen("_generated/server.js")).toBe(false);
     expect(shouldTriggerCodegen("node_modules/pkg/index.js")).toBe(false);
@@ -19,7 +19,7 @@ describe("shouldTriggerCodegen", () => {
     expect(shouldTriggerCodegen("types.d.ts")).toBe(false);
   });
 
-  test("非源码扩展名与目录越界被忽略", () => {
+  test("non-source extensions and paths escaping the directory are ignored", () => {
     expect(shouldTriggerCodegen("schema.json")).toBe(false);
     expect(shouldTriggerCodegen("README.md")).toBe(false);
     expect(shouldTriggerCodegen("")).toBe(false);
@@ -27,14 +27,14 @@ describe("shouldTriggerCodegen", () => {
     expect(shouldTriggerCodegen("/abs/path.ts")).toBe(false);
   });
 
-  test("Windows 分隔符先归一化", () => {
+  test("Windows separators are normalized first", () => {
     expect(shouldTriggerCodegen("admin\\users.ts")).toBe(true);
     expect(shouldTriggerCodegen("_generated\\api.js")).toBe(false);
   });
 });
 
 describe("CodegenQueue", () => {
-  test("连续事件合并成一次执行", async () => {
+  test("a burst of events is merged into a single run", async () => {
     let runs = 0;
     const queue = new CodegenQueue({
       debounceMs: 10,
@@ -53,7 +53,7 @@ describe("CodegenQueue", () => {
     queue.dispose();
   });
 
-  test("运行期间的新事件排队，结束后再执行一次且不并发", async () => {
+  test("events arriving during a run queue up for one more run afterwards, never concurrently", async () => {
     let runs = 0;
     let active = 0;
     let maxActive = 0;
@@ -66,7 +66,7 @@ describe("CodegenQueue", () => {
         active++;
         maxActive = Math.max(maxActive, active);
         if (runs === 1) {
-          // 第一轮卡住，确保期间能收到新事件。
+          // Hold the first round open so new events can arrive during it.
           await new Promise<void>((resolve) => {
             releaseFirst = resolve;
           });
@@ -77,7 +77,7 @@ describe("CodegenQueue", () => {
     });
 
     queue.schedule();
-    // 等第一轮真正开始运行。
+    // Wait until the first round has really started.
     while (runs === 0) await new Promise((resolve) => setTimeout(resolve, 5));
 
     queue.schedule();
@@ -90,14 +90,14 @@ describe("CodegenQueue", () => {
     queue.dispose();
   });
 
-  test("单次失败不会让调度器停止", async () => {
+  test("a single failure does not stop the scheduler", async () => {
     const errors: unknown[] = [];
     let runs = 0;
     const queue = new CodegenQueue({
       debounceMs: 1,
       run: async () => {
         runs++;
-        if (runs === 1) throw new Error("schema 暂时写坏了");
+        if (runs === 1) throw new Error("schema is temporarily broken");
       },
       onError: (error) => errors.push(error),
     });
@@ -112,7 +112,7 @@ describe("CodegenQueue", () => {
     queue.dispose();
   });
 
-  test("dispose 后不再执行", async () => {
+  test("nothing runs after dispose", async () => {
     let runs = 0;
     const queue = new CodegenQueue({
       debounceMs: 5,

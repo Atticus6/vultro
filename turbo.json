@@ -6,21 +6,21 @@
   },
   "tasks": {
     "codegen": {
-      "description": "生成 convex/_generated 与组件清单（@vultro/play-shared 独占；组件清单含本机路径，不缓存）",
+      "description": "Generate convex/_generated and the component manifest (owned solely by @vultro/play-shared; the manifest contains local paths, so it is not cached)",
       "cache": false
     },
     "check:backend": {
-      "description": "校验项目结构、schema、生成文件与 TypeScript",
+      "description": "Validate project structure, schema, generated files and TypeScript",
       "dependsOn": ["codegen"],
       "cache": false
     },
     "typecheck": {
-      "description": "按包运行 tsc；codegen 负责生成 play-shared 的 _generated",
+      "description": "Run the per-package type check; codegen generates play-shared's _generated",
       "dependsOn": ["^typecheck", "^codegen", "codegen"],
       "outputs": []
     },
     "test": {
-      "description": "bun:test 单元测试",
+      "description": "bun:test unit tests",
       "dependsOn": ["^typecheck", "^codegen", "codegen"],
       "outputs": [],
       "env": [
@@ -30,7 +30,7 @@
       ]
     },
     "build": {
-      "description": "应用 / Worker / 文档构建",
+      "description": "App / Worker / docs builds",
       "dependsOn": ["^build", "^codegen", "codegen"],
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -43,24 +43,24 @@
       "env": ["VULTRO_RUNTIME"]
     },
     "test:playwright": {
-      "description": "Playwright 页面测试（需要浏览器与 dev server）",
+      "description": "Playwright page tests (requires a browser and a dev server)",
       "dependsOn": ["^codegen"],
       "cache": false,
       "passThroughEnv": ["CI", "PLAYWRIGHT_BROWSERS_PATH"]
     },
     "test:e2e": {
-      "description": "官方 Convex 客户端 E2E（需要先启动对应 dev server）",
+      "description": "Official Convex client E2E (the matching dev server must already be running)",
       "dependsOn": ["^codegen"],
       "cache": false,
       "passThroughEnv": ["VULTRO_URL", "VULTRO_ADMIN_TOKEN"]
     },
     "test:postgres": {
-      "description": "真实 Postgres 集成测试",
+      "description": "Real Postgres integration tests",
       "cache": false,
       "env": ["VULTRO_TEST_POSTGRES_URL"]
     },
     "test:mysql": {
-      "description": "真实 MySQL / TiDB 集成测试",
+      "description": "Real MySQL / TiDB integration tests",
       "cache": false,
       "env": ["VULTRO_TEST_MYSQL_URL"]
     },
@@ -83,7 +83,7 @@
       "cache": false
     },
     "content": {
-      "description": "生成文档站内容索引与 HTML（apps/docs）",
+      "description": "Generate the docs site content index and HTML (apps/docs)",
       "outputs": ["src/generated/docs.json"]
     }
   }

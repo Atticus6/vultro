@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { SchedulesPage, validateSchedulesSearch } from "@/components/schedules-page";
 
-/** 官方 `/schedules/functions`：Scheduled Functions 列表。 */
+/** Official `/schedules/functions`: Scheduled Functions list. */
 export const Route = createFileRoute("/schedules/functions")({
   validateSearch: validateSchedulesSearch,
   component: SchedulesFunctionsRoute,

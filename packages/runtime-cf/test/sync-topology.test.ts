@@ -30,7 +30,7 @@ const modules = {
   },
 };
 
-/** 构造一个可用的 DO state；事务只是同步转发。 */
+/** Builds a usable DO state; transactions are simply forwarded synchronously. */
 function createState() {
   const db = new Database(":memory:");
   const pending: Promise<unknown>[] = [];
@@ -76,8 +76,8 @@ function createState() {
   };
 }
 
-describe("SyncDO 分片工具", () => {
-  test("解析 / 命名 / 显式 shard 选择", () => {
+describe("SyncDO sharding helpers", () => {
+  test("parsing / naming / explicit shard selection", () => {
     expect(resolveSyncShardCount("4")).toBe(4);
     expect(resolveSyncShardCount(0)).toBe(1);
     expect(resolveSyncShardCount("bad", 3)).toBe(3);
@@ -94,7 +94,7 @@ describe("SyncDO 分片工具", () => {
     expect(selectSyncShard(request, 4)).toBe(selectSyncShard(request, 4));
   });
 
-  test("region 列表解析与区域亲和选择", () => {
+  test("region list parsing and region-affinity selection", () => {
     expect(resolveSyncRegions("enam,weur,apac,eeur")).toEqual([
       "enam",
       "weur",
@@ -120,7 +120,7 @@ describe("SyncDO 分片工具", () => {
     ).toBe(3);
   });
 
-  test("Worker 按 shard 参数路由并传递 locationHint", async () => {
+  test("the Worker routes by shard parameter and forwards the locationHint", async () => {
     const calls: Array<{ name: string; hint?: string }> = [];
     const env = {
       VULTRO_SYNC_DO: {
@@ -155,8 +155,8 @@ describe("SyncDO 分片工具", () => {
   });
 });
 
-describe("跨 shard / 跨区域版本传播", () => {
-  test("VultroDO 提交后把同一 version fan-out 给所有 shard", async () => {
+describe("cross-shard / cross-region version propagation", () => {
+  test("VultroDO fans the same version out to every shard after a commit", async () => {
     const notices: Array<{ name: string; version: number; region?: string }> = [];
     const env = {
       VULTRO_SYNC_DO: {
@@ -219,7 +219,7 @@ describe("跨 shard / 跨区域版本传播", () => {
     }
   });
 
-  test("SyncDO 收到 notify 后推进 latestVersion，并在 health 中报告 shard / region", async () => {
+  test("SyncDO advances latestVersion on notify and reports shard / region in health", async () => {
     const runtime = createRuntime({ schema, modules, sync: { shards: 2 } });
     const state = createState();
     const sync = new (runtime.VultroSyncDO as any)(state, {

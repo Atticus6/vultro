@@ -1,18 +1,21 @@
 /**
  * ============================================================================
- * API 路由前缀（前后端共用）
+ * API route prefix (shared by frontend and backend)
  * ============================================================================
  *
- * 只影响**后端接口**的挂载路径（`/api/*`、`/_storage/*`、`/health`、同步
- * WebSocket），页面与静态资源仍在根路径 `/`。
+ * Only affects where the **backend endpoints** are mounted (`/api/*`,
+ * `/_storage/*`, `/health`, the sync WebSocket); pages and static assets stay at
+ * the root path `/`.
  *
- * 为什么单独一个文件：Worker / Bun handler 用它剥离前缀，前端用它拼出
- * Convex 客户端地址。两边读同一个常量，改一处就够，不会出现「后端挂在
- * `/v` 但前端还连根路径」的错配。
+ * Why a separate file: the Worker / Bun handler uses it to strip the prefix and
+ * the frontend uses it to build the Convex client address. Both sides read the
+ * same constant, so one edit is enough and there is no mismatch where the backend
+ * is mounted at `/v` but the frontend still dials the root path.
  *
- * 改成 `"/v"` 之类即可启用；空串表示不加前缀。
+ * Set it to something like `"/v"` to enable; an empty string means no prefix.
  *
- * 注意：这个文件会被浏览器和 Worker 同时引用，**只能放纯常量**，
- * 不要 import 任何 Node / DOM 专有的东西。
+ * Note: this file is imported by both the browser and the Worker, so it must
+ * contain **plain constants only** and must not import Node / DOM-specific
+ * modules.
  */
 export const ROUTE_PREFIX = "/v1";

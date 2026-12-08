@@ -1,16 +1,16 @@
 # @vultro/ui
 
-`plays/play-*` 与 `apps/dashboard-self-hosted` 共用的 shadcn + Tailwind v4 组件包。
+Shared shadcn + Tailwind v4 component package used by `plays/play-*` and `apps/dashboard-self-hosted`.
 
-- 组件源码：`src/components`
-- hooks：`src/hooks`（例如 Sidebar 使用的 `use-mobile`）
-- 工具函数：`src/lib`
-- Tailwind / shadcn 主题：`src/styles/globals.css`
+- Component source: `src/components`
+- Hooks: `src/hooks` (for example `use-mobile`, used by Sidebar)
+- Utilities: `src/lib`
+- Tailwind / shadcn theme: `src/styles/globals.css`
 
-`sidebar` / `chart` / `sheet` / `tooltip` 直接来自 shadcn 的 `base-nova`
-注册表；`chart` 依赖 `recharts@3.8.0`，随本包一起安装。
+`sidebar` / `chart` / `sheet` / `tooltip` come straight from shadcn's `base-nova`
+registry; `chart` depends on `recharts@3.8.0`, installed with this package.
 
-- 通过 `@vultro/ui/*` 子路径导出，例如：
+- Everything is exported through `@vultro/ui/*` subpaths, for example:
 
 ```tsx
 import { Button } from "@vultro/ui/components/button"
@@ -28,20 +28,20 @@ import {
 import { cn } from "@vultro/ui/lib/utils"
 ```
 
-## 添加组件
+## Adding components
 
-在仓库根目录运行：
+Run from the repository root:
 
 ```bash
 bunx --bun shadcn@latest add card input checkbox badge separator -c packages/ui
 ```
 
-`packages/ui/components.json` 已配置 `@vultro/ui` 别名，组件会写入
-`packages/ui/src/components`。
+`packages/ui/components.json` already defines the `@vultro/ui` alias, so
+components are written to `packages/ui/src/components`.
 
-## 使用
+## Usage
 
-`plays/play-*` 通过 workspace 依赖引入本包：
+`plays/play-*` pull this package in as a workspace dependency:
 
 ```json
 {
@@ -51,7 +51,7 @@ bunx --bun shadcn@latest add card input checkbox badge separator -c packages/ui
 }
 ```
 
-并在 `src/client.tsx` 先加载主题 CSS：
+and load the theme CSS first in `src/client.tsx`:
 
 ```ts
 import "@vultro/ui/globals.css"

@@ -3,12 +3,14 @@
  * @vultro/runtime-cf/config
  * ============================================================================
  *
- * `vultro.config.ts` 的 `defineConfig` 与 resolver 现在放在
- * `@vultro/core/config`：它是纯数据 / 路径归一化逻辑，不依赖任何 Cloudflare
- * 运行时能力。放在 core 后，`@vultro/vite-plugin` 不需要为了读取配置而
- * 依赖整个 Cloudflare 适配层。
+ * `defineConfig` and the resolver for `vultro.config.ts` now live in
+ * `@vultro/core/config`: they are pure data / path normalization logic and do not
+ * depend on any Cloudflare runtime capability. Keeping them in core means
+ * `@vultro/vite-plugin` no longer has to depend on the whole Cloudflare adapter
+ * just to read the configuration.
  *
- * 这个入口保留给应用代码（`apps/play/vultro.config.ts` 等）使用，
- * 避免破坏已有的 `import { defineConfig } from "@vultro/runtime-cf/config"`。
+ * This entry point is kept for application code (`apps/play/vultro.config.ts`
+ * and similar) so existing `import { defineConfig } from "@vultro/runtime-cf/config"`
+ * statements keep working.
  */
 export * from "@vultro/core/config";

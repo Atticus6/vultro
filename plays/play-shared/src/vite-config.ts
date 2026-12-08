@@ -5,48 +5,52 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 /**
- * play 各运行时 app 共用的 Vite 配置工厂。
+ * Vite config factory shared by every play runtime app.
  *
- * Vite 同时构建两个环境：
- * - 浏览器端：index.html -> src/main.tsx -> 共享的 `src/client.tsx`；
- * - 服务端：由 `@vultro/vite-plugin` 在编译期注入虚拟入口。
+ * Vite builds two environments at once:
+ * - the browser: index.html -> src/main.tsx -> the shared `src/client.tsx`;
+ * - the server: a virtual entry injected at compile time by `@vultro/vite-plugin`.
  *
- * `@cloudflare/vite-plugin` 由应用安装且直接 `cloudflare()` 即可；
- * 本地持久化目录由 `vultro()` 内部重定向到 `.vultro/state`。runtime 不是
- * cloudflare 时由 `vultro()` 在 `config` 钩子里禁用 Cloudflare 插件。
- * 应用只需要在 `vite.config.ts` 里调用 `createPlayViteConfig({ port })`。
+ * The app installs `@cloudflare/vite-plugin`, so a plain `cloudflare()` call is
+ * enough; `vultro()` redirects the local persistence directory to `.vultro/state`.
+ * When the runtime is not cloudflare, `vultro()` disables the Cloudflare plugin in
+ * its `config` hook. Apps only need to call
+ * `createPlayViteConfig({ port })` from `vite.config.ts`.
  */
 
-/** `createPlayViteConfig` 的选项。 */
+/** Options for `createPlayViteConfig`. */
 export interface PlayViteConfigOptions {
-  /** 当前应用的 Vite dev server 端口；各运行时各用一个端口，避免测试互相复用。 */
+  /** Dev server port for this app; each runtime has its own so tests never collide. */
   port: number;
 }
 
 /**
- * 各 play 运行时 app 共用的 Vite 配置。
+ * Vite config shared by every play runtime app.
  *
- * 配置本身只关心「前端 + Vultro 插件」；具体跑哪个运行时由各自的
- * `vultro.config.ts` 决定，Cloudflare 本地持久化目录也由
- * `@vultro/vite-plugin` 内部处理。
+ * This config only wires up the frontend and the Vultro plugin; the runtime is
+ * chosen by each app's `vultro.config.ts`, and the Cloudflare local persistence
+ * directory is handled inside `@vultro/vite-plugin`.
  */
 export function createPlayViteConfig(options: PlayViteConfigOptions) {
   return defineConfig({
     plugins: [
-      // 监听共享的 convex/，文件变化后自动重跑 vultro codegen。
-      // WASM 处理由插件内部按 `vultro.config.ts` 的 runtime 自动启用：
-      // Bun / Node 内嵌 WebAssembly.Module，Cloudflare 保留原生 `.wasm` 导入。
+      // Watches the shared convex/ directory and reruns vultro codegen on change.
+      // WASM handling is enabled inside the plugin based on the runtime in
+      // `vultro.config.ts`: Bun / Node inline a WebAssembly.Module while
+      // Cloudflare keeps native `.wasm` imports.
       vultro(),
       react(),
       tailwindcss(),
-      // @cloudflare/vite-plugin 由应用安装；本地持久化目录由 vultro()
-      // 在 configResolved 阶段重定向到 .vultro/state，这里无需传选项。
+      // @cloudflare/vite-plugin is installed by the app; vultro() redirects the
+      // local persistence directory to .vultro/state in configResolved, so no
+      // options are needed here.
       cloudflare(),
     ],
     server: {
       port: options.port,
-      // CORS 统一由运行时里的 @vultro/core（Hono cors）处理，dev 与生产
-      // 走同一套 header；关闭 Vite 自带 CORS，避免两套规则互相覆盖。
+      // CORS is handled uniformly by @vultro/core (Hono cors) in the runtime, so
+      // dev and production share one set of headers; Vite's built-in CORS is off
+      // to keep the two rule sets from overriding each other.
       cors: false,
     },
   });

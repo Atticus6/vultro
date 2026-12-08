@@ -6,7 +6,7 @@ import { useI18n } from "@/lib/i18n";
 /**
  * Settings → Authentication。
  *
- * 官方卡片：Authentication Configuration + 居中的无 provider 文案 +
+ * Official card: Authentication Configuration + centred no-provider copy +
  * Learn more about authentication。
  */
 export const Route = createFileRoute("/settings/authentication")({

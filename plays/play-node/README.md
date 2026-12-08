@@ -1,19 +1,19 @@
 # play-node
 
-`@vultro/play-shared` 的 Node 运行时 app。
+The Node runtime app built on `@vultro/play-shared`.
 
-- 业务函数与 React UI：`plays/play-shared`
-- 运行时：`@vultro/runtime-node`（`node:http` + `node:sqlite` + `ws`）
-- dev server：Vite 前端 + Node runtime（in-process middleware，同一端口）
+- Business functions and React UI: `plays/play-shared`
+- Runtime: `@vultro/runtime-node` (`node:http` + `node:sqlite` + `ws`)
+- Dev server: Vite frontend + Node runtime (in-process middleware on the same port)
 
 ```bash
 bun run dev                 # http://localhost:8789
-bun run test:playwright     # Playwright，独立使用 8789 端口
+bun run test:playwright     # Playwright, uses port 8789 on its own
 bun run build               # dist/client + dist/server
 bun run start               # node dist/server/index.js
 ```
 
-首次运行 Playwright 前需要安装浏览器：
+Install browsers before running Playwright for the first time:
 
 ```bash
 bunx playwright install chromium

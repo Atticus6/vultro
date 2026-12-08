@@ -23,8 +23,9 @@ import { PanelLeft } from "lucide-react"
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state"
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
-// 侧边栏宽度按 DESIGN.md 的导航可读性调整：中文菜单项需要约 3 个字的
-// 完整宽度，原来的 130px 会把「健康状态」折成两行。
+// The sidebar width is tuned for navigation readability per DESIGN.md: three
+// full CJK menu characters need roughly this much space, and the previous
+// 130px wrapped a label such as "Health status" onto two lines.
 const SIDEBAR_WIDTH = "9.75rem"
 const SIDEBAR_WIDTH_MOBILE = "18rem"
 const SIDEBAR_WIDTH_ICON = "3rem"

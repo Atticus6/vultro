@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useI18n } from "@/lib/i18n";
 
-/** Settings → Backup & Restore：官方在本地部署中禁用。 */
+/** Settings → Backup & Restore: disabled for local deployments in the official UI. */
 export const Route = createFileRoute("/settings/backup-restore")({
   component: Unavailable,
 });

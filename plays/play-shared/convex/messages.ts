@@ -2,11 +2,11 @@ import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 
 /**
- * 发送一条消息。
+ * Send a message.
  *
- * `args` 由 `v.string()` 推导为 `{ body: string }`，`ctx` 是
- * `GenericMutationCtx<DataModel>`，因此 `ctx.db.insert("messages", ...)`
- * 会校验表名和文档字段；返回值是 `Promise<Id<"messages">>`。
+ * `args` is inferred from `v.string()` as `{ body: string }` and `ctx` is a
+ * `GenericMutationCtx<DataModel>`, so `ctx.db.insert("messages", ...)` validates
+ * the table name and document fields; the return type is `Promise<Id<"messages">>`.
  */
 export const send = mutation({
   args: { body: v.string() },
@@ -16,10 +16,11 @@ export const send = mutation({
 });
 
 /**
- * 列出最近 50 条消息（按创建时间倒序）。
+ * List the 50 most recent messages (newest first).
  *
- * `ctx.db.query("messages")` 的返回值带有表名和文档类型，
- * `.order("desc").take(50)` 最终推导为 `Promise<Doc<"messages">[]>`。
+ * The value returned by `ctx.db.query("messages")` carries the table name and
+ * document type, and `.order("desc").take(50)` resolves to
+ * `Promise<Doc<"messages">[]>`.
  */
 export const list = query({
   args: {},
@@ -29,10 +30,11 @@ export const list = query({
 });
 
 /**
- * 全文搜索消息。
+ * Full-text search over messages.
  *
- * 使用 schema 中声明的 `search_body` 搜索索引；`author` 命中
- * filterFields 时可以做等值过滤。搜索结果按相关度返回。
+ * Uses the `search_body` search index declared in the schema; `author` can be
+ * used for an equality filter when it is part of filterFields. Results come back
+ * ordered by relevance.
  */
 export const search = query({
   args: { term: v.string(), author: v.optional(v.string()) },

@@ -11,8 +11,8 @@ import {
   vintEncode,
 } from "../src/id-codec.ts";
 
-describe("Convex 兼容文档 ID", () => {
-  test("VInt 对边界值可往返", () => {
+describe("Convex-compatible document IDs", () => {
+  test("VInt round-trips on boundary values", () => {
     const values = [
       0, 1, 127, 128, 16383, 16384, 2_000_000, 268_435_455, 2_000_000_000, 0xffffffff,
     ];
@@ -24,7 +24,7 @@ describe("Convex 兼容文档 ID", () => {
     }
   });
 
-  test("base32 对任意字节可往返", () => {
+  test("base32 round-trips arbitrary bytes", () => {
     for (let i = 0; i < 20; i++) {
       const bytes = generateInternalId();
       const encoded = base32Encode(bytes);
@@ -33,14 +33,14 @@ describe("Convex 兼容文档 ID", () => {
     }
   });
 
-  test("Fletcher16 校验和稳定", () => {
+  test("the Fletcher16 checksum is stable", () => {
     const data = new TextEncoder().encode("vultro");
     const checksum = fletcher16(data);
     expect(checksum.length).toBe(2);
     expect([...fletcher16(data)]).toEqual([...checksum]);
   });
 
-  test("文档 ID 编码/解码保持表号与随机段", () => {
+  test("document ID encode/decode preserves the table number and random part", () => {
     for (const tableNumber of [1, 2, 127, 128, 16383, 16384, 1_000_000]) {
       const internalId = generateInternalId();
       const id = encodeDocumentId(tableNumber, internalId);
@@ -50,11 +50,11 @@ describe("Convex 兼容文档 ID", () => {
     }
   });
 
-  test("表号 1 的 ID 长度与 Convex 一致（31 字符）", () => {
+  test("an ID with table number 1 has the Convex length (31 characters)", () => {
     expect(newDocumentId(1).length).toBe(31);
   });
 
-  test("篡改 ID 会触发校验和错误", () => {
+  test("a tampered ID triggers a checksum error", () => {
     const id = newDocumentId(1);
     const tampered = (id[0] === "0" ? "1" : "0") + id.slice(1);
     expect(() => decodeDocumentId(tampered)).toThrow(/checksum|Invalid/i);

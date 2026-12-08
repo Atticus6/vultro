@@ -16,7 +16,7 @@ permissions:
 env:
   CI: true
   BUN_VERSION: 1.4.5
-  # Turborepo remote cache（Vercel）。未配置 secrets / variables 时自动退回本地缓存。
+  # Turborepo remote cache (Vercel). Falls back to the local cache when the secrets / variables are not configured.
   TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
   TURBO_TEAM: ${{ vars.TURBO_TEAM }}
 
@@ -40,11 +40,11 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      # 生成文件必须和源码一致；不一致说明有人改了 convex/ 但忘记 codegen。
+      # Generated files must match the sources; a diff means someone changed convex/ without running codegen.
       - run: bun run codegen
       - run: git diff --exit-code -- plays/play-shared/convex/_generated
 
-      # 文档内容同样在构建期生成；改了 Markdown / nav.ts 后必须重新生成。
+      # Docs content is generated at build time too; regenerate it after changing Markdown / nav.ts.
       - run: bun run content
       - run: git diff --exit-code -- apps/docs/src/generated/docs.json
 
@@ -148,16 +148,16 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      # 后台启动对应运行时的 dev server，日志留到失败时排查。
-      - name: 启动 ${{ matrix.runtime }} dev server
+      # Start the matching runtime's dev server in the background and keep the logs for debugging failures.
+      - name: Start the ${{ matrix.runtime }} dev server
         working-directory: plays/${{ matrix.app }}
         run: |
           nohup bun run dev > /tmp/vultro-e2e-dev.log 2>&1 &
           echo $! > /tmp/vultro-e2e-dev.pid
 
-      # 等后端的 /v1/health，而不是只等 Vite 首页：Worker / Bun / Node 子进程
-      # 就绪后健康检查才会返回 200。
-      - name: 等待后端就绪
+      # Wait for the backend's /v1/health instead of only the Vite index page: the
+      # health check only returns 200 once the Worker / Bun / Node subprocess is ready.
+      - name: Wait for the backend to be ready
         run: |
           for i in $(seq 1 60); do
             if curl -fsS "http://localhost:${{ matrix.port }}/v1/health" > /dev/null; then
@@ -165,19 +165,20 @@ jobs:
             fi
             sleep 2
           done
-          echo "::error::后端 120s 内未就绪，dev 日志如下："
+          echo "::error::The backend was not ready within 120s; dev logs follow:"
           cat /tmp/vultro-e2e-dev.log
           exit 1
 
-      # 官方 Convex 客户端脚本：query / mutation / action、实时订阅、
-      # internal 隔离、参数校验、Todo CRUD、全文 / 向量搜索、admin 系统 UDF。
-      - name: 运行官方 Convex 客户端 E2E
+      # Official Convex client script: query / mutation / action, live subscriptions,
+      # internal isolation, argument validation, Todo CRUD, full-text / vector search and
+      # admin system UDFs.
+      - name: Run the official Convex client E2E
         working-directory: plays/${{ matrix.app }}
         env:
           VULTRO_URL: http://localhost:${{ matrix.port }}
         run: bun run test:e2e
 
-      - name: 输出 dev 日志（失败时）
+      - name: Print dev logs (on failure)
         if: failure()
         run: cat /tmp/vultro-e2e-dev.log
 
@@ -200,7 +201,8 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      # 没有配置 secret 时 env 为空，测试会自动 skip；配置后跑真实 Neon。
+      # Without the secret the env is empty and the tests skip automatically; with it,
+      # they run against real Neon.
       - run: bun run test:postgres
         env:
           VULTRO_TEST_POSTGRES_URL: ${{ secrets.VULTRO_TEST_POSTGRES_URL }}
@@ -224,7 +226,8 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      # 没有配置 secret 时 env 为空，测试会自动 skip；配置后跑真实 MySQL / TiDB。
+      # Without the secret the env is empty and the tests skip automatically; with it,
+      # they run against real MySQL / TiDB.
       - run: bun run test:mysql
         env:
           VULTRO_TEST_MYSQL_URL: ${{ secrets.VULTRO_TEST_MYSQL_URL }}

@@ -9,15 +9,15 @@ import { useI18n } from "@/lib/i18n";
 import { ThemeProvider } from "@/lib/theme";
 
 /**
- * 根路由。
+ * Root route.
  *
- * 这里同时承担三件事：
- * - 主题（next-themes）；
- * - 部署连接（DeploymentProvider）；
- * - 登录门禁：未连接时显示登录页，连接成功后才渲染侧边栏和子路由。
+ * It does three things at once:
+ * - theme (next-themes);
+ * - deployment connection (DeploymentProvider);
+ * - login gate: shows the login page when disconnected and renders the sidebar and child routes only after connecting.
  *
- * 把门禁放在根路由而不是每个页面，保证所有子路由都只会在
- * `ConvexProvider` 已挂载、admin auth 已设置的情况下渲染。
+ * The gate lives on the root route rather than on every page so child routes only
+ * render once `ConvexProvider` is mounted and admin auth is set.
  */
 export const Route = createRootRoute({
   component: RootComponent,

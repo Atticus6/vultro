@@ -1,18 +1,21 @@
 /**
  * ============================================================================
- * 执行日志持久化
+ * Execution log persistence
  * ============================================================================
  *
- * Runtime 原先只在内存里保留最近 500 条执行日志，Durable Object 被驱逐或
- * 重启后，Dashboard 的 Project Usage / Logs 以及 usage limits 的当前用量
- * 都会归零。这里把日志写穿到 deployment 自己的存储：
+ * Previously, the Runtime kept only the latest 500 execution logs in memory; when a
+ * Durable Object was evicted or restarted, the Dashboard's Project Usage / Logs and the
+ * current usage for usage limits would all reset to zero. Logs are now written through to
+ * the deployment's own storage:
  *
- * - 默认模式：DO SQLite 同步写入，构造 Runtime 时立即恢复；
- * - D1 直连模式：写入 D1，`loadBackends()` 时异步恢复。
+ * - Default mode: synchronous writes to DO SQLite, restored immediately when the Runtime
+ *   is constructed;
+ * - Direct D1 mode: writes to D1, restored asynchronously in `loadBackends()`.
  *
- * 日志表按 namespace 隔离，组件 Runtime 使用组件路径作为 namespace，
- * 避免父子组件互相覆盖。只保留每个 namespace 最近 500 条，和内存上限一致，
- * 防止长期运行把表撑大。
+ * Log tables are isolated by namespace; component Runtimes use the component path as
+ * their namespace, preventing parent and child components from overwriting each other.
+ * Only the latest 500 entries per namespace are kept, matching the in-memory limit,
+ * preventing the table from growing unbounded over long-running deployments.
  */
 
 import type { D1DatabaseLike } from "./d1.ts";
@@ -60,11 +63,11 @@ function rowToLog(row: ExecutionLogRow): ExecutionLog {
 }
 
 /**
- * 执行日志存储。
+ * Execution log storage.
  *
- * 对外只暴露 `loadSync` / `load` / `append` / `clear` / `flush`。
- * D1 写入是异步的，`append` 会串行排队；调用方在返回响应前 `flush()`，
- * 保证日志已经落到 D1。
+ * Only `loadSync` / `load` / `append` / `clear` / `flush` are exposed. D1 writes are
+ * asynchronous, so `append` queues them serially; callers should `flush()` before
+ * returning a response to ensure the logs have landed in D1.
  */
 export class ExecutionLogStore {
   private pending: Promise<void> = Promise.resolve();
@@ -75,7 +78,8 @@ export class ExecutionLogStore {
     private readonly namespace: string,
     private readonly d1?: D1DatabaseLike,
   ) {
-    // SQLite 模式必须在 Runtime 构造阶段就建表并恢复，之后同步读取。
+    // In SQLite mode, tables must be created and restored during Runtime construction,
+    // then read synchronously.
     if (!d1) {
       this.sql.exec(this.ddl());
     }
@@ -129,13 +133,13 @@ export class ExecutionLogStore {
     ];
   }
 
-  /** SQLite 模式的同步恢复；D1 模式返回空数组（由 `load` 异步恢复）。 */
+  /** Recovers synchronous state for SQLite mode; D1 mode returns an empty array (restored asynchronously by `load`). */
   loadSync(): ExecutionLog[] {
     if (this.d1) return [];
     return this.readRecentSync();
   }
 
-  /** D1 模式的异步恢复；会先确保表和索引存在。 */
+  /** Async restore for D1 mode; ensures tables and indexes exist first. */
   async load(): Promise<ExecutionLog[]> {
     if (!this.d1) return this.readRecentSync();
     await this.d1.prepare(this.ddl()).run();
@@ -163,15 +167,16 @@ export class ExecutionLogStore {
       .map(rowToLog);
   }
 
-  /** 记录一条日志；SQLite 同步写入，D1 排队异步写入。 */
+  /** Logs a message; SQLite writes synchronously, D1 writes asynchronously via a queue. */
   append(log: ExecutionLog): void {
     if (!this.d1) {
       try {
         this.sql.exec(this.insertSql(), ...this.insertParams(log));
-        // 每次插入后裁剪，保证 SQLite 文件不会无限增长。
+        // Prune after each insert so the SQLite file can't grow without bound.
         this.trimSync();
       } catch (error) {
-        // 日志持久化失败不能影响业务请求；Worker 日志里保留错误。
+        // Log persistence failures must not affect business requests; keep the error in
+        // the Worker logs.
         console.error("[vultro] failed to persist execution log:", error);
       }
       return;
@@ -182,7 +187,7 @@ export class ExecutionLogStore {
           .bind(...this.insertParams(log))
           .run();
         this.inserts += 1;
-        // 每 25 条裁剪一次，避免每次调用都多一次 D1 写入。
+        // Trim every 25 entries to avoid an extra D1 write on every call.
         if (this.inserts % 25 === 0) await this.trimD1();
       } catch (error) {
         console.error("[vultro] failed to persist execution log:", error);
@@ -214,7 +219,7 @@ export class ExecutionLogStore {
       .run();
   }
 
-  /** 清空当前 namespace 的持久化日志。 */
+  /** Clear the persisted logs for the current namespace. */
   clear(): void {
     if (!this.d1) {
       this.sql.exec(`DELETE FROM ${TABLE} WHERE namespace = ?`, this.namespace);
@@ -231,7 +236,7 @@ export class ExecutionLogStore {
     });
   }
 
-  /** 等待 D1 队列完成；SQLite 模式立即返回。 */
+  /** Waits for the D1 queue to complete; returns immediately in SQLite mode. */
   async flush(): Promise<void> {
     await this.pending;
   }

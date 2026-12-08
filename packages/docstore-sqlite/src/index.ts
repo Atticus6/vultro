@@ -7,11 +7,13 @@ import {
 import type { DocumentStore } from "@vultro/core";
 
 /**
- * SQLite 文档存储选择器（纯配置，不 import 运行时类）。
+ * SQLite document store selector (configuration only, never imports the
+ * runtime classes).
  *
- * 具体实现由 `@vultro/docstore-sqlite/runtime` 注册；生成入口会同时 import
- * 选择器与该子路径，避免 `vultro.config.ts` 在 Node 的 strip-only TS 加载器
- * 下解析 core 的运行时代码。
+ * The actual implementation is registered by
+ * `@vultro/docstore-sqlite/runtime`; the generated entry imports both the
+ * selector and that subpath so `vultro.config.ts` never has to resolve core
+ * runtime code under Node's strip-only TS loader.
  */
 export function sqliteStore(): DocStoreBackend {
   return {

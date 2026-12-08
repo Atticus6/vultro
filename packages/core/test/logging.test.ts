@@ -49,8 +49,8 @@ function setup() {
   return createTestRuntime({ schema, modules });
 }
 
-describe("函数 console 日志与 usage", () => {
-  test("query / mutation / action 的 console 输出进入 logLines 和执行日志", async () => {
+describe("function console logs and usage", () => {
+  test("console output from query / mutation / action lands in logLines and the execution log", async () => {
     const { runtime, db } = setup();
     try {
       const added = await runtime.runPublicMutation("notes:add", { text: "hello" });
@@ -90,7 +90,7 @@ describe("函数 console 日志与 usage", () => {
     }
   });
 
-  test("usageStats 汇总调用次数、错误、耗时和读写文档数", async () => {
+  test("usageStats aggregates call counts, errors, durations and documents read / written", async () => {
     const { runtime, db } = setup();
     try {
       await runtime.runPublicMutation("notes:add", { text: "one" });
@@ -114,7 +114,7 @@ describe("函数 console 日志与 usage", () => {
     }
   });
 
-  test("抛错前的日志仍会写入执行日志，进度日志可被 dashboard 读取", async () => {
+  test("logs written before a throw still reach the execution log, and the dashboard can read progress logs", async () => {
     const { runtime, db } = setup();
     try {
       await expect(runtime.runPublicQuery("notes:fail", {})).rejects.toThrow("boom");
@@ -160,8 +160,8 @@ describe("函数 console 日志与 usage", () => {
   });
 });
 
-describe("usage 接口", () => {
-  test("/api/usage 需要 admin key", async () => {
+describe("usage endpoint", () => {
+  test("/api/usage requires the admin key", async () => {
     const { runtime, db } = setup();
     try {
       await runtime.runPublicMutation("notes:add", { text: "usage" });

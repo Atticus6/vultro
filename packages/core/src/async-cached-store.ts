@@ -1,11 +1,12 @@
 /**
  * ============================================================================
- * D1 文档存储实现（`@vultro/docstore-d1`）
+ * D1 document store implementation (`@vultro/docstore-d1`)
  * ============================================================================
  *
- * 从 core 的 `d1.ts` 移出：D1 文档存储的缓存、异步写队列与查询翻译属于
- * Cloudflare D1 后端，本包负责完整实现；core 只保留 `D1DeploymentStore`
- * 与最小结构类型。
+ * Moved out of core's `d1.ts`: the caching, async write queue, and query translation for
+ * the D1 document store belong to the Cloudflare D1 backend, and this package provides
+ * the full implementation; core keeps only `D1DeploymentStore` and the minimal structural
+ * types.
  */
 
 import type { Doc, HistoryEntry, PendingWrite } from "./document-store.ts";
@@ -62,10 +63,10 @@ const VECTOR_ENTRIES_TABLE = "_vultro_vector_entries";
 const VECTOR_META_TABLE = "_vultro_vector_meta";
 
 /**
- * 一个同步接口、D1 持久化的 DocumentStore 实现。
+ * A synchronous-interface `DocumentStore` implementation backed by D1.
  *
- * 方法签名与 `DocumentStore` 对齐，因此 Runtime / QueryBuilder / components
- * 不需要改调用方式；只有 `load()` / `flush()` 是额外的异步生命周期方法。
+ * Method signatures align with `DocumentStore`, so Runtime / QueryBuilder / components
+ * need no call-site changes; only `load()` / `flush()` are extra async lifecycle methods.
  */
 export class AsyncCachedDocumentStore {
   private readonly docMap = new Map<number, Map<string, Doc>>();
@@ -78,8 +79,9 @@ export class AsyncCachedDocumentStore {
     private readonly schema: SchemaInfo,
     private readonly database: D1DatabaseLike,
   ) {
-    // D1 store 不经过 DocumentStore.initialize()，在这里按 schema 顺序分配
-    // 稳定表号；表号会编码进文档 ID，必须与 schema 声明顺序一致。
+    // The D1 store does not go through `DocumentStore.initialize()`, so table numbers are
+    // assigned here in schema order. Table numbers are stable and encoded into document
+    // IDs, so they must match the declaration order in the schema.
     schema.order.forEach((name, index) => {
       const table = schema.tables.get(name);
       if (!table) return;
@@ -88,10 +90,10 @@ export class AsyncCachedDocumentStore {
     });
   }
 
-  /** DocumentStore 兼容：表结构在 load() 中创建。 */
+  /** DocumentStore-compatible: the table structure is created in load(). */
   initialize(): void {}
 
-  /** 从 D1 加载全部文档和历史；DO 冷启动时调用。 */
+  /** Loads all documents and history from D1; called on DO cold start. */
   async load(): Promise<void> {
     for (const map of this.docMap.values()) map.clear();
     this.history.length = 0;
@@ -143,7 +145,7 @@ export class AsyncCachedDocumentStore {
          )`,
       )
       .run();
-    // 与 SQLite 路径一致的持久化搜索倒排表。
+    // Persistent search inverted index on the same path as SQLite.
     await this.database
       .prepare(
         `CREATE TABLE IF NOT EXISTS ${SEARCH_DOCS_TABLE} (
@@ -292,7 +294,7 @@ export class AsyncCachedDocumentStore {
     await this.ensureVectorIndexes();
   }
 
-  /** 启动时按 schema 补建 / 重建 D1 本地向量索引。 */
+  /** Backfill / rebuild the local D1 vector index from the schema at startup. */
   private async ensureVectorIndexes(): Promise<void> {
     const statements: D1PreparedStatementLike[] = [];
     for (const table of this.schema.tables.values()) {
@@ -353,7 +355,7 @@ export class AsyncCachedDocumentStore {
     else for (const statement of statements) await statement.run();
   }
 
-  /** 生成删除一条文档向量条目的语句。 */
+  /** Builds a statement that deletes one document vector entry. */
   private pushVectorDeleteStatements(
     table: TableInfo,
     docId: string,
@@ -371,7 +373,7 @@ export class AsyncCachedDocumentStore {
     }
   }
 
-  /** 生成写入一条文档向量条目的语句。 */
+  /** Builds the statement that inserts a document vector entry. */
   private pushVectorInsertStatement(
     table: TableInfo,
     index: VectorIndexInfo,
@@ -391,7 +393,7 @@ export class AsyncCachedDocumentStore {
     );
   }
 
-  /** 读取持久化向量条目；null 表示索引尚未建立。 */
+  /** Reads a persisted vector entry; `null` means the index has not been built yet. */
   async vectorEntries(
     table: TableInfo,
     index: VectorIndexInfo,
@@ -420,7 +422,7 @@ export class AsyncCachedDocumentStore {
     return entries;
   }
 
-  /** 启动时按 schema 补建 / 重建 D1 搜索倒排索引。 */
+  /** Build/rebuild the D1 search inverted index from the schema at startup. */
   private async ensureSearchIndexes(): Promise<void> {
     const statements: D1PreparedStatementLike[] = [];
     for (const table of this.schema.tables.values()) {
@@ -480,7 +482,7 @@ export class AsyncCachedDocumentStore {
     else for (const statement of statements) await statement.run();
   }
 
-  /** 生成删除一条文档搜索条目的语句。 */
+  /** Generates the statement that deletes a document search entry. */
   private pushSearchDeleteStatements(
     table: TableInfo,
     docId: string,
@@ -510,7 +512,7 @@ export class AsyncCachedDocumentStore {
     }
   }
 
-  /** 生成写入一条文档搜索条目的语句。 */
+  /** Generates the statement that writes a document search entry. */
   private pushSearchInsertStatements(
     table: TableInfo,
     index: SearchIndexInfo,
@@ -552,9 +554,9 @@ export class AsyncCachedDocumentStore {
   }
 
   /**
-   * 通过持久化倒排索引查候选文档 ID。
+   * Look up candidate document IDs via the persisted inverted index.
    *
-   * 返回 null 表示索引尚未建立，调用方回退到扫描。
+   * Returns null if the index hasn't been built; callers fall back to a scan.
    */
   async searchDocIds(
     table: TableInfo,
@@ -616,7 +618,7 @@ export class AsyncCachedDocumentStore {
     return true;
   }
 
-  /** 动态 createTable：更新 schema / mirror，并持久化表号。 */
+  /** Dynamic createTable: updates schema / mirror and persists the table number. */
   createTable(name: string): TableInfo {
     const tableName = name.trim();
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(tableName)) {
@@ -681,14 +683,14 @@ export class AsyncCachedDocumentStore {
     return [...(this.docMap.get(table.number)?.values() ?? [])];
   }
 
-  /** 当前 shard / 数据库中所有表的文档总数。 */
+  /** Total number of documents across all tables in the current shard/database. */
   documentCount(): number {
     let total = 0;
     for (const map of this.docMap.values()) total += map.size;
     return total;
   }
 
-  /** 全异步查询路径：直接读 D1，不经过内存 mirror。 */
+  /** Fully async query path: reads D1 directly, bypassing the in-memory mirror. */
   async getAsync(table: TableInfo, id: string): Promise<Doc | null> {
     const row = await this.database
       .prepare(
@@ -700,7 +702,7 @@ export class AsyncCachedDocumentStore {
     return row ? this.rowToDoc(row) : null;
   }
 
-  /** 全异步查询路径：直接扫描 D1。 */
+  /** Fully async query path: scans D1 directly. */
   async scanAsync(table: TableInfo): Promise<Doc[]> {
     const rows = await this.database
       .prepare(
@@ -720,7 +722,7 @@ export class AsyncCachedDocumentStore {
     return Number(row?.total ?? 0);
   }
 
-  /** 异步提交：复用内存 mirror 的写入逻辑，并等待 D1 落库。 */
+  /** Submits asynchronously: reuse the mirror's write path, then wait for D1 persistence. */
   async commitAsync(writes: Iterable<PendingWrite>, timestamp: number): Promise<void> {
     this.commit(writes, timestamp);
     await this.flush();
@@ -810,7 +812,8 @@ export class AsyncCachedDocumentStore {
     } as Doc;
   }
 
-  /** 内存引擎不做索引优化；返回全部文档 ID，后续约束/过滤仍会正确执行。 */
+  /** The in-memory engine skips index optimization and returns all ids; constraints and
+   * filters still apply correctly afterwards. */
   findIndexDocIds(
     table: TableInfo,
     _index: IndexInfo,
@@ -876,9 +879,10 @@ export class AsyncCachedDocumentStore {
   }
 
   /**
-   * 同步更新内存并排队写入 D1。
+   * Synchronously update memory and queue the writes to D1.
    *
-   * 写入失败时把受影响的文档恢复到提交前状态，并把错误抛给 `flush()`。
+   * If a write fails, revert the affected documents to their pre-commit state and throw
+   * the error to `flush()`.
    */
   commit(writes: Iterable<PendingWrite>, timestamp: number): void {
     const writeList = [...writes];
@@ -1000,7 +1004,8 @@ export class AsyncCachedDocumentStore {
           for (const statement of statements) await statement.run();
         }
       } catch (error) {
-        // 回滚内存 Map，避免后续查询读到未落库的数据。
+        // Roll back the in-memory Map so later queries don't read data that hasn't been
+        // persisted.
         for (const [tableNumber, docs] of previous) {
           const map = this.docMap.get(tableNumber)!;
           for (const [id, entry] of docs) {
@@ -1013,12 +1018,13 @@ export class AsyncCachedDocumentStore {
     });
   }
 
-  /** 等待所有排队中的 D1 写入完成；Runtime 在 mutation 返回前调用。 */
+  /** Waits for all queued D1 writes; the Runtime calls it before a mutation returns. */
   async flush(): Promise<void> {
     try {
       await this.pending;
     } finally {
-      // 写入失败也必须重置队列，否则后续 mutation 会永久卡在 rejected promise。
+      // The queue must be reset even if the write fails; otherwise later mutations stay
+      // stuck on a rejected promise forever.
       this.pending = Promise.resolve();
     }
   }

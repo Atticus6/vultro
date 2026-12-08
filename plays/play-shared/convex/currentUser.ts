@@ -3,11 +3,12 @@ import { components } from "./_generated/api";
 import { query } from "./_generated/server";
 
 /**
- * 当前登录用户（含用户名）。
+ * Currently signed-in user (including the username).
  *
- * `getAuthUserId()` 会把 access token 的 subject（session id）换成 app 的
- * `users` 行 id；session 被登出 / 撤销后立即返回 null，即使 token 本身
- * 还没过期。用户名存在 `authUsername` 组件里，这里再查一次。
+ * `getAuthUserId()` maps the access token subject (session id) to the app's
+ * `users` row id; it returns null as soon as the session is signed out or
+ * revoked, even if the token itself has not expired. The username lives in the
+ * `authUsername` component and is looked up separately here.
  */
 export const loggedInUser = query({
   args: {},

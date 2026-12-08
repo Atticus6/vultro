@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useI18n } from "@/lib/i18n";
 
-/** Settings → Project Usage：官方在本地部署中禁用（外部链接）。 */
+/** Settings → Project Usage: disabled for local deployments in the official UI (external link). */
 export const Route = createFileRoute("/settings/project-usage")({
   component: Unavailable,
 });

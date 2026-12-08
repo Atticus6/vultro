@@ -2,10 +2,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 
 /**
- * `node_modules/.vultro/components.manifest.json` 的读取与入口代码生成。
+ * Reads `node_modules/.vultro/components.manifest.json` and generates the
+ * corresponding entry code.
  *
- * 参考 `@concavejs/cli`：_generated 里只放组件清单（数据），运行时注册由
- * 入口在编译期用静态 import 组装，不再生成 `components.ts`。
+ * Modelled on `@concavejs/cli`: `_generated` only holds the component manifest
+ * (data); the runtime registration is assembled by the entry at compile time
+ * from static imports, so no `components.ts` is generated anymore.
  */
 
 export interface ComponentManifestEntry {
@@ -31,12 +33,12 @@ function vitePath(rootDir: string, filePath: string): string {
   return `/${relative(rootDir, filePath).split(sep).join("/")}`;
 }
 
-/** 把 manifest 里的相对路径解析成绝对路径。 */
+/** Resolves a relative path from the manifest into an absolute path. */
 function manifestPath(convexDir: string, relativePath: string): string {
   return resolve(join(convexDir, "_generated"), relativePath);
 }
 
-/** 组件 manifest 位置：convex 项目根目录的 `node_modules/.vultro/`。 */
+/** Component manifest location: `node_modules/.vultro/` next to the convex project root. */
 function manifestFile(convexDir: string): string {
   return resolve(convexDir, "..", "node_modules", ".vultro", "components.manifest.json");
 }
@@ -66,10 +68,11 @@ function renderNode(node: ComponentNode, pad: string): string {
 }
 
 /**
- * 生成入口里的组件注册代码。
+ * Generates the component registration code that an entry uses.
  *
- * 返回的是若干行源码：`import * as ...` + `const components = { ... }`。
- * 所有 import 都是静态的，Vite 会把 npm 组件模块一起打进产物。
+ * It returns source lines: `import * as ...` followed by
+ * `const components = { ... }`. Every import is static, so Vite bundles the
+ * npm component modules into the output as well.
  */
 export function renderComponentRegistration(
   rootDir: string,

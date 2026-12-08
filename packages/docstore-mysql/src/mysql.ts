@@ -1,23 +1,26 @@
 /**
  * ============================================================================
- * MySQL 文档存储适配器
+ * MySQL document store adapter
  * ============================================================================
  *
- * MySQL 与 SQLite / Postgres 的方言差异：
+ * Dialect differences between MySQL and SQLite / Postgres:
  *
- * - 占位符仍然是 `?`，不需要改写；
- * - `INTEGER PRIMARY KEY AUTOINCREMENT` → `BIGINT AUTO_INCREMENT PRIMARY KEY`；
- * - `REAL` → `DOUBLE`；
- * - `INSERT OR REPLACE` → `REPLACE INTO`；
- * - `INSERT OR IGNORE` → `INSERT IGNORE`；
- * - `INSERT ... ON CONFLICT ... DO UPDATE` → `REPLACE INTO`（D1Cached 的
- *   upsert 都带完整行数据，因此整行替换语义等价）；
- * - `CREATE INDEX IF NOT EXISTS` 在 MySQL 上不通用，去掉 `IF NOT EXISTS`
- *   并容忍重复索引错误；
- * - `PRAGMA table_info(t)` → information_schema 查询；
- * - `key` 是 MySQL 保留字，做列名时要加反引号；
- * - TEXT 列不能直接做索引键或带 DEFAULT 值，建表 / 建索引时补前缀长度或
- *   降级成 VARCHAR（见 `fixMysqlTextKeys`）。
+ * - placeholders stay `?`, no rewrite needed;
+ * - `INTEGER PRIMARY KEY AUTOINCREMENT` → `BIGINT AUTO_INCREMENT PRIMARY KEY`;
+ * - `REAL` → `DOUBLE`;
+ * - `INSERT OR REPLACE` → `REPLACE INTO`;
+ * - `INSERT OR IGNORE` → `INSERT IGNORE`;
+ * - `INSERT ... ON CONFLICT ... DO UPDATE` → `REPLACE INTO` (the upserts issued
+ *   by D1Cached always carry full rows, so whole-row replacement is
+ *   equivalent);
+ * - `CREATE INDEX IF NOT EXISTS` is not portable to MySQL, so `IF NOT EXISTS`
+ *   is dropped and duplicate-index errors are tolerated;
+ * - `PRAGMA table_info(t)` → an information_schema query;
+ * - `key` is a MySQL reserved word, so it needs backticks when used as a
+ *   column name;
+ * - TEXT columns cannot be index keys or carry DEFAULT values, so table /
+ *   index creation adds a prefix length or downgrades them to VARCHAR (see
+ *   `fixMysqlTextKeys`).
  */
 
 import type {
@@ -28,7 +31,7 @@ import type {
 import { AsyncCachedDocumentStore } from "@vultro/core";
 import type { SchemaInfo } from "@vultro/core/schema-info";
 
-/** MySQL client 最小接口；兼容 mysql2/promise 的 tuple 返回。 */
+/** Minimal MySQL client interface; also accepts the mysql2/promise tuple return. */
 export interface MysqlClientLike {
   query<T = Record<string, unknown>>(
     text: string,
@@ -40,10 +43,11 @@ export interface MysqlClientLike {
 }
 
 /**
- * `key` 在 MySQL / TiDB 中是保留字，但 core 的 DDL 用它做列名。
+ * `key` is reserved in MySQL / TiDB but core's DDL uses it as a column name.
  *
- * 只给「不在字符串或反引号里、且不是 PRIMARY/UNIQUE KEY 约束关键字」的
- * `key` 加反引号；否则会把约束语法或字符串字面量改坏。
+ * Backtick only the `key` tokens that are outside strings and backticks and are
+ * not part of a PRIMARY/UNIQUE KEY constraint, otherwise constraint syntax or
+ * string literals would be corrupted.
  */
 function quoteMysqlKey(sql: string): string {
   let result = "";
@@ -62,7 +66,8 @@ function quoteMysqlKey(sql: string): string {
       continue;
     }
     if (char === "'") {
-      // MySQL 用 '' 表示字符串内的单引号，连续两个引号不切换状态。
+      // MySQL escapes a quote inside a string as '', so two consecutive quotes
+      // must not toggle the state.
       if (inString && sql[i + 1] === "'") {
         result += "''";
         i++;
@@ -93,11 +98,12 @@ function quoteMysqlKey(sql: string): string {
   return result;
 }
 
-/** 把 SQLite 风格 SQL 转成 MySQL 可执行 SQL。 */
+/** Translate SQLite-style SQL into SQL that MySQL can execute. */
 export function translateMysqlSql(text: string): string {
-  // SQLite 的 `PRAGMA table_info(t)` 用于「列是否存在」的兼容检查；
-  // MySQL 对应 information_schema.columns。表名来自 core 内部常量，
-  // 这里仍用白名单正则，避免把任意 SQL 拼进查询。
+  // SQLite's `PRAGMA table_info(t)` backs the compatibility check for "does
+  // this column exist"; the MySQL equivalent is information_schema.columns.
+  // The table name comes from core-internal constants, but it still goes
+  // through an allow-list regex so no arbitrary SQL can be spliced in.
   const pragma =
     /^\s*PRAGMA\s+table_info\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*;?\s*$/i.exec(text);
   if (pragma) {
@@ -105,19 +111,21 @@ export function translateMysqlSql(text: string): string {
   }
 
   let sql = text
-    // `window` 是 MySQL 8 的保留字；core 的 usage limits DDL 用双引号
-    // 保持 SQLite / Postgres 兼容，MySQL 需要换成反引号。
+    // `window` is reserved in MySQL 8; core's usage limits DDL quotes it with
+    // double quotes for SQLite / Postgres compatibility, so MySQL needs
+    // backticks instead.
     .replace(/"window"/g, "`window`")
     .replace(
       /INTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT/gi,
       "BIGINT AUTO_INCREMENT PRIMARY KEY",
     )
-    // SQLite 的 INTEGER 是 64 位；MySQL 的 INT 是 32 位，epoch millis 会溢出。
+    // SQLite's INTEGER is 64-bit while MySQL INT is 32-bit, so epoch millis
+    // would overflow.
     .replace(/\bINTEGER\b/g, "BIGINT")
     .replace(/\bREAL\b/g, "DOUBLE")
     .replace(/CREATE\s+INDEX\s+IF\s+NOT\s+EXISTS/gi, "CREATE INDEX");
 
-  // D1Cached 的整行 upsert 都可以改成 MySQL REPLACE。
+  // Every whole-row upsert issued by D1Cached can become a MySQL REPLACE.
   sql = sql.replace(
     /\bINSERT\s+INTO\b([\s\S]*?)\s+ON\s+CONFLICT\s*\([^)]*\)\s+DO\s+UPDATE\s+SET[\s\S]*$/i,
     "REPLACE INTO$1",
@@ -128,19 +136,22 @@ export function translateMysqlSql(text: string): string {
 }
 
 /**
- * MySQL 不允许 BLOB/TEXT 列直接做索引键，必须指定前缀长度。
+ * MySQL forbids BLOB/TEXT columns as index keys directly; a prefix length is
+ * required.
  *
- * core 的 DDL 在 SQLite / Postgres 上统一用 TEXT 存 id / name / token 等短
- * 字符串，这里在 DDL 层补上前缀长度，避免为 MySQL 单独维护一套表结构。
- * 191 是 utf8mb4 下单列 764 字节的经验值，四列复合主键仍不会触及
- * InnoDB 的 3072 字节上限；Vultro 的 id 都是短 ID，前缀足够区分。
+ * Core's DDL stores short strings such as id / name / token as TEXT on both
+ * SQLite and Postgres, so the prefix is added at the DDL layer instead of
+ * maintaining a separate MySQL-only schema. 191 is the rule-of-thumb for one
+ * utf8mb4 column (764 bytes): even a four-column composite primary key stays
+ * under InnoDB's 3072-byte limit, and Vultro IDs are short enough that the
+ * prefix is plenty to differentiate them.
  */
 const MYSQL_TEXT_KEY_PREFIX = 191;
 
-/** 按表名记录 TEXT 列；CREATE INDEX 在 CREATE TABLE 之后执行，需要这些元信息。 */
+/** Record TEXT columns per table; CREATE INDEX runs after CREATE TABLE and needs this metadata. */
 type MysqlTextColumns = Map<string, Set<string>>;
 
-/** 给主键 / 索引列清单中的 TEXT 列补前缀长度。 */
+/** Add a prefix length to TEXT columns in a primary key / index column list. */
 function addTextKeyPrefixes(columns: string, textColumns: Set<string>): string {
   return columns
     .split(",")
@@ -156,13 +167,16 @@ function addTextKeyPrefixes(columns: string, textColumns: Set<string>): string {
 }
 
 /**
- * 修正 DDL 里的 TEXT 键列，让同一份 core DDL 能在 MySQL / TiDB 上执行。
+ * Fix the TEXT key columns in DDL so the same core DDL runs on MySQL / TiDB.
  *
- * - `CREATE TABLE`：记录 TEXT 列；行内 `TEXT PRIMARY KEY` 改成
- *   `VARCHAR(191) PRIMARY KEY`，表级主键里的 TEXT 列补前缀长度；
- * - `CREATE INDEX`：根据已记录的表结构给 TEXT 列补前缀长度。
+ * - `CREATE TABLE`: record the TEXT columns; inline `TEXT PRIMARY KEY` becomes
+ *   `VARCHAR(191) PRIMARY KEY`, and TEXT columns in a table-level primary key
+ *   get a prefix length;
+ * - `CREATE INDEX`: add prefix lengths to TEXT columns using the recorded table
+ *   definition.
  *
- * 状态按 `MysqlD1Database` 实例保存；D1Cached 先建表再建索引，顺序是确定的。
+ * State is kept per `MysqlD1Database` instance; D1Cached always creates tables
+ * before indexes, so the ordering is deterministic.
  */
 function fixMysqlTextKeys(sql: string, textColumnsByTable: MysqlTextColumns): string {
   const createTable =
@@ -182,8 +196,9 @@ function fixMysqlTextKeys(sql: string, textColumnsByTable: MysqlTextColumns): st
       /(`?\w+`?\s+)TEXT(\s+(?:NOT\s+NULL\s+)?PRIMARY\s+KEY\b)/gi,
       `$1VARCHAR(${MYSQL_TEXT_KEY_PREFIX})$2`,
     );
-    // MySQL 不允许 TEXT/BLOB 列带 DEFAULT 值；core 的 `namespace TEXT NOT NULL DEFAULT ''`
-    // 只是短字符串，改成 VARCHAR 即可保留默认值语义。
+    // MySQL forbids DEFAULT values on TEXT/BLOB columns; core's
+    // `namespace TEXT NOT NULL DEFAULT ''` holds a short string, so switching it
+    // to VARCHAR keeps the default value semantics.
     fixedBody = fixedBody.replace(
       /(`?\w+`?\s+)TEXT(\s+NOT\s+NULL\s+)?(DEFAULT\s+)/gi,
       `$1VARCHAR(${MYSQL_TEXT_KEY_PREFIX})$2$3`,
@@ -268,9 +283,9 @@ class MysqlPreparedStatement implements D1PreparedStatementLike {
   }
 }
 
-/** 把 MySQL client 包装成 D1DatabaseLike，供 AsyncCachedDocumentStore 复用。 */
+/** Wrap a MySQL client as a D1DatabaseLike for AsyncCachedDocumentStore. */
 export class MysqlD1Database implements D1DatabaseLike {
-  /** 建表时记录 TEXT 列，供后续 CREATE INDEX 补前缀长度。 */
+  /** TEXT columns recorded during CREATE TABLE so later CREATE INDEX statements can add prefixes. */
   private readonly textColumnsByTable: MysqlTextColumns = new Map();
 
   constructor(private readonly client: MysqlClientLike) {}
@@ -288,7 +303,8 @@ export class MysqlD1Database implements D1DatabaseLike {
     try {
       await this.client.query(sql, params);
     } catch (error) {
-      // CREATE INDEX 去掉 IF NOT EXISTS 后，重启时重复索引应视为成功。
+      // After dropping IF NOT EXISTS from CREATE INDEX, a duplicate index on
+      // restart must be treated as success.
       if (/^\s*CREATE\s+INDEX/i.test(sql) && isDuplicateIndexError(error)) return;
       throw error;
     }
@@ -321,7 +337,7 @@ export class MysqlD1Database implements D1DatabaseLike {
   }
 }
 
-/** 创建 MySQL 文档存储。 */
+/** Create a MySQL document store. */
 export function createMysqlDocumentStore(
   schema: SchemaInfo,
   client: MysqlClientLike,

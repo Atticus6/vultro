@@ -3,15 +3,17 @@
  * Isolated UDF executor
  * ============================================================================
  *
- * 隔离执行时，UDF 代码运行在独立 Worker entrypoint（`UdfExecutorRpc`），
- * 不能直接访问 RuntimeDO 的 SQLite。这里提供一个远程 DocumentStore：
+ * In isolated execution the UDF code runs in a separate Worker entrypoint
+ * (`UdfExecutorRpc`) and cannot access RuntimeDO's SQLite directly. This module
+ * provides a remote DocumentStore:
  *
- * - `getAsync` / `scanAsync` → DATA_SERVICE.storeGet / storeScan；
- * - `commitAsync` → DATA_SERVICE.storeCommit；
- * - search / vector → DATA_SERVICE.storeSearch / storeVector。
+ * - `getAsync` / `scanAsync` → DATA_SERVICE.storeGet / storeScan;
+ * - `commitAsync` → DATA_SERVICE.storeCommit;
+ * - search / vector → DATA_SERVICE.storeSearch / storeVector.
  *
- * Runtime 仍然使用真实的 QueryBuilder / Transaction / schema 校验，只是底层
- * 存储通过网络访问。内部服务（scheduler/cron/storage）在隔离执行中暂不持久化。
+ * The Runtime still uses the real QueryBuilder / Transaction / schema validation; only
+ * the underlying storage is reached over the network. Internal services
+ * (scheduler/cron/storage) are not persisted during isolated execution for now.
  */
 
 import type { Doc, PendingWrite } from "@vultro/core";
@@ -30,9 +32,9 @@ import { PlainRpcEntrypoint, type RpcEntrypointBase } from "./rpc.ts";
 const noopSql: SqlExecutor = {
   exec: (sql: string) => {
     const head = sql.trimStart().slice(0, 6).toLowerCase();
-    // DDL / SELECT 允许作为 Runtime 初始化占位；真实数据写入必须走
-    // DATA_SERVICE，local scheduler / storage 写操作要显式失败，
-    // 避免隔离执行里静默丢数据。
+    // DDL / SELECT are allowed as initialization placeholders for the Runtime; real
+    // data writes must go through DATA_SERVICE, and local scheduler / storage writes
+    // must fail loudly so that isolated execution never silently loses data.
     if (
       ["insert", "update", "delete"].includes(head) &&
       !sql.includes("_vultro_execution_logs")
@@ -46,7 +48,7 @@ const noopSql: SqlExecutor = {
   transactionSync: <T>(fn: () => T): T => fn(),
 };
 
-/** DATA_SERVICE 暴露给 isolated UDF worker 的数据接口。 */
+/** Data interface exposed by DATA_SERVICE to the isolated UDF worker. */
 export interface IsolatedDataServiceLike {
   storeGet(table: string, id: string): Promise<Doc | null>;
   storeScan(table: string): Promise<Doc[]>;
@@ -82,7 +84,7 @@ export interface IsolatedDataServiceLike {
   schedulerCancel(id: string): Promise<void>;
 }
 
-/** 通过 DATA_SERVICE 访问 RuntimeDO 的异步文档存储。 */
+/** Async document store that reaches RuntimeDO through DATA_SERVICE. */
 export class RemoteDocumentStore implements D1AsyncStoreLike {
   readonly isAsync = true;
   private commitTimestamp = Date.now();
@@ -91,8 +93,8 @@ export class RemoteDocumentStore implements D1AsyncStoreLike {
     private readonly schema: SchemaInfo,
     private readonly service: IsolatedDataServiceLike,
   ) {
-    // 隔离执行没有本地 DocumentStore.initialize()；这里按 schema 顺序补齐
-    // 稳定表号，保证文档 ID 编码与主 Runtime 一致。
+    // Isolated execution has no local DocumentStore.initialize(); assign stable table
+    // numbers in schema order so document ID encoding matches the main Runtime.
     schema.order.forEach((name, index) => {
       const table = schema.tables.get(name);
       if (table && table.number === 0) table.number = index + 1;
@@ -166,20 +168,21 @@ export class RemoteDocumentStore implements D1AsyncStoreLike {
 export interface IsolatedUdfExecutorOptions {
   schema: SchemaInfo;
   modules: Record<string, unknown>;
-  /** Service binding name；默认 DATA_SERVICE。 */
+  /** Service binding name; defaults to DATA_SERVICE. */
   dataServiceBinding?: string;
-  /** 生产环境传 WorkerEntrypoint。 */
+  /** Pass WorkerEntrypoint in production. */
   workerEntrypointBase?: RpcEntrypointBase;
 }
 
 /**
- * IsolatedUdfExecutor 对外的公开契约。
+ * Public contract of IsolatedUdfExecutor.
  *
- * 工厂返回匿名 class；显式声明公开方法，避免声明生成阶段把私有字段带进
- * `.d.ts`（TS4094），同时固定发布包只暴露执行入口。
+ * The factory returns an anonymous class; declaring the public methods explicitly keeps
+ * private fields out of the generated `.d.ts` (TS4094) and pins the published package to
+ * exposing only the execution entry points.
  */
 export interface IsolatedUdfExecutorInstance {
-  /** 自定义 WorkerEntrypoint 基类可能暴露的字段。 */
+  /** Fields that a custom WorkerEntrypoint base class may expose. */
   ctx?: unknown;
   env?: unknown;
   query(path: string, argsJson?: string, identityJson?: string): Promise<unknown>;
@@ -193,7 +196,7 @@ export interface IsolatedUdfExecutorInstance {
   ): Promise<unknown>;
 }
 
-/** 在 isolated Worker entrypoint 中执行 query / mutation / action。 */
+/** Runs query / mutation / action inside the isolated Worker entrypoint. */
 export function createIsolatedUdfExecutor(
   options: IsolatedUdfExecutorOptions,
 ): new (ctx: unknown, env: RuntimeEnv) => IsolatedUdfExecutorInstance {

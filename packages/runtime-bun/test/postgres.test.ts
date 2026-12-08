@@ -8,18 +8,20 @@ import "../../docstore-postgres/src/runtime.ts";
 import { createBunRuntime, type BunRuntime } from "../src/index.ts";
 
 /**
- * Bun 运行时 + 真实 Postgres（Neon）的端到端测试。
+ * End-to-end tests for the Bun runtime + a real Postgres (Neon).
  *
- * 需要显式提供连接串，避免 CI 依赖外部数据库：
+ * A connection string must be provided explicitly so CI never depends on an external
+ * database:
  *
  * ```bash
  * VULTRO_TEST_POSTGRES_URL='postgresql://...' bun test
  * ```
  *
- * 没有设置时整组测试跳过。连接串只从环境变量读取，不写进仓库。
+ * The whole group is skipped when it is not set. The connection string is only read from
+ * the environment and never committed.
  *
- * 远端 Neon 的 DDL / 查询延迟较高，整组测试可能跑 1 分钟左右；
- * 单测超时设为 120s。
+ * Remote Neon has high DDL / query latency, so the group may take about a minute; the unit
+ * test timeout is set to 120s.
  */
 
 const schema = defineSchema({
@@ -58,9 +60,9 @@ const modules = {
 
 const postgresUrl = process.env.VULTRO_TEST_POSTGRES_URL;
 
-describe("Bun runtime · Postgres", () => {
+describe("Bun runtime: Postgres", () => {
   test.skipIf(!postgresUrl)(
-    "mutation / query / search / restart 都走真实 Postgres",
+    "mutation / query / search / restart all go through the real Postgres",
     async () => {
       const pg = await createPostgresTestContext(postgresUrl!);
       let runtime: BunRuntime | undefined;
@@ -93,7 +95,8 @@ describe("Bun runtime · Postgres", () => {
         ).result as Array<{ text: string }>;
         expect(search.map((note) => note.text)).toEqual(["hello neon"]);
 
-        // 新 runtime 只靠 Postgres 恢复，验证数据真的落库而不是内存缓存。
+        // The new runtime restores from Postgres alone, proving the data really landed in
+        // the database instead of an in-memory cache.
         restarted = await createBunRuntime({
           schema,
           modules,

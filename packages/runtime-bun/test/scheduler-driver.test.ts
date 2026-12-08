@@ -2,17 +2,17 @@ import { describe, expect, test } from "bun:test";
 import { createTimeoutSchedulerDriver } from "../src/scheduler.ts";
 
 /**
- * `SchedulerDriver` 的进程内实现测试。
+ * Tests for the in-process `SchedulerDriver` implementation.
  *
- * 只验证「什么时候唤醒」这一层：任务存储、到期判断和执行属于 Runtime，
- * 这里用假的 context 直接数 `runDue` 调用次数。
+ * Only the "when to wake up" layer is verified: task storage, due checks and execution
+ * belong to the Runtime, so a fake context simply counts `runDue` calls here.
  */
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("createTimeoutSchedulerDriver", () => {
-  test("start 按 nextRun 触发 runDue", async () => {
+  test("start triggers runDue according to nextRun", async () => {
     let runs = 0;
     let next: number | null = Date.now() + 10;
     const driver = createTimeoutSchedulerDriver({
@@ -32,7 +32,7 @@ describe("createTimeoutSchedulerDriver", () => {
     }
   });
 
-  test("更早的 schedule 会覆盖，较晚的不会推迟已有唤醒", async () => {
+  test("an earlier schedule overrides, a later one does not postpone an existing wake-up", async () => {
     let runs = 0;
     const driver = createTimeoutSchedulerDriver({
       nextRun: () => null,
@@ -44,9 +44,9 @@ describe("createTimeoutSchedulerDriver", () => {
     try {
       const now = Date.now();
       driver.schedule(now + 500);
-      // 更晚的时间不能把已有 alarm 推后。
+      // A later time must not push an existing alarm back.
       driver.schedule(now + 800);
-      // 更早的时间要立即提前。
+      // An earlier time must be moved forward immediately.
       driver.schedule(now + 20);
       await sleep(120);
       expect(runs).toBe(1);
@@ -55,7 +55,7 @@ describe("createTimeoutSchedulerDriver", () => {
     }
   });
 
-  test("dispose 后不再触发", async () => {
+  test("nothing triggers after dispose", async () => {
     let runs = 0;
     const driver = createTimeoutSchedulerDriver({
       nextRun: () => null,
@@ -70,7 +70,7 @@ describe("createTimeoutSchedulerDriver", () => {
     expect(runs).toBe(0);
   });
 
-  test("已过期的 nextRun 会立即触发", async () => {
+  test("an already overdue nextRun triggers immediately", async () => {
     let runs = 0;
     const driver = createTimeoutSchedulerDriver({
       nextRun: () => Date.now() - 1000,

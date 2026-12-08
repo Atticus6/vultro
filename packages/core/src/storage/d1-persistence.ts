@@ -7,16 +7,16 @@ import type {
 
 /**
  * ============================================================================
- * D1 / 异步 SQL 的文件元数据持久化
+ * File metadata persistence for D1 / async SQL
  * ============================================================================
  *
- * Bun / Node 的本地运行时把原生 SQLite 适配成 `StorageD1DatabaseLike` 后走
- * 这条路径；Cloudflare 的 D1 直连模式也复用它。同步方法继续服务 Runtime /
- * Dashboard，真正的 SQL 写入进入队列，由 `flush()` 在 mutation / alarm 结束
- * 前统一等待。
+ * The Bun / Node local runtime adapts native SQLite into `StorageD1DatabaseLike` and
+ * takes this path; Cloudflare's direct D1 mode reuses it too. Sync methods continue to
+ * serve the Runtime / Dashboard, while real SQL writes enter a queue that `flush()` waits
+ * for before mutation / alarm completion.
  */
 
-/** 管理一个异步 D1 写队列；失败时抛给 `flush()`。 */
+/** Manages an async D1 write queue; throws to `flush()` on failure. */
 class StorageWriteQueue {
   private pending: Promise<void> = Promise.resolve();
   private readonly database: StorageD1DatabaseLike;
@@ -36,7 +36,8 @@ class StorageWriteQueue {
         }
       })
       .catch((error) => {
-        // 让调用方清除「已入队但未持久化」的内存状态，便于同 id 重试。
+        // Let the caller clear the in-memory "enqueued but not persisted" state so the
+        // same id can be retried.
         onError?.();
         throw error;
       });
@@ -51,7 +52,7 @@ class StorageWriteQueue {
   }
 }
 
-/** D1 文件元数据持久化；内容仍由 StorageService 写 D1/R2。 */
+/** D1 file metadata persistence; content is still written to D1/R2 by StorageService. */
 export class D1StoragePersistence implements StoragePersistence {
   private readonly files = new Map<string, StorageRowRecord>();
   private readonly uploads = new Map<

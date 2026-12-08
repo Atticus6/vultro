@@ -7,12 +7,12 @@ import { useI18n } from "@/lib/i18n";
 import { cn } from "@vultro/ui/lib/utils";
 
 /**
- * 官方 dashboard 的组件选择器。
+ * Component selector from the official dashboard.
  *
- * 组件列表来自 `_system/frontend/components:list`，包含嵌套组件路径
- * （`counter` / `counter.notes`）。值为空字符串表示 app；Data / Schema
- * 的系统 UDF 会把 `componentId` 交给核心的 `systemComponentTarget`，
- * 自动切换组件 Runtime。
+ * The component list comes from `_system/frontend/components:list` and includes nested
+ * component paths (`counter` / `counter.notes`). An empty string means the app; the Data /
+ * Schema system UDFs hand `componentId` to the core's `systemComponentTarget`, which
+ * switches to that component's runtime.
  */
 interface ComponentInfo {
   id: string;
@@ -25,7 +25,7 @@ export function ComponentSelector({
   onChange,
   className,
 }: {
-  /** 组件路径；空字符串表示 app。 */
+  /** Component path; an empty string means the app. */
   value: string;
   onChange: (componentId: string) => void;
   className?: string;

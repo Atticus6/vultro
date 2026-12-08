@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { findLocalBin, typecheckCommand } from "../src/typecheck.ts";
 
 /**
- * 类型检查命令的选择逻辑：优先项目本地 tsc，只有缺失时才用 bun check。
- * 这里只验证命令解析，不真的跑编译器。
+ * Typecheck command selection: prefer the project-local tsc and use bun check
+ * only when it is missing. Only command resolution is verified here; the
+ * compiler never actually runs.
  */
 
 const created: string[] = [];
@@ -27,7 +28,7 @@ function tempDir(): string {
 }
 
 describe("typecheckCommand", () => {
-  test("优先使用项目本地的 tsc", () => {
+  test("prefers the project-local tsc", () => {
     const root = tempDir();
     mkdirSync(join(root, "node_modules", ".bin"), { recursive: true });
     const tsc = join(root, "node_modules", ".bin", "tsc");
@@ -47,7 +48,7 @@ describe("typecheckCommand", () => {
     ]);
   });
 
-  test("项目没有 tsc 时使用 CLI 自带的 typescript", () => {
+  test("uses the typescript shipped with the CLI when the project has no tsc", () => {
     const root = tempDir();
     const command = typecheckCommand(root);
     expect(command.label).toBe("tsc");
@@ -56,7 +57,7 @@ describe("typecheckCommand", () => {
     expect(command.args).toContain("--noEmit");
   });
 
-  test("显式 VULTRO_BUN 时尊重用户选择的运行时", () => {
+  test("respects the runtime selected through an explicit VULTRO_BUN", () => {
     const root = tempDir();
     process.env.VULTRO_BUN = "/opt/bun/bin/bun";
     const command = typecheckCommand(root);
