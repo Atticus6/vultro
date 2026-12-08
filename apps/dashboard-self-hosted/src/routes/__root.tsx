@@ -57,7 +57,7 @@ function NotFound() {
   return (
     <div className="flex min-h-dvh items-center justify-center bg-background">
       <div className="flex items-center gap-3 text-sm">
-        <h2 className="text-2xl font-semibold">404</h2>
+        <h2 className="text-[2.375rem] leading-[1.5] font-bold">404</h2>
         <span className="h-8 w-px bg-border" />
         <p className="text-muted-foreground">{t("root.notFound")}</p>
         <Button variant="link" nativeButton={false} render={<Link to="/" />}>

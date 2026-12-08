@@ -110,11 +110,16 @@ export function AppShell() {
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton size="sm" tooltip="Vultro" render={<Link to="/" />}>
-                  <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary text-xs font-bold text-primary-foreground">
-                    V
+                  {/*
+                    DESIGN.md 的字标是 block-pixel ASCII；在 dashboard 这种
+                    小尺寸导航里退化为「方括号 + 等宽大写」，保持同一套
+                    「终端提示符」气质，又不需要引入图片或字体资源。
+                  */}
+                  <div className="grid size-6 shrink-0 place-items-center text-xs font-bold">
+                    [v]
                   </div>
                   <div className="grid min-w-0 flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
-                    <span className="truncate font-semibold">Vultro</span>
+                    <span className="truncate font-bold tracking-[0.18em]">VULTRO</span>
                   </div>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -183,10 +188,13 @@ export function AppShell() {
               <span className="hidden truncate font-mono text-xs text-muted-foreground sm:inline">
                 {target ? hostOf(target.url) : ""}
               </span>
+              {/* 连接状态用文本标记而不是彩色圆点：DESIGN.md 不允许装饰性色块。 */}
               <span
                 aria-hidden
-                className={`hidden size-2 shrink-0 rounded-full sm:inline-block ${connection.isWebSocketConnected ? "bg-emerald-500" : "bg-amber-500"}`}
-              />
+                className={`hidden text-xs sm:inline ${connection.isWebSocketConnected ? "text-success" : "text-warning"}`}
+              >
+                {connection.isWebSocketConnected ? "[ok]" : "[..]"}
+              </span>
               <LanguageToggle />
               <ThemeToggle />
             </div>
@@ -272,7 +280,7 @@ export function PageHeader({
     >
       <div className="flex min-w-0 items-start gap-3">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 className="truncate text-xl font-semibold">{title}</h2>
+          <h2 className="truncate text-base font-bold">{title}</h2>
           {description ? (
             <p className="text-sm text-muted-foreground">{description}</p>
           ) : null}
@@ -304,7 +312,7 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border px-6 py-12 text-center">
+    <div className="flex flex-col items-center justify-center gap-2 border border-dashed border-border px-6 py-12 text-center">
       <Icon className="size-6 text-muted-foreground" />
       <p className="text-sm font-medium">{title}</p>
       {description ? (

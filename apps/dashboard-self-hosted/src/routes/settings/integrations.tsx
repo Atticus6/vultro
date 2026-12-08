@@ -514,8 +514,8 @@ function IntegrationsSettings() {
 
   return (
     <>
-      <section className="w-full max-w-[38rem] rounded-xl border border-border bg-card p-6">
-        <h3 className="text-lg font-semibold">{t("settings.integrations.title")}</h3>
+      <section className="w-full max-w-[38rem] border border-border bg-card p-6">
+        <h3 className="text-base font-bold">{t("settings.integrations.title")}</h3>
         <p className="mt-2 max-w-prose text-sm text-muted-foreground">
           {t("settings.integrations.descriptionBefore")}{" "}
           <a
@@ -622,7 +622,7 @@ function IntegrationsSettings() {
                       <MoreVertical />
                     </Button>
                     {menuKind === integration.kind ? (
-                      <div className="absolute top-full right-0 z-30 mt-1 flex w-40 flex-col rounded-lg border border-border bg-popover p-1 text-xs shadow-md">
+                      <div className="absolute top-full right-0 z-30 mt-1 flex w-40 flex-col rounded-lg border border-border bg-popover p-1 text-xs">
                         <button
                           type="button"
                           className="rounded px-2 py-1.5 text-left hover:bg-muted"
@@ -847,7 +847,7 @@ function IntegrationsSettings() {
                     {field.type === "select" ? (
                       <select
                         id={`integration-${field.key}`}
-                        className="h-9 rounded-lg border border-input bg-transparent px-2 text-sm"
+                        className="h-9 rounded-sm border border-input bg-muted px-2 text-sm"
                         value={values[field.key] ?? ""}
                         onChange={(event) => updateValue(field.key, event.target.value)}
                       >

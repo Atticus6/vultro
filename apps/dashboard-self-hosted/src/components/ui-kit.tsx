@@ -22,7 +22,7 @@ export function JsonBlock({
 }) {
   return (
     <pre
-      className={`thin-scrollbar overflow-auto rounded-lg border border-border bg-muted/40 p-3 font-mono text-xs leading-relaxed ${className}`}
+      className={`thin-scrollbar overflow-auto rounded-sm border border-border bg-muted/40 p-3 font-mono text-xs leading-relaxed ${className}`}
       style={{ maxHeight }}
     >
       {stringifyJson(value)}
@@ -41,7 +41,7 @@ export function StatCard({
   hint?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4">
+    <div className="flex flex-col gap-1 border border-border bg-card p-4">
       <span className="text-xs text-muted-foreground">{label}</span>
       <span className="text-2xl font-semibold tabular-nums">{value}</span>
       {hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}

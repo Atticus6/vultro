@@ -38,6 +38,18 @@ Vultro 是一个 **Convex 兼容后端运行时**，内核与平台解耦，可�
   生成中文文档与首页；内容在 `content/docs/`，导航在 `content/nav.ts`，
   不依赖 Fumadocs / Next.js，构建产物为纯静态 `dist/`。
 
+## 设计系统
+
+界面设计以仓库根目录的 [DESIGN.md](./DESIGN.md) 为准（OpenCode 设计系统：奶油画布、
+近黑墨色、全等宽字体、4px 圆角与 1px hairline 分隔线）。
+
+- 所有 UI 工作（布局、颜色、字体、间距、组件）都遵循 DESIGN.md；
+- 颜色 / 字体 / 圆角 / 间距只通过 `@vultro/ui/globals.css` 导出的 theme 变量
+  （Tailwind 工具类或 CSS 变量）使用，禁止在组件里硬编码 hex、px 或字体名；
+- 页面级的深色表面只用于 DESIGN.md 描述的单块 hero / TUI 展示，不当作暗色主题；
+- 完成 UI 改动前对照 DESIGN.md 自查：是否还有非等宽字体、大于 4px 的圆角、
+  阴影或装饰性渐变。
+
 ### 分层原则
 
 **`packages/core` 不允许 import 任何 `cloudflare:*` 模块，也不允许出现

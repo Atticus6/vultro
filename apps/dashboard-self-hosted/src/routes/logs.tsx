@@ -254,7 +254,7 @@ function LogsPage() {
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label={t("logs.components")}
-              className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
+              className="h-8 rounded-sm border border-input bg-muted px-2 text-sm"
               value={componentFilter}
               onChange={(event) => setComponentFilter(event.target.value)}
             >
@@ -267,7 +267,7 @@ function LogsPage() {
             </select>
             <select
               aria-label={t("logs.functions")}
-              className="h-8 max-w-56 rounded-lg border border-input bg-transparent px-2 text-sm"
+              className="h-8 max-w-56 rounded-sm border border-input bg-muted px-2 text-sm"
               value={functionFilter}
               onChange={(event) => setFunctionFilter(event.target.value)}
             >
@@ -293,7 +293,7 @@ function LogsPage() {
                 <ChevronDown className="size-3.5" />
               </Button>
               {typesOpen ? (
-                <div className="absolute top-full right-0 z-50 mt-1 flex w-44 flex-col rounded-lg border border-border bg-popover p-1 text-xs shadow-md">
+                <div className="absolute top-full right-0 z-50 mt-1 flex w-44 flex-col rounded-lg border border-border bg-popover p-1 text-xs">
                   {LOG_TYPES.map((type) => (
                     <button
                       key={type.value}

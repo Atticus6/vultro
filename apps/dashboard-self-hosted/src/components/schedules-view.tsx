@@ -324,7 +324,7 @@ export function SchedulesView({
             <div className="flex flex-wrap items-center gap-2">
               <select
                 aria-label={t("schedules.filterAria")}
-                className="h-8 w-80 max-w-full rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="h-8 w-80 max-w-full rounded-sm border border-input bg-muted px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                 value={filterPath}
                 onChange={(event) => {
                   setFilterPath(event.target.value);
@@ -353,7 +353,7 @@ export function SchedulesView({
               <TableSkeleton />
             ) : (
               <>
-                <div className="min-h-[41rem] overflow-hidden rounded-xl border border-border dark:border-white/20">
+                <div className="min-h-[41rem] overflow-hidden rounded-none border border-border dark:border-white/20">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -391,7 +391,7 @@ export function SchedulesView({
                               <Settings2 />
                             </Button>
                             {settingsOpen ? (
-                              <div className="absolute top-full right-0 z-30 mt-1 flex w-44 flex-col rounded-lg border border-border bg-popover p-1 text-xs shadow-md">
+                              <div className="absolute top-full right-0 z-30 mt-1 flex w-44 flex-col rounded-lg border border-border bg-popover p-1 text-xs">
                                 <button
                                   type="button"
                                   className="flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-muted"
@@ -420,7 +420,7 @@ export function SchedulesView({
                         <TableRow>
                           <TableCell colSpan={5} className="p-0">
                             <div className="flex flex-col items-center gap-3 py-24 text-center">
-                              <div className="flex size-12 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500/20 to-sky-500/20 text-fuchsia-600 dark:text-fuchsia-300">
+                              <div className="flex size-12 items-center justify-center rounded-none bg-muted text-foreground">
                                 <Timer className="size-6" />
                               </div>
                               <div className="flex flex-col gap-1">
@@ -508,7 +508,7 @@ export function SchedulesView({
           <p className="text-sm text-muted-foreground">
             {t("schedules.totalCronJobs", { count: visibleCrons.length })}
           </p>
-          <div className="overflow-hidden rounded-xl border border-border dark:border-white/20">
+          <div className="overflow-hidden rounded-none border border-border dark:border-white/20">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -525,7 +525,7 @@ export function SchedulesView({
                   <TableRow>
                     <TableCell colSpan={6} className="p-0">
                       <div className="flex flex-col items-center gap-3 py-20 text-center">
-                        <div className="flex size-12 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500/20 to-sky-500/20 text-fuchsia-600 dark:text-fuchsia-300">
+                        <div className="flex size-12 items-center justify-center rounded-none bg-muted text-foreground">
                           <Repeat className="size-6" />
                         </div>
                         <p className="text-base font-medium">

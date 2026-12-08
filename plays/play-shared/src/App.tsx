@@ -216,30 +216,75 @@ export default function App() {
   }
 
   return (
-    <main className="relative min-h-screen overflow-hidden px-4 py-12 sm:px-6 sm:py-20">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-96 bg-[radial-gradient(circle_at_50%_0%,rgba(249,115,22,0.16),transparent_60%)]" />
-
-      <div className="relative mx-auto w-full max-w-2xl">
-        <header className="mb-10 space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 text-sm font-black text-orange-950 shadow-lg shadow-orange-500/20">
-              V
-            </div>
-            <span className="text-lg font-semibold tracking-tight">Vultro</span>
-            <Badge variant="secondary">Convex API · Durable Objects</Badge>
+    <main className="min-h-screen bg-background px-4 py-10 sm:px-6 sm:py-16">
+      <div className="mx-auto w-full max-w-3xl">
+        {/*
+          顶部导航：DESIGN.md 的 primary-nav 是 56px 高、只有 hairline
+          底线的文字条，没有毛玻璃、阴影或彩色 logo 方块。
+        */}
+        <nav className="mb-12 flex h-14 items-center justify-between gap-3 border-b border-border">
+          <div className="flex min-w-0 items-center gap-3">
+            <span aria-hidden className="text-sm font-bold">
+              [v]
+            </span>
+            <span className="text-sm font-bold tracking-[0.24em]">VULTRO</span>
+            <span className="hidden text-xs text-muted-foreground sm:inline">
+              / realtime todo demo
+            </span>
           </div>
+          <Badge variant="outline">convex api · durable objects</Badge>
+        </nav>
 
-          <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
+        <header className="mb-12 space-y-5">
+          <p className="text-xs text-muted-foreground">
+            <span className="text-foreground">[1]</span> 一个跑在 Durable Object
+            上的事务型 todo 示例
+          </p>
+
+          <h1 className="text-[2.375rem] leading-[1.5] font-bold">
             把今天要做的事
             <br />
             写下来。
           </h1>
-          <p className="max-w-xl text-sm leading-7 text-muted-foreground sm:text-base">
+          <p className="max-w-xl text-base text-muted-foreground">
             React +{" "}
-            <code className="rounded bg-muted px-1.5 py-0.5 text-xs">convex/react</code>{" "}
+            <code className="rounded-sm bg-surface-card px-1.5 py-0.5 text-sm">
+              convex/react
+            </code>{" "}
             实时订阅。每一次增删改都会通过 Durable Object 的事务提交，再经 WebSocket
             同步回来。
           </p>
+
+          {/*
+            整页唯一的深色表面（DESIGN.md 的 hero-tui-mockup）：
+            近黑底、无边圆角、内部一个略亮的 prompt 行。
+            深色块是叙事装置，不用于其它卡片，避免变成普通暗色主题。
+          */}
+          <div className="bg-surface-dark px-6 py-8 text-canvas sm:px-8 sm:py-10">
+            <div className="mb-6 flex items-center justify-between text-xs text-canvas/50">
+              <span>~/vultro · local</span>
+              <span>tab · ctrl-p · ctrl-c</span>
+            </div>
+            <pre
+              aria-hidden
+              className="mb-6 overflow-x-auto text-xs leading-relaxed font-bold"
+            >
+              {String.raw`[ V U L T R O ]`}
+            </pre>
+            <div className="flex items-center gap-3 rounded-sm bg-surface-dark-elevated px-3 py-2 text-sm">
+              <span className="text-mute">$</span>
+              <span>vultro dev --local</span>
+            </div>
+            <div className="mt-4 space-y-1 text-xs text-canvas/60">
+              <p>
+                <span className="text-success">[ok]</span> runtime ready · do sqlite ·
+                websocket
+              </p>
+              <p>
+                <span className="text-info">[..]</span> awaiting mutations
+              </p>
+            </div>
+          </div>
         </header>
 
         {/*
@@ -247,8 +292,13 @@ export default function App() {
           react-router 依赖没有收益。两个页面共用同一份 WebSocket 连接，
           切换标签不会重建 Convex 客户端。
         */}
+        {/*
+          DESIGN.md 的 button-tab：透明底、无圆角，靠底部 1px 下划线区分
+          选中态，而不是实心药丸。这里直接用原生 button，避免按钮的
+          内边距和阴影把 tab 条撑高。
+        */}
         <div
-          className="mb-4 flex items-center gap-1"
+          className="mb-6 flex items-center gap-6 border-b border-border"
           role="tablist"
           aria-label="页面切换"
         >
@@ -258,17 +308,21 @@ export default function App() {
               ["files", "文件"],
             ] as const
           ).map(([value, label]) => (
-            <Button
+            <button
               key={value}
               type="button"
               role="tab"
               aria-selected={tab === value}
-              variant={tab === value ? "secondary" : "ghost"}
-              size="sm"
               onClick={() => setTab(value)}
+              className={cn(
+                "-mb-px border-b px-0 py-2 text-sm font-medium transition-colors",
+                tab === value
+                  ? "border-foreground text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground",
+              )}
             >
               {label}
-            </Button>
+            </button>
           ))}
         </div>
 
@@ -335,12 +389,12 @@ export default function App() {
               {todos === undefined ? (
                 <div className="space-y-2 py-2" aria-label="加载中">
                   {[0, 1, 2].map((index) => (
-                    <div key={index} className="h-10 animate-pulse rounded-lg bg-muted" />
+                    <div key={index} className="h-10 animate-pulse rounded-sm bg-muted" />
                   ))}
                 </div>
               ) : visible.length === 0 ? (
-                <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-6 py-12 text-center">
-                  <div className="grid size-10 place-items-center rounded-full bg-muted text-lg">
+                <div className="flex flex-col items-center justify-center gap-2 border border-dashed border-border px-6 py-12 text-center">
+                  <div className="grid size-10 place-items-center rounded-sm bg-muted text-lg">
                     ✓
                   </div>
                   <p className="text-sm text-muted-foreground">
@@ -352,11 +406,11 @@ export default function App() {
                   </p>
                 </div>
               ) : (
-                <ul className="space-y-1">
+                <ul className="space-y-0">
                   {visible.map((todo) => (
                     <li
                       key={todo._id}
-                      className="group flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted/60"
+                      className="group flex items-center gap-3 border-b border-border px-1 py-2 transition-colors last:border-b-0 hover:bg-muted/60"
                     >
                       <Checkbox
                         checked={todo.completed}
@@ -406,8 +460,8 @@ export default function App() {
           </Card>
         )}
 
-        <footer className="mt-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
-          <span className="size-2 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.7)]" />
+        <footer className="mt-10 flex items-center justify-center gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
+          <span className="text-success">[ok]</span>
           WebSocket 实时同步 · schema / query / mutation 全部由 @vultro/core 驱动
         </footer>
       </div>

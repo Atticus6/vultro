@@ -91,7 +91,7 @@ export function ComponentSelector({
       </Button>
 
       {open ? (
-        <div className="absolute top-full left-0 z-50 mt-1 flex w-64 flex-col gap-1 rounded-lg border border-border bg-popover p-2 text-popover-foreground shadow-md">
+        <div className="absolute top-full left-0 z-50 mt-1 flex w-64 flex-col gap-1 rounded-lg border border-border bg-popover p-2 text-popover-foreground">
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input

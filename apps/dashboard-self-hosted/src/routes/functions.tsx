@@ -162,7 +162,7 @@ function FunctionsPage() {
               });
             }}
           />
-          <h2 className="px-1 text-lg font-semibold">{t("functions.title")}</h2>
+          <h2 className="px-1 text-base font-bold">{t("functions.title")}</h2>
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -251,7 +251,7 @@ function StatsChartCard({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
+    <div className="flex flex-col gap-2 border border-border bg-card p-3">
       <h4 className="text-xs font-medium">{title}</h4>
       {children}
     </div>
@@ -363,7 +363,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h3 className="text-lg font-semibold">{entry.name}</h3>
+          <h3 className="text-base font-bold">{entry.name}</h3>
           <Badge variant="secondary">{entry.udfType}</Badge>
           <span className="rounded border border-border px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
             {entry.component ? `${entry.component}/` : ""}
@@ -399,7 +399,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
       </div>
 
       {runOpen ? (
-        <div className="fixed inset-x-0 bottom-0 z-40 flex h-[46vh] flex-col border-t border-border bg-background shadow-2xl md:left-[8.125rem]">
+        <div className="fixed inset-x-0 bottom-0 z-40 flex h-[46vh] flex-col border-t border-border bg-background md:left-[9.75rem]">
           <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-4">
             <span className="text-sm font-medium">{t("functions.functionInput")}</span>
             <div className="flex items-center gap-2">
@@ -558,7 +558,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
             </div>
             <select
               aria-label={t("functions.logTypes")}
-              className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
+              className="h-8 rounded-sm border border-input bg-muted px-2 text-sm"
               value={logType}
               onChange={(event) =>
                 setLogType(event.target.value as "all" | "success" | "failure")
@@ -581,7 +581,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
           {!logs.data ? (
             <TableSkeleton rows={4} />
           ) : functionLogs.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
+            <div className="rounded-none border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
               {t("functions.noLogs")}
             </div>
           ) : (

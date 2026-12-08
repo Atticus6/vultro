@@ -9,8 +9,8 @@ export const Route = createFileRoute("/settings/custom-domains")({
 function Unavailable() {
   const { t } = useI18n();
   return (
-    <section className="rounded-xl border border-border bg-card p-6">
-      <h3 className="text-lg font-semibold">
+    <section className="border border-border bg-card p-6">
+      <h3 className="text-base font-bold">
         {t("settings.unavailable.customDomains.title")}
       </h3>
       <p className="mt-2 text-sm text-muted-foreground">

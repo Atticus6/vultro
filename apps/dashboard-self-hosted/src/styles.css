@@ -4,10 +4,17 @@
  * 显式声明了 play 等应用的路径，新应用必须自己补一条。 */
 @source "./**/*.{ts,tsx}";
 
-/* 表格 / JSON 编辑器里的等宽字体；使用系统字体栈，避免额外网络请求。 */
+/*
+ * 表格 / JSON 编辑器里的等宽字体。
+ *
+ * DESIGN.md 的整个界面都是等宽的，所以这里的 mono 并不是特例字体，
+ * 而是和正文共用同一套 Berkeley Mono 回退栈；单独声明变量是为了让
+ * font-mono 工具类仍然可以覆盖到需要更紧凑行高的地方。
+ */
 :root {
   --dashboard-mono:
-    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    "Berkeley Mono", "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Monaco,
+    Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
 .font-mono {

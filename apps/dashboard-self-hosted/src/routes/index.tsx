@@ -300,7 +300,7 @@ function ChartCard({
   const { t } = useI18n();
   const [optionsOpen, setOptionsOpen] = useState(false);
   return (
-    <div className="relative flex min-h-64 flex-col gap-2 rounded-xl border border-border bg-card p-3">
+    <div className="relative flex min-h-64 flex-col gap-2 border border-border bg-card p-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-medium">{title}</h3>
         <div className="flex items-center gap-1">
@@ -328,7 +328,7 @@ function ChartCard({
         </div>
       </div>
       {optionsOpen && onVariantChange ? (
-        <div className="absolute top-9 right-3 z-20 flex w-36 flex-col rounded-lg border border-border bg-popover p-1 text-xs shadow-md">
+        <div className="absolute top-9 right-3 z-20 flex w-36 flex-col rounded-lg border border-border bg-popover p-1 text-xs">
           {(
             [
               ["heatmap", t("health.heatmap")],

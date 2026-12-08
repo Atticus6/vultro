@@ -122,8 +122,8 @@ function EnvironmentVariables() {
   }
 
   return (
-    <section className="rounded-xl border border-border bg-card p-6">
-      <h3 className="text-lg font-semibold">{t("settings.env.title")}</h3>
+    <section className="border border-border bg-card p-6">
+      <h3 className="text-base font-bold">{t("settings.env.title")}</h3>
       <p className="mt-2 text-sm text-muted-foreground">
         {t("settings.env.description")}
       </p>

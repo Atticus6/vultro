@@ -43,9 +43,9 @@ function GeneralSettings() {
   }
 
   return (
-    <section className="rounded-xl border border-border bg-card p-6">
+    <section className="border border-border bg-card p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h3 className="text-lg font-semibold">{t("settings.general.pauseTitle")}</h3>
+        <h3 className="text-base font-bold">{t("settings.general.pauseTitle")}</h3>
         <Button
           variant="outline"
           size="sm"

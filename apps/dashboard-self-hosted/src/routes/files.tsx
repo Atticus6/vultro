@@ -230,7 +230,7 @@ function FilesPage() {
           <select
             aria-label={t("files.uploadedAt")}
             disabled={lookupId.trim().length > 0}
-            className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm disabled:opacity-50"
+            className="h-8 rounded-sm border border-input bg-muted px-2 text-sm disabled:opacity-50"
             value={timeFilter}
             onChange={(event) => setTimeFilter(event.target.value)}
           >
@@ -278,7 +278,7 @@ function FilesPage() {
           </p>
         ) : null}
         <div
-          className={`min-h-[43rem] overflow-hidden rounded-xl border ${
+          className={`min-h-[43rem] overflow-hidden rounded-none border ${
             dragging
               ? "border-primary bg-primary/5"
               : "border-border dark:border-white/20"
@@ -348,7 +348,7 @@ function FilesPage() {
                     !lookupId.trim() &&
                     timeFilter === "all" ? (
                       <div className="flex flex-col items-center gap-3 py-20 text-center">
-                        <div className="flex size-12 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500/25 to-fuchsia-500/20 text-rose-500">
+                        <div className="flex size-12 items-center justify-center rounded-none bg-muted text-foreground">
                           <File className="size-6" />
                         </div>
                         <div className="flex flex-col gap-1">

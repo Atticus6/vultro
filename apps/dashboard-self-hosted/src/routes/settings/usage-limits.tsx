@@ -203,9 +203,9 @@ function UsageLimitsSettings() {
 
   return (
     <>
-      <section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-6">
+      <section className="flex flex-col gap-4 border border-border bg-card p-6">
         <div>
-          <h3 className="text-lg font-semibold">{t("settings.usage.title")}</h3>
+          <h3 className="text-base font-bold">{t("settings.usage.title")}</h3>
           <p className="mt-1 text-sm text-muted-foreground">
             {t("settings.usage.description")}{" "}
             <a
@@ -237,7 +237,7 @@ function UsageLimitsSettings() {
                 onClick={() => setWindow(value)}
                 className={`rounded-md px-3 py-1 text-sm ${
                   window === value
-                    ? "bg-foreground font-medium text-background shadow-sm"
+                    ? "bg-foreground font-medium text-background"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >

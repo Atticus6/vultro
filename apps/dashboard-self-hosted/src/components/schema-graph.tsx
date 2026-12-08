@@ -99,7 +99,7 @@ function TableNodeView({ data, selected }: NodeProps<TableNode>) {
   return (
     <div
       className={cn(
-        "flex flex-col overflow-hidden rounded-lg border bg-background text-foreground shadow-sm",
+        "flex flex-col overflow-hidden rounded-lg border bg-background text-foreground",
         selected && "border-primary ring-2 ring-primary/30",
       )}
       style={{ width: NODE_WIDTH }}
@@ -438,7 +438,7 @@ function SchemaCanvas({
           />
         </div>
         {searchFocused && search.trim() ? (
-          <div className="mt-1 flex max-h-72 flex-col overflow-y-auto rounded-lg border border-border bg-popover p-1 text-xs shadow-lg">
+          <div className="mt-1 flex max-h-72 flex-col overflow-y-auto rounded-lg border border-border bg-popover p-1 text-xs">
             {searchResults.map((result, index) => (
               <button
                 key={`${result.kind}-${result.label}-${index}`}
@@ -466,7 +466,7 @@ function SchemaCanvas({
         ) : null}
       </div>
 
-      <div className="absolute bottom-3 left-3 z-10 flex items-center gap-1 rounded-lg border border-border bg-background/95 p-1 shadow-sm">
+      <div className="absolute bottom-3 left-3 z-10 flex items-center gap-1 rounded-lg border border-border bg-background/95 p-1">
         <Button
           variant="ghost"
           size="icon-xs"
@@ -515,7 +515,7 @@ function SchemaCanvas({
       </div>
 
       {selected ? (
-        <aside className="absolute top-3 right-3 z-10 flex max-h-[calc(100%-1.5rem)] w-80 flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-background p-3 shadow-lg">
+        <aside className="absolute top-3 right-3 z-10 flex max-h-[calc(100%-1.5rem)] w-80 flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-background p-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="truncate font-mono text-sm font-semibold">{selected.table}</h3>
             <Button

@@ -276,7 +276,7 @@ function HoverLayer({
             style={{ left: hover.x }}
           />
           <div
-            className="pointer-events-none absolute z-20 grid min-w-36 gap-1.5 rounded-lg border border-border/60 bg-background px-2.5 py-1.5 text-xs shadow-xl"
+            className="pointer-events-none absolute z-20 grid min-w-36 gap-1.5 rounded-lg border border-border/60 bg-background px-2.5 py-1.5 text-xs"
             style={{
               left: Math.min(hover.x + 14, Math.max(0, hover.width - 190)),
               top: Math.max(8, Math.min(hover.y - 40, height - 150)),

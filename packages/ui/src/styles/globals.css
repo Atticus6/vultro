@@ -9,8 +9,24 @@
 @source "../../../../apps/dashboard-embedded/src/**/*.{ts,tsx}";
 @source "../../../../apps/dashboard-embedded/index.html";
 
+/*
+ * Vultro 的设计令牌来自仓库根目录的 DESIGN.md（OpenCode 设计系统）：
+ * 奶油底色、近黑墨色、全等宽字体、4px 直角与 1px hairline 分隔线。
+ * 这里把 DESIGN.md 的颜色角色映射到 shadcn 的语义变量，组件只使用
+ * shadcn 变量，永远不要直接写 DESIGN.md 里的 hex。
+ *
+ * 说明：
+ * - 变量顺序与 shadcn 默认保持一致，方便和其他 shadcn 主题互换；
+ * - 额外的 --info / --warning / --success 及其 hover / active 取自
+ *   DESIGN.md 的 Apple HIG 语义色阶，用于状态提示与图表；
+ * - 深色模式对应 DESIGN.md 的 surface-dark（#201d1d）而不是纯黑，
+ *   保持与浅色模式同一个「近黑」家族。
+ */
 @theme inline {
-    --font-heading: var(--font-sans);
+    /* 字体：DESIGN.md 只有一种字体角色，全部映射到同一套等宽栈。 */
+    --font-heading: var(--ds-mono);
+    --font-sans: var(--ds-mono);
+    --font-mono: var(--ds-mono);
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -42,94 +58,187 @@
     --color-card: var(--card);
     --color-foreground: var(--foreground);
     --color-background: var(--background);
-    --radius-sm: calc(var(--radius) * 0.6);
-    --radius-md: calc(var(--radius) * 0.8);
+    /* 设计系统补充色（DESIGN.md 的 accent / warning / success 色阶）。 */
+    --color-info: var(--info);
+    --color-info-hover: var(--info-hover);
+    --color-info-active: var(--info-active);
+    --color-warning: var(--warning);
+    --color-success: var(--success);
+    /* DESIGN.md 的 hairline-strong，用于 tab 分隔等更强分隔线。 */
+    --color-hairline-strong: var(--hairline-strong);
+    /* 原始角色色板：页面需要「深色 TUI 卡片」「奶油画布」这类直接引用时使用。 */
+    --color-ink: var(--ink);
+    --color-ink-deep: var(--ink-deep);
+    --color-charcoal: var(--charcoal);
+    --color-body: var(--body);
+    --color-mute: var(--mute);
+    --color-stone: var(--stone);
+    --color-ash: var(--ash);
+    --color-canvas: var(--canvas);
+    --color-surface-soft: var(--surface-soft);
+    --color-surface-card: var(--surface-card);
+    --color-surface-dark: var(--surface-dark);
+    --color-surface-dark-elevated: var(--surface-dark-elevated);
+    --color-hairline: var(--hairline);
+    /*
+     * 圆角：DESIGN.md 只有 none / sm(4px) / full 三档，因此所有中间
+     * 档位都收敛到 4px，组件即使写着 rounded-xl 也不会出现大圆角。
+     */
+    --radius-sm: var(--radius);
+    --radius-md: var(--radius);
     --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) * 1.4);
-    --radius-2xl: calc(var(--radius) * 1.8);
-    --radius-3xl: calc(var(--radius) * 2.2);
-    --radius-4xl: calc(var(--radius) * 2.6);
-    --font-sans: var(--font-sans);
+    --radius-xl: var(--radius);
+    --radius-2xl: var(--radius);
+    --radius-3xl: var(--radius);
+    --radius-4xl: var(--radius);
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.148 0.004 228.8);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.148 0.004 228.8);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.148 0.004 228.8);
-    --primary: oklch(0.488 0.243 264.376);
-    --primary-foreground: oklch(0.97 0.014 254.604);
-    --secondary: oklch(0.967 0.001 286.375);
-    --secondary-foreground: oklch(0.21 0.006 285.885);
-    --muted: oklch(0.963 0.002 197.1);
-    --muted-foreground: oklch(0.56 0.021 213.5);
-    --accent: oklch(0.963 0.002 197.1);
-    --accent-foreground: oklch(0.218 0.008 223.9);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.925 0.005 214.3);
-    --input: oklch(0.925 0.005 214.3);
-    --ring: oklch(0.723 0.014 214.4);
-    --chart-1: oklch(0.811 0.111 293.571);
-    --chart-2: oklch(0.606 0.25 292.717);
-    --chart-3: oklch(0.541 0.281 293.009);
-    --chart-4: oklch(0.491 0.27 292.581);
-    --chart-5: oklch(0.432 0.232 292.759);
-    --radius: 0;
-    --sidebar: oklch(0.987 0.002 197.1);
-    --sidebar-foreground: oklch(0.148 0.004 228.8);
-    --sidebar-primary: oklch(0.546 0.245 262.881);
-    --sidebar-primary-foreground: oklch(0.97 0.014 254.604);
-    --sidebar-accent: oklch(0.963 0.002 197.1);
-    --sidebar-accent-foreground: oklch(0.218 0.008 223.9);
-    --sidebar-border: oklch(0.925 0.005 214.3);
-    --sidebar-ring: oklch(0.723 0.014 214.4);
+    /* 墨色阶梯：DESIGN.md colors.ink / charcoal / body / mute / stone / ash。 */
+    --ink: #201d1d;
+    --ink-deep: #0f0000;
+    --charcoal: #302c2c;
+    --body: #424245;
+    --mute: #646262;
+    --stone: #6e6e73;
+    --ash: #9a9898;
+
+    /* 表面：奶油画布、两层抬升表面、深色 TUI 表面。 */
+    --canvas: #fdfcfc;
+    --surface-soft: #f8f7f7;
+    --surface-card: #f1eeee;
+    --surface-dark: #201d1d;
+    --surface-dark-elevated: #302c2c;
+
+    /* 分隔线：半透明暖色，叠在奶油底上比纯灰更协调。 */
+    --hairline: rgba(15, 0, 0, 0.12);
+    --hairline-strong: #646262;
+
+    /* Apple HIG 语义色阶（DESIGN.md semantic palette）。 */
+    --info: #007aff;
+    --info-hover: #0056b3;
+    --info-active: #004085;
+    --warning: #ff9f0a;
+    --success: #30d158;
+    --danger: #ff3b30;
+
+    /* 等宽字体栈：首选 Berkeley Mono（需本机已安装），否则逐级回退。 */
+    /*
+     * 等宽字体栈：首选 Berkeley Mono（需本机已安装），其次 IBM Plex Mono。
+     * 中日韩字符不在 Berkeley Mono 的字形集里，因此补上 CJK 等宽字体
+     * （Sarasa Mono / Noto Sans Mono CJK），避免中文回退成比例字体。
+     */
+    --ds-mono:
+        "Berkeley Mono", "IBM Plex Mono", "Sarasa Mono SC", "Sarasa Term SC",
+        "Noto Sans Mono CJK SC", "Noto Sans Mono", ui-monospace,
+        "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
+        "Courier New", monospace;
+
+    /* shadcn 语义变量映射到 DESIGN.md 角色。 */
+    --background: var(--canvas);
+    --foreground: var(--ink);
+    --card: var(--canvas);
+    --card-foreground: var(--ink);
+    --popover: var(--canvas);
+    --popover-foreground: var(--ink);
+    --primary: var(--ink);
+    --primary-foreground: var(--canvas);
+    --secondary: var(--surface-soft);
+    --secondary-foreground: var(--ink);
+    --muted: var(--surface-soft);
+    --muted-foreground: var(--body);
+    --accent: var(--surface-card);
+    --accent-foreground: var(--ink);
+    --destructive: var(--danger);
+    --border: var(--hairline);
+    --input: var(--hairline);
+    --ring: var(--ink);
+
+    /* 图表使用语义色阶，保持单色系 + 少量状态色。 */
+    --chart-1: var(--ink);
+    --chart-2: var(--info);
+    --chart-3: var(--success);
+    --chart-4: var(--warning);
+    --chart-5: var(--stone);
+
+    /* DESIGN.md rounded.sm = 4px。 */
+    --radius: 4px;
+
+    --sidebar: var(--surface-soft);
+    --sidebar-foreground: var(--ink);
+    --sidebar-primary: var(--ink);
+    --sidebar-primary-foreground: var(--canvas);
+    --sidebar-accent: var(--surface-card);
+    --sidebar-accent-foreground: var(--ink);
+    --sidebar-border: var(--hairline);
+    --sidebar-ring: var(--ink);
 }
 
 .dark {
-    --background: oklch(0.148 0.004 228.8);
-    --foreground: oklch(0.987 0.002 197.1);
-    --card: oklch(0.218 0.008 223.9);
-    --card-foreground: oklch(0.987 0.002 197.1);
-    --popover: oklch(0.218 0.008 223.9);
-    --popover-foreground: oklch(0.987 0.002 197.1);
-    --primary: oklch(0.424 0.199 265.638);
-    --primary-foreground: oklch(0.97 0.014 254.604);
-    --secondary: oklch(0.274 0.006 286.033);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.275 0.011 216.9);
-    --muted-foreground: oklch(0.723 0.014 214.4);
-    --accent: oklch(0.275 0.011 216.9);
-    --accent-foreground: oklch(0.987 0.002 197.1);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.56 0.021 213.5);
-    --chart-1: oklch(0.811 0.111 293.571);
-    --chart-2: oklch(0.606 0.25 292.717);
-    --chart-3: oklch(0.541 0.281 293.009);
-    --chart-4: oklch(0.491 0.27 292.581);
-    --chart-5: oklch(0.432 0.232 292.759);
-    --sidebar: oklch(0.218 0.008 223.9);
-    --sidebar-foreground: oklch(0.987 0.002 197.1);
-    --sidebar-primary: oklch(0.623 0.214 259.815);
-    --sidebar-primary-foreground: oklch(0.97 0.014 254.604);
-    --sidebar-accent: oklch(0.275 0.011 216.9);
-    --sidebar-accent-foreground: oklch(0.987 0.002 197.1);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.56 0.021 213.5);
+    /* 深色 = DESIGN.md 的 surface-dark；文字使用 on-dark / on-dark-mute。 */
+    --background: var(--surface-dark);
+    --foreground: var(--canvas);
+    --card: var(--surface-dark-elevated);
+    --card-foreground: var(--canvas);
+    --popover: var(--surface-dark-elevated);
+    --popover-foreground: var(--canvas);
+    --primary: var(--canvas);
+    --primary-foreground: var(--surface-dark);
+    --secondary: var(--surface-dark-elevated);
+    --secondary-foreground: var(--canvas);
+    --muted: var(--surface-dark-elevated);
+    --muted-foreground: var(--ash);
+    --accent: var(--charcoal);
+    --accent-foreground: var(--canvas);
+    --destructive: var(--danger);
+    --border: rgba(253, 252, 252, 0.14);
+    --input: rgba(253, 252, 252, 0.18);
+    --ring: var(--canvas);
+
+    --chart-1: var(--canvas);
+    --chart-2: var(--info);
+    --chart-3: var(--success);
+    --chart-4: var(--warning);
+    --chart-5: var(--ash);
+
+    --sidebar: var(--surface-dark);
+    --sidebar-foreground: var(--canvas);
+    --sidebar-primary: var(--canvas);
+    --sidebar-primary-foreground: var(--surface-dark);
+    --sidebar-accent: var(--surface-dark-elevated);
+    --sidebar-accent-foreground: var(--canvas);
+    --sidebar-border: rgba(253, 252, 252, 0.14);
+    --sidebar-ring: var(--canvas);
 }
 
 @layer base {
     * {
         @apply border-border outline-ring/50;
     }
+    html {
+        /* 等宽字体在小字号下更依赖清晰的字形栅格。 */
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
     body {
         @apply bg-background text-foreground;
+        font-family: var(--ds-mono);
+        /* DESIGN.md 正文 16px / 行高 1.5，行宽靠容器控制。 */
+        font-size: 16px;
+        line-height: 1.5;
+        font-variant-ligatures: none;
+    }
+    /* 选中文本用墨色反白，不引入额外品牌色。 */
+    ::selection {
+        background: var(--ink);
+        color: var(--canvas);
     }
     button:not(:disabled),
     [role="button"]:not(:disabled) {
         cursor: pointer;
+    }
+    /* 数字在表格 / 指标里对齐，避免抖动。 */
+    .tabular-nums {
+        font-variant-numeric: tabular-nums;
     }
 }

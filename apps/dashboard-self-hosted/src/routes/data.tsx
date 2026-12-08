@@ -1047,7 +1047,7 @@ function DataPage() {
                     </Button>
                     {settingsMenuOpen ? (
                       <div
-                        className="absolute top-full right-0 z-50 mt-1 flex w-44 flex-col rounded-lg border border-border bg-popover p-1 text-xs shadow-md"
+                        className="absolute top-full right-0 z-50 mt-1 flex w-44 flex-col rounded-lg border border-border bg-popover p-1 text-xs"
                         onPointerDown={(event) => event.stopPropagation()}
                       >
                         <MenuButton
@@ -1110,7 +1110,7 @@ function DataPage() {
           {/* 移动端用下拉框代替左侧表列表。 */}
           <select
             aria-label={t("data.tables")}
-            className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm lg:hidden"
+            className="h-8 rounded-sm border border-input bg-muted px-2 text-sm lg:hidden"
             value={activeTable ?? ""}
             onChange={(event) => {
               void navigate({
@@ -1150,7 +1150,7 @@ function DataPage() {
                     <ChevronRight className="size-3 text-muted-foreground" />
                   </Button>
                   {indexMenuOpen ? (
-                    <div className="absolute top-full left-0 z-50 mt-1 flex w-64 flex-col gap-1 rounded-lg border border-border bg-popover p-2 shadow-md">
+                    <div className="absolute top-full left-0 z-50 mt-1 flex w-64 flex-col gap-1 rounded-lg border border-border bg-popover p-2">
                       <Input
                         autoFocus
                         className="h-8"
@@ -1244,7 +1244,7 @@ function DataPage() {
                           </button>
                         </Badge>
                         {editingFilter === index ? (
-                          <div className="absolute top-full left-0 z-50 mt-1 flex w-[27.75rem] flex-col gap-2 rounded-lg border border-border bg-popover p-3 text-xs shadow-lg">
+                          <div className="absolute top-full left-0 z-50 mt-1 flex w-[27.75rem] flex-col gap-2 rounded-lg border border-border bg-popover p-3 text-xs">
                             <div className="flex items-center gap-2">
                               <span className="font-mono">{filter.field}</span>
                               <select
@@ -1467,7 +1467,7 @@ function DataPage() {
                     {t("data.addFilter")}
                   </Button>
                   {filterMenuOpen ? (
-                    <div className="absolute top-full left-0 z-50 mt-1 flex w-52 flex-col rounded-lg border border-border bg-popover p-1 text-xs shadow-md">
+                    <div className="absolute top-full left-0 z-50 mt-1 flex w-52 flex-col rounded-lg border border-border bg-popover p-1 text-xs">
                       <div className="relative p-1">
                         <Search className="pointer-events-none absolute top-1/2 left-3 size-3 -translate-y-1/2 text-muted-foreground" />
                         <Input
@@ -1590,7 +1590,7 @@ function DataPage() {
                   </Button>
                 </div>
               ) : (
-                <div className="overflow-hidden rounded-xl border border-border dark:border-white/20 [&_td]:border-r [&_td]:border-border [&_td:last-child]:border-r-0 [&_th]:border-r [&_th]:border-border [&_th:last-child]:border-r-0 dark:[&_td]:border-white/20 dark:[&_th]:border-white/20">
+                <div className="overflow-hidden rounded-none border border-border dark:border-white/20 [&_td]:border-r [&_td]:border-border [&_td:last-child]:border-r-0 [&_th]:border-r [&_th]:border-border [&_th:last-child]:border-r-0 dark:[&_td]:border-white/20 dark:[&_th]:border-white/20">
                   <Table className="table-fixed">
                     <TableHeader>
                       <TableRow>
@@ -1640,7 +1640,7 @@ function DataPage() {
                         <TableRow>
                           <TableCell colSpan={4 + columns.length} className="p-0">
                             <div className="flex flex-col items-center gap-3 py-16 text-center">
-                              <div className="flex size-12 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500/20 to-sky-500/20 text-fuchsia-600 dark:text-fuchsia-300">
+                              <div className="flex size-12 items-center justify-center rounded-none bg-muted text-foreground">
                                 <Table2 className="size-6" />
                               </div>
                               <div className="flex flex-col gap-1">
@@ -2042,7 +2042,7 @@ function DataPage() {
       </div>
 
       {customQueryOpen ? (
-        <div className="fixed inset-x-0 bottom-0 z-40 flex h-[46vh] flex-col border-t border-border bg-background shadow-2xl md:left-[8.125rem]">
+        <div className="fixed inset-x-0 bottom-0 z-40 flex h-[46vh] flex-col border-t border-border bg-background md:left-[9.75rem]">
           <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-4">
             <span className="text-sm font-medium">{t("data.functionInput")}</span>
             <div className="flex items-center gap-1">
@@ -2066,7 +2066,7 @@ function DataPage() {
               />
               <select
                 aria-label={t("runFunction.function")}
-                className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
+                className="h-8 rounded-sm border border-input bg-muted px-2 text-sm"
                 value="custom"
                 onChange={() => undefined}
               >
@@ -2111,7 +2111,7 @@ function DataPage() {
 
       {columnMenu ? (
         <div
-          className="fixed z-50 flex w-52 flex-col rounded-lg border border-border bg-popover p-1 text-xs shadow-md"
+          className="fixed z-50 flex w-52 flex-col rounded-lg border border-border bg-popover p-1 text-xs"
           style={{
             left: Math.min(columnMenu.x, window.innerWidth - 220),
             top: Math.min(columnMenu.y, window.innerHeight - 240),
@@ -2188,7 +2188,7 @@ function DataPage() {
 
       {cellMenu ? (
         <div
-          className="fixed z-50 flex w-56 flex-col rounded-lg border border-border bg-popover p-1 text-xs shadow-md"
+          className="fixed z-50 flex w-56 flex-col rounded-lg border border-border bg-popover p-1 text-xs"
           style={{
             left: Math.min(cellMenu.x, window.innerWidth - 240),
             top: Math.min(cellMenu.y, window.innerHeight - 320),

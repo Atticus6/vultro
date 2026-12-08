@@ -20,8 +20,8 @@ function AuthenticationSettings() {
   );
 
   return (
-    <section className="rounded-xl border border-border bg-card p-6">
-      <h3 className="text-lg font-semibold">{t("settings.auth.title")}</h3>
+    <section className="border border-border bg-card p-6">
+      <h3 className="text-base font-bold">{t("settings.auth.title")}</h3>
       <div className="mt-4 flex flex-col items-center gap-2 py-8 text-center">
         {providers && providers.length > 0 ? (
           providers.map((provider, index) => (

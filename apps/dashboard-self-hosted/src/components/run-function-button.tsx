@@ -128,7 +128,7 @@ export function RunFunctionButton() {
     <>
       <Button
         size="lg"
-        className="fixed right-4 bottom-4 z-40 gap-2 shadow-lg"
+        className="fixed right-4 bottom-4 z-40 gap-2"
         onClick={() => setOpen(true)}
         title={
           target
@@ -159,7 +159,7 @@ export function RunFunctionButton() {
               </Label>
               <select
                 id="run-function-select"
-                className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="h-8 rounded-sm border border-input bg-muted px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                 value={selected}
                 onChange={(event) => setSelected(event.target.value)}
               >

@@ -236,10 +236,9 @@ export default function FilesPage() {
           </CardTitle>
           <CardDescription>
             上传后字节存进{" "}
-            <code className="rounded bg-muted px-1 py-0.5">ctx.storage</code>
-            ，标题和描述存在 <code className="rounded bg-muted px-1 py-0.5">
-              files
-            </code>{" "}
+            <code className="rounded-sm bg-surface-card px-1.5 py-0.5">ctx.storage</code>
+            ，标题和描述存在{" "}
+            <code className="rounded-sm bg-surface-card px-1.5 py-0.5">files</code>{" "}
             表里，两者通过 storageId 关联。
           </CardDescription>
         </CardHeader>
@@ -285,12 +284,12 @@ export default function FilesPage() {
           {listStatus === "LoadingFirstPage" ? (
             <div className="space-y-2 py-2" aria-label="加载中">
               {[0, 1, 2].map((index) => (
-                <div key={index} className="h-14 animate-pulse rounded-lg bg-muted" />
+                <div key={index} className="h-14 animate-pulse rounded-sm bg-muted" />
               ))}
             </div>
           ) : all.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-6 py-12 text-center">
-              <div className="grid size-10 place-items-center rounded-full bg-muted text-lg">
+            <div className="flex flex-col items-center justify-center gap-2 border border-dashed border-border px-6 py-12 text-center">
+              <div className="grid size-10 place-items-center rounded-sm bg-muted text-lg">
                 ⌘
               </div>
               <p className="text-sm text-muted-foreground">
@@ -302,7 +301,7 @@ export default function FilesPage() {
               {all.map((file) => (
                 <li
                   key={file._id}
-                  className="rounded-lg border px-3 py-2 transition-colors hover:bg-muted/40"
+                  className="border border-border px-3 py-2 transition-colors hover:bg-muted/40"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1 space-y-1">
