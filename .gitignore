@@ -41,3 +41,6 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 
 # npm 发布临时目录（scripts/publish.ts 生成）
 .release/
+
+# 需求文档（本地草稿，不纳入版本管理）
+/require/
