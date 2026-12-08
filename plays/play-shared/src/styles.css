@@ -39,7 +39,9 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Selection inverts to ink instead of adding another brand color; the values
+ * come from the theme so this file stays free of hardcoded hex values. */
 ::selection {
-  background: #201d1d;
-  color: #fdfcfc;
+  background: var(--ink);
+  color: var(--canvas);
 }

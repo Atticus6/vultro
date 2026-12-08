@@ -2,8 +2,9 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { VultroConvexProvider } from "./convex-client";
-// Load @vultro/ui's Tailwind / shadcn theme first, then the play's own styles, so
-// the play's dark theme variables can override the defaults.
+// Load @vultro/ui's Tailwind / theme first, then the play's own styles, so the
+// page-level rules (mono stack, canvas background, selection) win over the
+// package defaults.
 import "@vultro/ui/globals.css";
 import "./styles.css";
 

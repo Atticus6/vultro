@@ -6,8 +6,12 @@
 @source "../**/*.{ts,tsx}";
 @source "../../../../plays/play-*/src/**/*.{ts,tsx}";
 @source "../../../../plays/play-*/index.html";
-@source "../../../../apps/dashboard-embedded/src/**/*.{ts,tsx}";
-@source "../../../../apps/dashboard-embedded/index.html";
+/*
+ * Only shared sources are scanned here: the plays and the ui components. Every
+ * app adds its own `@source` lines (the dashboard and the custom Bun example
+ * each keep a one-line styles.css that imports this file), so the scan scope of
+ * each build stays limited to what that app really renders.
+ */
 
 /*
  * Vultro design tokens come from DESIGN.md at the repo root (the OpenCode
