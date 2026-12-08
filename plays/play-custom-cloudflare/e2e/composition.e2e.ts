@@ -44,7 +44,7 @@ test.describe("frameworkEntry composition routing", () => {
     await page.goto("/");
     await waitForAppReady(page);
     // Skeleton of the shared App (from @vultro/play-shared/src/App).
-    await expect(page.getByRole("heading", { name: /Write down what/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Todo list" })).toBeVisible();
     // Add a todo: verifies that after SSR hydration ConvexReactClient connects
     // to <prefix>/api.
     const text = "frameworkEntry smoke";
