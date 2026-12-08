@@ -56,8 +56,8 @@ export function LoginPage() {
         <LanguageToggle />
       </div>
       <div className="flex flex-col items-center gap-2">
-        <div className="flex size-12 items-center justify-center border border-border bg-muted text-lg font-bold">
-          [v]
+        <div className="flex size-12 items-center justify-center rounded-lg bg-ink text-lg font-medium text-primary-foreground">
+          V
         </div>
         <h1 className="text-base font-bold">{t("login.title")}</h1>
         <p className="text-sm text-muted-foreground">{t("login.subtitle")}</p>

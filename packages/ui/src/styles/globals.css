@@ -202,7 +202,12 @@
 }
 
 .dark {
-    /* Dark mode: the console's dark ramp (surface grey-1200, text grey-50). */
+    /*
+     * Dark mode follows the console ramp: page grey-1100 (#161616), cards
+     * grey-1000 (#242424), recessed/hover grey-900 (#2e2e2e), text grey-50.
+     * The earlier #080808 page sat one step too dark, so cards barely separated
+     * from the canvas.
+     */
     --ink: #fafafa;
     --ink-deep: #ffffff;
     --charcoal: #2e2e2e;
@@ -211,9 +216,9 @@
     --stone: #808080;
     --ash: #5c5c5c;
 
-    --canvas: #080808;
-    --surface-soft: #161616;
-    --surface-card: #161616;
+    --canvas: #161616;
+    --surface-soft: #2e2e2e;
+    --surface-card: #242424;
     --surface-dark: #080808;
     --surface-dark-elevated: #161616;
 

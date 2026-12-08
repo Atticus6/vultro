@@ -111,15 +111,15 @@ export function AppShell() {
               <SidebarMenuItem>
                 <SidebarMenuButton size="sm" tooltip="Vultro" render={<Link to="/" />}>
                   {/*
-                    DESIGN.md uses a block-pixel ASCII wordmark; at the small
-                    size of the dashboard nav it becomes "brackets + monospace
-                    uppercase", keeping the terminal-prompt feel without image or font assets.
+                    The console marks a project with a small ink-filled rounded
+                    square holding its initial, next to a normal-weight name; no
+                    ASCII wordmark, no letter-spaced uppercase.
                   */}
-                  <div className="grid size-6 shrink-0 place-items-center text-xs font-bold">
-                    [v]
+                  <div className="grid size-6 shrink-0 place-items-center rounded-[5px] bg-ink text-[11px] font-medium text-primary-foreground">
+                    V
                   </div>
                   <div className="grid min-w-0 flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
-                    <span className="truncate font-bold tracking-[0.18em]">VULTRO</span>
+                    <span className="truncate font-medium">Vultro</span>
                   </div>
                 </SidebarMenuButton>
               </SidebarMenuItem>

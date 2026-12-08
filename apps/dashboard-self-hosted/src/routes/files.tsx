@@ -278,7 +278,7 @@ function FilesPage() {
           </p>
         ) : null}
         <div
-          className={`min-h-[43rem] overflow-hidden rounded-none border ${
+          className={`min-h-[43rem] overflow-hidden rounded-lg border ${
             dragging
               ? "border-primary bg-primary/5"
               : "border-border dark:border-white/20"
@@ -348,7 +348,7 @@ function FilesPage() {
                     !lookupId.trim() &&
                     timeFilter === "all" ? (
                       <div className="flex flex-col items-center gap-3 py-20 text-center">
-                        <div className="flex size-12 items-center justify-center rounded-none bg-muted text-foreground">
+                        <div className="flex size-12 items-center justify-center rounded-lg bg-muted text-foreground">
                           <File className="size-6" />
                         </div>
                         <div className="flex flex-col gap-1">

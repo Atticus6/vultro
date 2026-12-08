@@ -581,7 +581,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
           {!logs.data ? (
             <TableSkeleton rows={4} />
           ) : functionLogs.length === 0 ? (
-            <div className="rounded-none border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
+            <div className="rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
               {t("functions.noLogs")}
             </div>
           ) : (

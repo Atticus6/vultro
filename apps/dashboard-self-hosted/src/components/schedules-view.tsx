@@ -353,7 +353,7 @@ export function SchedulesView({
               <TableSkeleton />
             ) : (
               <>
-                <div className="min-h-[41rem] overflow-hidden rounded-none border border-border dark:border-white/20">
+                <div className="min-h-[41rem] overflow-hidden rounded-lg border border-border dark:border-white/20">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -420,7 +420,7 @@ export function SchedulesView({
                         <TableRow>
                           <TableCell colSpan={5} className="p-0">
                             <div className="flex flex-col items-center gap-3 py-24 text-center">
-                              <div className="flex size-12 items-center justify-center rounded-none bg-muted text-foreground">
+                              <div className="flex size-12 items-center justify-center rounded-lg bg-muted text-foreground">
                                 <Timer className="size-6" />
                               </div>
                               <div className="flex flex-col gap-1">
@@ -508,7 +508,7 @@ export function SchedulesView({
           <p className="text-sm text-muted-foreground">
             {t("schedules.totalCronJobs", { count: visibleCrons.length })}
           </p>
-          <div className="overflow-hidden rounded-none border border-border dark:border-white/20">
+          <div className="overflow-hidden rounded-lg border border-border dark:border-white/20">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -525,7 +525,7 @@ export function SchedulesView({
                   <TableRow>
                     <TableCell colSpan={6} className="p-0">
                       <div className="flex flex-col items-center gap-3 py-20 text-center">
-                        <div className="flex size-12 items-center justify-center rounded-none bg-muted text-foreground">
+                        <div className="flex size-12 items-center justify-center rounded-lg bg-muted text-foreground">
                           <Repeat className="size-6" />
                         </div>
                         <p className="text-base font-medium">

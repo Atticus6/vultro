@@ -1590,8 +1590,14 @@ function DataPage() {
                   </Button>
                 </div>
               ) : (
-                <div className="overflow-hidden rounded-none border border-border dark:border-white/20 [&_td]:border-r [&_td]:border-border [&_td:last-child]:border-r-0 [&_th]:border-r [&_th]:border-border [&_th:last-child]:border-r-0 dark:[&_td]:border-white/20 dark:[&_th]:border-white/20">
-                  <Table className="table-fixed">
+                <div className="overflow-x-auto rounded-lg border border-border dark:border-white/20 [&_td]:border-r [&_td]:border-border [&_td:last-child]:border-r-0 [&_th]:border-r [&_th]:border-border [&_th:last-child]:border-r-0 dark:[&_td]:border-white/20 dark:[&_th]:border-white/20">
+                  {/*
+                      `table-fixed` keeps column widths stable while sorting, but
+                      with a narrow content pane the fixed header cells (200px sort
+                      button + checkbox) would squeeze the data columns to 0px. A
+                      min-width makes the wrapper scroll horizontally instead.
+                    */}
+                  <Table className="table-fixed min-w-[720px]">
                     <TableHeader>
                       <TableRow>
                         <TableHead className="w-8">
@@ -1640,7 +1646,7 @@ function DataPage() {
                         <TableRow>
                           <TableCell colSpan={4 + columns.length} className="p-0">
                             <div className="flex flex-col items-center gap-3 py-16 text-center">
-                              <div className="flex size-12 items-center justify-center rounded-none bg-muted text-foreground">
+                              <div className="flex size-12 items-center justify-center rounded-lg bg-muted text-foreground">
                                 <Table2 className="size-6" />
                               </div>
                               <div className="flex flex-col gap-1">
