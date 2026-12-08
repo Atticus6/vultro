@@ -81,10 +81,6 @@
     },
     "//#format:check:root": {
       "cache": false
-    },
-    "content": {
-      "description": "Generate the docs site content index and HTML (apps/docs)",
-      "outputs": ["src/generated/docs.json"]
     }
   }
 }

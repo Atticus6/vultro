@@ -491,7 +491,6 @@ of the task graph):
 
 | Root command | Turbo task | Notes |
 | --- | --- | --- |
-| `bun run content` | `content` | generates `apps/docs/src/generated/docs.json` |
 | `bun run codegen` | `codegen` | defined only for `@vultro/play-shared`, so several apps cannot write the same generated files concurrently |
 | `bun run check:backend` | `check:backend` | depends on `codegen` |
 | `bun run typecheck` | `typecheck` | depends on `^typecheck` / `^codegen` / the package's own `codegen` |
@@ -558,11 +557,6 @@ when everything passes:
    ```
    The generated `plays/play-shared/convex/_generated/*` must be committed together; do
    not edit it by hand.
-   If you changed `apps/docs/content/` or `content/nav.ts`, also run:
-   ```bash
-   bun run content
-   ```
-   The generated `apps/docs/src/generated/docs.json` must be committed together.
 2. **Backend check**: `bun run check:backend`
 3. **Typecheck**: `bun run typecheck`
    (Turbo runs `bun check` in every package; Cloudflare binding types are generated into

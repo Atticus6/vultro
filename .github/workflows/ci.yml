@@ -44,10 +44,6 @@ jobs:
       - run: bun run codegen
       - run: git diff --exit-code -- plays/play-shared/convex/_generated
 
-      # Docs content is generated at build time too; regenerate it after changing Markdown / nav.ts.
-      - run: bun run content
-      - run: git diff --exit-code -- apps/docs/src/generated/docs.json
-
       - run: bun run typecheck
       - run: bun run check:backend
       - run: bun run format:check
@@ -71,8 +67,6 @@ jobs:
             filter: play-cloud
           - app: play-custom-cloudflare
             filter: play-custom-cloudflare
-          - app: docs
-            filter: "@vultro/docs"
     steps:
       - uses: actions/checkout@v4
 

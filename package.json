@@ -23,7 +23,6 @@
     "test:mysql:node": "turbo run test:mysql --filter=@vultro/runtime-node",
     "test:mysql:bun": "turbo run test:mysql --filter=@vultro/runtime-bun",
     "test:mysql:cf": "turbo run test:mysql --filter=@vultro/runtime-cf",
-    "content": "turbo run content --filter=@vultro/docs",
     "codegen": "turbo run codegen",
     "check:backend": "turbo run check:backend",
     "format": "turbo run format",
