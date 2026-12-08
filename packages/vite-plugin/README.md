@@ -145,10 +145,12 @@ The plugin does three things inside Vite's `config` hook:
   - `entryPath`: the virtual entry `virtual:vultro/entry` (or a custom entry path);
   - `entryOptions`: options such as `prefix` / `docstore` passed to `createRuntime`;
 
-2. merge Vultro's `run_worker_first` routes into the wrangler config and write it to the
-   hidden file `node_modules/.vultro/vultro-wrangler.jsonc` at the project root;
-3. set `CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH`, which `cloudflare()` reads inside its own
-   `config` hook.
+2. adapt the config to the installed plugin major:
+   - v2: write the project's `cloudflare.config.ts` (camelCase, build-output ready) so
+     `cf deploy` and the plugin read one current file;
+   - v1 (or an undetectable install): merge Vultro's `run_worker_first` routes into
+     the wrangler config and write it to `node_modules/.vultro/vultro-wrangler.jsonc`,
+     pointing `CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH` at it;
 
 The hidden file sits at the project root instead of in `.wrangler/` because the Cloudflare
 plugin looks for `.dev.vars` in the **directory that holds the wrangler config file**;
@@ -159,7 +161,7 @@ The final deployment config still only exists in the build output:
 
 ```text
 dist/play/wrangler.json
-.wrangler/deploy/config.json   # pointer used by wrangler deploy
+cloudflare.config.ts            # generated from vultro.config.ts for plugin v2 / cf deploy
 ```
 
 `vultro({ config })` still accepts a preloaded config object (for tests or unusual launch

@@ -9,6 +9,10 @@
 # a shared line width keeps copied snippets from being reformatted back and
 # forth.
 printWidth = 90
+# `cloudflare.config.ts` is generated on every dev start / build by
+# @vultro/vite-plugin, so it is not formatted here (formatting would be undone on
+# the next run and fail `format:check`).
+ignorePatterns = ["cloudflare.config.ts"]
 # `tsconfig.json` has always used tab indentation, following the official
 # TypeScript example style. Keep tabs for that file only instead of reflowing
 # it to spaces.

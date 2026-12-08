@@ -86,7 +86,7 @@ describe("vultro create", () => {
     const pkg = readJson(join(root, "package.json"));
     expect(pkg.dependencies["@vultro/runtime-cf"]).toBeTruthy();
     expect(pkg.devDependencies["@cloudflare/vite-plugin"]).toBeTruthy();
-    expect(pkg.devDependencies.wrangler).toBeTruthy();
+    expect(pkg.devDependencies.cf).toBeTruthy();
     expect(readFileSync(join(root, "vultro.config.ts"), "utf8")).toContain(
       'runtime: "cloudflare"',
     );

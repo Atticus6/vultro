@@ -21,7 +21,7 @@ The Cloudflare runtime app built on `@vultro/play-shared`, demonstrating the **`
 bun run dev                 # http://localhost:8791
 bun run test:playwright     # Playwright, uses port 8791 on its own
 bun run build               # dist/server (Worker, with TanStack SSR) + dist/client
-bun run deploy              # vite build && wrangler deploy
+bun run deploy              # vultro deploy
 ```
 
 Install browsers before running Playwright for the first time:

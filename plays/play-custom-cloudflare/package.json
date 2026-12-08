@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vultro dev",
     "build": "vite build",
-    "deploy": "vite build && wrangler deploy",
+    "deploy": "vultro deploy",
     "typecheck": "bun check",
     "test:e2e": "bun ../play-shared/scripts/e2e.ts",
     "test:playwright": "playwright test",
@@ -23,8 +23,7 @@
     "@vitejs/plugin-react": "catalog:",
     "@vultro/cli": "workspace:*",
     "@vultro/vite-plugin": "workspace:*",
-    "vite": "catalog:",
-    "wrangler": "catalog:"
+    "vite": "catalog:"
   },
   "dependencies": {
     "@tanstack/react-router": "catalog:",

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Plugin, ResolvedConfig, ViteDevServer } from "vite";
+import { toCloudflareConfig } from "@vultro/core/config";
 import { vultro } from "../src/index.ts";
 import {
   cleanupTempProjects,
@@ -215,45 +217,83 @@ export default config;
     expect(readGenerated(rootDir, "api.d.ts")).toContain('"messages"');
   }, 20_000);
 
-  test("the config hook injects run_worker_first into the wrangler config", async () => {
-    const rootDir = createTempProject();
+  test("toCloudflareConfig converts the wrangler shape into the v2 config", () => {
     const wrangler = {
       name: "play",
-      assets: { html_handling: "auto-trailing-slash" } as Record<string, unknown>,
-    };
-    const configObject = {
-      wrangler,
-      __vultro: {
-        rootDir,
-        convexDir: join(rootDir, "convex"),
-        entryPath: "virtual:vultro/entry",
-        entryOptions: { prefix: "/v1", docstore: "d1" },
-        generatedEntry: true,
+      account_id: "account",
+      compatibility_date: "2026-11-23",
+      compatibility_flags: ["nodejs_compat"],
+      main: "virtual:vultro/entry",
+      assets: {
+        html_handling: "auto-trailing-slash",
+        not_found_handling: "single-page-application",
       },
+      durable_objects: {
+        bindings: [
+          { name: "VULTRO_DO", class_name: "VultroDO" },
+          { name: "VULTRO_SYNC_DO", class_name: "VultroSyncDO" },
+        ],
+      },
+      r2_buckets: [{ binding: "VULTRO_R2", bucket_name: "vultro-play-storage" }],
+      d1_databases: [{ binding: "VULTRO_D1", database_name: "vultro-play" }],
+      vars: { VULTRO_SYNC_SHARDS: "4" },
     };
-    const { config } = createFakeConfig(rootDir);
+    const metadata = {
+      rootDir: "/tmp/play",
+      convexDir: "/tmp/play/convex",
+      entryPath: "virtual:vultro/entry",
+      entryOptions: { prefix: "/v1" },
+      generatedEntry: true,
+      runtime: "cloudflare" as const,
+    };
+    const config = { wrangler, __vultro: metadata };
 
-    const plugin = vultro({ config: configObject }) as unknown as {
-      config: (
-        userConfig: { root: string },
-        env: { command: "serve"; mode: string },
-      ) => Promise<unknown>;
+    const converted = toCloudflareConfig(config as never) as {
+      accountId: string;
+      worker: {
+        name: string;
+        entrypoint: string;
+        compatibilityFlags: string[];
+        assets: { notFoundHandling: string; runWorkerFirst: string[] };
+        env: Record<string, unknown>;
+        exports: Record<string, unknown>;
+      };
     };
 
-    await plugin.config({ root: rootDir }, { command: "serve", mode: "development" });
-
-    expect(wrangler.assets.run_worker_first).toContain("/v1/api/*");
-    expect(wrangler.assets.run_worker_first).toContain("/v1/health");
-    // The unprefixed forms must not be injected.
-    expect(wrangler.assets.run_worker_first).not.toContain("/api/*");
-    expect(process.env.CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH).toBe(
-      "node_modules/.vultro/vultro-wrangler.jsonc",
-    );
-    void config;
+    expect(converted.accountId).toBe("account");
+    expect(converted.worker.name).toBe("play");
+    expect(converted.worker.entrypoint).toBe("virtual:vultro/entry");
+    expect(converted.worker.compatibilityFlags).toContain("nodejs_compat");
+    expect(converted.worker.assets.notFoundHandling).toBe("single-page-application");
+    expect(converted.worker.assets.runWorkerFirst).toContain("/v1/api/*");
+    expect(converted.worker.assets.runWorkerFirst).toContain("/v1/health");
+    // Prefix-less forms must never be injected.
+    expect(converted.worker.assets.runWorkerFirst).not.toContain("/api/*");
+    // Bindings become typed objects, and vars become text bindings.
+    expect(converted.worker.env.VULTRO_DO).toEqual({
+      type: "durable-object",
+      worker: "play",
+      exportName: "VultroDO",
+    });
+    expect(converted.worker.env.VULTRO_R2).toEqual({
+      type: "r2",
+      name: "vultro-play-storage",
+    });
+    expect(converted.worker.env.VULTRO_D1).toEqual({
+      type: "d1",
+      name: "vultro-play",
+    });
+    expect(converted.worker.env.VULTRO_SYNC_SHARDS).toEqual({
+      type: "text",
+      value: "4",
+    });
+    expect(converted.worker.exports.VultroDO).toEqual({
+      type: "durable-object",
+      storage: "sqlite",
+    });
   });
 
-  test("frameworkEntry mode disables the SPA fallback so assets stay assets-first", async () => {
-    const rootDir = createTempProject();
+  test("frameworkEntry mode keeps assets-first, so the SPA fallback is dropped", () => {
     const wrangler = {
       name: "play",
       assets: {
@@ -261,45 +301,37 @@ export default config;
         // A user may carry over the config of an SPA app; frameworkEntry mode has to
         // override it.
         not_found_handling: "single-page-application",
-      } as Record<string, unknown>,
-    };
-    const configObject = {
-      wrangler,
-      __vultro: {
-        rootDir,
-        convexDir: join(rootDir, "convex"),
-        entryPath: "virtual:vultro/entry",
-        entryOptions: { prefix: "/v1" },
-        generatedEntry: true,
-        frameworkEntry: join(rootDir, "src/server.ts"),
       },
     };
-    const { config } = createFakeConfig(rootDir);
-
-    const plugin = vultro({ config: configObject }) as unknown as {
-      config: (
-        userConfig: { root: string },
-        env: { command: "serve"; mode: string },
-      ) => Promise<unknown>;
+    const metadata = {
+      rootDir: "/tmp/play",
+      convexDir: "/tmp/play/convex",
+      entryPath: "virtual:vultro/entry",
+      entryOptions: { prefix: "/v1" },
+      generatedEntry: true,
+      frameworkEntry: "/tmp/play/src/server.ts",
+      runtime: "cloudflare" as const,
     };
 
-    await plugin.config({ root: rootDir }, { command: "serve", mode: "development" });
+    const converted = toCloudflareConfig({
+      wrangler,
+      __vultro: metadata,
+    } as never) as {
+      worker: { assets: { notFoundHandling: string; runWorkerFirst: string[] } };
+    };
 
     // An SPA fallback would swallow the custom entry's page routes into index.html,
     // so it has to become none: requests that miss a static file fall through to the
     // Worker where frameworkEntry splits them by prefix.
-    expect(wrangler.assets.not_found_handling).toBe("none");
-    // Vultro's prefixed routes still stay worker-first.
-    expect(wrangler.assets.run_worker_first).toContain("/v1/api/*");
-    expect(wrangler.assets.run_worker_first).toContain("/v1/health");
-    // The "every request enters the Worker first" mode must not be used — static
-    // assets stay assets-first.
-    expect(wrangler.assets.run_worker_first).not.toBe(true);
-    void config;
+    expect(converted.worker.assets.notFoundHandling).toBe("none");
+    expect(converted.worker.assets.runWorkerFirst).toContain("/v1/api/*");
   });
 
-  test("the config hook reads vultro.config.ts directly, without a vite.config import", async () => {
-    const rootDir = createTempProject();
+  test("falls back to the v1 hand-off when the plugin major is unknown", async () => {
+    // Outside the repo on purpose: an in-repo temp project would walk up into the
+    // hoisted node_modules and detect the real v2 install.
+    const rootDir = mkdtempSync(join(tmpdir(), "vultro-no-plugin-"));
+    mkdirSync(join(rootDir, "convex"), { recursive: true });
     writeProjectFile(
       rootDir,
       "vultro.config.ts",
@@ -318,6 +350,132 @@ Object.defineProperty(config, "__vultro", {
     entryPath: "virtual:vultro/entry",
     entryOptions: { prefix: "/v1" },
     generatedEntry: true,
+    runtime: "cloudflare",
+  },
+});
+export default config;
+`,
+    );
+
+    const plugin = vultro() as unknown as {
+      config: (
+        userConfig: { root: string },
+        env: { command: "serve"; mode: string },
+      ) => Promise<unknown>;
+    };
+
+    await plugin.config({ root: rootDir }, { command: "serve", mode: "development" });
+
+    // Without a resolvable plugin version the historical wrangler hand-off is kept,
+    // so an older install never loses its config.
+    expect(existsSync(join(rootDir, "node_modules/.vultro/vultro-wrangler.jsonc"))).toBe(
+      true,
+    );
+    expect(process.env.CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH).toBe(
+      "node_modules/.vultro/vultro-wrangler.jsonc",
+    );
+    expect(existsSync(join(rootDir, "cloudflare.config.ts"))).toBe(false);
+    rmSync(rootDir, { recursive: true, force: true });
+  });
+
+  test("a v2 plugin install writes cloudflare.config.ts and no wrangler file", async () => {
+    const rootDir = createTempProject();
+    writeProjectFile(
+      rootDir,
+      "node_modules/@cloudflare/vite-plugin/package.json",
+      JSON.stringify({
+        name: "@cloudflare/vite-plugin",
+        version: "2.0.0-rc.10",
+        main: "index.js",
+      }),
+    );
+    writeProjectFile(
+      rootDir,
+      "node_modules/@cloudflare/vite-plugin/index.js",
+      "export default {};\n",
+    );
+    writeProjectFile(
+      rootDir,
+      "vultro.config.ts",
+      `const config = {
+  wrangler: {
+    name: "play",
+    compatibility_date: "2026-11-23",
+    main: "virtual:vultro/entry",
+    assets: { html_handling: "auto-trailing-slash" },
+  },
+};
+Object.defineProperty(config, "__vultro", {
+  value: {
+    rootDir: ${JSON.stringify(rootDir)},
+    convexDir: ${JSON.stringify(join(rootDir, "convex"))},
+    entryPath: "virtual:vultro/entry",
+    entryOptions: { prefix: "/v1" },
+    generatedEntry: true,
+    runtime: "cloudflare",
+  },
+});
+export default config;
+`,
+    );
+
+    const plugin = vultro() as unknown as {
+      config: (
+        userConfig: { root: string },
+        env: { command: "serve"; mode: string },
+      ) => Promise<unknown>;
+    };
+
+    await plugin.config({ root: rootDir }, { command: "serve", mode: "development" });
+
+    const written = readFileSync(join(rootDir, "cloudflare.config.ts"), "utf8");
+    // The dev flag is added at load time, so the committed file stays
+    // production-safe and identical before and after a build.
+    expect(written).toContain('process.env.NODE_ENV !== "production"');
+    expect(written).toContain("VULTRO_TRUST_LOCALHOST");
+    expect(written).toContain('"runWorkerFirst"');
+    expect(existsSync(join(rootDir, "node_modules/.vultro/vultro-wrangler.jsonc"))).toBe(
+      false,
+    );
+    expect(process.env.CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH).toBeUndefined();
+  });
+
+  test("a v1 plugin install keeps the wrangler config hand-off", async () => {
+    const rootDir = createTempProject();
+    // Simulate an app that still pins plugin v1: detection resolves this manifest.
+    writeProjectFile(
+      rootDir,
+      "node_modules/@cloudflare/vite-plugin/package.json",
+      JSON.stringify({
+        name: "@cloudflare/vite-plugin",
+        version: "1.70.2",
+        main: "index.js",
+      }),
+    );
+    writeProjectFile(
+      rootDir,
+      "node_modules/@cloudflare/vite-plugin/index.js",
+      "export default {};\n",
+    );
+    writeProjectFile(
+      rootDir,
+      "vultro.config.ts",
+      `const config = {
+  wrangler: {
+    name: "play",
+    compatibility_date: "2026-11-23",
+    main: "virtual:vultro/entry",
+    assets: { html_handling: "auto-trailing-slash" },
+  },
+};
+Object.defineProperty(config, "__vultro", {
+  value: {
+    rootDir: ${JSON.stringify(rootDir)},
+    convexDir: ${JSON.stringify(join(rootDir, "convex"))},
+    entryPath: "virtual:vultro/entry",
+    entryOptions: { prefix: "/v1" },
+    generatedEntry: true,
+    runtime: "cloudflare",
   },
 });
 export default config;
@@ -335,12 +493,17 @@ export default config;
 
     const written = JSON.parse(
       readFileSync(join(rootDir, "node_modules/.vultro/vultro-wrangler.jsonc"), "utf8"),
-    ) as { main: string; assets: { run_worker_first: string[] } };
-    expect(written.main).toBe("virtual:vultro/entry");
+    ) as {
+      assets: { run_worker_first: string[]; not_found_handling?: string };
+      vars: Record<string, string>;
+    };
     expect(written.assets.run_worker_first).toContain("/v1/api/*");
+    expect(written.vars.VULTRO_TRUST_LOCALHOST).toBe("true");
     expect(process.env.CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH).toBe(
       "node_modules/.vultro/vultro-wrangler.jsonc",
     );
+    // v1 must not also emit the v2 file.
+    expect(existsSync(join(rootDir, "cloudflare.config.ts"))).toBe(false);
   });
 
   test("disables @cloudflare/vite-plugin when the runtime is not cloudflare", async () => {
@@ -398,12 +561,12 @@ export default config;
     const transform = () => undefined;
     const cloudflarePlugin = { name: "vite-plugin-cloudflare", transform };
     const configObject = {
-      runtime: "cloudflare",
+      runtime: "cloudflare" as const,
       wrangler: { name: "play", main: "index.js" },
       __vultro: {
         rootDir,
         convexDir: join(rootDir, "convex"),
-        runtime: "cloudflare",
+        runtime: "cloudflare" as const,
         entryPath: "virtual:vultro/entry",
         entryOptions: { prefix: "/v1" },
         generatedEntry: true,

@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vultro dev",
     "build": "vite build",
-    "deploy": "vite build && wrangler deploy",
+    "deploy": "vultro deploy",
     "typecheck": "bun check",
     "test:e2e": "bun ../play-shared/scripts/e2e.ts",
     "test:playwright": "playwright test",
@@ -17,8 +17,7 @@
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",
     "@vultro/cli": "workspace:*",
-    "vite": "catalog:",
-    "wrangler": "catalog:"
+    "vite": "catalog:"
   },
   "dependencies": {
     "@vultro/runtime-cf": "workspace:*",

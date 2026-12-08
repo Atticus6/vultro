@@ -4,6 +4,7 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -19,12 +20,18 @@ import {
   type ResolvedConfig,
   type ViteDevServer,
 } from "vite";
-import { resolveVultroConfig, type VultroConfig } from "@vultro/core/config";
+import {
+  cloudflarePluginMajor,
+  resolveVultroConfig,
+  resolveWranglerConfig,
+  toCloudflareConfig,
+  workerFirstRoutes,
+  type VultroConfig,
+} from "@vultro/core/config";
 import {
   RESOLVED_VIRTUAL_ENTRY_ID,
   VIRTUAL_ENTRY_ID,
   renderVirtualEntry,
-  workerFirstRoutes,
   type EntryRuntimeOptions,
 } from "./entry.ts";
 import {
@@ -240,22 +247,29 @@ function readVultroConfigMetadata(config: unknown): VultroConfigMetadata | undef
 }
 
 /**
- * Points `@cloudflare/vite-plugin`'s default persist directory
- * (`<root>/.wrangler/state`) at Vultro's unified `<root>/.vultro/state`.
+ * Points the Cloudflare dev persist directory at Vultro's unified
+ * `<root>/.vultro/state`.
  *
  * Why a symlink: the plugin's `persistState` is an option fixed when the plugin
  * is created and Vultro cannot change it without depending on or wrapping the
- * user's plugin. Miniflare writes to `<root>/.wrangler/state/v3`, so linking
- * `.wrangler/state` to `.vultro/state` leaves the data inside the unified
- * `.vultro/` directory, sharing the cleanup / backup flow with Bun / Node's
- * `.vultro/data.sqlite` + `.vultro/blobs`.
+ * user's plugin. Plugin v2 writes to `<root>/.cloudflare/state`, so that path is
+ * linked to `.vultro/state`; the old `.wrangler/state` layout is migrated too so
+ * upgrading does not lose local data.
  *
  * When a directory in the old layout already exists, its data is moved to
  * `.vultro/state` first; if both sides hold data, nothing is overwritten, so the
  * user's state survives.
  */
 function ensureCloudflareStateLink(root: string): void {
-  const legacy = join(root, ".wrangler", "state");
+  const legacyCandidates = [
+    join(root, ".cloudflare", "state"),
+    join(root, ".wrangler", "state"),
+  ];
+  for (const legacy of legacyCandidates) linkStateDirectory(legacy, root);
+}
+
+/** Links one persist directory at `<root>/.vultro/state` (migrating old data). */
+function linkStateDirectory(legacy: string, root: string): void {
   const vultroState = join(root, ".vultro", "state");
   try {
     const stat = lstatSync(legacy);
@@ -394,10 +408,22 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         vultroSummaryLogged = true;
         logVultroSummary(metadata);
       }
-      // `mode` separates dev from build: dev injects the token-free local
-      // variable (see injectWranglerConfig), while production builds keep their
-      // wrangler config untouched.
-      injectWranglerConfig(resolved, metadata, projectRoot, mode);
+      // `@cloudflare/vite-plugin` v2 and `cf deploy` read `cloudflare.config.ts`
+      // before Vite runs, and that file must not import workspace TS (the dev
+      // worker runner cannot load it). Writing a self-contained literal here keeps
+      // `vultro.config.ts` the single source of truth without changing its API.
+      if (metadata.runtime === "cloudflare") {
+        const major = cloudflarePluginMajor(projectRoot);
+        if (major === 2) {
+          // v2 reads `cloudflare.config.ts` and emits a Build Output for `cf deploy`.
+          delete process.env.CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH;
+          writeCloudflareConfigFile(resolved, projectRoot);
+        } else {
+          // v1 (or undetectable install) keeps the wrangler config path so older
+          // projects and `wrangler deploy` continue to work unchanged.
+          writeWranglerConfigFile(resolved, metadata, projectRoot, mode);
+        }
+      }
     } catch (error) {
       // A broken config must not fail silently: rethrow the original error so the
       // user sees the stack trace in Vite.
@@ -1247,12 +1273,42 @@ function withRoutePrefix(baseUrl: string, prefix?: string): string {
 }
 
 /**
- * Mirrors `.dev.vars*` / `.env*` from the root directory into the cache directory.
+ * Writes the wrangler config for `@cloudflare/vite-plugin` v1.
  *
- * The Cloudflare plugin looks for local variables next to the wrangler config
- * file; now that the config file moved to `node_modules/.vultro`, symlinks keep
- * the root files effective. When a symlink fails (insufficient Windows
- * permissions, for example) it degrades to copying.
+ * v1 has no Build Output: it reads a wrangler config whose path is passed through
+ * `CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH`, so the file is regenerated on every dev
+ * start / build. Kept alongside the v2 writer so the same app works with either
+ * plugin major without touching `vultro.config.ts`.
+ */
+function writeWranglerConfigFile(
+  resolved: unknown,
+  metadata: VultroConfigMetadata,
+  rootDir: string,
+  mode: string,
+): void {
+  const wrangler = resolveWranglerConfig(resolved as never, {
+    trustLocalhost: mode === "development",
+  });
+  const directory = join(rootDir, "node_modules", ".vultro");
+  mkdirSync(directory, { recursive: true });
+  const configPath = join(directory, "vultro-wrangler.jsonc");
+  writeFileSync(configPath, JSON.stringify(wrangler, null, 2) + "\n", "utf8");
+  mirrorDevVars(rootDir, directory);
+
+  // v1 reads it through `vite.loadEnv(..., ["CLOUDFLARE_"])`, so the process
+  // environment variable is the documented hand-off; there is no plugin option.
+  process.env.CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH = relative(rootDir, configPath)
+    .split(sep)
+    .join("/");
+  void metadata;
+}
+
+/**
+ * Mirrors `.dev.vars*` / `.env*` from the app root into the wrangler cache dir.
+ *
+ * v1 looks for local variables next to the wrangler config file, which now lives in
+ * `node_modules/.vultro`; symlinks keep the root files effective and fall back to a
+ * copy when symlinks are not permitted (Windows).
  */
 function mirrorDevVars(rootDir: string, targetDir: string): void {
   let names: string[];
@@ -1268,7 +1324,6 @@ function mirrorDevVars(rootDir: string, targetDir: string): void {
   } catch {
     return;
   }
-
   for (const name of names) {
     const source = join(rootDir, name);
     const target = join(targetDir, name);
@@ -1279,96 +1334,57 @@ function mirrorDevVars(rootDir: string, targetDir: string): void {
       try {
         copyFileSync(source, target);
       } catch {
-        // Ignore a single mirror failure so the build is not blocked.
+        // A single mirror failure must not block the build.
       }
     }
   }
 }
 
 /**
- * Injects the wrangler config from `vultro.config.ts` into
- * `@cloudflare/vite-plugin`.
+ * Writes the app's `cloudflare.config.ts` from `vultro.config.ts`.
  *
- * Apps no longer need `import vultroConfig` or a `config` argument for
- * `cloudflare()`:
- * - first merge Vultro's `run_worker_first` routes according to
- *   `entryOptions.prefix`;
- * - write the result to `node_modules/.vultro/vultro-wrangler.jsonc` (a cache
- *   directory, like `.vite`);
- * - set `CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH`, which the Cloudflare plugin reads
- *   through `vite.loadEnv` inside its own `config` hook.
- *
- * The Cloudflare plugin looks for `.dev.vars` in the **directory that holds the
- * wrangler config file**, so `.dev.vars*` / `.env*` from the project root are
- * symlinked into the cache directory here to keep `.dev.vars` effective.
- *
- * This plugin runs before `cloudflare()`, so the environment variable is always
- * set first; the final deployment config lands in `dist/play/wrangler.json`.
+ * The file is a plain object literal on purpose: plugin v2 evaluates it inside the
+ * dev Worker runner, which cannot load workspace TypeScript from `packages/*`, so
+ * importing `toCloudflareConfig()` from there breaks `vite dev`.
  */
-function injectWranglerConfig(
-  configObject: unknown,
-  metadata: VultroConfigMetadata,
-  rootDir: string,
-  mode: string,
-): void {
-  if (!configObject || typeof configObject !== "object") return;
-  if (metadata.runtime === "bun") return;
-  const wrangler = (configObject as { wrangler?: Record<string, unknown> }).wrangler;
-  if (!wrangler) return;
-
-  // Local development trusts the system endpoints: in dev only the machine's own
-  // Vite proxy can reach the DO, so a public request with a forged Host header
-  // never gets here. This is only injected in dev mode; a production build's
-  // wrangler.json omits it, so a deployed instance still needs the admin token.
-  if (metadata.runtime === "cloudflare" && mode === "development") {
-    const vars = (wrangler.vars ??= {}) as Record<string, string>;
-    vars.VULTRO_TRUST_LOCALHOST = "true";
+function writeCloudflareConfigFile(resolved: unknown, rootDir: string): void {
+  try {
+    const converted = toCloudflareConfig(resolved as never);
+    const header = [
+      "// Generated by @vultro/vite-plugin from vultro.config.ts - do not edit by hand.",
+      "// Regenerated on every dev start / build; commit the result so `cf deploy`",
+      "// (which reads it before building) always finds a current config.",
+      "",
+    ].join("\n");
+    // The dev-only flag is decided at load time instead of being baked in, so the
+    // committed file is identical before and after a production build.
+    const body = [
+      "const base = " + JSON.stringify(converted, null, 2) + ";",
+      'const dev = process.env.NODE_ENV !== "production";',
+      "export default dev",
+      "  ? {",
+      "      ...base,",
+      "      worker: {",
+      "        ...base.worker,",
+      "        env: {",
+      "          ...base.worker.env,",
+      '          VULTRO_TRUST_LOCALHOST: { type: "text", value: "true" },',
+      "        },",
+      "      },",
+      "    }",
+      "  : base;",
+      "",
+    ].join("\n");
+    writeFileSync(join(rootDir, "cloudflare.config.ts"), header + body, "utf8");
+  } catch (error) {
+    // A missing cloudflare.worker config is a user error, but failing the whole dev
+    // server here would hide the real message; plugin v2 reports it itself.
+    console.warn(
+      "[vultro] could not write cloudflare.config.ts: " +
+        (error instanceof Error ? error.message : String(error)),
+    );
   }
-
-  const assets =
-    wrangler.assets && typeof wrangler.assets === "object"
-      ? (wrangler.assets as Record<string, unknown>)
-      : {};
-  const existing = Array.isArray(assets.run_worker_first)
-    ? (assets.run_worker_first as unknown[]).filter(
-        (route): route is string => typeof route === "string",
-      )
-    : [];
-
-  wrangler.assets = {
-    ...assets,
-    // In frameworkEntry composition mode, static assets stay assets-first: a
-    // request that hits a static file is served by Cloudflare Assets directly
-    // (what the official TanStack Start Cloudflare integration does), and misses
-    // fall through to the Worker where the custom entry splits routes by prefix.
-    // An SPA fallback would swallow every page route of the custom entry into
-    // index.html, so it has to stay off.
-    ...(metadata.frameworkEntry
-      ? { ...assets, not_found_handling: "none" as const }
-      : {}),
-    // Keep the plugin's routes first and append any extra paths the app configured explicitly.
-    run_worker_first: [
-      ...new Set([
-        ...workerFirstRoutes(metadata.entryOptions?.prefix ?? ""),
-        ...existing,
-      ]),
-    ],
-  };
-
-  const directory = join(rootDir, "node_modules", ".vultro");
-  mkdirSync(directory, { recursive: true });
-  const configPath = join(directory, "vultro-wrangler.jsonc");
-  writeFileSync(configPath, `${JSON.stringify(wrangler, null, 2)}\n`, "utf8");
-  mirrorDevVars(rootDir, directory);
-
-  // The Cloudflare plugin reads it via `vite.loadEnv(..., ["CLOUDFLARE_"])`, so
-  // setting the process environment variable is enough; it exposes no extra
-  // plugin option.
-  process.env.CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH = relative(rootDir, configPath)
-    .split(sep)
-    .join("/");
 }
-
 /** Whether a request path belongs to Vultro's API / system endpoints. */
 export function shouldProxyToVultro(pathname: string, prefix: string): boolean {
   const normalized = prefix.trim().replace(/^\/+|\/+$/g, "");

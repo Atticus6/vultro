@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { parseArgs, UsageError } from "./args.ts";
 import { runCheck } from "./check.ts";
+import { runDeploy } from "./deploy.ts";
 import { runVite } from "./run.ts";
 import { mcpOptionsFromCli, runMcp } from "./mcp.ts";
 import { runCodegen } from "./codegen.ts";
@@ -53,6 +54,7 @@ async function main(argv: string[]): Promise<number> {
   if (options.command === "mcp")
     return runMcp(mcpOptionsFromCli(options), readVersion());
   if (options.command === "dev") return runVite("dev", options);
+  if (options.command === "deploy") return runDeploy(options);
   return runVite("build", options);
 }
 

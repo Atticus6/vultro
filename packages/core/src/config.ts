@@ -1,4 +1,5 @@
-import { relative, resolve, sep } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import type { DocStoreBackend } from "./docstore.ts";
 import type { StorageBackend } from "./storage/factory.ts";
 
@@ -72,6 +73,85 @@ export interface ResolvedEntryOptions extends VultroEntryOptions {
 export function normalizeRoutePrefix(prefix?: string): string {
   const trimmed = (prefix ?? "").trim().replace(/^\/+|\/+$/g, "");
   return trimmed ? `/${trimmed}` : "";
+}
+
+/**
+ * Detects the installed `@cloudflare/vite-plugin` major (1 or 2), or undefined.
+ *
+ * The two majors cannot share one output format: v1 reads a wrangler config file,
+ * v2 emits a Build Output and reads `cloudflare.config.ts`. Vultro detects the
+ * installed version so a single app supports both without changing
+ * `vultro.config.ts` or the deploy script.
+ */
+export function cloudflarePluginMajor(rootDir: string): 1 | 2 | undefined {
+  // Walk the node_modules chain by hand: the package's `exports` map has no
+  // `require` condition, so `createRequire().resolve()` cannot find it even
+  // though it is installed (and workspaces hoist it to the repo root).
+  let dir = resolve(rootDir);
+  for (;;) {
+    const manifest = join(
+      dir,
+      "node_modules",
+      "@cloudflare",
+      "vite-plugin",
+      "package.json",
+    );
+    if (existsSync(manifest)) {
+      try {
+        const pkg = JSON.parse(readFileSync(manifest, "utf8")) as {
+          version?: string;
+        };
+        const major = Number(String(pkg.version ?? "").split(".")[0]);
+        return Number.isFinite(major) && major >= 2 ? 2 : 1;
+      } catch {
+        return undefined;
+      }
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+
+/**
+ * Vultro's own Worker endpoints.
+ *
+ * The Convex HTTP API, system UDFs, file upload / download, HTTP actions, the
+ * sync WebSocket and the deployment management endpoints. They are merged into
+ * `assets.run_worker_first` automatically so an app never has to list them and
+ * never loses a request to Assets returning 405 because one prefix was missing.
+ */
+export const VULTRO_WORKER_ROUTES = [
+  "/api/*",
+  "/_dashboard",
+  "/_dashboard/*",
+  "/_storage/*",
+  "/_http",
+  "/_http/*",
+  "/_sync/*",
+  // Convex Auth / a hand-rolled JWT client validates the access token through it.
+  "/.well-known/*",
+  "/list_usage_limits",
+  "/get_current_usage",
+  "/create_usage_limit",
+  "/update_usage_limit/*",
+  "/delete_usage_limit/*",
+  "/pause_deployment",
+  "/unpause_deployment",
+  "/create_log_stream",
+  "/update_log_stream/*",
+  "/delete_log_stream/*",
+  "/data/*",
+  "/health",
+] as const;
+
+/** Expands the Worker routes with the API prefix (`/v1` → `/v1/api/*`, ...). */
+export function workerFirstRoutes(prefix: string): string[] {
+  // `v1` and `/v1/` are normalized to `/v1` first, otherwise the asset router would
+  // receive invalid patterns such as `v1/api/*` (missing leading slash) or `//api/*`.
+  const trimmed = prefix.trim().replace(/^\/+|\/+$/g, "");
+  const normalized = trimmed ? `/${trimmed}` : "";
+  return VULTRO_WORKER_ROUTES.map((route) => `${normalized}${route}`);
 }
 
 /**
@@ -320,6 +400,183 @@ export interface ResolvedCloudConfig {
   r2: boolean;
   compatibilityDate: string;
   env: Record<string, string>;
+}
+
+/**
+ * Builds the object exported by an app's `cloudflare.config.ts`.
+ *
+ * `@cloudflare/vite-plugin` v2 and `cf deploy` read that file before Vite runs,
+ * so it has to exist on disk. `@vultro/vite-plugin` writes it from
+ * `vultro.config.ts`, which stays the single source of truth and keeps the public
+ * config API unchanged (apps still describe the Worker with wrangler field names).
+ *
+ * The dev-only `VULTRO_TRUST_LOCALHOST` flag is added by the generated file, not
+ * here: the converter stays pure so tests and tooling can call it anywhere.
+ */
+/**
+ * Resolves the final wrangler-shaped config for a Vultro app.
+ *
+ * Both Cloudflare Vite plugin majors consume this same object:
+ * - v1 reads it as a wrangler config file (`CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH`);
+ * - v2 gets `toCloudflareConfig()`'s camelCase conversion of it.
+ *
+ * The overrides are identical in both cases, so dev and production behave the
+ * same whichever plugin version is installed:
+ * - Vultro's own Worker routes are merged into `assets.run_worker_first`;
+ * - frameworkEntry mode forces `not_found_handling: "none"` so assets stay
+ *   assets-first;
+ * - `trustLocalhost` adds the dev-only `VULTRO_TRUST_LOCALHOST` flag (v1 writes
+ *   it into the wrangler file; v2 adds it from the generated config at load time,
+ *   so the committed file stays production-safe).
+ */
+export function resolveWranglerConfig(
+  config: VultroConfig | VultroOptions,
+  options: { trustLocalhost?: boolean } = {},
+): WranglerConfig {
+  const prebuilt = (config as { wrangler?: WranglerConfig }).wrangler;
+  const resolved = prebuilt ? (config as VultroOptions) : resolveVultroConfig(config);
+  const metadata = readVultroConfigMetadata(resolved);
+  const source = (resolved as { wrangler?: WranglerConfig }).wrangler;
+  if (!source?.name) {
+    throw new Error(
+      'the Cloudflare config needs runtime: "cloudflare" with a cloudflare.worker config.',
+    );
+  }
+  // Clone so the overrides neither mutate a prebuilt object nor the resolved
+  // config that other consumers still read.
+  const wrangler: WranglerConfig = {
+    ...source,
+    vars: { ...(source.vars ?? {}) },
+    assets: { ...(source.assets ?? {}) },
+  };
+
+  if (options.trustLocalhost) {
+    (wrangler.vars as Record<string, string>).VULTRO_TRUST_LOCALHOST = "true";
+  }
+
+  const assets = (wrangler.assets ?? {}) as Record<string, unknown>;
+  const existing = Array.isArray(assets.run_worker_first)
+    ? (assets.run_worker_first as unknown[]).filter(
+        (route): route is string => typeof route === "string",
+      )
+    : [];
+  wrangler.assets = {
+    ...assets,
+    ...(metadata?.frameworkEntry
+      ? { ...assets, not_found_handling: "none" as const }
+      : {}),
+    run_worker_first: [
+      ...new Set([
+        ...workerFirstRoutes(metadata?.entryOptions?.prefix ?? ""),
+        ...existing,
+      ]),
+    ],
+  };
+
+  return wrangler;
+}
+
+/**
+ * Builds the object exported by an app's `cloudflare.config.ts` (plugin v2).
+ *
+ * `@cloudflare/vite-plugin` v2 and `cf deploy` read that file before Vite runs,
+ * so it has to exist on disk. `@vultro/vite-plugin` writes it from
+ * `vultro.config.ts`, which stays the single source of truth and keeps the public
+ * config API unchanged (apps still describe the Worker with wrangler field names).
+ *
+ * The dev-only `VULTRO_TRUST_LOCALHOST` flag is added by the generated file, not
+ * here: the converter stays pure so tests and tooling can call it anywhere.
+ */
+export function toCloudflareConfig(
+  config: VultroConfig | VultroOptions,
+): Record<string, unknown> {
+  return convertWranglerToCloudflareConfig(resolveWranglerConfig(config));
+}
+
+/**
+ * Converts a wrangler-shaped config into the camelCase object read by
+ * `@cloudflare/vite-plugin` v2 and `cf deploy`.
+ *
+ * Only the fields Vultro actually generates are mapped; unknown wrangler keys are
+ * dropped rather than guessed at, so a new v2 field has to be added explicitly.
+ */
+function convertWranglerToCloudflareConfig(
+  wrangler: WranglerConfig,
+): Record<string, unknown> {
+  const name = String(wrangler.name ?? "");
+  const env: Record<string, Record<string, unknown>> = {};
+  for (const [key, value] of Object.entries(
+    (wrangler.vars ?? {}) as Record<string, unknown>,
+  )) {
+    env[key] = { type: "text", value: String(value) };
+  }
+
+  const durableBindings =
+    (
+      wrangler.durable_objects as
+        { bindings?: Array<{ name: string; class_name: string }> } | undefined
+    )?.bindings ?? [];
+  const exportsConfig: Record<string, unknown> = {};
+  for (const binding of durableBindings) {
+    env[binding.name] = {
+      type: "durable-object",
+      worker: name,
+      exportName: binding.class_name,
+    };
+    exportsConfig[binding.class_name] = {
+      type: "durable-object",
+      storage: "sqlite",
+    };
+  }
+
+  for (const bucket of (wrangler.r2_buckets ?? []) as Array<{
+    binding: string;
+    bucket_name: string;
+  }>) {
+    env[bucket.binding] = { type: "r2", name: bucket.bucket_name };
+  }
+  for (const database of (wrangler.d1_databases ?? []) as Array<{
+    binding: string;
+    database_name: string;
+  }>) {
+    env[database.binding] = { type: "d1", name: database.database_name };
+  }
+  for (const index of (wrangler.vectorize ?? []) as Array<{
+    binding: string;
+    index_name: string;
+  }>) {
+    env[index.binding] = { type: "vectorize", name: index.index_name };
+  }
+
+  const rawAssets = wrangler.assets as Record<string, unknown> | undefined;
+  const assets = rawAssets
+    ? {
+        ...(rawAssets.html_handling ? { htmlHandling: rawAssets.html_handling } : {}),
+        ...(rawAssets.not_found_handling
+          ? { notFoundHandling: rawAssets.not_found_handling }
+          : {}),
+        ...(rawAssets.base_path ? { basePath: rawAssets.base_path } : {}),
+        ...(rawAssets.run_worker_first
+          ? { runWorkerFirst: rawAssets.run_worker_first }
+          : {}),
+      }
+    : undefined;
+
+  return {
+    ...(wrangler.account_id ? { accountId: wrangler.account_id } : {}),
+    worker: {
+      name,
+      compatibilityDate: wrangler.compatibility_date,
+      ...(wrangler.compatibility_flags
+        ? { compatibilityFlags: wrangler.compatibility_flags }
+        : {}),
+      ...(wrangler.main ? { entrypoint: String(wrangler.main) } : {}),
+      ...(assets ? { assets } : {}),
+      ...(wrangler.placement ? { placement: wrangler.placement } : {}),
+      env,
+      exports: exportsConfig,
+    },
+  };
 }
 
 /** Minimal subset of the wrangler config; other fields are passed through unchanged. */

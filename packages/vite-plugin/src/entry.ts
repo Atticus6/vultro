@@ -24,49 +24,7 @@ import { renderComponentRegistration } from "./components.ts";
 /** Public id of the virtual entry; the wrangler `main` in `vultro.config.ts` points at it. */
 export const VIRTUAL_ENTRY_ID = "virtual:vultro/entry";
 
-/**
- * Routes that must reach the Worker rather than static assets.
- *
- * These are the Vultro runtime's own endpoints: the Convex HTTP API, system UDFs,
- * file upload / download, HTTP actions, the sync WebSocket and the usage /
- * deployment / log stream management endpoints. The plugin merges them into
- * wrangler's `assets.run_worker_first` automatically, so apps never write them by
- * hand and never lose a request to a 405 from Assets because one prefix was
- * missing.
- */
-const VULTRO_WORKER_ROUTES = [
-  "/api/*",
-  "/_dashboard",
-  "/_dashboard/*",
-  "/_storage/*",
-  "/_http",
-  "/_http/*",
-  "/_sync/*",
-  // Convex Auth / a hand-rolled JWT client validates the access token through it.
-  "/.well-known/*",
-  "/list_usage_limits",
-  "/get_current_usage",
-  "/create_usage_limit",
-  "/update_usage_limit/*",
-  "/delete_usage_limit/*",
-  "/pause_deployment",
-  "/unpause_deployment",
-  "/create_log_stream",
-  "/update_log_stream/*",
-  "/delete_log_stream/*",
-  "/data/*",
-  "/health",
-] as const;
-
-/** Expands the Worker routes with the API prefix (`/v1` → `/v1/api/*`, ...). */
-export function workerFirstRoutes(prefix: string): string[] {
-  // Same rule as `normalizeRoutePrefix` in the core config: `v1` and `/v1/` are
-  // normalized to `/v1` first, otherwise wrangler's run_worker_first would get
-  // invalid patterns such as `v1/api/*` (leading slash missing, never matching).
-  const trimmed = prefix.trim().replace(/^\/+|\/+$/g, "");
-  const normalized = trimmed ? `/${trimmed}` : "";
-  return VULTRO_WORKER_ROUTES.map((route) => `${normalized}${route}`);
-}
+export { workerFirstRoutes } from "@vultro/core/config";
 
 /** Resolved id used internally by Vite; the leading `\0` keeps it from looking like a real file. */
 export const RESOLVED_VIRTUAL_ENTRY_ID = `\0${VIRTUAL_ENTRY_ID}`;

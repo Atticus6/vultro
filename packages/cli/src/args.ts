@@ -25,6 +25,7 @@ export type Command =
   | "check"
   | "dev"
   | "build"
+  | "deploy"
   | "mcp"
   | "help"
   | "version";
@@ -176,7 +177,11 @@ export function parseArgs(argv: string[]): CliOptions {
       if (!hasCommand) {
         options.command = parseCommand(token);
         hasCommand = true;
-      } else if (options.command === "dev" || options.command === "build") {
+      } else if (
+        options.command === "dev" ||
+        options.command === "build" ||
+        options.command === "deploy"
+      ) {
         // Positional arguments for dev / build go to Vite (e.g. `vultro dev 5173`).
         options.passthrough.push(token);
       } else if (options.dir === undefined) {
@@ -411,14 +416,15 @@ function parseCommand(value: string): Command {
     value === "check" ||
     value === "dev" ||
     value === "build" ||
+    value === "deploy" ||
     value === "mcp"
   ) {
     return value;
   }
   throw new UsageError(
     localize(
-      `Unknown command: ${value} (available: create, init, codegen, check, dev, build, mcp)`,
-      `未知命令：${value}（可用命令：create、init、codegen、check、dev、build、mcp）`,
+      `Unknown command: ${value} (available: create, init, codegen, check, dev, build, deploy, mcp)`,
+      `未知命令：${value}（可用命令：create、init、codegen、check、dev、build、deploy、mcp）`,
     ),
   );
 }

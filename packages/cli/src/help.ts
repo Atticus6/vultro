@@ -17,11 +17,36 @@ export function helpText(command?: Command): string {
   if (command === "codegen") return codegenHelp();
   if (command === "dev") return devHelp();
   if (command === "build") return buildHelp();
+  if (command === "deploy") return deployHelp();
   if (command === "check") return checkHelp();
   if (command === "mcp") return mcpHelp();
   return mainHelp();
 }
 
+/** Help for `vultro deploy`. */
+function deployHelp(): string {
+  return localize(
+    `Usage: vultro deploy [directory] [-- <args>]
+
+Uploads the Cloudflare Worker. Which binary runs is decided by the installed
+\`@cloudflare/vite-plugin\` major:
+
+- v2 (>= 2.0.0-rc): \`cf deploy\` — the plugin emits a Build Output;
+- v1 or unknown: \`wrangler deploy\` — the plugin writes a wrangler config.
+
+Binaries are taken from the project's node_modules/.bin when present, otherwise
+from PATH. Arguments after \`--\` are passed through unchanged.`,
+    `用法：vultro deploy [目录] [-- <参数>]
+
+上传 Cloudflare Worker。调用哪个工具由已安装的 \`@cloudflare/vite-plugin\`
+主版本决定：
+
+- v2（>= 2.0.0-rc）：\`cf deploy\`，插件产出 Build Output；
+- v1 或无法识别：\`wrangler deploy\`，插件写 wrangler 配置。
+
+二进制优先取项目 node_modules/.bin，其次取 PATH；\`--\` 之后的参数原样透传。`,
+  );
+}
 function mainHelp(): string {
   return localize(
     `Vultro CLI ${readVersion()}
@@ -35,6 +60,7 @@ Commands:
   check     Validate project structure, schema, generated files and TypeScript
   dev       Start the Vite dev server
   build     Run vite build for the selected runtime
+  deploy    Upload the Cloudflare Worker (cf on plugin v2, wrangler on v1)
 
 Common examples:
   vultro create my-app
@@ -48,6 +74,7 @@ Common examples:
   vultro dev --port 8787
   vultro dev --bun
   vultro build --cf
+  vultro deploy
 
 Language:
   --lang <en|zh>       UI language (default: en, or VULTRO_LANG)
@@ -64,6 +91,7 @@ Run vultro create --help or vultro init --help for command-specific options.`,
   check     校验项目结构、schema、生成文件、兼容性告警与 TypeScript 类型
   dev       在项目根目录启动 Vite dev server
   build     执行 vite build（按 runtime 生成客户端 / 服务端产物）
+  deploy    发布 Cloudflare Worker（v2 用 cf，v1 用 wrangler）
 
 常用示例：
   vultro create my-app
@@ -77,6 +105,7 @@ Run vultro create --help or vultro init --help for command-specific options.`,
   vultro dev --port 8787
   vultro dev --bun
   vultro build --cf
+  vultro deploy
 
 语言：
   --lang <en|zh>       界面语言（默认 en，也可用 VULTRO_LANG）
