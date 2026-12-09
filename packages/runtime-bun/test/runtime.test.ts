@@ -131,6 +131,53 @@ describe("Bun runtime", () => {
     expect(body.value?.map((doc) => doc.text)).toEqual(["persisted"]);
   });
 
+  test("_system/frontend/addDocument rejects invalid documents instead of killing the process", async () => {
+    const { runtime } = await setup();
+    /*
+     * Regression: the handler used to call `ctx.db.insert` without `await`, so
+     * schema validation ran after the mutation had already returned success. The
+     * dashboard saw "saved" while nothing was written, and the rejection was an
+     * unhandled promise rejection that exited `vultro dev --bun`.
+     */
+    const response = await runtime.handle(
+      new Request("http://localhost/api/mutation", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          path: "_system/frontend/addDocument:default",
+          args: [{ table: "notes", documents: [{ text: 42 }] }],
+          format: "convex_encoded_json",
+        }),
+      }),
+      // System UDFs are only reachable from the loopback interface (the dashboard
+      // is meant to run locally or with an admin token).
+      { local: true },
+    );
+    const body = (await response.json()) as {
+      status: string;
+      errorMessage?: string;
+    };
+    expect(body.status).toBe("error");
+    expect(body.errorMessage).toContain("expected string");
+
+    // The invalid document must not have been written.
+    const list = await runtime.handle(
+      new Request("http://localhost/api/query", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          path: "notes:list",
+          args: [{}],
+          format: "convex_encoded_json",
+        }),
+      }),
+      { local: true },
+    );
+    const listed = (await list.json()) as { status: string; value?: unknown[] };
+    expect(listed.status).toBe("success");
+    expect(listed.value).toEqual([]);
+  });
+
   test("unknown paths return 404 and /health works", async () => {
     const { runtime } = await setup();
     const health = await runtime.handle(new Request("http://localhost/health"));

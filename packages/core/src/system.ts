@@ -905,7 +905,13 @@ export function createSystemModules(getRuntime: () => Runtime): Record<string, u
               // The dashboard's JSON editor may send `_id` / `_creationTime` back;
               // those fields are managed by the database and a plain insert would
               // be rejected, so strip them first.
-              ctx.db.insert(args.table, stripSystemFields(document));
+              //
+              // Must await: with the D1 / SQL store `insert` returns a Promise, so
+              // schema validation runs *after* the handler resolved. The mutation
+              // then reports success for a document that was never written, and the
+              // rejection surfaces as an unhandled rejection that terminates the
+              // Bun / Node process (regression test in `packages/runtime-bun`).
+              await ctx.db.insert(args.table, stripSystemFields(document));
             }
             return { success: true };
           } catch (error) {
