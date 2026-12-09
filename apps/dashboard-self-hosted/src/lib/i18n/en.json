@@ -223,6 +223,7 @@
   "functions.searchPlaceholder": "Search functions...",
   "functions.noMatching": "No matching functions.",
   "functions.selectHint": "Select a function in the expandable panel to the left to view metrics and logs.",
+  "functions.backToList": "All functions",
   "functions.statistics": "Statistics",
   "functions.logs": "Logs",
   "functions.runFunction": "Run Function",

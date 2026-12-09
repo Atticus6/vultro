@@ -5,6 +5,18 @@
 @source "./**/*.{ts,tsx}";
 
 /*
+ * Extra breakpoint for the data page's three-column layout.
+ *
+ * The table list (20rem) plus the document panel (26rem) only leave a readable
+ * data grid from roughly 1600px up; narrower screens get the panel as a drawer
+ * instead. Tailwind's largest default breakpoint is 2xl (96rem = 1536px), which
+ * is still too narrow, so the theme declares one more.
+ */
+@theme {
+  --breakpoint-3xl: 100rem;
+}
+
+/*
  * Monospace stack for document ids, JSON and log lines.
  *
  * The dashboard follows the OpenCode console language: Inter for UI text and a

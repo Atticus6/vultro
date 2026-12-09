@@ -251,10 +251,12 @@ function LogsPage() {
         icon={Info}
         title={t("logs.title")}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          // `min-w-0`: as a flex item the row cannot shrink below its longest <select>,
+          // which is wider than a phone screen.
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <select
               aria-label={t("logs.components")}
-              className="h-8 rounded-sm border border-input bg-muted px-2 text-sm"
+              className="h-8 max-w-full min-w-0 rounded-sm border border-input bg-muted px-2 text-sm"
               value={componentFilter}
               onChange={(event) => setComponentFilter(event.target.value)}
             >
@@ -267,7 +269,7 @@ function LogsPage() {
             </select>
             <select
               aria-label={t("logs.functions")}
-              className="h-8 max-w-56 rounded-sm border border-input bg-muted px-2 text-sm"
+              className="h-8 max-w-full min-w-0 rounded-sm border border-input bg-muted px-2 text-sm sm:max-w-56"
               value={functionFilter}
               onChange={(event) => setFunctionFilter(event.target.value)}
             >

@@ -271,7 +271,10 @@ export function PageHeader({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-start justify-between gap-3",
+        // Stack title above the toolbar on phones: a row would squeeze the title to a
+        // few characters and clip the toolbar's selects. From `sm` up there is room
+        // for the classic title-left / actions-right layout again.
+        "flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between",
         dense ? "py-3" : "py-4",
         padded && "px-4 sm:px-6",
         bordered ? "border-b border-border" : "",
@@ -289,7 +292,16 @@ export function PageHeader({
           <div className="mt-0.5 flex shrink-0 items-center gap-2">{accessory}</div>
         ) : null}
       </div>
-      {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+      {/*
+        `min-w-0 flex-wrap` instead of `shrink-0`: a toolbar with several selects and
+        buttons (Logs, Schema) would otherwise keep its intrinsic width on phones and
+        push past the viewport instead of wrapping onto a second line.
+      */}
+      {actions ? (
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+          {actions}
+        </div>
+      ) : null}
     </div>
   );
 }

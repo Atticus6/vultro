@@ -959,12 +959,17 @@ function DataPage() {
     <>
       <div
         className={
+          // Three columns only from the custom `3xl` breakpoint (1600px, declared in
+          // styles.css). At 1024px the fixed 23.625rem table list plus a 32rem panel
+          // left the data grid 0px wide and hid the table entirely; below `3xl` the
+          // panel is a drawer (see below) and the table keeps the content width.
           panelOpen
-            ? "grid min-h-dvh gap-0 bg-background lg:grid-cols-[23.625rem_minmax(0,1fr)_32rem] 2xl:grid-cols-[23.625rem_minmax(0,1fr)_42rem]"
-            : "grid min-h-dvh gap-0 bg-background lg:grid-cols-[23.625rem_minmax(0,1fr)]"
+            ? "grid min-h-dvh gap-0 bg-background lg:grid-cols-[20rem_minmax(0,1fr)] 3xl:grid-cols-[20rem_minmax(0,1fr)_26rem]"
+            : "grid min-h-dvh gap-0 bg-background lg:grid-cols-[20rem_minmax(0,1fr)] 2xl:grid-cols-[23.625rem_minmax(0,1fr)]"
         }
       >
-        <aside className="flex flex-col gap-2 border-r border-border bg-muted/30 px-3 py-4">
+        {/* The table list is a sidebar from `lg` up; phones use the table <select> in the toolbar instead. */}
+        <aside className="hidden flex-col gap-2 border-r border-border bg-muted/30 px-3 py-4 lg:flex">
           <ComponentSelector
             value={componentId}
             onChange={(next) => {
@@ -1029,7 +1034,7 @@ function DataPage() {
           </Button>
         </aside>
 
-        <div className="flex min-w-0 flex-col gap-3 pt-2 pb-6 pr-6 pl-8">
+        <div className="flex min-w-0 flex-col gap-3 px-4 pt-2 pb-6 sm:pr-6 sm:pl-8">
           <PageHeader
             bordered={false}
             padded={false}
@@ -1258,7 +1263,9 @@ function DataPage() {
                           </button>
                         </Badge>
                         {editingFilter === index ? (
-                          <div className="absolute top-full left-0 z-50 mt-1 flex w-[27.75rem] flex-col gap-2 rounded-lg border border-border bg-popover p-3 text-xs">
+                          // `min(27.75rem, 100vw - 2rem)`: the filter editor is anchored to the
+                          // chip, so on a phone a fixed width would push it off the screen.
+                          <div className="absolute top-full left-0 z-50 mt-1 flex w-[min(27.75rem,calc(100vw-2rem))] flex-col gap-2 rounded-lg border border-border bg-popover p-3 text-xs">
                             <div className="flex items-center gap-2">
                               <span className="font-mono">{filter.field}</span>
                               <select
@@ -1928,8 +1935,24 @@ function DataPage() {
           )}
         </div>
 
+        {/*
+          The document / schema panel is a drawer up to `3xl` and a sticky third
+          column above it. A drawer keeps the table usable on tablets and laptops,
+          where three columns cannot coexist with a readable data grid.
+        */}
         {panelOpen ? (
-          <aside className="flex min-h-[32rem] flex-col gap-3 self-start border-l border-border bg-background p-4 pb-16 lg:sticky lg:top-0 lg:h-dvh">
+          <button
+            type="button"
+            aria-label={t("functions.closePanel")}
+            className="fixed inset-0 z-40 cursor-default bg-black/40 3xl:hidden"
+            onClick={() => {
+              setAddPanelOpen(false);
+              setSettingsView(null);
+            }}
+          />
+        ) : null}
+        {panelOpen ? (
+          <aside className="fixed inset-y-0 right-0 z-50 flex w-[min(26rem,100vw)] flex-col gap-3 overflow-y-auto border-l border-border bg-background p-4 pb-16 3xl:static 3xl:z-auto 3xl:h-dvh 3xl:w-auto 3xl:self-start 3xl:overflow-visible 3xl:pb-16">
             <div className="flex items-start justify-between gap-2">
               <div className="flex flex-col gap-1">
                 <h3 className="text-sm font-medium">

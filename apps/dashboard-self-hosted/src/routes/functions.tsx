@@ -151,7 +151,14 @@ function FunctionsPage() {
 
   return (
     <div className="flex h-[calc(100dvh-3.5rem)] min-h-0 md:h-dvh">
-      <aside className="flex w-[25rem] shrink-0 flex-col border-r border-border">
+      {/*
+        Master/detail layout. From `lg` up the list and the selected function sit side
+        by side; on narrower screens the 25rem list would leave the detail a few pixels
+        wide, so the page shows them one at a time and the detail gets a back link.
+      */}
+      <aside
+        className={`${selected ? "hidden lg:flex" : "flex"} w-full shrink-0 flex-col border-r border-border lg:w-[22rem]"}`}
+      >
         <div className="flex flex-col gap-2 p-3">
           <ComponentSelector
             value={componentFilter}
@@ -225,14 +232,14 @@ function FunctionsPage() {
       </aside>
 
       {selected ? (
-        <div className="min-w-0 flex-1 overflow-y-auto p-6">
+        <div className="flex min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
           <FunctionDetail
             key={`${selected.component ?? ""}/${selected.path}`}
             entry={selected}
           />
         </div>
       ) : (
-        <div className="flex flex-1 items-center justify-center p-8">
+        <div className="hidden flex-1 items-center justify-center p-8 lg:flex">
           <div className="flex w-[26rem] max-w-full items-center gap-4 rounded-lg border border-border bg-card p-6">
             <ArrowLeft className="size-6 shrink-0 text-muted-foreground" />
             <p className="text-sm">{t("functions.selectHint")}</p>
@@ -361,6 +368,15 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
+      {/* Below `lg` the list is replaced by this detail, so it needs a way back. */}
+      <Link
+        to="/functions"
+        search={{}}
+        className="inline-flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground lg:hidden"
+      >
+        <ArrowLeft className="size-3.5" />
+        {t("functions.backToList")}
+      </Link>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h3 className="text-base font-bold">{entry.name}</h3>

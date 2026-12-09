@@ -85,7 +85,11 @@ function SettingsLayout() {
       <PageHeader icon={Settings} title={t("settings.title")} />
       <PageBody>
         <div className="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
-          <nav className="flex gap-1 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible lg:border-r lg:border-border lg:pr-4">
+          {/*
+            Phone / tablet: the items wrap onto a few lines instead of sitting in a
+            horizontally scrolling strip whose last entries stay invisible.
+          */}
+          <nav className="flex flex-wrap gap-1 pb-2 lg:flex-col lg:flex-nowrap lg:border-r lg:border-border lg:pr-4">
             {SETTINGS_NAV.map((item) => (
               <div key={item.to} className="contents">
                 {"divider" in item && item.divider ? (

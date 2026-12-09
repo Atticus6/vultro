@@ -218,7 +218,8 @@ function FilesPage() {
       />
       <PageBody>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-64">
+          {/* Full width on phones so the lookup field does not leave a ragged column. */}
+          <div className="relative w-full sm:w-64">
             <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               className="h-8 pl-7"
@@ -257,7 +258,10 @@ function FilesPage() {
               <Upload />
               {uploading ? t("files.uploading") : t("files.upload")}
             </Button>
-            <span className="text-xs text-muted-foreground">{t("files.dragHint")}</span>
+            {/* Drag and drop has no meaning on touch screens, so the hint is desktop-only. */}
+            <span className="hidden text-xs text-muted-foreground sm:inline">
+              {t("files.dragHint")}
+            </span>
             {selected.size > 0 ? (
               <Button
                 variant="destructive"

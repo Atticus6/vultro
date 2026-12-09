@@ -87,6 +87,19 @@ type TableNodeData = {
 type TableNode = Node<TableNodeData, "table">;
 
 const NODE_WIDTH = 390;
+/** Horizontal gutter between two columns of cards, in flow pixels. */
+const NODE_GAP = 90;
+/** Empty margin kept around the graph, in screen pixels. */
+const CANVAS_PADDING = 24;
+/** Height of the floating search field, which overlaps the top of the canvas. */
+const SEARCH_OVERLAY_HEIGHT = 56;
+/**
+ * Smallest zoom the automatic layout accepts for extra columns.
+ *
+ * Below ~0.75 the 12px field names stop being readable, so the layout drops a
+ * column instead of shrinking the text further.
+ */
+const MIN_COLUMN_ZOOM = 0.75;
 
 function overflow<T>(items: T[], max: number): { visible: T[]; hidden: number } {
   if (items.length <= max + 1) return { visible: items, hidden: 0 };
@@ -210,8 +223,34 @@ interface SavedPositions {
   [table: string]: { x: number; y: number };
 }
 
-function positionKey(componentId: string, grouped: boolean): string {
-  return `vultro.schema.layout.${componentId || "app"}.${grouped ? "grouped" : "plain"}`;
+/**
+ * localStorage key of the hand-dragged layout.
+ *
+ * The key carries the column count: an arrangement dragged on a three-column
+ * desktop canvas would place cards outside a one-column phone canvas, so each
+ * column count keeps its own layout.
+ */
+function positionKey(componentId: string, grouped: boolean, columns: number): string {
+  const mode = grouped ? "grouped" : "plain";
+  return `vultro.schema.layout.${componentId || "app"}.${mode}.c${columns}`;
+}
+
+/**
+ * How many table cards fit side by side on a canvas of `width` pixels.
+ *
+ * Cards are `NODE_WIDTH` wide with a `NODE_GAP` gutter between them; never more
+ * than the grouping mode asks for (2 when grouped, 3 otherwise), never fewer
+ * than one. `width` is 0 before the first measurement, which falls back to the
+ * maximum so the first paint is not laid out one card per row.
+ */
+function columnsForWidth(width: number, grouped: boolean): number {
+  const max = grouped ? 2 : 3;
+  if (width <= 0) return max;
+  for (let columns = max; columns > 1; columns -= 1) {
+    const content = columns * NODE_WIDTH + (columns - 1) * NODE_GAP;
+    if ((width - CANVAS_PADDING * 2) / content >= MIN_COLUMN_ZOOM) return columns;
+  }
+  return 1;
 }
 
 function readPositions(key: string): SavedPositions {
@@ -224,14 +263,22 @@ function readPositions(key: string): SavedPositions {
   }
 }
 
+/**
+ * Lays the table cards out on a grid.
+ *
+ * `columns` comes from the measured canvas width (see `columnsForWidth`): the cards
+ * are 390px wide, so a grid with more columns than fit can only be shown by
+ * zooming out to ~0.5, which makes the field names unreadable. A phone gets one
+ * column, which fits almost 1:1, and the user pans vertically instead.
+ */
 function buildNodes(
   graph: SchemaGraphData,
   positions: SavedPositions,
   search: string,
   grouped: boolean,
+  columns: number,
 ): TableNode[] {
   const query = search.trim().toLowerCase();
-  const columns = grouped ? 2 : 3;
   return graph.tables.map((table, index) => {
     const highlightedFields = new Set(
       table.fields
@@ -247,7 +294,7 @@ function buildNodes(
       id: table.table,
       type: "table",
       position: positions[table.table] ?? {
-        x: (index % columns) * (NODE_WIDTH + 90),
+        x: (index % columns) * (NODE_WIDTH + NODE_GAP),
         y: Math.floor(index / columns) * 320,
       },
       data: {
@@ -295,12 +342,30 @@ function SchemaCanvas({
   onSelectTable: (table: string) => void;
 }) {
   const [grouped, setGrouped] = useState(true);
-  const positionsKey = positionKey(componentId, grouped);
+  /*
+   * Columns follow the canvas width, not the window width: the sidebar and page
+   * padding take a large, variable share of the window, and only a layout that
+   * fits the canvas can be shown by `fitView` without shrinking the text.
+   */
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const [canvasWidth, setCanvasWidth] = useState(0);
+  useEffect(() => {
+    const element = canvasRef.current;
+    if (!element) return;
+    setCanvasWidth(element.getBoundingClientRect().width);
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setCanvasWidth(entry.contentRect.width);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const columns = columnsForWidth(canvasWidth, grouped);
+  const positionsKey = positionKey(componentId, grouped, columns);
   const positionsRef = useRef<SavedPositions>({});
   const [nodes, setNodes, onNodesChange] = useNodesState<TableNode>([]);
   const { t } = useI18n();
   const edges = useMemo(() => buildEdges(graph), [graph]);
-  const { fitView, zoomIn, zoomOut } = useReactFlow();
+  const { fitView, setViewport, zoomIn, zoomOut } = useReactFlow();
   const zoom = useStore((state) => state.transform[2]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [searchFocused, setSearchFocused] = useState(false);
@@ -346,41 +411,69 @@ function SchemaCanvas({
     });
   }
 
+  /**
+   * Frames the graph by width only.
+   *
+   * `fitView` fits width *and* height, so on a phone (one column, many tables) it
+   * shrinks everything to ~0.35 to show the whole column at once. Fitting the
+   * width keeps the cards at a readable size and lets the user scroll down the
+   * column, which is how a long list of tables is read anyway.
+   */
+  const fitGraph = useCallback(() => {
+    const element = canvasRef.current;
+    if (!element) return;
+    const width = element.clientWidth;
+    if (width <= 0) return;
+    const contentWidth = columns * NODE_WIDTH + (columns - 1) * NODE_GAP;
+    const zoom = Math.min(1, Math.max(0.2, (width - CANVAS_PADDING * 2) / contentWidth));
+    void setViewport(
+      {
+        x: (width - contentWidth * zoom) / 2,
+        // The floating search box sits on top of the canvas, so the first row of
+        // cards starts below it instead of behind it.
+        y: CANVAS_PADDING + SEARCH_OVERLAY_HEIGHT,
+        zoom,
+      },
+      { duration: 250 },
+    );
+  }, [columns, setViewport]);
+
   const rebuild = useCallback(
     (fit: boolean) => {
       const positions = readPositions(positionsKey);
       positionsRef.current = positions;
-      setNodes(buildNodes(graph, positions, search, grouped));
+      setNodes(buildNodes(graph, positions, search, grouped, columns));
       if (fit) {
-        window.requestAnimationFrame(() => {
-          void fitView({ padding: 0.2, duration: 250 });
-        });
+        window.requestAnimationFrame(() => fitGraph());
       }
     },
-    [componentId, fitView, graph, grouped, positionsKey, search, setNodes],
+    [columns, componentId, fitGraph, graph, grouped, positionsKey, search, setNodes],
   );
 
   useEffect(() => {
     rebuild(true);
     // Re-layout only when the graph / component / grouping mode changes; search only updates highlights.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graph, componentId, grouped]);
+  }, [graph, componentId, grouped, columns]);
 
   useEffect(() => {
     setNodes((current) =>
-      buildNodes(graph, positionsRef.current, search, grouped).map((next) => {
+      buildNodes(graph, positionsRef.current, search, grouped, columns).map((next) => {
         const existing = current.find((node) => node.id === next.id);
         return existing
           ? { ...existing, data: { ...existing.data, ...next.data } }
           : next;
       }),
     );
-  }, [search, graph, grouped, setNodes]);
+  }, [search, graph, grouped, columns, setNodes]);
 
   const selected = graph.tables.find((table) => table.table === selectedId);
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-lg border border-border">
+    <div
+      ref={canvasRef}
+      className="relative h-full w-full overflow-hidden rounded-lg border border-border"
+    >
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -402,7 +495,10 @@ function SchemaCanvas({
           setSelectedId(null);
           onSelectTable("");
         }}
-        fitView
+        // No declarative `fitView` (it fits width and height); the width-only framing
+        // lives in `fitGraph`, which also runs as soon as the flow reports ready —
+        // `setViewport` is a no-op before that.
+        onInit={() => fitGraph()}
         minZoom={0.05}
         maxZoom={2.5}
         nodesConnectable={false}
@@ -491,7 +587,7 @@ function SchemaCanvas({
           variant="ghost"
           size="icon-xs"
           aria-label={t("schemaGraph.fitView")}
-          onClick={() => void fitView({ padding: 0.2 })}
+          onClick={fitGraph}
         >
           <Maximize2 />
         </Button>
