@@ -53,16 +53,11 @@ import { EmptyState, PageHeader } from "@/components/app-shell";
 import { CodeEditor } from "@/components/code-editor";
 import { ComponentSelector } from "@/components/component-selector";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { DocumentEditor } from "@/components/document-form";
 import { PageSkeleton, TableSkeleton } from "@/components/ui-kit";
 import { useDeployment, useSystemQuery } from "@/lib/deployment";
 import { useDocumentChanges } from "@/lib/doc-changes";
-import {
-  errorMessage,
-  formatTimestamp,
-  parseJsonDocuments,
-  parseJsonObject,
-  stringifyJson,
-} from "@/lib/format";
+import { errorMessage, formatTimestamp, stringifyJson } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { translate, type Locale, type TranslationKey } from "@/lib/i18n/messages";
 import {
@@ -732,9 +727,7 @@ function DataPage() {
 
   const [editor, setEditor] = useState<{ doc: DocumentValue } | null>(null);
   const [addPanelOpen, setAddPanelOpen] = useState(false);
-  const [addDraft, setAddDraft] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
   const [editorError, setEditorError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -958,18 +951,22 @@ function DataPage() {
   }
 
   function openAddPanel() {
-    setAddDraft(templateForTable(schemaTable));
     setAddError(null);
     setSettingsView(null);
     setAddPanelOpen(true);
   }
 
-  async function submitAdd() {
+  /**
+   * Insert the documents prepared by {@link DocumentEditor}.
+   *
+   * The editor already parsed and validated the form / JSON, so this only forwards
+   * the result: one document from the form, one or many from a JSON array.
+   */
+  async function submitAdd(documents: Record<string, unknown>[]) {
     if (!activeTable) return;
     setSaving(true);
     setAddError(null);
     try {
-      const documents = parseJsonDocuments(addDraft, locale);
       await addDocument({
         table: activeTable,
         documents,
@@ -985,21 +982,20 @@ function DataPage() {
 
   function openEdit(doc: DocumentValue) {
     setEditor({ doc });
-    setDraft(stringifyJson(doc));
     setEditorError(null);
   }
 
-  async function saveDocument() {
+  /** Replace one document with the version produced by the document editor. */
+  async function saveDocument(document: Record<string, unknown>) {
     if (!editor || !activeTable) return;
     setSaving(true);
     setEditorError(null);
     try {
-      const parsed = parseJsonObject(draft, locale);
       await replaceDocument({
         id: editor.doc._id,
         ...(componentId ? { componentId } : {}),
         document: {
-          ...parsed,
+          ...document,
           _id: editor.doc._id,
           _creationTime: editor.doc._creationTime,
         },
@@ -2091,23 +2087,18 @@ function DataPage() {
             </div>
 
             {addPanelOpen ? (
-              <>
-                <CodeEditor
-                  language="json"
-                  height="calc(100dvh - 12rem)"
-                  value={addDraft}
-                  onChange={setAddDraft}
-                />
-                {addError ? <p className="text-sm text-destructive">{addError}</p> : null}
-                <div className="flex justify-end">
-                  <Button
-                    onClick={() => void submitAdd()}
-                    disabled={saving || permissions.isReadOnly}
-                  >
-                    {saving ? t("common.saving") : t("common.save")}
-                  </Button>
-                </div>
-              </>
+              <DocumentEditor
+                documentType={schemaTable?.documentType}
+                initial={{}}
+                hasSchema={schemaTable !== undefined}
+                allowArray
+                submitLabel={t("common.save")}
+                error={addError}
+                saving={saving}
+                readOnly={permissions.isReadOnly}
+                jsonTemplate={templateForTable(schemaTable)}
+                onSubmit={(documents) => void submitAdd(documents)}
+              />
             ) : null}
 
             {settingsView === "schema" ? (
@@ -2447,29 +2438,19 @@ function DataPage() {
             <DialogTitle>{t("data.editDocumentTitle")}</DialogTitle>
             <DialogDescription>{t("data.editDocumentDescription")}</DialogDescription>
           </DialogHeader>
-          <Textarea
-            className="thin-scrollbar min-h-64 max-h-[50vh] overflow-auto font-mono text-xs"
-            value={draft}
-            spellCheck={false}
-            onChange={(event) => setDraft(event.target.value)}
+          <DocumentEditor
+            // A different document must start from a clean form state.
+            key={editor?.doc._id ?? "none"}
+            documentType={schemaTable?.documentType}
+            initial={editor?.doc ?? {}}
+            hasSchema={schemaTable !== undefined}
+            submitLabel={t("common.save")}
+            error={editorError}
+            saving={saving}
+            readOnly={permissions.isReadOnly}
+            onSubmit={(documents) => void saveDocument(documents[0] ?? {})}
+            onCancel={() => setEditor(null)}
           />
-          {permissions.isReadOnly ? (
-            <p className="text-xs text-amber-600 dark:text-amber-300">
-              {t("data.readOnlyNoSave")}
-            </p>
-          ) : null}
-          {editorError ? <p className="text-sm text-destructive">{editorError}</p> : null}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditor(null)}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              onClick={() => void saveDocument()}
-              disabled={saving || permissions.isReadOnly}
-            >
-              {saving ? t("common.saving") : t("common.save")}
-            </Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
 
