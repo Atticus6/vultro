@@ -294,7 +294,12 @@ export default function App() {
       column is what changes between Todos and Files.
     */
     <div className="min-h-screen bg-background px-3 py-3 sm:px-4 sm:py-4">
-      <div className="mx-auto flex min-h-[calc(100dvh-1.5rem)] w-full max-w-[1120px] flex-col overflow-hidden rounded-xl border border-border bg-card">
+      {/*
+        The card caps at 1120px on laptops (the comfortable reading width for the
+        list) but fills the window from 1280px up: on a wide monitor a fixed-width
+        card leaves two large empty bands, which reads as a broken layout.
+      */}
+      <div className="mx-auto flex min-h-[calc(100dvh-1.5rem)] w-full max-w-[1120px] flex-col overflow-hidden rounded-xl border border-border bg-card xl:max-w-none">
         <nav className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border px-3">
           <div className="flex min-w-0 items-center gap-2">
             <span

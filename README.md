@@ -86,6 +86,7 @@ VULTRO_LANG=zh vultro check
 | [`@vultro/runtime-cloud`](./packages/runtime-cloud) | Self-hosted cloud runtime on `workerd` |
 | [`@vultro/cli`](./packages/cli) | Project scaffolding, codegen, checks, dev/build, MCP |
 | [`@vultro/vite-plugin`](./packages/vite-plugin) | Vite integration, automatic codegen and runtime dev proxy |
+| [`@vultro/devtools`](./packages/devtools) | In-app DevTools overlay for live queries, mutations, logs and performance |
 | [`@vultro/test`](./packages/test) | In-memory `bun:test` backend harness |
 | [`@vultro/ui`](./packages/ui) | shadcn + Tailwind v4 components |
 | [`@vultro/storage-r2`](./packages/storage-r2) | R2 file storage |
@@ -157,4 +158,5 @@ packages with Vite (JS) + `tsc` (`.d.ts`), stages `.release/` and publishes
 
 - [Core architecture](./packages/core/README.md)
 - [Vite plugin](./packages/vite-plugin/README.md)
+- [DevTools overlay](./packages/devtools/README.md)
 

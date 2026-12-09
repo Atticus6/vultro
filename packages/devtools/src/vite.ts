@@ -1,0 +1,218 @@
+import { existsSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Plugin } from "vite";
+
+/**
+ * `vultroDevTools()`: the in-app DevTools overlay, development only.
+ *
+ * The overlay lives in `client.ts`: it patches `window.WebSocket` before the app
+ * boots, decodes the sync protocol and renders the traffic in a shadow root. It
+ * mounts itself only when the module URL carries `?position=`, so importing
+ * `@vultro/devtools/client` by hand never double-mounts.
+ *
+ * Delivery is pure frontend: `transformIndexHtml` prepends one
+ * `<script type="module" src="/@fs/<path>/client.ts?position=…&v=…">` tag, and Vite's
+ * own dev server compiles that TypeScript module like application code (same
+ * transform, same cache, same reload). The `v=` query is the file's mtime, so a page
+ * never keeps running an older overlay after the file changes. There is no bespoke
+ * HTTP endpoint and no hand-rolled transpiler in this plugin; the only thing it adds
+ * is the entry tag and the `server.fs.allow` entry the `/@fs` URL needs.
+ *
+ * Nothing is injected outside `vite` + `development`, so a build contains zero
+ * DevTools bytes. `vultro()` merges these hooks by default (see
+ * `createDevToolsHooks`), so one entry in the `plugins` array is enough;
+ * `vultroDevTools()` remains for projects that want the overlay on its own.
+ */
+
+/** Where the overlay docks on screen. */
+export type DevToolsPosition = "bottom-right" | "bottom-left" | "top-right" | "top-left";
+
+/** Options for {@link vultroDevTools}. */
+export interface VultroDevToolsOptions {
+  /**
+   * Turn the overlay off without removing the plugin.
+   *
+   * Only consulted in development: a build never includes the overlay.
+   */
+  enabled?: boolean;
+  /** Dock corner; defaults to `bottom-right`. */
+  position?: DevToolsPosition;
+}
+
+/**
+ * Absolute path of the overlay module Vite compiles and serves.
+ *
+ * The plugin ships as `src/*.ts` in the workspace and as `dist/*.js` in the published
+ * package (built with `preserveModules`), so the neighbour file keeps the same name
+ * with the compiled extension. Both are probed instead of hardcoding `.ts`.
+ */
+const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
+const CLIENT_MODULE_PATH = existsSync(join(MODULE_DIR, "client.ts"))
+  ? join(MODULE_DIR, "client.ts")
+  : join(MODULE_DIR, "client.js");
+
+/** Forward slashes on every platform: `/@fs` URLs use the POSIX form. */
+function toPosixPath(path: string): string {
+  return path.replace(/\\/g, "/");
+}
+
+/** One HTML tag as Vite's `transformIndexHtml` expects it. */
+interface HtmlTag {
+  tag: "script";
+  attrs: Record<string, string>;
+  injectTo: "head-prepend";
+}
+
+/**
+ * The Vite hooks the overlay needs, detached from a plugin object so `vultro()` can
+ * merge them into its own plugin (one entry in the `plugins` array).
+ */
+export interface DevToolsHooks {
+  /** Activate for a development `serve`; also allows Vite to serve the module. */
+  configResolved(config: DevToolsConfig): void;
+  /** Inject the module script before the app's own scripts. */
+  transformIndexHtml(): HtmlTag[];
+  /**
+   * Watch the overlay module.
+   *
+   * It lives next to the plugin — outside the app's Vite root — so Vite's own watcher
+   * never sees it and keeps serving a stale transform after the overlay changes.
+   */
+  configureServer(server: DevToolsServer): void;
+}
+
+/** The slice of the Vite dev server these hooks touch. */
+interface DevToolsServer {
+  watcher?: {
+    add(path: string): void;
+    on(event: "change", listener: (file: string) => void): void;
+  };
+  moduleGraph?: { invalidateAll(): void };
+  ws?: { send(payload: { type: "full-reload" }): void };
+}
+
+/** The slice of Vite's resolved config these hooks read / extend. */
+interface DevToolsConfig {
+  command: string;
+  mode: string;
+  base?: string;
+  server?: { fs?: { allow?: string[] } };
+}
+
+/**
+ * Resolve the plugin option into devtools options.
+ *
+ * `vultro()` accepts `devtools: boolean | VultroDevToolsOptions`, so one place has
+ * to turn that union into "off" (`null`) or concrete options. Exported for tests:
+ * the mapping is the only part of the merged-plugin plumbing that is pure.
+ */
+export function resolveDevToolsOptions(
+  option: boolean | VultroDevToolsOptions | undefined,
+): VultroDevToolsOptions | null {
+  if (option === false) return null;
+  if (option === true || option === undefined) return {};
+  return option;
+}
+
+/**
+ * Build the overlay hooks without wrapping them in a plugin object.
+ *
+ * `vultro()` merges the overlay into its own plugin, so the hooks have to be
+ * callable on their own; `vultroDevTools()` below only adds the plugin shape for
+ * projects that want the overlay without the rest of the plugin.
+ */
+export function createDevToolsHooks(options: VultroDevToolsOptions = {}): DevToolsHooks {
+  const { enabled = true, position = "bottom-right" } = options;
+  /*
+   * `vite build` never runs the injection, but `vite serve` is also used for
+   * production previews and staging runs, where an overlay would be wrong. Both
+   * facts are therefore checked when the config resolves.
+   */
+  let active = false;
+  /** Vite's `base`, normalized with a leading and trailing slash. */
+  let base = "/";
+
+  return {
+    configResolved(config) {
+      active = enabled && config.command === "serve" && config.mode === "development";
+      const resolvedBase = config.base ?? "/";
+      base = `/${resolvedBase.replace(/^\/+|\/+$/g, "")}/`.replace(/^\/\/$/, "/");
+      if (!active) return;
+      /*
+       * The module lives next to this plugin (inside `node_modules`, or inside the
+       * monorepo when linked), which Vite does not serve by default. Allowing the
+       * directory lets the `/@fs` URL below reach Vite's own transform pipeline.
+       */
+      const allow = config.server?.fs?.allow;
+      if (Array.isArray(allow) && !allow.includes(MODULE_DIR)) allow.push(MODULE_DIR);
+    },
+    configureServer(server) {
+      if (!active) return;
+      const watcher = server.watcher;
+      if (!watcher) return;
+      watcher.add(CLIENT_MODULE_PATH);
+      watcher.on("change", (file) => {
+        if (file !== CLIENT_MODULE_PATH) return;
+        // Drop the cached transform and reload: the overlay is injected by URL, so a
+        // plain HMR update cannot replace it.
+        server.moduleGraph?.invalidateAll();
+        server.ws?.send({ type: "full-reload" });
+      });
+    },
+    transformIndexHtml() {
+      if (!active) return [];
+      const modulePath = toPosixPath(CLIENT_MODULE_PATH);
+      /*
+       * Cache buster: the overlay files are static and can be served with a long-lived
+       * HTTP cache, so a page could keep running an older overlay after it changed.
+       * Appending the file's mtime makes the browser fetch the new module exactly when
+       * the file changes.
+       */
+      let version = "";
+      try {
+        version = String(Math.round(statSync(CLIENT_MODULE_PATH).mtimeMs));
+      } catch {
+        // A missing file only means "no cache buster"; Vite will report the 404.
+      }
+      return [
+        {
+          tag: "script",
+          attrs: {
+            // A real file URL, not a virtual module: Vite transpiles the TypeScript,
+            // adds the sourcemap, caches it and reloads the page when it changes.
+            type: "module",
+            src: `${base}@fs${modulePath.startsWith("/") ? modulePath : `/${modulePath}`}?position=${position}${version ? `&v=${version}` : ""}`,
+          },
+          // Before the app's own scripts: the overlay patches `window.WebSocket`
+          // and must do so before the client constructs one.
+          injectTo: "head-prepend",
+        },
+      ];
+    },
+  };
+}
+
+/**
+ * Standalone DevTools plugin (development only).
+ *
+ * Usually unnecessary: `vultro()` includes the overlay, so the only reason to call
+ * this is a project that wants the overlay without the rest of the plugin (for
+ * example a frontend-only app whose backend runs as a separate process).
+ */
+export function vultroDevTools(options: VultroDevToolsOptions = {}): Plugin {
+  const hooks = createDevToolsHooks(options);
+  return {
+    name: "vultro:devtools",
+    apply: "serve",
+    configResolved(config) {
+      hooks.configResolved(config);
+    },
+    configureServer(server) {
+      hooks.configureServer(server as never);
+    },
+    transformIndexHtml() {
+      return hooks.transformIndexHtml();
+    },
+  };
+}

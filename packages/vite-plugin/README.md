@@ -40,46 +40,38 @@ The plugin automatically:
 
 ## DevTools overlay
 
+`vultro()` includes a development-only overlay that shows the app's live backend
+traffic. One entry in the `plugins` array is enough:
+
 ```ts
-import { vultro, vultroDevTools } from "@vultro/vite-plugin";
+import { vultro } from "@vultro/vite-plugin";
+import { defineConfig } from "vite";
 
 export default defineConfig({
-  plugins: [vultro(), vultroDevTools()],
+  plugins: [vultro()],
 });
 ```
 
-`vultroDevTools()` adds a floating overlay to the app in **development only**. It
-patches `window.WebSocket` before the app boots, decodes the sync protocol and shows
-the traffic the client is actually generating:
-
-- **Activity** — queries, mutations and actions with args, results, errors, duration
-  and the log lines of each call, filterable by kind and searchable across
-  path / args / result / error / logs;
-- **Subscriptions** — the live queries the client currently holds, with update counts
-  and the latest value;
-- **Performance** — p50 / p95 / p99 and operation counts per kind, plus the slowest
-  operations;
-- **Logs** — every captured `console.log` / `warn` / `error` line, linked to the call
-  that produced it.
-
-Toggle with **Ctrl/Cmd + Shift + D** or the floating button. The panel renders in a
-shadow root, so the host page's CSS cannot break it and it cannot leak styles into the
-host page.
+The overlay itself lives in the separate **[`@vultro/devtools`](../devtools)** package;
+this plugin only merges its hooks and injects one module script in development. See that
+package's README for the panels, keyboard shortcuts, Settings and the standalone
+(`@vultro/devtools/vite`) usage.
 
 ```ts
-vultroDevTools({
-  enabled: true, // default; only consulted in development
-  position: "bottom-right", // "bottom-left" | "top-right" | "top-left"
+vultro({
+  // true (default) keeps the defaults, false turns the overlay off:
+  devtools: true,
+  // or pick the initial dock corner (it can be dragged anywhere afterwards):
+  devtools: { position: "bottom-left" }, // | "bottom-right" | "top-right" | "top-left"
 });
 ```
 
-The plugin only applies to `vite` in `development` mode: `vite build` and
-`vite preview` (or a custom mode such as `staging`) never inject it, so a production
-bundle contains zero DevTools bytes. It is a separate plugin on purpose — projects that
-do not want an overlay simply do not add it.
+It only applies to `vite` in `development` mode: `vite build`, `vite preview` and custom
+modes such as `staging` never inject it, so a production bundle contains zero DevTools
+bytes and a frontend-only app without `convex/` still gets it.
 
 DevTools shows the **client's** traffic. To inspect the database from the server side,
-use the dashboard link the plugin prints (see above); the two complement each other.
+use the dashboard link the plugin prints (see below); the two complement each other.
 
 ## Dashboard link
 

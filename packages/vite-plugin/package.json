@@ -16,6 +16,7 @@
   "dependencies": {
     "@vultro/cli": "workspace:*",
     "@vultro/core": "workspace:*",
+    "@vultro/devtools": "workspace:*",
     "@vultro/runtime-cloud": "workspace:*",
     "ws": "catalog:"
   },

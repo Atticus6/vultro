@@ -84,6 +84,7 @@ VULTRO_LANG=zh vultro check
 | [`@vultro/runtime-cloud`](./packages/runtime-cloud) | 基于 `workerd` 的自托管 Cloud 运行时 |
 | [`@vultro/cli`](./packages/cli) | 脚手架、codegen、检查、dev/build、MCP |
 | [`@vultro/vite-plugin`](./packages/vite-plugin) | Vite 集成、自动 codegen 与运行时 dev 代理 |
+| [`@vultro/devtools`](./packages/devtools) | 开发期浮层：实时查看查询、mutation、日志与性能 |
 | [`@vultro/test`](./packages/test) | `bun:test` 内存后端测试工具 |
 | [`@vultro/ui`](./packages/ui) | shadcn + Tailwind v4 组件 |
 | [`@vultro/storage-r2`](./packages/storage-r2) | R2 文件存储 |
@@ -154,5 +155,6 @@ bun run release:patch   # 或 release:minor / release:major
 - [CLI 参考](./apps/docs/content/docs/tooling/cli.md)；
 - [核心架构](./packages/core/README.md)；
 - [Vite 插件](./packages/vite-plugin/README.md)。
+- [DevTools 浮层](./packages/devtools/README.md)。
 
 文档站是 `apps/docs` 下的 Vite + React + TanStack Router SSG 应用。

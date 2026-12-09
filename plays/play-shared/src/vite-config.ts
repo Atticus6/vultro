@@ -1,6 +1,6 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
-import { vultro, vultroDevTools } from "@vultro/vite-plugin";
+import { vultro } from "@vultro/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
@@ -38,10 +38,9 @@ export function createPlayViteConfig(options: PlayViteConfigOptions) {
       // WASM handling is enabled inside the plugin based on the runtime in
       // `vultro.config.ts`: Bun / Node inline a WebAssembly.Module while
       // Cloudflare keeps native `.wasm` imports.
+      // Includes the development-only DevTools overlay (live queries / mutations
+      // with args, results, durations and logs; Ctrl/Cmd+Shift+D to toggle).
       vultro(),
-      // Development-only overlay showing the app's live queries / mutations with
-      // args, results, durations and log lines (bottom-right; Ctrl/Cmd+Shift+D).
-      vultroDevTools(),
       react(),
       tailwindcss(),
       // @cloudflare/vite-plugin is installed by the app; vultro() redirects the

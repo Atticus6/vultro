@@ -88,6 +88,17 @@
         "pg-mem": "^3.0.14",
       },
     },
+    "packages/devtools": {
+      "name": "@vultro/devtools",
+      "version": "0.0.4",
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "vite": "catalog:",
+      },
+      "peerDependencies": {
+        "vite": "^7.0.0 || ^8.0.0",
+      },
+    },
     "packages/docstore-d1": {
       "name": "@vultro/docstore-d1",
       "version": "0.0.4",
@@ -264,6 +275,7 @@
       "dependencies": {
         "@vultro/cli": "workspace:*",
         "@vultro/core": "workspace:*",
+        "@vultro/devtools": "workspace:*",
         "@vultro/runtime-cloud": "workspace:*",
         "ws": "catalog:",
       },
@@ -943,6 +955,8 @@
     "@vultro/core": ["@vultro/core@workspace:packages/core"],
 
     "@vultro/dashboard-self-hosted": ["@vultro/dashboard-self-hosted@workspace:apps/dashboard-self-hosted"],
+
+    "@vultro/devtools": ["@vultro/devtools@workspace:packages/devtools"],
 
     "@vultro/docstore-d1": ["@vultro/docstore-d1@workspace:packages/docstore-d1"],
 

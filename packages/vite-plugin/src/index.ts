@@ -68,6 +68,11 @@ import {
   resolveWasmModuleId,
   wasmModulePlugin,
 } from "./wasm.ts";
+import {
+  createDevToolsHooks,
+  resolveDevToolsOptions,
+  type VultroDevToolsOptions,
+} from "@vultro/devtools/vite";
 
 /**
  * `@vultro/vite-plugin`: runs `vultro codegen` automatically whenever sources in
@@ -190,6 +195,23 @@ export interface VultroPluginOptions {
   onGenerated?: (result: CodegenRunResult, context: { reason: CodegenReason }) => void;
   /** Called when generation fails; by default the error only goes to the Vite logger. */
   onError?: (error: unknown) => void;
+  /**
+   * In-app DevTools overlay (development only), on by default.
+   *
+   * The overlay records the client's live traffic — queries, mutations, actions,
+   * subscriptions, durations and log lines — and is not part of any build. Pass
+   * `false` to turn it off, `true` (the default) to keep the defaults, or an object
+   * to choose its dock corner:
+   *
+   * ```ts
+   * vultro({ devtools: { position: "bottom-left" } })
+   * ```
+   *
+   * It is merged into this plugin rather than added separately, so the common
+   * `plugins: [vultro()]` setup needs no second entry. `vultroDevTools()` remains
+   * exported for projects that want the overlay on its own.
+   */
+  devtools?: boolean | VultroDevToolsOptions;
 }
 
 /** What triggered the run, so logs and tests can tell startup / watch / build apart. */
@@ -314,6 +336,14 @@ function linkStateDirectory(legacy: string, root: string): void {
  * is why the single public entry is simply `vultro()`.
  */
 export function vultro(options: VultroPluginOptions = {}): Plugin {
+  /*
+   * The DevTools overlay is part of this plugin, not a second entry in the
+   * `plugins` array: `resolveDevToolsOptions` turns `devtools` into either `null`
+   * (off) or concrete options, and the hooks are merged below.
+   */
+  const devtoolsOptions = resolveDevToolsOptions(options.devtools);
+  const devtools = devtoolsOptions ? createDevToolsHooks(devtoolsOptions) : null;
+
   let config: ResolvedConfig;
   let projectRoot = "";
   let convexDir = "";
@@ -790,6 +820,9 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
 
     configResolved(resolved) {
       config = resolved;
+      // Only enables the overlay for a development `serve`; every other command or
+      // mode leaves it inactive.
+      devtools?.configResolved(resolved);
       projectRoot = resolve(options.root ?? resolved.root);
 
       // Apply a preloaded config synchronously: this must happen before Vite
@@ -944,6 +977,11 @@ export function vultro(options: VultroPluginOptions = {}): Plugin {
         },
       });
       config.logger.info(`[vultro] server -> dist/server/index.js`);
+    },
+
+    /** Injects the DevTools module script; empty unless the overlay is active. */
+    transformIndexHtml() {
+      return devtools?.transformIndexHtml() ?? [];
     },
 
     async configureServer(devServer) {
@@ -1482,10 +1520,9 @@ export default vultro;
 export { runCodegen } from "./codegen.ts";
 export {
   vultroDevTools,
-  DEVTOOLS_MODULE_PATH,
   type DevToolsPosition,
   type VultroDevToolsOptions,
-} from "./devtools/plugin.ts";
+} from "@vultro/devtools/vite";
 export type { CodegenFileStatus, CodegenRunResult } from "./codegen.ts";
 export { CodegenQueue, shouldTriggerCodegen } from "./watch.ts";
 export { wasmModulePlugin } from "./wasm.ts";

@@ -1,0 +1,8 @@
+# `bun fmt` configuration for this package.
+#
+# `bunfig.toml` is resolved from the current working directory, so it only applies
+# when running `bun fmt` inside this package or through Turbo's `format` task.
+[fmt]
+# 90 columns, matching the other packages: the overlay is chained DOM code and
+# keeping the same width avoids reflowing snippets shared with the docs.
+printWidth = 90
