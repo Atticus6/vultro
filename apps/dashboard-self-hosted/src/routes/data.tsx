@@ -1,9 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type {
+  DragEvent as ReactDragEvent,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+} from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  CalendarDays,
+  RotateCcw,
   Code2,
   ChevronDown,
   ChevronRight,
@@ -14,6 +21,7 @@ import {
   Eye,
   Filter,
   Fingerprint,
+  GripVertical,
   Info,
   Maximize2,
   MoreVertical,
@@ -57,6 +65,19 @@ import { DocumentEditor } from "@/components/document-form";
 import { PageSkeleton, TableSkeleton } from "@/components/ui-kit";
 import { useDeployment, useSystemQuery } from "@/lib/deployment";
 import { useDocumentChanges } from "@/lib/doc-changes";
+import {
+  clampColumnWidth,
+  defaultColumnWidth,
+  displayCellValue,
+  EMPTY_LAYOUT,
+  isDateLikeField,
+  layoutStorageKey,
+  mergeColumnOrder,
+  moveColumn,
+  readLayout,
+  type TableLayout,
+  writeLayout,
+} from "@/lib/table-layout";
 import { errorMessage, formatTimestamp, stringifyJson } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { translate, type Locale, type TranslationKey } from "@/lib/i18n/messages";
@@ -188,7 +209,10 @@ function encodeFilters(
   filters: AppliedFilter[],
   order: "asc" | "desc",
 ): string | undefined {
-  if (filters.length === 0) return undefined;
+  // The sort direction travels inside this payload (the official protocol has no
+  // separate `order` argument), so it must be sent even without filters: otherwise
+  // clicking "sort ascending" on an unfiltered table would change nothing.
+  if (filters.length === 0 && order === "desc") return undefined;
   // The official UI converts JSON to UTF-8 bytes before base64, so Chinese / emoji filter
   // values do not throw `InvalidCharacterError` the way a plain btoa would.
   const bytes = new TextEncoder().encode(
@@ -512,6 +536,35 @@ function DataPage() {
   const [sortField, setSortField] = useState("_creationTime");
   const [sortOverride, setSortOverride] = useState(false);
   const [indexName, setIndexName] = useState("by_creation_time");
+
+  /*
+   * Field the grid is really ordered by. Without an explicit header sort the order
+   * comes from the selected index, so the header has to highlight that field rather
+   * than the unused `sortField` state.
+   */
+  const activeSortField = useMemo(() => {
+    if (sortOverride) return sortField;
+    if (indexName === "by_id") return "_id";
+    const index = schemaTable?.indexes.find(
+      (entry) => entry.indexDescriptor === indexName,
+    );
+    return index?.fields[0] ?? "_creationTime";
+  }, [sortOverride, sortField, indexName, schemaTable]);
+
+  /**
+   * Sort by one column, mirroring the official header button.
+   *
+   * Clicking the active column flips the direction; clicking another column sorts
+   * by it while keeping the current direction. `_creationTime` needs no explicit
+   * sort override because the default index already orders by it.
+   */
+  function sortByField(field: string) {
+    if (field === activeSortField) {
+      setOrder((current) => (current === "asc" ? "desc" : "asc"));
+    }
+    setSortField(field);
+    setSortOverride(field !== "_creationTime");
+  }
   const [indexMenuOpen, setIndexMenuOpen] = useState(false);
   const [indexSearch, setIndexSearch] = useState("");
   const indexMenuRef = useRef<HTMLDivElement>(null);
@@ -611,6 +664,94 @@ function DataPage() {
   }, [schemaFields, docs]);
 
   const columns = allFields.filter((field) => !hiddenFields.has(field));
+
+  /*
+   * Column layout: order, widths and the date / number toggle, persisted per table
+   * in localStorage exactly like the official dashboard. Keeping it in one object
+   * means a reset is a single write and the three controls cannot disagree.
+   */
+  const layoutKey = layoutStorageKey(componentId ?? null, activeTable ?? "");
+  const [layout, setLayout] = useState<TableLayout>(EMPTY_LAYOUT);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  useEffect(() => {
+    // A different table starts from its own saved layout.
+    setLayout(readLayout(layoutKey));
+  }, [layoutKey]);
+  const updateLayout = (patch: Partial<TableLayout>) => {
+    setLayout((current) => {
+      const next = { ...current, ...patch };
+      layoutRef.current = next;
+      writeLayout(layoutKey, next);
+      return next;
+    });
+  };
+
+  // `_id` first and `_creationTime` last is the default order; the user may drag
+  // any column anywhere and the saved order wins over the default.
+  const defaultOrder = useMemo(() => ["_id", ...columns, "_creationTime"], [columns]);
+  const gridColumns = useMemo(
+    () => mergeColumnOrder(layout.order, defaultOrder),
+    [layout.order, defaultOrder],
+  );
+
+  /** Fields whose values all look like timestamps on the current page. */
+  const dateLikeFields = useMemo(() => {
+    const fields = new Set<string>();
+    for (const field of gridColumns) {
+      if (isDateLikeField(field, docs)) fields.add(field);
+    }
+    return fields;
+  }, [gridColumns, docs]);
+
+  /** Whether a field is currently rendered as a date (explicit toggle or default). */
+  function isDateField(field: string): boolean {
+    const saved = layout.dates[field];
+    if (saved !== undefined) return saved;
+    return field === "_creationTime" || dateLikeFields.has(field);
+  }
+
+  function toggleDateField(field: string) {
+    updateLayout({ dates: { ...layout.dates, [field]: !isDateField(field) } });
+  }
+
+  function columnWidth(field: string): number {
+    return layout.widths[field] ?? defaultColumnWidth(field);
+  }
+
+  /** Drag state of the column reorder (source column and current drop target). */
+  const [dragField, setDragField] = useState<string | null>(null);
+  const [dropField, setDropField] = useState<string | null>(null);
+
+  /**
+   * Resize one column by dragging its trailing edge.
+   *
+   * The width follows the pointer through `setLayout`, but localStorage is only
+   * written on pointer up: persisting on every move would serialise the whole
+   * layout dozens of times per second.
+   */
+  function startColumnResize(field: string, event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startWidth = columnWidth(field);
+    const onMove = (move: PointerEvent) => {
+      const width = clampColumnWidth(startWidth + move.clientX - startX);
+      setLayout((current) => {
+        const next = { ...current, widths: { ...current.widths, [field]: width } };
+        // Keep the ref in sync so the pointer-up write persists this width.
+        layoutRef.current = next;
+        return next;
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      writeLayout(layoutKey, layoutRef.current);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
   // Official field menu order is fixed: _id, schema fields, _creationTime.
   const filterFields = ["_id", ...allFields, "_creationTime"];
   const indexOptions = useMemo(
@@ -735,6 +876,7 @@ function DataPage() {
   const [newTableName, setNewTableName] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
   const [fieldsOpen, setFieldsOpen] = useState(false);
+  const [fieldsSearch, setFieldsSearch] = useState("");
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
   const [settingsView, setSettingsView] = useState<
     "schema" | "indexes" | "metrics" | null
@@ -1070,6 +1212,8 @@ function DataPage() {
   const cellMenuFieldLabel = cellMenu
     ? (fieldMetas.get(cellMenu.field)?.title ?? cellMenu.field)
     : "";
+  /** Schema title of any field, for menu labels that are not the open cell's. */
+  const cellMenuFieldLabelOf = (field: string) => fieldMetas.get(field)?.title ?? field;
 
   /*
    * Document behind the floating cell editor. A live update can remove the row
@@ -1757,6 +1901,15 @@ function DataPage() {
                       min-width makes the wrapper scroll horizontally instead.
                     */}
                   <Table className="table-fixed min-w-[720px]">
+                    {/* Explicit widths: the resize handle writes into `layout.widths`,
+                        and `table-fixed` needs a colgroup to honour them. */}
+                    <colgroup>
+                      <col style={{ width: 32 }} />
+                      {gridColumns.map((field) => (
+                        <col key={field} style={{ width: columnWidth(field) }} />
+                      ))}
+                      <col />
+                    </colgroup>
                     <TableHeader>
                       <TableRow>
                         <TableHead className="w-8">
@@ -1770,40 +1923,70 @@ function DataPage() {
                             }}
                           />
                         </TableHead>
-                        <TableHead>
-                          <HeaderMenuButton
-                            field="_id"
-                            sortField={sortField}
-                            order={order}
-                            onOpen={setColumnMenu}
-                          />
-                        </TableHead>
-                        {columns.map((column) => (
-                          <TableHead key={column}>
-                            <HeaderMenuButton
-                              field={column}
-                              meta={fieldMetas.get(column)}
-                              sortField={sortField}
+                        {gridColumns.map((field) => (
+                          <TableHead
+                            key={field}
+                            onDragOver={(event) => {
+                              // Only a column drag may drop here; the same handler
+                              // runs for text / file drags otherwise.
+                              if (!dragField || dragField === field) return;
+                              event.preventDefault();
+                              setDropField(field);
+                            }}
+                            onDragLeave={() =>
+                              setDropField((current) =>
+                                current === field ? null : current,
+                              )
+                            }
+                            onDrop={(event) => {
+                              if (!dragField) return;
+                              event.preventDefault();
+                              updateLayout({
+                                order: moveColumn(gridColumns, dragField, field),
+                              });
+                              setDragField(null);
+                              setDropField(null);
+                            }}
+                          >
+                            <DataColumnHeader
+                              field={field}
+                              meta={fieldMetas.get(field)}
+                              width={columnWidth(field)}
+                              sortField={activeSortField}
                               order={order}
+                              isDateLike={
+                                field !== "_creationTime" && dateLikeFields.has(field)
+                              }
+                              isDate={isDateField(field)}
+                              dragging={dragField === field}
+                              dropTarget={dropField === field}
+                              onSort={() => sortByField(field)}
+                              onToggleDate={() => toggleDateField(field)}
                               onOpen={setColumnMenu}
+                              onResize={(event) => startColumnResize(field, event)}
+                              onDragStart={(event) => {
+                                event.dataTransfer.effectAllowed = "move";
+                                event.dataTransfer.setData("text/plain", field);
+                                setDragField(field);
+                              }}
+                              onDragEnd={() => {
+                                setDragField(null);
+                                setDropField(null);
+                              }}
                             />
                           </TableHead>
                         ))}
-                        <TableHead className="w-[12.5rem]">
-                          <HeaderMenuButton
-                            field="_creationTime"
-                            sortField={sortField}
-                            order={order}
-                            onOpen={setColumnMenu}
-                          />
-                        </TableHead>
-                        <TableHead className={panelOpen ? "w-0" : "w-[16.75rem]"} />
+                        {/* Slack column: absorbs the space the fixed widths leave
+                            unused, so the table still fills its container instead of
+                            showing a blank strip, and collapses to zero once the
+                            columns need to scroll. */}
+                        <TableHead />
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {docs.length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={4 + columns.length} className="p-0">
+                          <TableCell colSpan={gridColumns.length + 2} className="p-0">
                             <div className="flex flex-col items-center gap-3 py-16 text-center">
                               <div className="flex size-12 items-center justify-center rounded-lg bg-muted text-foreground">
                                 <Table2 className="size-6" />
@@ -1865,42 +2048,7 @@ function DataPage() {
                                 }}
                               />
                             </TableCell>
-                            <TableCell
-                              className="group relative max-w-64 overflow-hidden font-mono text-xs"
-                              title={doc._id}
-                            >
-                              <button
-                                type="button"
-                                className="block max-w-full truncate text-left underline-offset-4 hover:underline"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  openEdit(doc);
-                                }}
-                              >
-                                {doc._id}
-                              </button>
-                              <Button
-                                variant="ghost"
-                                size="icon-xs"
-                                aria-label={t("data.cellActions")}
-                                className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus:opacity-100"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  const rect =
-                                    event.currentTarget.getBoundingClientRect();
-                                  setCellMenu({
-                                    doc,
-                                    field: "_id",
-                                    x: rect.left,
-                                    y: rect.bottom + 4,
-                                    anchor: event.currentTarget.closest("td"),
-                                  });
-                                }}
-                              >
-                                <MoreVertical />
-                              </Button>
-                            </TableCell>
-                            {columns.map((column) => {
+                            {gridColumns.map((column) => {
                               const value = doc[column];
                               const editing =
                                 editingCell?.id === doc._id &&
@@ -1912,16 +2060,40 @@ function DataPage() {
                               // they do not advertise double-click editing.
                               const inlineEditable =
                                 value === null || typeof value !== "object";
+                              // `_creationTime` is managed by the database and `_id` has
+                              // its own link cell, so neither starts the inline editor.
+                              const cellEditable =
+                                column !== "_id" &&
+                                column !== "_creationTime" &&
+                                inlineEditable;
+                              const asDate = isDateField(column);
+                              const openCellMenu = (
+                                event: ReactMouseEvent<HTMLButtonElement>,
+                              ) => {
+                                event.stopPropagation();
+                                const rect = event.currentTarget.getBoundingClientRect();
+                                setCellMenu({
+                                  doc,
+                                  field: column,
+                                  x: rect.left,
+                                  y: rect.bottom + 4,
+                                  anchor: event.currentTarget.closest("td"),
+                                });
+                              };
                               return (
                                 <TableCell
                                   key={column}
                                   title={
-                                    inlineEditable && !permissions.isReadOnly
-                                      ? t("data.cellDoubleClickHint")
-                                      : undefined
+                                    column === "_id"
+                                      ? doc._id
+                                      : cellEditable && !permissions.isReadOnly
+                                        ? t("data.cellDoubleClickHint")
+                                        : undefined
                                   }
                                   className={cn(
                                     "live-cell group relative max-w-64 truncate text-xs",
+                                    (column === "_id" || column === "_creationTime") &&
+                                      "font-mono",
                                     changed && "live-flash",
                                     // Outline the cell the floating editor belongs to;
                                     // the overlay is wider than the column, so the tie
@@ -1935,6 +2107,7 @@ function DataPage() {
                                     event.stopPropagation();
                                   }}
                                   onDoubleClick={(event) => {
+                                    if (!cellEditable) return;
                                     event.stopPropagation();
                                     beginCellEdit(doc, column, event.currentTarget);
                                   }}
@@ -1950,61 +2123,40 @@ function DataPage() {
                                     });
                                   }}
                                 >
-                                  <span
-                                    className={
-                                      value === undefined
-                                        ? "text-muted-foreground"
-                                        : undefined
-                                    }
-                                  >
-                                    {cellText(value)}
-                                  </span>
+                                  {column === "_id" ? (
+                                    <button
+                                      type="button"
+                                      className="block max-w-full truncate text-left underline-offset-4 hover:underline"
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        openEdit(doc);
+                                      }}
+                                    >
+                                      {doc._id}
+                                    </button>
+                                  ) : (
+                                    <span
+                                      className={cn(
+                                        value === undefined && "text-muted-foreground",
+                                        (column === "_creationTime" || asDate) &&
+                                          "text-muted-foreground",
+                                      )}
+                                    >
+                                      {displayCellValue(value, asDate, formatTimestamp)}
+                                    </span>
+                                  )}
                                   <Button
                                     variant="ghost"
                                     size="icon-xs"
                                     aria-label={t("data.cellActions")}
                                     className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus:opacity-100"
-                                    onClick={(event) => {
-                                      event.stopPropagation();
-                                      const rect =
-                                        event.currentTarget.getBoundingClientRect();
-                                      setCellMenu({
-                                        doc,
-                                        field: column,
-                                        x: rect.left,
-                                        y: rect.bottom + 4,
-                                        anchor: event.currentTarget.closest("td"),
-                                      });
-                                    }}
+                                    onClick={openCellMenu}
                                   >
                                     <MoreVertical />
                                   </Button>
                                 </TableCell>
                               );
                             })}
-                            <TableCell className="group relative text-xs text-muted-foreground">
-                              {formatTimestamp(doc._creationTime)}
-                              <Button
-                                variant="ghost"
-                                size="icon-xs"
-                                aria-label={t("data.cellActions")}
-                                className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus:opacity-100"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  const rect =
-                                    event.currentTarget.getBoundingClientRect();
-                                  setCellMenu({
-                                    doc,
-                                    field: "_creationTime",
-                                    x: rect.left,
-                                    y: rect.bottom + 4,
-                                    anchor: event.currentTarget.closest("td"),
-                                  });
-                                }}
-                              >
-                                <MoreVertical />
-                              </Button>
-                            </TableCell>
                             <TableCell />
                           </TableRow>
                         ))
@@ -2341,6 +2493,30 @@ function DataPage() {
               }}
             />
           ) : null}
+          {columnMenu.field !== "_id" && columnMenu.field !== "_creationTime" ? (
+            <MenuButton
+              icon={<Code2 className="size-3.5" />}
+              label={t("data.viewSchemaForField", {
+                field: cellMenuFieldLabelOf(columnMenu.field),
+              })}
+              onClick={() => {
+                setSettingsView("schema");
+                setAddPanelOpen(false);
+                setColumnMenu(null);
+              }}
+            />
+          ) : null}
+          <div className="my-1 h-px bg-border" />
+          {/* Order, widths and date toggles are display-only preferences, so the
+              escape hatch sits right where they were changed. */}
+          <MenuButton
+            icon={<RotateCcw className="size-3.5" />}
+            label={t("data.resetColumns")}
+            onClick={() => {
+              updateLayout({ order: [], widths: {}, dates: {} });
+              setColumnMenu(null);
+            }}
+          />
         </div>
       ) : null}
 
@@ -2482,44 +2658,81 @@ function DataPage() {
             <DialogTitle>{t("data.showHideFieldsTitle")}</DialogTitle>
             <DialogDescription>{t("data.showHideFieldsDescription")}</DialogDescription>
           </DialogHeader>
+          {/* The official dialog has a search box: a table with twenty fields is
+              otherwise a long scroll just to toggle one column. */}
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              className="h-8 pl-7 text-xs"
+              placeholder={t("data.searchFields")}
+              value={fieldsSearch}
+              onChange={(event) => setFieldsSearch(event.target.value)}
+            />
+          </div>
           <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
-            {allFields.map((field) => (
-              <label key={field} className="flex items-center gap-2 text-sm">
-                <Checkbox
-                  checked={!hiddenFields.has(field)}
-                  onCheckedChange={(checked: boolean) => {
-                    setHiddenFields((current) => {
-                      const next = new Set(current);
-                      if (checked) next.delete(field);
-                      else next.add(field);
-                      return next;
-                    });
-                  }}
-                />
-                {/* Same rule as the grid header: the schema title when there is
-                    one, the raw key as a hint so it stays discoverable. */}
-                <span
-                  className="text-xs"
-                  title={
-                    fieldMetas.get(field)?.description ??
-                    (fieldMetas.get(field)?.title ? field : undefined)
-                  }
-                >
-                  {fieldMetas.get(field)?.title ?? (
-                    <span className="font-mono">{field}</span>
-                  )}
-                </span>
-              </label>
-            ))}
+            {allFields
+              .filter((field) => {
+                const query = fieldsSearch.trim().toLowerCase();
+                if (!query) return true;
+                return (
+                  field.toLowerCase().includes(query) ||
+                  (fieldMetas.get(field)?.title ?? "").toLowerCase().includes(query)
+                );
+              })
+              .map((field) => (
+                <label key={field} className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={!hiddenFields.has(field)}
+                    onCheckedChange={(checked: boolean) => {
+                      setHiddenFields((current) => {
+                        const next = new Set(current);
+                        if (checked) next.delete(field);
+                        else next.add(field);
+                        return next;
+                      });
+                    }}
+                  />
+                  {/* Same rule as the grid header: the schema title when there is
+                      one, the raw key as a hint so it stays discoverable. */}
+                  <span
+                    className="text-xs"
+                    title={
+                      fieldMetas.get(field)?.description ??
+                      (fieldMetas.get(field)?.title ? field : undefined)
+                    }
+                  >
+                    {fieldMetas.get(field)?.title ?? (
+                      <span className="font-mono">{field}</span>
+                    )}
+                  </span>
+                </label>
+              ))}
             {allFields.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("data.noVisibleFields")}</p>
             ) : null}
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setHiddenFields(new Set())}>
-              {t("data.showAll")}
-            </Button>
-            <Button onClick={() => setFieldsOpen(false)}>{t("data.done")}</Button>
+          <DialogFooter className="flex-wrap gap-2 sm:justify-between">
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => setHiddenFields(new Set())}>
+                {t("data.showAll")}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => setHiddenFields(new Set(allFields))}
+                disabled={allFields.length === 0}
+              >
+                {t("data.hideAll")}
+              </Button>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="ghost"
+                onClick={() => updateLayout({ order: [], widths: {}, dates: {} })}
+              >
+                {t("data.resetColumns")}
+              </Button>
+              <Button onClick={() => setFieldsOpen(false)}>{t("data.done")}</Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -2597,20 +2810,61 @@ function DataPage() {
   }
 }
 
-function HeaderMenuButton({
+/**
+ * One header cell of the data grid.
+ *
+ * Mirrors the official header, which packs five controls into one cell and only
+ * reveals the secondary ones on hover:
+ *
+ * - the label opens the column menu (sort, copy, filter, hide) and carries the
+ *   schema title / description as a tooltip;
+ * - a sort button appears on hover (or stays visible while the column is sorted)
+ *   and toggles the direction, like the official `Sort by <field>` button;
+ * - date-like numeric columns get a calendar / `#` toggle that switches between
+ *   rendering the number and rendering it as a timestamp;
+ * - a grip handle on hover drags the column to another position;
+ * - the right edge resizes the column, and a right click opens the column menu.
+ */
+function DataColumnHeader({
   field,
   meta,
+  width,
   sortField,
   order,
+  isDateLike,
+  isDate,
+  dragging,
+  dropTarget,
+  onSort,
+  onToggleDate,
   onOpen,
+  onResize,
+  onDragStart,
+  onDragEnd,
 }: {
   field: string;
   /** Field title / description from the schema; hover the header to see them. */
   meta?: { title: string; description?: string };
+  /** Current width in pixels, applied through the table's colgroup. */
+  width: number;
   sortField: string;
   order: "asc" | "desc";
+  /** The field's values look like timestamps, so a date toggle makes sense. */
+  isDateLike: boolean;
+  /** The field is currently rendered as a date. */
+  isDate: boolean;
+  /** This column is being dragged. */
+  dragging: boolean;
+  /** Another column is being dragged over this one. */
+  dropTarget: boolean;
+  onSort: () => void;
+  onToggleDate: () => void;
   onOpen: (menu: { field: string; x: number; y: number }) => void;
+  onResize: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  onDragStart: (event: ReactDragEvent<HTMLButtonElement>) => void;
+  onDragEnd: () => void;
 }) {
+  const { t } = useI18n();
   const active = sortField === field;
   /*
    * A schema field with `.meta({ title })` is labelled with that title instead of the
@@ -2621,27 +2875,101 @@ function HeaderMenuButton({
   const hover = [meta?.title ? field : null, meta?.description]
     .filter(Boolean)
     .join("\n");
+  const sortLabel = active
+    ? t(order === "asc" ? "data.sortDescending" : "data.sortAscending")
+    : t("data.sortBy", { field: label });
   return (
-    <button
-      type="button"
-      title={hover || undefined}
-      className="inline-flex max-w-full items-center gap-1 hover:text-foreground"
-      onClick={(event) => {
-        const rect = event.currentTarget.getBoundingClientRect();
-        onOpen({ field, x: rect.left, y: rect.bottom + 4 });
+    <div
+      className={cn(
+        "group/header relative flex h-full min-w-0 items-center gap-1 pr-2",
+        dragging && "opacity-50",
+        dropTarget && "shadow-[inset_2px_0_0_0_var(--ring)]",
+      )}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onOpen({ field, x: event.clientX, y: event.clientY });
       }}
     >
-      {/* A long title is truncated instead of overflowing the header cell; the
-          tooltip still exposes the full key and description. */}
-      <span className="min-w-0 truncate">{label}</span>
-      {active ? (
-        order === "desc" ? (
-          <ArrowDown className="size-3" />
+      <button
+        type="button"
+        title={hover || undefined}
+        className="inline-flex min-w-0 items-center gap-1 hover:text-foreground"
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          onOpen({ field, x: rect.left, y: rect.bottom + 4 });
+        }}
+      >
+        {/* A long title is truncated instead of overflowing the header cell; the
+            tooltip still exposes the full key and description. */}
+        <span className="min-w-0 truncate">{label}</span>
+      </button>
+
+      {/* Sort: visible on hover and while active, like the official header. */}
+      <button
+        type="button"
+        aria-label={sortLabel}
+        title={sortLabel}
+        className={cn(
+          "flex size-4 shrink-0 items-center justify-center rounded-full hover:bg-muted",
+          active
+            ? "text-foreground"
+            : "text-muted-foreground opacity-0 group-hover/header:opacity-100",
+        )}
+        onClick={onSort}
+      >
+        {active ? (
+          order === "asc" ? (
+            <ArrowUp className="size-3" />
+          ) : (
+            <ArrowDown className="size-3" />
+          )
         ) : (
-          <ArrowUp className="size-3" />
-        )
+          <ArrowUpDown className="size-3" />
+        )}
+      </button>
+
+      {isDateLike ? (
+        <button
+          type="button"
+          aria-label={isDate ? t("data.showAsNumber") : t("data.showAsDate")}
+          title={t("data.toggleDateRendering")}
+          className="flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+          onClick={onToggleDate}
+        >
+          {isDate ? (
+            <CalendarDays className="size-3.5" />
+          ) : (
+            <span aria-hidden className="font-mono text-xs leading-none">
+              #
+            </span>
+          )}
+        </button>
       ) : null}
-    </button>
+
+      {/* Drag handle: only on hover, and only while the pointer is over the cell. */}
+      <button
+        type="button"
+        draggable
+        aria-label={t("data.dragColumn")}
+        title={t("data.dragColumn")}
+        className="ml-auto flex size-5 shrink-0 cursor-grab items-center justify-center rounded-sm text-muted-foreground opacity-0 hover:bg-muted group-hover/header:opacity-100 active:cursor-grabbing"
+        onDragStart={onDragStart}
+        onDragEnd={onDragEnd}
+      >
+        <GripVertical className="size-3.5" />
+      </button>
+
+      {/* Resize handle on the trailing edge; `touch-none` keeps a drag from
+          scrolling the grid on a touch screen. */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t("data.resizeColumn", { field: label })}
+        title={t("data.resizeColumn", { field: label })}
+        onPointerDown={onResize}
+        className="absolute inset-y-0 -right-1 z-20 w-2 cursor-col-resize touch-none select-none"
+      />
+    </div>
   );
 }
 
