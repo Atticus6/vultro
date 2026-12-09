@@ -50,7 +50,12 @@ export async function loadComponentsFromManifest(
 
   const importModule = async (filePath: string): Promise<Record<string, unknown>> => {
     const url = pathToFileURL(resolve(baseDir, filePath)).href;
-    return (await import(url)) as Record<string, unknown>;
+    // The specifier only exists at runtime (it comes from the manifest above), so no
+    // bundler can analyze it. `@vite-ignore` is required here: Vite transforms every
+    // `@vultro/*` source that a Bun / Node dev entry loads through `ssrLoadModule`
+    // and otherwise prints an "import-analysis" warning for this call, even though the
+    // generated entry registers components with static imports and never runs it.
+    return (await import(/* @vite-ignore */ url)) as Record<string, unknown>;
   };
 
   for (const entry of manifest.entries) {

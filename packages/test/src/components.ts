@@ -47,7 +47,9 @@ export async function loadComponentsFromManifest(
 
   const importModule = async (filePath: string): Promise<Record<string, unknown>> => {
     const url = pathToFileURL(resolve(baseDir, filePath)).href;
-    return (await import(url)) as Record<string, unknown>;
+    // Runtime-only specifier (from the manifest); keep it out of bundler static
+    // analysis so Vite does not warn when this package is pulled into an SSR graph.
+    return (await import(/* @vite-ignore */ url)) as Record<string, unknown>;
   };
 
   for (const entry of manifest.entries) {
