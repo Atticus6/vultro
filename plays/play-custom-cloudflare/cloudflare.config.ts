@@ -2,15 +2,17 @@
 // Regenerated on every dev start / build; commit the result so `cf deploy`
 // (which reads it before building) always finds a current config.
 const base = {
-  worker: {
-    name: "play",
-    compatibilityDate: "2026-11-23",
-    compatibilityFlags: ["nodejs_compat"],
-    entrypoint: "virtual:vultro/entry",
-    assets: {
-      htmlHandling: "auto-trailing-slash",
-      notFoundHandling: "none",
-      runWorkerFirst: [
+  "worker": {
+    "name": "play",
+    "compatibilityDate": "2026-11-23",
+    "compatibilityFlags": [
+      "nodejs_compat"
+    ],
+    "entrypoint": "virtual:vultro/entry",
+    "assets": {
+      "htmlHandling": "auto-trailing-slash",
+      "notFoundHandling": "none",
+      "runWorkerFirst": [
         "/v1/api/*",
         "/v1/_dashboard",
         "/v1/_dashboard/*",
@@ -30,47 +32,47 @@ const base = {
         "/v1/update_log_stream/*",
         "/v1/delete_log_stream/*",
         "/v1/data/*",
-        "/v1/health",
-      ],
+        "/v1/health"
+      ]
     },
-    placement: {
-      mode: "smart",
+    "placement": {
+      "mode": "smart"
     },
-    env: {
-      VULTRO_SYNC_SHARDS: {
-        type: "text",
-        value: "4",
+    "env": {
+      "VULTRO_SYNC_SHARDS": {
+        "type": "text",
+        "value": "4"
       },
-      VULTRO_SYNC_REGIONS: {
-        type: "text",
-        value: "enam,weur,apac,eeur",
+      "VULTRO_SYNC_REGIONS": {
+        "type": "text",
+        "value": "enam,weur,apac,eeur"
       },
-      VULTRO_DO: {
-        type: "durable-object",
-        worker: "play",
-        exportName: "VultroDO",
+      "VULTRO_DO": {
+        "type": "durable-object",
+        "worker": "play",
+        "exportName": "VultroDO"
       },
-      VULTRO_SYNC_DO: {
-        type: "durable-object",
-        worker: "play",
-        exportName: "VultroSyncDO",
+      "VULTRO_SYNC_DO": {
+        "type": "durable-object",
+        "worker": "play",
+        "exportName": "VultroSyncDO"
       },
-      VULTRO_R2: {
-        type: "r2",
-        name: "vultro-play-storage",
-      },
+      "VULTRO_R2": {
+        "type": "r2",
+        "name": "vultro-play-storage"
+      }
     },
-    exports: {
-      VultroDO: {
-        type: "durable-object",
-        storage: "sqlite",
+    "exports": {
+      "VultroDO": {
+        "type": "durable-object",
+        "storage": "sqlite"
       },
-      VultroSyncDO: {
-        type: "durable-object",
-        storage: "sqlite",
-      },
-    },
-  },
+      "VultroSyncDO": {
+        "type": "durable-object",
+        "storage": "sqlite"
+      }
+    }
+  }
 };
 const dev = process.env.NODE_ENV !== "production";
 export default dev
