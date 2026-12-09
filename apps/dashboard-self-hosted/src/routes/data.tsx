@@ -1063,6 +1063,15 @@ function DataPage() {
   if (!schema) return <PageSkeleton />;
 
   /*
+   * Field name shown in the cell menu: the schema title when the field has one, so
+   * the menu reads "Message body" instead of "body". The raw key stays visible in
+   * the column menu and in the grid header tooltip.
+   */
+  const cellMenuFieldLabel = cellMenu
+    ? (fieldMetas.get(cellMenu.field)?.title ?? cellMenu.field)
+    : "";
+
+  /*
    * Document behind the floating cell editor. A live update can remove the row
    * while its cell is open, in which case there is nothing left to patch.
    */
@@ -1357,7 +1366,11 @@ function DataPage() {
                               setFilterMenuOpen(false);
                             }}
                           >
-                            <span className="font-mono">{filter.field}</span>
+                            {/* Schema title instead of the raw key, with the key as
+                                the tooltip; the chip is the most-read label in the bar. */}
+                            <span title={filter.field}>
+                              {fieldMetas.get(filter.field)?.title ?? filter.field}
+                            </span>
                             <span>{FILTER_OPS[filter.op].chip}</span>
                             <span className="font-mono">
                               {filterChipValue(filter, locale)}
@@ -1383,7 +1396,9 @@ function DataPage() {
                           // chip, so on a phone a fixed width would push it off the screen.
                           <div className="absolute top-full left-0 z-50 mt-1 flex w-[min(27.75rem,calc(100vw-2rem))] flex-col gap-2 rounded-lg border border-border bg-popover p-3 text-xs">
                             <div className="flex items-center gap-2">
-                              <span className="font-mono">{filter.field}</span>
+                              <span title={filter.field}>
+                                {fieldMetas.get(filter.field)?.title ?? filter.field}
+                              </span>
                               <select
                                 aria-label={t("data.operatorAria", {
                                   label: t(FILTER_OPS[filter.op].labelKey),
@@ -1617,19 +1632,26 @@ function DataPage() {
                       </div>
                       <div className="flex max-h-64 flex-col overflow-y-auto">
                         {filterFields
-                          .filter((field) =>
-                            field
-                              .toLowerCase()
-                              .includes(filterSearch.trim().toLowerCase()),
-                          )
+                          // Search matches the raw key *and* the schema title, so a
+                          // user who only ever sees "Message body" can still find it.
+                          .filter((field) => {
+                            const query = filterSearch.trim().toLowerCase();
+                            if (!query) return true;
+                            const title = fieldMetas.get(field)?.title ?? "";
+                            return (
+                              field.toLowerCase().includes(query) ||
+                              title.toLowerCase().includes(query)
+                            );
+                          })
                           .map((field) => (
                             <button
                               key={field}
                               type="button"
+                              title={fieldMetas.get(field)?.description ?? field}
                               className="flex items-center justify-between rounded px-2 py-1.5 text-left hover:bg-muted"
                               onClick={() => addFilter(field)}
                             >
-                              <span className="font-mono">{field}</span>
+                              <span>{fieldMetas.get(field)?.title ?? field}</span>
                               {indexedFilterFields.has(field) ? (
                                 <ChevronRight className="size-3 text-muted-foreground" />
                               ) : null}
@@ -2333,7 +2355,7 @@ function DataPage() {
         >
           <MenuButton
             icon={<Eye className="size-3.5" />}
-            label={t("data.viewField", { field: cellMenu.field })}
+            label={t("data.viewField", { field: cellMenuFieldLabel })}
             shortcut="Space"
             onClick={() => {
               openEdit(cellMenu.doc);
@@ -2342,7 +2364,7 @@ function DataPage() {
           />
           <MenuButton
             icon={<Copy className="size-3.5" />}
-            label={t("data.copyField", { field: cellMenu.field })}
+            label={t("data.copyField", { field: cellMenuFieldLabel })}
             shortcut="⌘C"
             onClick={() => {
               void navigator.clipboard
@@ -2353,7 +2375,7 @@ function DataPage() {
           />
           <MenuButton
             icon={<Pencil className="size-3.5" />}
-            label={t("data.editField", { field: cellMenu.field })}
+            label={t("data.editField", { field: cellMenuFieldLabel })}
             shortcut="↵"
             onClick={() => {
               const anchor = cellMenu.anchor;
@@ -2365,7 +2387,7 @@ function DataPage() {
           />
           <MenuButton
             icon={<Filter className="size-3.5" />}
-            label={t("data.filterByFieldValue", { field: cellMenu.field })}
+            label={t("data.filterByFieldValue", { field: cellMenuFieldLabel })}
             onClick={() => {
               const kind = filterKinds.get(cellMenu.field) ?? "string";
               const raw = cellMenu.doc[cellMenu.field];
@@ -2474,7 +2496,19 @@ function DataPage() {
                     });
                   }}
                 />
-                <span className="font-mono text-xs">{field}</span>
+                {/* Same rule as the grid header: the schema title when there is
+                    one, the raw key as a hint so it stays discoverable. */}
+                <span
+                  className="text-xs"
+                  title={
+                    fieldMetas.get(field)?.description ??
+                    (fieldMetas.get(field)?.title ? field : undefined)
+                  }
+                >
+                  {fieldMetas.get(field)?.title ?? (
+                    <span className="font-mono">{field}</span>
+                  )}
+                </span>
               </label>
             ))}
             {allFields.length === 0 ? (
@@ -2578,17 +2612,28 @@ function HeaderMenuButton({
   onOpen: (menu: { field: string; x: number; y: number }) => void;
 }) {
   const active = sortField === field;
+  /*
+   * A schema field with `.meta({ title })` is labelled with that title instead of the
+   * raw key, so the grid reads like a product screen rather than a database dump.
+   * Hovering still shows the key (what queries and JSON use) plus the description.
+   */
+  const label = meta?.title ?? field;
+  const hover = [meta?.title ? field : null, meta?.description]
+    .filter(Boolean)
+    .join("\n");
   return (
     <button
       type="button"
-      title={meta ? [meta.title, meta.description].filter(Boolean).join("\n") : undefined}
-      className="inline-flex items-center gap-1 hover:text-foreground"
+      title={hover || undefined}
+      className="inline-flex max-w-full items-center gap-1 hover:text-foreground"
       onClick={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();
         onOpen({ field, x: rect.left, y: rect.bottom + 4 });
       }}
     >
-      {field}
+      {/* A long title is truncated instead of overflowing the header cell; the
+          tooltip still exposes the full key and description. */}
+      <span className="min-w-0 truncate">{label}</span>
       {active ? (
         order === "desc" ? (
           <ArrowDown className="size-3" />

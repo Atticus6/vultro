@@ -14,6 +14,7 @@
  *   replaced by the other representation.
  */
 import { useState } from "react";
+import { Info } from "lucide-react";
 import { Button } from "@vultro/ui/components/button";
 import { Input } from "@vultro/ui/components/input";
 import { Label } from "@vultro/ui/components/label";
@@ -302,16 +303,28 @@ function FieldRow({
       ? t("documentForm.idPlaceholder", { table: field.tableName ?? "id" })
       : emptyHint;
   const invalid = error ? true : undefined;
+  /*
+   * A schema field with `.meta({ title, description })` is labelled with the title
+   * and keeps the description on hover: the form stays compact instead of repeating
+   * every description under its input, and the raw key stays discoverable for users
+   * who mirror the same values in JSON or a query.
+   */
+  const hint = [field.title ? field.name : null, field.description]
+    .filter(Boolean)
+    .join("\n");
 
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-baseline justify-between gap-2">
-        <Label htmlFor={id} className="text-xs">
+        <Label
+          htmlFor={id}
+          className="gap-1 text-xs"
+          title={hint || undefined}
+          aria-describedby={field.description ? `${id}-description` : undefined}
+        >
           {field.title ?? field.name}
-          {field.title ? (
-            <span className="font-mono text-[10px] font-normal text-muted-foreground">
-              {field.name}
-            </span>
+          {field.description ? (
+            <Info aria-hidden className="size-3 shrink-0 text-muted-foreground" />
           ) : null}
         </Label>
         {field.optional ? (
@@ -321,7 +334,9 @@ function FieldRow({
         ) : null}
       </div>
       {field.description ? (
-        <p className="text-[11px] text-muted-foreground">{field.description}</p>
+        <span id={`${id}-description`} className="sr-only">
+          {field.description}
+        </span>
       ) : null}
 
       {field.kind === "boolean" ? (
