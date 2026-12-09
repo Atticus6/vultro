@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { cn } from "@vultro/ui/lib/utils";
 import {
@@ -16,6 +17,7 @@ import {
   ScrollText,
   Settings,
   Sun,
+  Unplug,
 } from "lucide-react";
 import { useConvexConnectionState } from "convex/react";
 import { Badge } from "@vultro/ui/components/badge";
@@ -97,6 +99,10 @@ export function AppShell() {
   const { target, permissions, disconnect } = useDeployment();
   const { t, locale, toggleLocale } = useI18n();
   const connection = useConvexConnectionState();
+  const disconnected = useDisconnected(
+    connection.isWebSocketConnected,
+    connection.hasEverConnected,
+  );
   const pathname = useRouterState({ select: (state) => state.location.pathname });
 
   const activeItem =
@@ -199,13 +205,95 @@ export function AppShell() {
               <ThemeToggle />
             </div>
           </header>
-          <div className="thin-scrollbar min-h-0 flex-1 overflow-y-auto">
-            <Outlet />
+          <div className="relative min-h-0 flex-1">
+            <div className="thin-scrollbar h-full overflow-y-auto">
+              <Outlet />
+            </div>
+            {/*
+              The official dashboard replaces the content area with a
+              "Connection Issue" card once the WebSocket has been down long
+              enough to be a real outage; the sidebar stays usable so the user
+              can still switch pages or log out.
+            */}
+            <ConnectionIssue open={disconnected} deploymentUrl={target?.url ?? ""} />
           </div>
           <RunFunctionButton />
         </SidebarInset>
       </SidebarProvider>
     </TooltipProvider>
+  );
+}
+
+/**
+ * Debounce "the socket is down" into a real outage.
+ *
+ * `useConvexConnectionState` reports `false` for the first moment of a page load,
+ * for a brief drop the client reconnects within a second, and whenever the tab
+ * wakes up. Showing the panel on any of those would flash an error at every
+ * reload, so it only appears once the socket has stayed down for {@link DELAY_MS}
+ * — the same "two consecutive disconnected checks" rule the official dashboard
+ * applies with its polling interval.
+ */
+const DISCONNECT_DELAY_MS = 2500;
+
+function useDisconnected(connected: boolean, hasEverConnected: boolean): boolean {
+  const [disconnected, setDisconnected] = useState(false);
+  useEffect(() => {
+    // Never show the panel before the first successful connection: at that point a
+    // closed socket only means "the first attempt is still in flight".
+    if (connected || !hasEverConnected) {
+      setDisconnected(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setDisconnected(true), DISCONNECT_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [connected, hasEverConnected]);
+  return disconnected;
+}
+
+/**
+ * "Connection Issue" panel shown over the content area while the deployment is
+ * unreachable.
+ *
+ * Mirrors the official dashboard: a blurred backdrop, a card with a warning icon,
+ * the deployment URL the dashboard is trying to reach, and a restart hint. The
+ * client keeps retrying in the background, so the panel closes by itself once the
+ * socket is back — the hint at the bottom says so, so the screen does not read as
+ * a dead end.
+ */
+function ConnectionIssue({
+  open,
+  deploymentUrl,
+}: {
+  open: boolean;
+  deploymentUrl: string;
+}) {
+  const { t } = useI18n();
+  if (!open) return null;
+  return (
+    <div className="absolute inset-0 z-40 flex items-center justify-center bg-background/50 p-4 backdrop-blur-xs">
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex w-full max-w-md flex-col gap-2 rounded-lg border border-border bg-background p-4"
+      >
+        <h3 className="flex items-center gap-3 text-sm font-medium">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-warning/40 bg-warning/10 text-warning">
+            <Unplug className="size-5" />
+          </span>
+          {t("connection.title")}
+        </h3>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {t("connection.checkServerBefore")}{" "}
+          <code className="text-foreground">{deploymentUrl}</code>
+          {t("connection.checkServerAfter")}
+        </p>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {t("connection.restartHint")}
+        </p>
+        <p className="text-[11px] text-muted-foreground">{t("connection.retrying")}</p>
+      </div>
+    </div>
   );
 }
 

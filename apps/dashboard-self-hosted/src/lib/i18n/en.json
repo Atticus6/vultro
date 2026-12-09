@@ -57,6 +57,11 @@
   "deployment.adminKeyRequired": "Enter an admin key.",
   "deployment.invalidUrl": "Invalid deployment URL: must start with http:// or https://.",
   "deployment.unauthorized": "Admin key rejected. Set VULTRO_ADMIN_TOKEN on the deployment (or VULTRO_TRUST_LOCALHOST=true for local dev) and enter the matching key.",
+  "connection.title": "Connection Issue",
+  "connection.checkServerBefore": "Check that your Vultro server is running and accessible at",
+  "connection.checkServerAfter": ".",
+  "connection.restartHint": "If you continue to have issues, try restarting your Vultro server.",
+  "connection.retrying": "Reconnecting automatically…",
   "deployment.unreachable": "Cannot reach the deployment. Check the URL, network and CORS settings.",
 
   "error.title": "Something went wrong",

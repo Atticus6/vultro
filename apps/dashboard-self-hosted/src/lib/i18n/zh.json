@@ -57,6 +57,11 @@
   "deployment.adminKeyRequired": "请输入 Admin Key。",
   "deployment.invalidUrl": "部署地址无效：必须以 http:// 或 https:// 开头。",
   "deployment.unauthorized": "Admin Key 被拒绝。请在部署上设置 VULTRO_ADMIN_TOKEN（本地开发可设置 VULTRO_TRUST_LOCALHOST=true），并填写匹配的 key。",
+  "connection.title": "连接中断",
+  "connection.checkServerBefore": "请检查 Vultro 服务是否正在运行，并且可以通过",
+  "connection.checkServerAfter": " 访问。",
+  "connection.restartHint": "如果问题依旧，请尝试重启 Vultro 服务。",
+  "connection.retrying": "正在自动重连…",
   "deployment.unreachable": "无法连接部署。请检查地址、网络和 CORS 设置。",
 
   "error.title": "出错了",
