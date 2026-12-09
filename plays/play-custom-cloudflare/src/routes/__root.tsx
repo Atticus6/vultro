@@ -17,8 +17,8 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      // The plays follow DESIGN.md's light cream canvas; dark mode is a theme
-      // option of the app, not the default for this demo.
+      // The plays follow DESIGN.md's light console canvas (#fafafa); dark mode is a
+      // theme option of the app, not the default for this demo.
       { name: "color-scheme", content: "light" },
       { title: "Vultro · Todo List (TanStack Start)" },
     ],

@@ -194,7 +194,11 @@ export function AppShell() {
               <span className="hidden truncate font-mono text-xs text-muted-foreground sm:inline">
                 {target ? hostOf(target.url) : ""}
               </span>
-              {/* Connection state is text rather than a coloured dot: DESIGN.md forbids decorative colour blocks. */}
+              {/*
+                DESIGN.md renders connection state as a 6px dot plus a word; this
+                compact header still uses the legacy text markers and is listed as a
+                known gap in DESIGN.md.
+              */}
               <span
                 aria-hidden
                 className={`hidden text-xs sm:inline ${connection.isWebSocketConnected ? "text-success" : "text-warning"}`}

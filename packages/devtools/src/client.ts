@@ -1209,10 +1209,12 @@ export function observeWebSockets(
 /**
  * Styles of the overlay, in its own shadow root.
  *
- * The values follow the repository DESIGN.md palette (cream canvas, near-black
- * ink, hairline borders, 4px radius, mono type). They are spelled out instead of
- * using the host app's CSS variables because the overlay is injected into
- * arbitrary applications whose theme it must not depend on.
+ * The overlay is an instrument panel, not an app surface: it keeps its own
+ * self-contained mono-on-warm-neutral palette (4px radius, hairline borders) so it
+ * reads as a separate tool injected into the page and never inherits ambiguous
+ * styling from the host application, which may use any theme at all. DESIGN.md
+ * governs the product surfaces in this repository; the values here are therefore
+ * deliberately spelled out instead of reading the app's CSS variables.
  */
 const STYLES = `
 :host { all: initial; }

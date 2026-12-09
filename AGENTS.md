@@ -39,18 +39,21 @@ Vultro is a **Convex-compatible backend runtime** whose core is decoupled from t
 
 ## Design system
 
-The UI follows the [DESIGN.md](./DESIGN.md) at the repository root (the OpenCode design
-system: cream canvas, near-black ink, all-monospace type, 4px radius and 1px hairline
-dividers).
+The UI follows the [DESIGN.md](./DESIGN.md) at the repository root (the OpenCode **console**
+design system: Inter UI text on a neutral grey ramp over a `#fafafa` canvas, monospace only
+for code artefacts, a 4/6/8/10/12px radius ladder, one interactive blue, and 1px hairlines
+instead of shadows).
 
 - All UI work (layout, colors, typography, spacing, components) follows DESIGN.md;
 - Colors / fonts / radii / spacing are used only through the theme variables exported by
   `@vultro/ui/globals.css` (Tailwind utilities or CSS variables); hardcoding hex values,
   px or font names inside components is forbidden;
-- Page-level dark surfaces are only used for the single hero / TUI block described in
-  DESIGN.md; they are not a dark theme;
-- Before finishing a UI change, check it against DESIGN.md: is any non-monospace font,
-  a radius larger than 4px, a shadow or a decorative gradient left?
+- The console layout follows the Convex dashboard skeleton (top bar → nav rail → list panel
+  → detail pane), but every colour, radius and type decision stays in the console language;
+- Dark mode is a first-class theme (`.dark`), not a special hero surface;
+- Before finishing a UI change, check it against DESIGN.md: is any prose set in mono, and is
+  there a shadow, a decorative gradient, a radius above 12px or a colour outside the tokens
+  left behind?
 
 ### Layering principles
 
