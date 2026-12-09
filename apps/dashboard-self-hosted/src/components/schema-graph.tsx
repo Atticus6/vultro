@@ -26,6 +26,7 @@ import {
   Search,
   Table2,
 } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { Button } from "@vultro/ui/components/button";
 import { Checkbox } from "@vultro/ui/components/checkbox";
 import { Input } from "@vultro/ui/components/input";
@@ -574,15 +575,22 @@ function SchemaCanvas({
               ))}
             </div>
           ) : null}
+          {/*
+            A router `Link`, not a plain `<a href>`: an anchor would make the browser
+            load the whole SPA again (full page reload, WebSocket reconnect, lost UI
+            state) instead of a client-side navigation that only swaps the route.
+          */}
           <Button
             variant="outline"
             size="sm"
             nativeButton={false}
             render={
-              <a
-                href={`/data?table=${encodeURIComponent(selected.table)}${
-                  componentId ? `&component=${encodeURIComponent(componentId)}` : ""
-                }`}
+              <Link
+                to="/data"
+                search={{
+                  table: selected.table,
+                  component: componentId || undefined,
+                }}
               />
             }
           >
