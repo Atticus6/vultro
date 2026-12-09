@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   ArrowDown,
@@ -264,6 +264,42 @@ function filterChipValue(filter: AppliedFilter, locale: Locale): string {
   }
   return format(filter.value);
 }
+
+/**
+ * Viewport rectangle of the cell a floating editor is anchored to.
+ *
+ * The editor itself lives outside the table (see `CellEditor`), so it needs the
+ * screen position of the cell rather than being nested inside it.
+ */
+interface CellAnchorRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Every scrollable ancestor of `element`.
+ *
+ * The data grid scrolls vertically in its page container and horizontally in the
+ * table wrapper, and scroll events do not bubble, so the floating cell editor has
+ * to listen on each of those containers to stay anchored to its cell.
+ */
+function scrollAncestors(element: HTMLElement | null): HTMLElement[] {
+  const ancestors: HTMLElement[] = [];
+  for (let node = element?.parentElement ?? null; node; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if (/(auto|scroll)/.test(style.overflowX + style.overflowY)) ancestors.push(node);
+  }
+  return ancestors;
+}
+
+/** Implicit editor width, so a narrow column still gets a comfortable input. */
+const CELL_EDITOR_MIN_WIDTH = 320;
+/** Height cap: a long JSON string scrolls inside the editor instead of growing forever. */
+const CELL_EDITOR_MAX_HEIGHT = 240;
+/** Gap kept between the floating editor and the viewport edges. */
+const CELL_EDITOR_MARGIN = 8;
 
 /** Matches the official table: strings quoted, missing fields shown as unset, everything else JSON. */
 function cellText(value: unknown): string {
@@ -724,10 +760,17 @@ function DataPage() {
   }, [settingsMenuOpen]);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
+  /*
+   * Cell being edited. The editor floats above the table instead of living inside
+   * the cell, so the state also carries the anchor rectangle (kept in sync on
+   * scroll) and the DOM node it belongs to.
+   */
   const [editingCell, setEditingCell] = useState<{
     id: string;
     field: string;
+    rect: CellAnchorRect;
   } | null>(null);
+  const cellAnchorRef = useRef<HTMLElement | null>(null);
   const [cellDraft, setCellDraft] = useState("");
   const [cellError, setCellError] = useState<string | null>(null);
   const [cellMenu, setCellMenu] = useState<{
@@ -735,6 +778,8 @@ function DataPage() {
     field: string;
     x: number;
     y: number;
+    /** Cell the menu was opened from, so "Edit field" can anchor its editor. */
+    anchor: HTMLElement | null;
   } | null>(null);
   useEffect(() => {
     if (!indexMenuOpen) return;
@@ -775,7 +820,13 @@ function DataPage() {
     };
   }, [columnMenu]);
 
-  function beginCellEdit(doc: DocumentValue, field: string) {
+  /**
+   * Opens the floating editor for one primitive cell.
+   *
+   * Bound to a double click: a single click should stay a harmless way to browse
+   * the grid, otherwise every click on a value starts typing into it.
+   */
+  function beginCellEdit(doc: DocumentValue, field: string, anchor: HTMLElement) {
     if (permissions.isReadOnly) return;
     const value = doc[field];
     if (value !== null && typeof value === "object") {
@@ -783,10 +834,63 @@ function DataPage() {
       openEdit(doc);
       return;
     }
-    setEditingCell({ id: doc._id, field });
+    const rect = anchor.getBoundingClientRect();
+    cellAnchorRef.current = anchor;
+    setEditingCell({
+      id: doc._id,
+      field,
+      rect: {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      },
+    });
     setCellDraft(value === null || value === undefined ? "" : String(value));
     setCellError(null);
   }
+
+  /*
+   * Re-measure the anchor cell while the editor is open: the table scrolls in both
+   * directions, and a fixed overlay would otherwise stay behind on screen.
+   */
+  useEffect(() => {
+    if (!editingCell) return;
+    const measure = () => {
+      const element = cellAnchorRef.current;
+      if (!element) return;
+      const rect = element.getBoundingClientRect();
+      setEditingCell((current) =>
+        current
+          ? {
+              ...current,
+              rect: {
+                left: rect.left,
+                top: rect.top,
+                width: rect.width,
+                height: rect.height,
+              },
+            }
+          : current,
+      );
+    };
+    // Scroll events do not bubble, so a `window` listener never sees the table
+    // scroll: the editor subscribes to every scrolling container around the cell.
+    const scrollers = scrollAncestors(cellAnchorRef.current);
+    for (const node of scrollers) {
+      node.addEventListener("scroll", measure, { passive: true });
+    }
+    window.addEventListener("scroll", measure, { passive: true });
+    window.addEventListener("resize", measure);
+    return () => {
+      for (const node of scrollers) node.removeEventListener("scroll", measure);
+      window.removeEventListener("scroll", measure);
+      window.removeEventListener("resize", measure);
+    };
+    // Only subscribe while an editor is open; the listeners write into the same
+    // state entry, so their identity must not be part of the dependency list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingCell === null]);
 
   async function commitCellEdit(doc: DocumentValue) {
     if (!editingCell || !activeTable) return;
@@ -808,6 +912,13 @@ function DataPage() {
       }
     } catch (error) {
       setCellError(errorMessage(error));
+      return;
+    }
+    // The floating editor commits on Enter and on click-outside; writing a value
+    // nobody changed would only add log noise and pointless live updates.
+    if (JSON.stringify(value ?? null) === JSON.stringify(original ?? null)) {
+      setEditingCell(null);
+      setCellError(null);
       return;
     }
     setBusy(true);
@@ -954,6 +1065,15 @@ function DataPage() {
   }
 
   if (!schema) return <PageSkeleton />;
+
+  /*
+   * Document behind the floating cell editor. A live update can remove the row
+   * while its cell is open, in which case there is nothing left to patch.
+   */
+  const editingDocument =
+    editingCell === null
+      ? null
+      : (docs.find((doc) => doc._id === editingCell.id) ?? null);
 
   return (
     <>
@@ -1755,6 +1875,7 @@ function DataPage() {
                                     field: "_id",
                                     x: rect.left,
                                     y: rect.bottom + 4,
+                                    anchor: event.currentTarget.closest("td"),
                                   });
                                 }}
                               >
@@ -1762,25 +1883,42 @@ function DataPage() {
                               </Button>
                             </TableCell>
                             {columns.map((column) => {
+                              const value = doc[column];
                               const editing =
                                 editingCell?.id === doc._id &&
                                 editingCell.field === column;
-                              const value = doc[column];
-                              // A live update flashes only the fields that really changed; the
-                              // inline editor keeps its own highlight-free surface while open.
+                              // A live update flashes only the fields that really changed.
                               const changed =
-                                !editing &&
-                                (liveChanges.fields.get(doc._id)?.has(column) ?? false);
+                                liveChanges.fields.get(doc._id)?.has(column) ?? false;
+                              // Objects and arrays are edited in the document editor, so
+                              // they do not advertise double-click editing.
+                              const inlineEditable =
+                                value === null || typeof value !== "object";
                               return (
                                 <TableCell
                                   key={column}
+                                  title={
+                                    inlineEditable && !permissions.isReadOnly
+                                      ? t("data.cellDoubleClickHint")
+                                      : undefined
+                                  }
                                   className={cn(
                                     "live-cell group relative max-w-64 truncate text-xs",
                                     changed && "live-flash",
+                                    // Outline the cell the floating editor belongs to;
+                                    // the overlay is wider than the column, so the tie
+                                    // between them needs to stay visible.
+                                    editing && "-outline-offset-2 outline-1 outline-ring",
                                   )}
                                   onClick={(event) => {
+                                    // A single click only selects: editing starts on a
+                                    // double click, so browsing the grid never opens an
+                                    // editor by accident.
                                     event.stopPropagation();
-                                    if (!editing) beginCellEdit(doc, column);
+                                  }}
+                                  onDoubleClick={(event) => {
+                                    event.stopPropagation();
+                                    beginCellEdit(doc, column, event.currentTarget);
                                   }}
                                   onContextMenu={(event) => {
                                     event.preventDefault();
@@ -1790,114 +1928,39 @@ function DataPage() {
                                       field: column,
                                       x: event.clientX,
                                       y: event.clientY,
+                                      anchor: event.currentTarget,
                                     });
                                   }}
                                 >
-                                  {editing ? (
-                                    <div
-                                      className="flex items-center gap-1"
-                                      onClick={(event) => event.stopPropagation()}
-                                    >
-                                      {typeof value === "boolean" ? (
-                                        <select
-                                          autoFocus
-                                          className="h-7 min-w-24 rounded border border-ring bg-background px-1 text-xs outline-none"
-                                          value={cellDraft}
-                                          onChange={(event) =>
-                                            setCellDraft(event.target.value)
-                                          }
-                                          onKeyDown={(event) => {
-                                            if (event.key === "Enter")
-                                              void commitCellEdit(doc);
-                                            if (event.key === "Escape") {
-                                              setEditingCell(null);
-                                              setCellError(null);
-                                            }
-                                          }}
-                                        >
-                                          <option value="true">true</option>
-                                          <option value="false">false</option>
-                                        </select>
-                                      ) : (
-                                        <div className="flex w-full flex-col gap-0.5">
-                                          <Textarea
-                                            autoFocus
-                                            rows={1}
-                                            className="thin-scrollbar min-h-7 w-full resize-none px-1 py-0 font-mono text-xs"
-                                            value={cellDraft}
-                                            onChange={(event) =>
-                                              setCellDraft(event.target.value)
-                                            }
-                                            onKeyDown={(event) => {
-                                              if (event.key === "Escape") {
-                                                event.preventDefault();
-                                                setEditingCell(null);
-                                                setCellError(null);
-                                              } else if (
-                                                event.key === "Enter" &&
-                                                (event.metaKey || event.ctrlKey)
-                                              ) {
-                                                event.preventDefault();
-                                                void commitCellEdit(doc);
-                                              }
-                                            }}
-                                          />
-                                          <span className="text-[9px] text-muted-foreground">
-                                            {t("data.escToCancel")}
-                                          </span>
-                                        </div>
-                                      )}
-                                      <Button
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        aria-label={t("data.openInEditor")}
-                                        title={t("data.openInEditor")}
-                                        onMouseDown={(event) => event.preventDefault()}
-                                        onClick={() => {
-                                          setEditingCell(null);
-                                          openEdit(doc);
-                                        }}
-                                      >
-                                        <Maximize2 />
-                                      </Button>
-                                    </div>
-                                  ) : (
-                                    <span
-                                      className={
-                                        value === undefined
-                                          ? "text-muted-foreground"
-                                          : undefined
-                                      }
-                                    >
-                                      {cellText(value)}
-                                    </span>
-                                  )}
-                                  {editing && cellError ? (
-                                    <span className="text-[10px] text-destructive">
-                                      {cellError}
-                                    </span>
-                                  ) : null}
-                                  {!editing ? (
-                                    <Button
-                                      variant="ghost"
-                                      size="icon-xs"
-                                      aria-label={t("data.cellActions")}
-                                      className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus:opacity-100"
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        const rect =
-                                          event.currentTarget.getBoundingClientRect();
-                                        setCellMenu({
-                                          doc,
-                                          field: column,
-                                          x: rect.left,
-                                          y: rect.bottom + 4,
-                                        });
-                                      }}
-                                    >
-                                      <MoreVertical />
-                                    </Button>
-                                  ) : null}
+                                  <span
+                                    className={
+                                      value === undefined
+                                        ? "text-muted-foreground"
+                                        : undefined
+                                    }
+                                  >
+                                    {cellText(value)}
+                                  </span>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    aria-label={t("data.cellActions")}
+                                    className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      const rect =
+                                        event.currentTarget.getBoundingClientRect();
+                                      setCellMenu({
+                                        doc,
+                                        field: column,
+                                        x: rect.left,
+                                        y: rect.bottom + 4,
+                                        anchor: event.currentTarget.closest("td"),
+                                      });
+                                    }}
+                                  >
+                                    <MoreVertical />
+                                  </Button>
                                 </TableCell>
                               );
                             })}
@@ -1917,6 +1980,7 @@ function DataPage() {
                                     field: "_creationTime",
                                     x: rect.left,
                                     y: rect.bottom + 4,
+                                    anchor: event.currentTarget.closest("td"),
                                   });
                                 }}
                               >
@@ -1934,6 +1998,33 @@ function DataPage() {
             </>
           )}
         </div>
+
+        {/*
+          Floating cell editor. It is a sibling of the table rather than a child of
+          the cell: the grid scrolls in both directions, so an input inside a cell
+          would be clipped by the scroll container and could never be wider than
+          its column.
+        */}
+        {editingCell && editingDocument ? (
+          <CellEditor
+            rect={editingCell.rect}
+            field={editingCell.field}
+            value={cellDraft}
+            boolean={typeof editingDocument[editingCell.field] === "boolean"}
+            error={cellError}
+            onChange={setCellDraft}
+            onSave={() => void commitCellEdit(editingDocument)}
+            onCancel={() => {
+              setEditingCell(null);
+              setCellError(null);
+            }}
+            onOpenDocument={() => {
+              setEditingCell(null);
+              setCellError(null);
+              openEdit(editingDocument);
+            }}
+          />
+        ) : null}
 
         {/*
           The document / schema panel is a drawer up to `3xl` and a sticky third
@@ -2274,8 +2365,11 @@ function DataPage() {
             label={t("data.editField", { field: cellMenu.field })}
             shortcut="↵"
             onClick={() => {
-              beginCellEdit(cellMenu.doc, cellMenu.field);
+              const anchor = cellMenu.anchor;
               setCellMenu(null);
+              if (anchor?.isConnected) {
+                beginCellEdit(cellMenu.doc, cellMenu.field, anchor);
+              }
             }}
           />
           <MenuButton
@@ -2609,5 +2703,174 @@ function CreateTableDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Floating editor for a single primitive cell.
+ *
+ * The official dashboard edits a value in a small overlay anchored to the cell
+ * instead of inside it: table columns are narrow, the grid scrolls in both
+ * directions, and values such as long strings or JSON literals need room. The
+ * overlay is `position: fixed` so no scroll container can clip it, follows the
+ * anchor cell while the table scrolls, and always stays inside the viewport.
+ *
+ * Keyboard: Return saves, Shift+Return inserts a newline, Esc cancels. A click
+ * anywhere else saves too, the way spreadsheet grids behave, so a finished edit
+ * is not silently dropped.
+ */
+function CellEditor({
+  rect,
+  field,
+  value,
+  boolean: isBoolean,
+  error,
+  onChange,
+  onSave,
+  onCancel,
+  onOpenDocument,
+}: {
+  /** Viewport rectangle of the anchor cell. */
+  rect: CellAnchorRect;
+  /** Field name, used for the accessible label. */
+  field: string;
+  /** Current draft text. */
+  value: string;
+  /** Booleans are edited with a select instead of a textarea. */
+  boolean: boolean;
+  /** Validation or server error, rendered below the input. */
+  error: string | null;
+  onChange: (next: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+  /** Switch to the full JSON document editor for this row. */
+  onOpenDocument: () => void;
+}) {
+  const { t } = useI18n();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  /*
+   * The vertical position is measured after the first paint because the height
+   * depends on the value (the textarea grows with its content). Until then the
+   * overlay stays invisible, so it never shows up in a wrong spot first.
+   */
+  const [top, setTop] = useState<number | null>(null);
+
+  const width = Math.min(
+    Math.max(rect.width, CELL_EDITOR_MIN_WIDTH),
+    window.innerWidth - CELL_EDITOR_MARGIN * 2,
+  );
+  const left = Math.min(
+    Math.max(CELL_EDITOR_MARGIN, rect.left),
+    Math.max(CELL_EDITOR_MARGIN, window.innerWidth - width - CELL_EDITOR_MARGIN),
+  );
+
+  useLayoutEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    const height = element.offsetHeight;
+    const centered = rect.top + rect.height / 2 - height / 2;
+    setTop(
+      Math.min(
+        Math.max(CELL_EDITOR_MARGIN, centered),
+        Math.max(CELL_EDITOR_MARGIN, window.innerHeight - height - CELL_EDITOR_MARGIN),
+      ),
+    );
+  }, [rect.top, rect.height]);
+
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) onSave();
+    };
+    // Capture phase: the grid's own row / cell handlers must not consume the
+    // press before the click-outside check has seen it.
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => window.removeEventListener("pointerdown", onPointerDown, true);
+  }, [onSave]);
+
+  return (
+    <div
+      ref={containerRef}
+      role="dialog"
+      aria-label={t("data.editCell", { field })}
+      className={cn(
+        "fixed z-50 flex flex-col gap-1 rounded-lg border border-ring bg-popover p-2 text-xs",
+        // Hidden during the first measuring pass, by opacity rather than
+        // `visibility`: a `visibility: hidden` element cannot take focus, which
+        // would break the textarea's `autoFocus`.
+        top === null && "pointer-events-none opacity-0",
+      )}
+      style={{ left, top: top ?? rect.top, width }}
+    >
+      {isBoolean ? (
+        <select
+          autoFocus
+          aria-label={t("data.editCell", { field })}
+          className="h-7 w-full rounded-sm border border-input bg-background px-1 font-mono text-xs outline-none"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              onSave();
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              onCancel();
+            }
+          }}
+        >
+          <option value="true">true</option>
+          <option value="false">false</option>
+        </select>
+      ) : (
+        <Textarea
+          autoFocus
+          rows={1}
+          spellCheck={false}
+          aria-label={t("data.editCell", { field })}
+          aria-invalid={error ? true : undefined}
+          className="thin-scrollbar min-h-7 resize-none border-0 bg-transparent px-1 py-0 font-mono text-xs focus-visible:ring-0"
+          style={{ maxHeight: CELL_EDITOR_MAX_HEIGHT }}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              onCancel();
+            } else if (event.key === "Enter" && !event.shiftKey) {
+              // Return saves like the official editor; Shift+Return keeps a
+              // newline inside the value.
+              event.preventDefault();
+              onSave();
+            }
+          }}
+        />
+      )}
+      {error ? <span className="px-1 text-[10px] text-destructive">{error}</span> : null}
+      <div className="flex items-center justify-between gap-2 border-t border-border pt-1.5">
+        <div className="flex items-center gap-3 text-[10px] text-muted-foreground">
+          <span className="flex items-center gap-1">
+            <kbd className="rounded-xs border border-border bg-muted px-1 font-mono text-[9px] leading-4 text-foreground">
+              Esc
+            </kbd>
+            {t("data.cellCancelHint")}
+          </span>
+          <span className="flex items-center gap-1">
+            <kbd className="rounded-xs border border-border bg-muted px-1 font-mono text-[9px] leading-4 text-foreground">
+              Return
+            </kbd>
+            {t("data.cellSaveHint")}
+          </span>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={t("data.openInEditor")}
+          title={t("data.openInEditor")}
+          onClick={onOpenDocument}
+        >
+          <Maximize2 />
+        </Button>
+      </div>
+    </div>
   );
 }
