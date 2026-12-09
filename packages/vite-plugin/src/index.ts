@@ -1480,6 +1480,12 @@ function invalidateRuntimeModules(
 
 export default vultro;
 export { runCodegen } from "./codegen.ts";
+export {
+  vultroDevTools,
+  DEVTOOLS_MODULE_PATH,
+  type DevToolsPosition,
+  type VultroDevToolsOptions,
+} from "./devtools/plugin.ts";
 export type { CodegenFileStatus, CodegenRunResult } from "./codegen.ts";
 export { CodegenQueue, shouldTriggerCodegen } from "./watch.ts";
 export { wasmModulePlugin } from "./wasm.ts";

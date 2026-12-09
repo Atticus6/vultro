@@ -38,6 +38,49 @@ The plugin automatically:
 - on failure only logs the error and keeps the dev server running, retrying on the next
   save; a failed generation during a build aborts the build.
 
+## DevTools overlay
+
+```ts
+import { vultro, vultroDevTools } from "@vultro/vite-plugin";
+
+export default defineConfig({
+  plugins: [vultro(), vultroDevTools()],
+});
+```
+
+`vultroDevTools()` adds a floating overlay to the app in **development only**. It
+patches `window.WebSocket` before the app boots, decodes the sync protocol and shows
+the traffic the client is actually generating:
+
+- **Activity** — queries, mutations and actions with args, results, errors, duration
+  and the log lines of each call, filterable by kind and searchable across
+  path / args / result / error / logs;
+- **Subscriptions** — the live queries the client currently holds, with update counts
+  and the latest value;
+- **Performance** — p50 / p95 / p99 and operation counts per kind, plus the slowest
+  operations;
+- **Logs** — every captured `console.log` / `warn` / `error` line, linked to the call
+  that produced it.
+
+Toggle with **Ctrl/Cmd + Shift + D** or the floating button. The panel renders in a
+shadow root, so the host page's CSS cannot break it and it cannot leak styles into the
+host page.
+
+```ts
+vultroDevTools({
+  enabled: true, // default; only consulted in development
+  position: "bottom-right", // "bottom-left" | "top-right" | "top-left"
+});
+```
+
+The plugin only applies to `vite` in `development` mode: `vite build` and
+`vite preview` (or a custom mode such as `staging`) never inject it, so a production
+bundle contains zero DevTools bytes. It is a separate plugin on purpose — projects that
+do not want an overlay simply do not add it.
+
+DevTools shows the **client's** traffic. To inspect the database from the server side,
+use the dashboard link the plugin prints (see above); the two complement each other.
+
 ## Dashboard link
 
 Once the dev server is listening, the plugin prints one extra line under Vite's own

@@ -1,6 +1,6 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
-import { vultro } from "@vultro/vite-plugin";
+import { vultro, vultroDevTools } from "@vultro/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
@@ -39,6 +39,9 @@ export function createPlayViteConfig(options: PlayViteConfigOptions) {
       // `vultro.config.ts`: Bun / Node inline a WebAssembly.Module while
       // Cloudflare keeps native `.wasm` imports.
       vultro(),
+      // Development-only overlay showing the app's live queries / mutations with
+      // args, results, durations and log lines (bottom-right; Ctrl/Cmd+Shift+D).
+      vultroDevTools(),
       react(),
       tailwindcss(),
       // @cloudflare/vite-plugin is installed by the app; vultro() redirects the
