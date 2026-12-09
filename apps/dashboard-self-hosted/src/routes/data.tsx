@@ -719,9 +719,41 @@ function DataPage() {
     return layout.widths[field] ?? defaultColumnWidth(field);
   }
 
-  /** Drag state of the column reorder (source column and current drop target). */
+  /**
+   * Drag state of the column reorder.
+   *
+   * `dragField` is the column being dragged, `dropLine` the pixel offset of the
+   * full-height accent line marking where it would land (the official grid draws
+   * that line at the right edge of the hovered column instead of highlighting the
+   * header cell).
+   */
+  const tableWrapperRef = useRef<HTMLDivElement | null>(null);
   const [dragField, setDragField] = useState<string | null>(null);
-  const [dropField, setDropField] = useState<string | null>(null);
+  const [dropLine, setDropLine] = useState<number | null>(null);
+
+  /** Field of the column under a viewport point, or null outside the grid header. */
+  function columnFieldAt(clientX: number, clientY: number): string | null {
+    const wrapper = tableWrapperRef.current;
+    if (!wrapper) return null;
+    const cell = document.elementFromPoint(clientX, clientY)?.closest("th");
+    if (!(cell instanceof HTMLElement) || !wrapper.contains(cell)) return null;
+    return cell.dataset.field ?? null;
+  }
+
+  /** Position the drop line at the right edge of the column under the pointer. */
+  function updateDropLine(clientX: number, clientY: number) {
+    const wrapper = tableWrapperRef.current;
+    const field = columnFieldAt(clientX, clientY);
+    if (!wrapper || !field) {
+      setDropLine(null);
+      return;
+    }
+    const cell = wrapper.querySelector(`th[data-field="${field}"]`);
+    if (!cell) return;
+    const rect = cell.getBoundingClientRect();
+    const box = wrapper.getBoundingClientRect();
+    setDropLine(Math.round(rect.right - box.left + wrapper.scrollLeft) - 1);
+  }
 
   /**
    * Resize one column by dragging its trailing edge.
@@ -743,11 +775,21 @@ function DataPage() {
         layoutRef.current = next;
         return next;
       });
+      // Same full-height accent line as a drag: the official grid marks the edge
+      // being moved while the pointer is down.
+      const wrapper = tableWrapperRef.current;
+      const cell = wrapper?.querySelector(`th[data-field="${field}"]`);
+      if (wrapper && cell) {
+        const rect = cell.getBoundingClientRect();
+        const box = wrapper.getBoundingClientRect();
+        setDropLine(Math.round(rect.right - box.left + wrapper.scrollLeft) - 1);
+      }
     };
     const onUp = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       writeLayout(layoutKey, layoutRef.current);
+      setDropLine(null);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -1893,13 +1935,48 @@ function DataPage() {
                   </Button>
                 </div>
               ) : (
-                <div className="overflow-x-auto rounded-lg border border-border dark:border-white/20 [&_td]:border-r [&_td]:border-border [&_td:last-child]:border-r-0 [&_th]:border-r [&_th]:border-border [&_th:last-child]:border-r-0 dark:[&_td]:border-white/20 dark:[&_th]:border-white/20">
+                <div
+                  ref={tableWrapperRef}
+                  onDragOver={(event) => {
+                    if (!dragField) return;
+                    // `preventDefault` marks this as a valid drop target; without it
+                    // the browser refuses the drop and the dragend resets the state.
+                    event.preventDefault();
+                    updateDropLine(event.clientX, event.clientY);
+                  }}
+                  onDragLeave={(event) => {
+                    if (event.currentTarget.contains(event.relatedTarget as Node)) return;
+                    setDropLine(null);
+                  }}
+                  onDrop={(event) => {
+                    if (!dragField) return;
+                    event.preventDefault();
+                    const target = columnFieldAt(event.clientX, event.clientY);
+                    if (target && target !== dragField) {
+                      updateLayout({ order: moveColumn(gridColumns, dragField, target) });
+                    }
+                    setDragField(null);
+                    setDropLine(null);
+                  }}
+                  className="relative overflow-x-auto rounded-lg border border-border dark:border-white/20 [&_td]:border-r [&_td]:border-border [&_td:last-child]:border-r-0 [&_th]:border-r [&_th]:border-border [&_th:last-child]:border-r-0 dark:[&_td]:border-white/20 dark:[&_th]:border-white/20"
+                >
                   {/*
                       `table-fixed` keeps column widths stable while sorting, but
                       with a narrow content pane the fixed header cells (200px sort
                       button + checkbox) would squeeze the data columns to 0px. A
                       min-width makes the wrapper scroll horizontally instead.
                     */}
+                  {/* Drop / resize indicator: the official grid draws a full-height
+                      2px accent line at the right edge of the column, not a highlight
+                      around the header cell. It lives in the scrolling wrapper so it
+                      spans header and rows and follows horizontal scrolling. */}
+                  {dropLine !== null ? (
+                    <div
+                      aria-hidden
+                      className="pointer-events-none absolute inset-y-0 z-30 w-0.5 bg-info"
+                      style={{ left: dropLine }}
+                    />
+                  ) : null}
                   <Table className="table-fixed min-w-[720px]">
                     {/* Explicit widths: the resize handle writes into `layout.widths`,
                         and `table-fixed` needs a colgroup to honour them. */}
@@ -1924,30 +2001,7 @@ function DataPage() {
                           />
                         </TableHead>
                         {gridColumns.map((field) => (
-                          <TableHead
-                            key={field}
-                            onDragOver={(event) => {
-                              // Only a column drag may drop here; the same handler
-                              // runs for text / file drags otherwise.
-                              if (!dragField || dragField === field) return;
-                              event.preventDefault();
-                              setDropField(field);
-                            }}
-                            onDragLeave={() =>
-                              setDropField((current) =>
-                                current === field ? null : current,
-                              )
-                            }
-                            onDrop={(event) => {
-                              if (!dragField) return;
-                              event.preventDefault();
-                              updateLayout({
-                                order: moveColumn(gridColumns, dragField, field),
-                              });
-                              setDragField(null);
-                              setDropField(null);
-                            }}
-                          >
+                          <TableHead key={field} data-field={field}>
                             <DataColumnHeader
                               field={field}
                               meta={fieldMetas.get(field)}
@@ -1959,7 +2013,6 @@ function DataPage() {
                               }
                               isDate={isDateField(field)}
                               dragging={dragField === field}
-                              dropTarget={dropField === field}
                               onSort={() => sortByField(field)}
                               onToggleDate={() => toggleDateField(field)}
                               onOpen={setColumnMenu}
@@ -1967,11 +2020,22 @@ function DataPage() {
                               onDragStart={(event) => {
                                 event.dataTransfer.effectAllowed = "move";
                                 event.dataTransfer.setData("text/plain", field);
+                                // Dragging the tiny grip would show a 20px ghost; the
+                                // official grid lifts the whole header cell instead.
+                                const cell = event.currentTarget.closest("th");
+                                if (cell) {
+                                  const rect = cell.getBoundingClientRect();
+                                  event.dataTransfer.setDragImage(
+                                    cell,
+                                    event.clientX - rect.left,
+                                    event.clientY - rect.top,
+                                  );
+                                }
                                 setDragField(field);
                               }}
                               onDragEnd={() => {
                                 setDragField(null);
-                                setDropField(null);
+                                setDropLine(null);
                               }}
                             />
                           </TableHead>
@@ -2834,7 +2898,6 @@ function DataColumnHeader({
   isDateLike,
   isDate,
   dragging,
-  dropTarget,
   onSort,
   onToggleDate,
   onOpen,
@@ -2855,8 +2918,6 @@ function DataColumnHeader({
   isDate: boolean;
   /** This column is being dragged. */
   dragging: boolean;
-  /** Another column is being dragged over this one. */
-  dropTarget: boolean;
   onSort: () => void;
   onToggleDate: () => void;
   onOpen: (menu: { field: string; x: number; y: number }) => void;
@@ -2882,8 +2943,10 @@ function DataColumnHeader({
     <div
       className={cn(
         "group/header relative flex h-full min-w-0 items-center gap-1 pr-2",
-        dragging && "opacity-50",
-        dropTarget && "shadow-[inset_2px_0_0_0_var(--ring)]",
+        // The dragged column stays in place at half opacity, exactly like the
+        // official header: the drop target is shown by the accent line drawn by the
+        // table wrapper, not by shifting the column around.
+        dragging && "cursor-grabbing opacity-50",
       )}
       onContextMenu={(event) => {
         event.preventDefault();
