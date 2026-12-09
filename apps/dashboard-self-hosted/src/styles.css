@@ -28,3 +28,24 @@
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
+
+/*
+ * Live update flash on the data page.
+ *
+ * The official Convex dashboard briefly highlights what a subscription update
+ * changed: an inserted row flashes as a whole, an updated document flashes only
+ * the cells whose value changed. `routes/data.tsx` adds `live-flash` for the
+ * duration reported by `useDocumentChanges`; the transition lives on the base
+ * class so that adding the class is quick (visible immediately) while removing
+ * it fades the tint back out instead of blinking away.
+ */
+.live-cell,
+.live-row {
+  transition: background-color 700ms ease-out;
+}
+
+.live-cell.live-flash,
+.live-row.live-flash {
+  background-color: color-mix(in srgb, var(--success) 18%, transparent);
+  transition-duration: 120ms;
+}

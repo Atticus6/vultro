@@ -48,12 +48,14 @@ import {
   TableRow,
 } from "@vultro/ui/components/table";
 import { Textarea } from "@vultro/ui/components/textarea";
+import { cn } from "@vultro/ui/lib/utils";
 import { EmptyState, PageHeader } from "@/components/app-shell";
 import { CodeEditor } from "@/components/code-editor";
 import { ComponentSelector } from "@/components/component-selector";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageSkeleton, TableSkeleton } from "@/components/ui-kit";
 import { useDeployment, useSystemQuery } from "@/lib/deployment";
+import { useDocumentChanges } from "@/lib/doc-changes";
 import {
   errorMessage,
   formatTimestamp,
@@ -549,6 +551,18 @@ function DataPage() {
   // The server already returns the current page sorted by index / column, so the client does not
   // sort again; otherwise the `_creationTime` tie-breaker order for equal values would be disturbed.
   const docs = result?.page ?? [];
+
+  /**
+   * Live update highlighting.
+   *
+   * `useSystemQuery` is a real subscription, so a change made here, in another
+   * tab or by a mutation elsewhere arrives as a new page. The hook diffs that
+   * page against the previous one and reports new rows plus the fields that
+   * changed, which the table renders as a short flash — the same feedback the
+   * official Convex dashboard gives. `queryArgs` doubles as the scope key: a new
+   * table / page / filter / sort is navigation, not an update, and must not flash.
+   */
+  const liveChanges = useDocumentChanges(JSON.stringify(queryArgs), result?.page);
 
   const allFields = useMemo(() => {
     const fields: string[] = [...schemaFields];
@@ -1683,7 +1697,10 @@ function DataPage() {
                         docs.map((doc) => (
                           <TableRow
                             key={doc._id}
-                            className="cursor-pointer"
+                            className={cn(
+                              "live-row cursor-pointer",
+                              liveChanges.added.has(doc._id) && "live-flash",
+                            )}
                             onClick={() => openEdit(doc)}
                           >
                             <TableCell
@@ -1742,10 +1759,18 @@ function DataPage() {
                                 editingCell?.id === doc._id &&
                                 editingCell.field === column;
                               const value = doc[column];
+                              // A live update flashes only the fields that really changed; the
+                              // inline editor keeps its own highlight-free surface while open.
+                              const changed =
+                                !editing &&
+                                (liveChanges.fields.get(doc._id)?.has(column) ?? false);
                               return (
                                 <TableCell
                                   key={column}
-                                  className="group relative max-w-64 truncate text-xs"
+                                  className={cn(
+                                    "live-cell group relative max-w-64 truncate text-xs",
+                                    changed && "live-flash",
+                                  )}
                                   onClick={(event) => {
                                     event.stopPropagation();
                                     if (!editing) beginCellEdit(doc, column);
