@@ -1,4 +1,4 @@
-# @flat/core
+# @vultro/core
 
 Convex 兼容的后端内核，平台无关。依赖注入的三个接口：
 
@@ -23,7 +23,7 @@ Convex 兼容的后端内核，平台无关。依赖注入的三个接口：
 ## 用法
 
 ```ts
-import { createHttpHandler, Engine, SyncEngine } from "@flat/core";
+import { createHttpHandler, Engine, SyncEngine } from "@vultro/core";
 
 const engine = await Engine.create({ database, kv, schema, modules });
 const http = createHttpHandler(engine);

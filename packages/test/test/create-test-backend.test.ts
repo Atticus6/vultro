@@ -1,5 +1,5 @@
 /**
- * @flat/test 的测试用例：覆盖 schema 发现、query / mutation / action、
+ * @vultro/test 的测试用例：覆盖 schema 发现、query / mutation / action、
  * internal 函数、事务回滚、身份、版本回调、模块名归一化与关闭语义。
  */
 
@@ -90,7 +90,7 @@ function create(
   });
 }
 
-describe("@flat/test createTestBackend", () => {
+describe("@vultro/test createTestBackend", () => {
   test("自动发现 schema，支持 query / mutation 与函数引用", async () => {
     const t = create();
     try {

@@ -44,9 +44,9 @@ distroless 里没有 shell、curl、mkdir，所以 `/app/data`（KV 数据）与
 
 ## 目录
 
-| 路径 | 说明 |
-| --- | --- |
-| `apps/dashboard` | 控制台前端（TanStack Router + Vite）与 `backend/` Worker |
-| `packages/core` | Convex 兼容内核 |
-| `packages/shared` | 跨包共用的纯函数 |
-| `packages/test` | 内存版 bun:test 测试工具 |
+| 路径              | 说明                                                     |
+| ----------------- | -------------------------------------------------------- |
+| `apps/dashboard`  | 控制台前端（TanStack Router + Vite）与 `backend/` Worker |
+| `packages/core`   | Convex 兼容内核                                          |
+| `packages/shared` | 跨包共用的纯函数                                         |
+| `packages/test`   | 内存版 bun:test 测试工具                                 |

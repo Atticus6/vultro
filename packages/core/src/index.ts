@@ -1,12 +1,12 @@
 /**
  * ============================================================================
- * @flat/core
+ * @vultro/core
  * ============================================================================
  *
  * Convex 兼容的后端内核：函数注册、事务、查询构建器、同步协议、HTTP API。
  * 所有平台能力（SQL / KV / WebSocket）都是注入的接口，因此同一份内核既
- * 可以跑 Nitro Node 预设，也可以跑 Cloudflare / Deno / Vercel —— 差异由
- * `@flat/nitro` 通过 Nitro 的 database / kv / websocket 抽象吸收。
+ * 可以跑本机 Node，也可以跑 Cloudflare workerd —— 差异由各平台的适配层
+ * 通过 database / kv / websocket 抽象吸收。
  */
 
 export {

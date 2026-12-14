@@ -61,7 +61,7 @@ import { convexToJson, jsonToConvex } from "./values.ts";
  * 生成的 `convex/_generated/api.ts` 会通过模块增强写入：
  *
  * ```ts
- * declare module "@flat/core" {
+ * declare module "@vultro/core" {
  *   interface ConvexRegistry {
  *     "todos:list": { args: {}; returns: Todo[] };
  *   }

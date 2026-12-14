@@ -12,7 +12,7 @@
     "preview": "workerd serve dist/server/workerd.capnp --experimental",
     "format": "bun fmt",
     "format:check": "bun fmt --check",
-    "test": "bun test",
+    "test": "bun test --pass-with-no-tests",
     "typecheck": "bun check"
   },
   "dependencies": {
