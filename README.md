@@ -32,10 +32,14 @@ docker compose up --build
 
 镜像里用 `turbo prune dashboard --docker` 裁剪 workspace：先只装 dashboard 需要的
 依赖（依赖层可缓存），再跑 `turbo run build --filter=dashboard`。运行阶段基于
-`debian:bookworm-slim` + workerd 原生二进制（**不装 Node**）——`workerd` 的 npm
-包只是启动器，真正跑 Worker 的是平台相关的原生二进制；构建阶段会
-`strip --strip-unneeded` 掉它的符号表（Cloudflare 发的是未 strip 版本，能省约一半
-体积）。静态资源与后端接口由 workerd 的 assets 服务在 8787 一个端口上提供。
+`gcr.io/distroless/cc-debian12:nonroot` + workerd 原生二进制（**不装 Node**）——
+`workerd` 的 npm 包只是启动器，真正跑 Worker 的是平台相关的原生二进制；构建阶段会
+`strip --strip-unneeded` 掉它的符号表（Cloudflare 发的是未 strip 版本）。静态资源与
+后端接口由 workerd 的 assets 服务在 8787 一个端口上提供。
+
+distroless 里没有 shell、curl、mkdir，所以 `/app/data`（KV 数据）与 `/tmp` 都在构建
+阶段建好再拷进去，属主是镜像自带的 `65532` 非 root 用户；健康检查请用平台的 HTTP
+探针，容器内没法 `exec` 进去排障，只能看日志。
 详见 `apps/dashboard/README.md` 的 Docker 一节。
 
 ## 目录

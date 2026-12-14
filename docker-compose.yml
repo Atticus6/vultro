@@ -14,13 +14,8 @@ services:
       - vultro-data:/app/data
     security_opt:
       - no-new-privileges:true
-    healthcheck:
-      # 镜像里装了 curl，直接探 SPA 首页（assets 服务返回 200）。
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8787/"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
+    # 运行镜像是 distroless（没有 shell / curl），健康检查交给平台探针
+    # （Northflank 的 HTTP 探针，或 docker inspect 看端口）+ 重启策略。
 
 volumes:
   vultro-data:

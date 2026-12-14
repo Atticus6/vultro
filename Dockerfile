@@ -50,32 +50,27 @@ RUN set -eu; \
     echo "workerd: $((before / 1024 / 1024)) MB -> $((after / 1024 / 1024)) MB (--strip-unneeded)"; \
     ls -lh /workerd
 
+# distroless 里没有 shell / mkdir / chown，运行期要用的目录在这里造好再拷进去：
+# /app/data 给 KV（Durable Object SQLite + blobs），/tmp 给临时文件。
+RUN mkdir -p /runtime/data/kv /runtime/data/blobs /runtime/tmp \
+ && chmod 1777 /runtime/tmp
+
 # ============================================================================
-# 3. 运行阶段：debian slim + workerd 原生二进制（不装 Node）
+# 3. 运行阶段：distroless cc（只有 glibc / libstdc++ / ca-certificates，无 shell）
 #    静态资源与 Worker 由 workerd 的 assets 服务在同一个端口提供。
 # ============================================================================
-FROM debian:bookworm-slim AS runtime
-
-# workerd 只依赖 glibc（libm/libdl/librt/libpthread/libc）；
-# ca-certificates 供出站 HTTPS，curl 供健康检查。
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl \
- && rm -rf /var/lib/apt/lists/* \
- && useradd --system --uid 10001 --home-dir /app app
+FROM gcr.io/distroless/cc-debian12:nonroot AS runtime
+# :nonroot 自带 USER 65532:65532；下面拷进去的文件都按它设属主。
 
 COPY --from=build --chmod=755 /workerd /usr/local/bin/workerd
 
 WORKDIR /app
-COPY --from=build --chown=10001:10001 /repo/apps/dashboard/dist ./dist
-
-# KV 数据目录：workerd 要求 disk 目录已存在；挂卷到 /app/data 才能跨重启保留。
-RUN mkdir -p /app/data/kv /app/data/blobs && chown -R 10001:10001 /app/data
-
-ENV NODE_ENV=production
-# 不用 root 跑：workerd 只读 dist，不需要额外权限。
-USER 10001:10001
+COPY --from=build --chown=65532:65532 /repo/apps/dashboard/dist ./dist
+# KV 数据目录（workerd 要求 disk 目录已存在）；挂卷到 /app/data 才能跨重启保留。
+COPY --from=build --chown=65532:65532 /runtime/data ./data
+COPY --from=build --chmod=1777 /runtime/tmp /tmp
 
 EXPOSE 8787
 
 # capnp 里的 socket 是 127.0.0.1:8787，容器内覆盖成 *:8787 才能从宿主机访问。
-CMD ["workerd", "serve", "dist/server/workerd.capnp", "--experimental", "--socket-addr", "http=*:8787"]
+CMD ["/usr/local/bin/workerd", "serve", "dist/server/workerd.capnp", "--experimental", "--socket-addr", "http=*:8787"]

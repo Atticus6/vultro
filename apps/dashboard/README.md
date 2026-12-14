@@ -43,12 +43,13 @@ workerd serve dist/server/workerd.capnp --experimental --socket-addr http=*:8787
 `--experimental` 是 workerd 的 assets 服务要求的；`--socket-addr` 把 capnp 里默认的
 `127.0.0.1:8787` 覆盖成容器内监听。
 
-运行镜像不需要 Node：构建阶段从 `workerd` npm 包里取出当前架构的原生二进制，
-运行阶段基于 `debian:bookworm-slim`（只有 glibc + ca-certificates + curl）。
+运行镜像不需要 Node：构建阶段从 `workerd` npm 包里取出当前架构的原生二进制并
+`strip`，运行阶段是 `gcr.io/distroless/cc-debian12:nonroot`（只有 glibc、
+libstdc++、ca-certificates，没有 shell / curl）。
 
-KV 数据（Durable Object 的 SQLite 与 blobs）落在容器里的 `/app/data`；
-compose 已经把命名卷 `vultro-data` 挂到该目录，`docker run` 时请自行
-`-v vultro-data:/app/data`，否则容器重建后计数器会归零。
+KV 数据（Durable Object 的 SQLite 与 blobs）落在容器里的 `/app/data`，属主是
+镜像里的非 root 用户 65532；compose 已经把命名卷 `vultro-data` 挂到该目录，
+`docker run` 时请自行 `-v vultro-data:/app/data`，否则容器重建后计数器会归零。
 
 ## KV 计数器
 
