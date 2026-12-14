@@ -8,11 +8,23 @@
       "plays/*"
     ],
     "catalog": {
+      "@tailwindcss/vite": "^4.3.5",
+      "@tanstack/react-router": "1.171.0",
+      "@tanstack/router-cli": "^1.168.2",
+      "@tanstack/router-plugin": "1.170.1",
       "@types/bun": "latest",
+      "@types/node": "^22.20.8",
+      "@types/react": "^19.3.3",
+      "@types/react-dom": "^19.3.0",
+      "@vitejs/plugin-react": "^6.3.1",
       "convex": "^1.51.2",
-      "hono": "^5.0.3",
+      "hono": "^5.0.1",
+      "react": "^19.3.1",
+      "react-dom": "^19.3.1",
+      "tailwindcss": "^4.3.5",
       "turbo": "^2.11.14",
-      "typescript": "^7.0.2"
+      "typescript": "^7.0.2",
+      "vite": "^8.4.2"
     }
   },
   "type": "module",
