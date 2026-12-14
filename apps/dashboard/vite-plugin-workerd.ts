@@ -1,14 +1,22 @@
 /**
  * ============================================================================
- * workerd 后端 dev 插件（单端口）
+ * workerd 后端插件（dev / build / preview 一体）
  * ============================================================================
  *
- * 参考 @cloudflare/vite-plugin 的做法：Worker 不单独对外占端口，而是由 Vite
- * dev server 的中间件把匹配路径的请求转发给 workerd：
- * - workerd 以子进程运行，只用系统分配的回环端口，浏览器看不到；
- * - 前端和接口都在 Vite 的同一个端口上，不用配 CORS 或额外代理；
- * - backend/ 变更时重新打包并重启 workerd，转发自动指向新端口；
- * - 不用 Miniflare，也不用 @cloudflare/vite-plugin，配置是标准 capnp 文件。
+ * dev：
+ * - rolldown 打包 `backend/index.ts`，workerd 子进程跑在系统分配的回环端口；
+ * - 请求由 Vite 中间件在**同一个端口**转发（HTTP 与 WebSocket upgrade）；
+ * - backend/ 变更自动重建重启，Vite HMR 不受影响。
+ *
+ * build：
+ * - Vite 静态资源输出到 `dist/client`；
+ * - Worker 打成 `dist/index.js`。
+ *
+ * preview：
+ * - 用 workerd 直接跑构建好的 `dist/index.js`，静态资源由 Vite preview 提供；
+ * - 同样只占 Vite preview 一个端口，接口路径转发给 workerd。
+ *
+ * 全程不用 Miniflare，也不用 @cloudflare/vite-plugin。
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
@@ -20,32 +28,42 @@ import {
 } from "node:http";
 import { createRequire } from "node:module";
 import { connect as netConnect } from "node:net";
-import { dirname, relative, resolve, sep } from "node:path";
+import { basename, dirname, relative, resolve, sep } from "node:path";
 import type { Duplex } from "node:stream";
 
-import { build } from "rolldown";
-import type { Plugin, ViteDevServer } from "vite";
+import { build as rolldownBuild } from "rolldown";
+import { build as viteBuild } from "vite";
+import type { Connect, Plugin, ResolvedConfig, ViteDevServer } from "vite";
 
 /** `workerdBackend()` 的选项；除入口外都有默认值。 */
 export interface WorkerdBackendOptions {
   /** Worker 入口，相对项目根；默认 `backend/index.ts`。 */
   entry?: string;
-  /** 打包产物，相对项目根；默认 `.workerd/backend.js`。 */
-  outfile?: string;
-  /** 生成的 capnp 配置，相对项目根；默认 `.workerd/workerd.capnp`。 */
-  configFile?: string;
+  /** dev 时的打包产物，相对项目根；默认 `.workerd/backend.js`。 */
+  devOutfile?: string;
+  /** dev 时生成的 capnp 配置，相对项目根；默认 `.workerd/workerd.capnp`。 */
+  devConfigFile?: string;
+  /** 构建产物根目录，相对项目根；默认 `dist`。 */
+  outDir?: string;
+  /** 构建后静态资源子目录，相对 `outDir`；默认 `client`。 */
+  clientDir?: string;
+  /**
+   * 构建产物里 `server/workerd.capnp` 的监听地址；默认 `127.0.0.1:8787`。
+   * 想对外提供服务时改成 `"*:8787"` 之类。
+   */
+  serveAddress?: string;
   /** Workers compatibility date；默认与当前 workerd 版本匹配。 */
   compatibilityDate?: string;
   /** compatibility flags，例如 `nodejs_compat`。 */
   compatibilityFlags?: string[];
   /**
-   * 注入到 Worker `env` 的绑定：
+   * 注入到 Worker `env` 的绑定（只影响 dev / preview 起 workerd 的配置）：
    * - `string` 生成为 capnp 的 `text` 绑定；
-   * - 其他值序列化成 JSON，生成为 `json` 绑定（在 Worker 里是可解析的字符串）。
+   * - 其他值序列化成 JSON，生成为 `json` 绑定。
    */
   bindings?: Record<string, unknown>;
   /**
-   * 交给 Worker 处理的路径前缀，其余请求仍由 Vite / SPA 处理。
+   * 交给 Worker 处理的路径前缀，其余请求仍由 Vite / 静态资源处理。
    * 默认 `["/_vultro", "/api", "/_storage", "/health"]`；传 `["/"]` 表示全部。
    */
   paths?: string[];
@@ -55,23 +73,49 @@ export interface WorkerdBackendOptions {
 const DEFAULT_PATHS = ["/_vultro", "/api", "/_storage", "/health"];
 
 /**
- * 启动 workerd 后端 dev 插件。
+ * httpServer 在 dev（http.Server）与 preview（可能是 Http2SecureServer）下类型不同，
+ * 这里只声明用到的两个事件，交给 attach 里统一收窄。
+ */
+interface UpgradeHost {
+  on(
+    event: "upgrade",
+    listener: (req: IncomingMessage, socket: Duplex, head: Buffer) => void,
+  ): unknown;
+  off(
+    event: "upgrade",
+    listener: (req: IncomingMessage, socket: Duplex, head: Buffer) => void,
+  ): unknown;
+  once(event: "close", listener: () => void): unknown;
+}
+
+/** dev server 与 preview server 共用的最小接口。 */
+interface ServeTarget {
+  config: ResolvedConfig;
+  middlewares: Connect.Server;
+  httpServer?: unknown;
+}
+
+/**
+ * 启动 workerd 后端插件。
  *
- * 打包或启动失败只打印错误，不影响 Vite dev server；`backend/` 里改好保存后
- * 自动重建并重启。重启窗口内的请求返回 503，不会误落到 SPA 的 index.html 上。
+ * dev 启动失败只打印错误，不影响 Vite dev server；build 失败则让构建失败，
+ * 避免产出没有 Worker 的 `dist`；preview 找不到构建产物时会提示先 build。
  */
 export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
   const workerd = loadWorkerd();
   /** 归一化后的路径前缀，例如 `"/api"`；`["/"]` 表示全部路径。 */
   const paths = normalizePaths(options.paths ?? DEFAULT_PATHS);
+  const outDirName = options.outDir ?? "dist";
+  const clientDirName = options.clientDir ?? "client";
 
-  let server: ViteDevServer | undefined;
+  let target: ServeTarget | undefined;
+  let dev: ViteDevServer | undefined;
   /** 当前 workerd 进程与它随机分配的回环地址。 */
   let worker: ChildProcess | undefined;
   let upstream: URL | undefined;
   let entry = "";
-  let outfile = "";
-  let configFile = "";
+  let devOutfile = "";
+  let devConfigFile = "";
   let stopWatch: (() => void) | undefined;
   let stopUpgrade: (() => void) | undefined;
   /** 连续保存时合并成一次重建。 */
@@ -79,48 +123,65 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
   /** 重建 / 重启串行执行，避免两个 workerd 抢端口。 */
   let queue: Promise<void> = Promise.resolve();
   let disposed = false;
+  /** dev 与 preview 都会在关闭时触发 closeBundle，保证只收尾一次。 */
+  let closed = false;
+  /** 生产产物只产一次（多 environment 构建时 closeBundle 会重复触发）。 */
+  let produced = false;
+  let resolved: ResolvedConfig | undefined;
 
-  /** 入口、产物与配置路径按项目根解析。 */
+  /** 入口、dev / preview 产物与配置路径按项目根解析。 */
   function resolvePaths(root: string): void {
     entry = resolve(root, options.entry ?? "backend/index.ts");
-    outfile = resolve(root, options.outfile ?? ".workerd/backend.js");
-    configFile = resolve(root, options.configFile ?? ".workerd/workerd.capnp");
+    devOutfile = resolve(root, options.devOutfile ?? ".workerd/backend.js");
+    devConfigFile = resolve(root, options.devConfigFile ?? ".workerd/workerd.capnp");
   }
 
   /** 用 rolldown 打成单文件 ESM：workerd 不认 TS，也不做裸模块解析。 */
-  async function bundle(): Promise<void> {
-    await mkdir(dirname(outfile), { recursive: true });
-    await build({
+  async function bundle(targetFile: string, production: boolean): Promise<void> {
+    await mkdir(dirname(targetFile), { recursive: true });
+    await rolldownBuild({
       cwd: dirname(entry),
       input: entry,
       // 运行时内置模块交给 workerd，不打进产物。
       external: [/^node:/, /^cloudflare:/, /^workerd:/],
+      transform: {
+        define: {
+          "process.env.NODE_ENV": JSON.stringify(
+            production ? "production" : "development",
+          ),
+        },
+      },
       resolve: {
         extensions: [".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", ".json"],
       },
       output: {
-        file: outfile,
+        file: targetFile,
         format: "esm",
-        sourcemap: true,
+        sourcemap: !production,
         codeSplitting: false,
-        minify: false,
+        minify: production,
       },
     });
   }
 
-  /** 生成 capnp 配置：单个 service + 单个回环 socket（端口 0 由系统分配）。 */
-  async function writeConfig(): Promise<void> {
+  /**
+   * 生成 dev 用的 capnp：单个 service + 单个回环 socket（端口 0 由系统分配），
+   * 静态资源仍由 Vite 自己提供。
+   */
+  async function writeDevCapnp(file: string, script: string): Promise<void> {
     const flags = options.compatibilityFlags ?? [];
     const bindings = Object.entries(options.bindings ?? {}).map(([name, value]) =>
       typeof value === "string"
         ? `    ( name = ${capnpString(name)}, text = ${capnpString(value)} ),`
         : `    ( name = ${capnpString(name)}, json = ${capnpString(JSON.stringify(value))} ),`,
     );
-    const moduleName = relative(dirname(configFile), outfile);
+    // 模块名必须是 bundle 内的相对路径（不能有 `..`），embed 才是读文件用的路径。
+    const moduleName = basename(script);
+    const embedPath = relative(dirname(file), script);
 
     const lines = [
       "# 由 vite-plugin-workerd 生成的配置，改完会被覆盖，请不要手改。",
-      "# socket 端口为 0：由系统分配随机回环端口，只给 Vite 内部转发用。",
+      "# dev 专用：socket 端口写 0，由系统分配回环端口，只给 Vite 内部转发。",
       'using Workerd = import "/workerd/workerd.capnp";',
       "",
       "const config :Workerd.Config = (",
@@ -134,11 +195,9 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
       "",
       "const worker :Workerd.Worker = (",
       "  modules = [",
-      `    ( name = ${capnpString(moduleName)}, esModule = embed ${capnpString(moduleName)} ),`,
+      `    ( name = ${capnpString(moduleName)}, esModule = embed ${capnpString(embedPath)} ),`,
       "  ],",
-      `  compatibilityDate = ${capnpString(
-        options.compatibilityDate ?? workerd.compatibilityDate,
-      )},`,
+      `  compatibilityDate = ${capnpString(options.compatibilityDate ?? workerd.compatibilityDate)},`,
       ...(flags.length > 0
         ? [`  compatibilityFlags = [${flags.map(capnpString).join(", ")}],`]
         : []),
@@ -147,29 +206,8 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
       "",
     ];
 
-    await mkdir(dirname(configFile), { recursive: true });
-    await writeFile(configFile, lines.join("\n"), "utf8");
-  }
-
-  /** 拉起 workerd，等它打印出实际监听地址。 */
-  async function startWorker(): Promise<URL> {
-    const child = spawn(workerd.binary, ["serve", configFile], {
-      cwd: dirname(configFile),
-      stdio: ["ignore", "pipe", "pipe"],
-      env: process.env,
-    });
-    forwardLogs(child, server!.config.logger);
-
-    const url = await waitForListening(child);
-    if (!url) {
-      // 起不来就清掉并等它退出，否则随机端口可能还被占着，下一次重启失败。
-      await terminate(child);
-      throw new Error("workerd 没有开始监听（检查 .workerd/workerd.capnp）");
-    }
-
-    worker = child;
-    upstream = url;
-    return url;
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, lines.join("\n"), "utf8");
   }
 
   /** 停掉当前 workerd，并等它真正退出。 */
@@ -180,16 +218,64 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
     if (child) await terminate(child);
   }
 
-  /** 重新打包并重启 workerd；失败时保留上一次的脚本继续服务。 */
-  function restart(reason: string): Promise<void> {
+  /** 用指定脚本启动 workerd（dev）；先写配置，再等它打印实际监听地址。 */
+  async function launch(script: string, file: string): Promise<URL> {
+    await writeDevCapnp(file, script);
+    await stopWorker();
+
+    const child = spawn(workerd.binary, ["serve", file], {
+      cwd: dirname(file),
+      stdio: ["ignore", "pipe", "pipe"],
+      env: process.env,
+    });
+    forwardLogs(child, target!.config.logger);
+
+    const url = await waitForListening(child);
+    if (!url) {
+      // 起不来就清掉并等它退出，否则随机端口可能还被占着，下一次重启失败。
+      await terminate(child);
+      throw new Error(
+        `workerd 没有开始监听（检查 ${relative(target!.config.root, file)}）`,
+      );
+    }
+
+    worker = child;
+    upstream = url;
+    return url;
+  }
+
+  /** dev 首次启动。 */
+  function startDev(): Promise<void> {
     queue = queue.then(async () => {
       if (disposed) return;
-      const logger = server!.config.logger;
+      const logger = target!.config.logger;
       try {
-        await bundle();
-        await writeConfig();
-        await stopWorker();
-        await startWorker();
+        await bundle(devOutfile, false);
+        await launch(devOutfile, devConfigFile);
+        logger.info(`  ➜  Worker:  ${paths.join(", ")}（同 Vite 端口转发）`, {
+          timestamp: false,
+        });
+      } catch (error) {
+        logger.error(`[workerd] 启动失败：${describe(error)}`, { timestamp: true });
+        logger.error(
+          `[workerd] 入口 ${relative(target!.config.root, entry)}，配置 ${relative(
+            target!.config.root,
+            devConfigFile,
+          )}`,
+        );
+      }
+    });
+    return queue;
+  }
+
+  /** dev 热重启：重新打包后替换 workerd；失败保留上一次的脚本。 */
+  function restartDev(reason: string): Promise<void> {
+    queue = queue.then(async () => {
+      if (disposed) return;
+      const logger = target!.config.logger;
+      try {
+        await bundle(devOutfile, false);
+        await launch(devOutfile, devConfigFile);
         logger.info(`[workerd] ${reason}，已重新加载`, { timestamp: true });
       } catch (error) {
         logger.error(
@@ -201,29 +287,98 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
     return queue;
   }
 
-  /** 首次启动。 */
-  function start(): Promise<void> {
-    queue = queue.then(async () => {
-      if (disposed) return;
-      const logger = server!.config.logger;
-      try {
-        await bundle();
-        await writeConfig();
-        await startWorker();
-        logger.info(`  ➜  Worker:  ${paths.join(", ")}（同 Vite 端口转发）`, {
-          timestamp: false,
-        });
-      } catch (error) {
-        logger.error(`[workerd] 启动失败：${describe(error)}`, { timestamp: true });
-        logger.error(
-          `[workerd] 入口 ${relative(server!.config.root, entry)}，配置 ${relative(
-            server!.config.root,
-            configFile,
-          )}`,
-        );
-      }
+  /**
+   * build：用 Vite 的 SSR 构建产出 Worker 单文件。
+   *
+   * 走 Vite 自己的构建管线（日志里能看到 server 构建阶段、转译统计与体积），
+   * 同时复用 tsconfig paths 解析；`configFile: false` + 空插件列表避免递归加载本插件。
+   */
+  async function buildWorker(config: ResolvedConfig): Promise<void> {
+    await viteBuild({
+      root: config.root,
+      configFile: false,
+      logLevel: config.logLevel,
+      clearScreen: false,
+      mode: "production",
+      plugins: [],
+      resolve: { tsconfigPaths: true },
+      define: { "process.env.NODE_ENV": JSON.stringify("production") },
+      // 依赖全部打进产物：workerd 只认相对模块，不解析裸模块名。
+      ssr: { noExternal: true },
+      build: {
+        ssr: entry,
+        outDir: resolve(config.root, outDirName, "server"),
+        emptyOutDir: false,
+        copyPublicDir: false,
+        minify: true,
+        sourcemap: false,
+        rollupOptions: {
+          external: [/^node:/, /^cloudflare:/, /^workerd:/],
+          output: {
+            format: "esm",
+            entryFileNames: "index.js",
+            // 单文件产物：workerd 的 modules 配置按文件 embed。
+            codeSplitting: false,
+          },
+        },
+      },
     });
-    return queue;
+
+    // 产物自带一份可以直接跑的 workerd 配置：静态资源 + Worker 一起由 workerd 提供。
+    await writeServerCapnp(config.root);
+  }
+
+  /**
+   * 生成构建产物的 `dist/server/workerd.capnp`。
+   *
+   * 用 workerd 的 assets 服务把 `dist/client` 与 Worker 放在同一个端口上，
+   * 行为对齐 Cloudflare：SPA 回退 + `run_worker_first` 命中接口路径。
+   * 需要 `--experimental`（assets 服务目前仍是实验特性）。
+   */
+  async function writeServerCapnp(root: string): Promise<void> {
+    const serverDir = resolve(root, outDirName, "server");
+    const assetsConfig = JSON.stringify({
+      not_found_handling: "single-page-application",
+      run_worker_first: workerFirstRoutes(paths),
+    });
+    const compatibilityDate = options.compatibilityDate ?? workerd.compatibilityDate;
+    const flags = options.compatibilityFlags ?? [];
+
+    const lines = [
+      "# 由 vite-plugin-workerd 生成的配置，改完会被覆盖，请不要手改。",
+      "# 运行：workerd serve dist/server/workerd.capnp --experimental",
+      "# assets 的 path 相对 workerd 的工作目录（项目根），请在项目根运行。",
+      'using Workerd = import "/workerd/workerd.capnp";',
+      "",
+      "const config :Workerd.Config = (",
+      "  services = [",
+      '    ( name = "assets",',
+      "      assets = (",
+      `        path = ${capnpString(`${outDirName}/${clientDirName}`)},`,
+      `        config = ${capnpString(assetsConfig)},`,
+      '        userWorker = "worker",',
+      "      ) ),",
+      '    ( name = "worker", worker = .worker ),',
+      "  ],",
+      "  sockets = [",
+      `    ( name = "http", address = ${capnpString(options.serveAddress ?? "127.0.0.1:8787")}, service = "assets" ),`,
+      "  ],",
+      ");",
+      "",
+      "const worker :Workerd.Worker = (",
+      "  modules = [",
+      '    ( name = "index.js", esModule = embed "index.js" ),',
+      "  ],",
+      `  compatibilityDate = ${capnpString(compatibilityDate)},`,
+      ...(flags.length > 0
+        ? [`  compatibilityFlags = [${flags.map(capnpString).join(", ")}],`]
+        : []),
+      ");",
+      "",
+    ];
+
+    await mkdir(serverDir, { recursive: true });
+    await writeFile(resolve(serverDir, "workerd.capnp"), lines.join("\n"), "utf8");
   }
 
   /** 路径是否交给 Worker：前缀命中 `/api` 或 `/api/...`；`/` 表示全部。 */
@@ -236,8 +391,8 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
   /**
    * HTTP 转发：把请求原样交给 workerd，再把响应写回。
    *
-   * 直接挂 `server.middlewares`（早于 Vite 内部中间件），所以 `/api` 不会被
-   * SPA 的 history fallback 吃掉；不匹配的路径 `next()` 交回 Vite。
+   * 直接挂 `middlewares`（早于 Vite 内部中间件），所以 `/api` 不会被 SPA 的
+   * history fallback 吃掉；不匹配的路径 `next()` 交回 Vite。
    */
   function proxyHttp(req: IncomingMessage, res: ServerResponse, next: () => void): void {
     if (!matchesWorker(pathnameOf(req))) {
@@ -286,7 +441,7 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
         res.destroy();
         return;
       }
-      server?.config.logger.error(`[workerd] 转发失败：${describe(error)}`, {
+      target?.config.logger.error(`[workerd] 转发失败：${describe(error)}`, {
         timestamp: true,
       });
       res.writeHead(502, { "content-type": "application/json; charset=utf-8" });
@@ -296,7 +451,7 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
   }
 
   /**
-   * WebSocket 转发：在 Vite 的 httpServer 上拦 upgrade，把 TCP 直接接到 workerd。
+   * WebSocket 转发：在 httpServer 上拦 upgrade，把 TCP 直接接到 workerd。
    *
    * 只处理命中前缀的路径，Vite 自己的 HMR WebSocket（`/`）不受影响。
    */
@@ -306,36 +461,47 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
       return;
     }
 
-    const target = netConnect({
-      host: upstream.hostname,
-      port: Number(upstream.port),
-    });
-    target.on("error", () => socket.destroy());
-    socket.on("error", () => target.destroy());
+    const to = upstream;
+    const remote = netConnect({ host: to.hostname, port: Number(to.port) });
+    remote.on("error", () => socket.destroy());
+    socket.on("error", () => remote.destroy());
 
-    target.on("connect", () => {
+    remote.on("connect", () => {
       // 手动重放握手：net 不解析 HTTP，保留原始头（含 Sec-WebSocket-*）。
       const lines = [`${req.method} ${req.url} HTTP/1.1`];
       for (let index = 0; index < req.rawHeaders.length; index += 2) {
         lines.push(`${req.rawHeaders[index]}: ${req.rawHeaders[index + 1]}`);
       }
-      target.write(`${lines.join("\r\n")}\r\n\r\n`);
-      if (head.length > 0) target.write(head);
-      target.pipe(socket);
-      socket.pipe(target);
+      remote.write(`${lines.join("\r\n")}\r\n\r\n`);
+      if (head.length > 0) remote.write(head);
+      remote.pipe(socket);
+      socket.pipe(remote);
     });
+  }
+
+  /** 把转发与 WebSocket 监听挂到 Vite dev / preview server 上。 */
+  function attach(server: ServeTarget): void {
+    target = server;
+    // 直接挂中间件：注册早于 Vite 内部中间件，接口路径不会先被 SPA fallback 吞掉。
+    server.middlewares.use(proxyHttp);
+    const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) =>
+      proxyUpgrade(req, socket, head);
+    const http = server.httpServer as UpgradeHost | null | undefined;
+    http?.on("upgrade", onUpgrade);
+    stopUpgrade = () => http?.off("upgrade", onUpgrade);
+    http?.once("close", () => void dispose());
   }
 
   /** 监听 backend 目录：改动 / 新增 / 删除都触发重启。 */
   function watch(dir: string): void {
-    const vite = server!;
+    const vite = dev!;
     vite.watcher.add(dir);
     const onChange = (file: string) => {
       // 只有 backend 目录下的脚本参与打包；产物在 .workerd/ 下，不会自触发。
       if (!file.startsWith(dir + sep)) return;
       if (!/\.(?:[cm]?[jt]sx?|json)$/.test(file)) return;
       clearTimeout(pending);
-      pending = setTimeout(() => void restart("后端文件变更"), 60);
+      pending = setTimeout(() => void restartDev("后端文件变更"), 60);
     };
     vite.watcher.on("change", onChange);
     vite.watcher.on("add", onChange);
@@ -349,6 +515,8 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
 
   /** 收尾：解绑 watcher / upgrade、停掉 workerd；重复调用安全。 */
   async function dispose(): Promise<void> {
+    if (closed) return;
+    closed = true;
     disposed = true;
     clearTimeout(pending);
     stopWatch?.();
@@ -361,27 +529,40 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
 
   return {
     name: "vultro-workerd-backend",
-    // 只在 dev 运行；生产构建由 CLI / Cloudflare 管线负责。
-    apply: "serve",
+
+    /**
+     * build / preview 时把静态资源目录设成 `dist/client`：`dist` 根留给 Worker。
+     * 用户显式配置过 `build.outDir` 时不动它，避免覆盖自定义布局。
+     */
+    config(userConfig, env) {
+      if (env.command !== "build") return;
+      if (userConfig.build?.outDir !== undefined) return;
+      return { build: { outDir: `${outDirName}/${clientDirName}` } };
+    },
+
+    configResolved(config) {
+      resolved = config;
+      resolvePaths(config.root);
+    },
 
     configureServer(vite) {
-      server = vite;
-      resolvePaths(vite.config.root);
-
-      // 直接挂中间件：configureServer 里注册的排在 Vite 内部中间件之前，
-      // 这样接口路径不会先被 SPA fallback 吞掉。
-      vite.middlewares.use(proxyHttp);
-      const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) =>
-        proxyUpgrade(req, socket, head);
-      vite.httpServer?.on("upgrade", onUpgrade);
-      stopUpgrade = () => vite.httpServer?.off("upgrade", onUpgrade);
-
+      dev = vite;
+      attach(vite);
       watch(dirname(entry));
-      void start();
-      vite.httpServer?.once("close", () => void dispose());
+      void startDev();
     },
 
     async closeBundle() {
+      // dev / preview 下 closeBundle 表示 server 关闭；build 下用来产出 Worker。
+      if (resolved?.command === "build") {
+        if (produced) return;
+        produced = true;
+        await buildWorker(resolved);
+        resolved.logger.info(
+          `[workerd] 产物：${outDirName}/${clientDirName}/、${outDirName}/server/index.js、${outDirName}/server/workerd.capnp（preview：bun run preview = workerd serve）`,
+        );
+        return;
+      }
       await dispose();
     },
   };
@@ -417,10 +598,7 @@ async function terminate(child: ChildProcess): Promise<void> {
 }
 
 /** workerd 进程日志按行加前缀转发到 Vite logger。 */
-function forwardLogs(
-  child: ChildProcess,
-  logger: ViteDevServer["config"]["logger"],
-): void {
+function forwardLogs(child: ChildProcess, logger: ResolvedConfig["logger"]): void {
   const pipe = (stream: NodeJS.ReadableStream | null, level: "info" | "error") => {
     if (!stream) return;
     let rest = "";
@@ -542,4 +720,18 @@ function loadWorkerd(): WorkerdManifest {
         ? record.compatibilityDate
         : "2026-01-01",
   };
+}
+
+/** 生成需要优先交给 Worker 的路由：`/api`、`/api/*`…（与 Cloudflare assets 一致）。 */
+function workerFirstRoutes(routes: string[]): string[] {
+  const result = new Set<string>();
+  for (const prefix of routes) {
+    if (prefix === "/") {
+      result.add("/*");
+      continue;
+    }
+    result.add(prefix);
+    result.add(`${prefix}/*`);
+  }
+  return [...result];
 }
