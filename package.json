@@ -8,6 +8,10 @@
       "plays/*"
     ],
     "catalog": {
+      "@types/bun": "latest",
+      "convex": "^1.51.2",
+      "hono": "^5.0.3",
+      "turbo": "^2.11.14",
       "typescript": "^7.0.2"
     }
   },
@@ -22,11 +26,9 @@
     "format:check": "turbo run format:check",
     "generate-routes": "turbo run generate-routes"
   },
-  "scripts": {
-    "typecheck": "bun check"
-  },
   "devDependencies": {
-    "@types/bun": "latest",
+    "@types/bun": "catalog:",
+    "turbo": "catalog:",
     "typescript": "catalog:"
   },
   "peerDependencies": {},
