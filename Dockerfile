@@ -31,8 +31,8 @@ RUN bun install --frozen-lockfile
 RUN bunx turbo run build --filter=dashboard
 
 # workerd 的 npm 包 bin 只是 Node 启动器，真正干活的是平台相关的原生二进制。
-# 直接按路径找：不同环境下 bun 对 @cloudflare/workerd-* 的解析/提升行为不一致，
-# 在 Northflank 的 linux 构建里 bun -e 解析不到 workerd，find 不受影响。
+# 直接按路径找（不同环境下 bun 解析/提升行为不一致），再 strip 掉符号表：
+# Cloudflare 发的是 not stripped 调试版，删符号能省一半左右，功能不变。
 RUN set -eu; \
     binary="$(find /repo/node_modules -type f -path '*@cloudflare/workerd-*/bin/workerd' | head -n1)"; \
     if [ -z "$binary" ]; then \
@@ -40,7 +40,15 @@ RUN set -eu; \
       exit 1; \
     fi; \
     echo "使用 $binary"; \
-    cp "$binary" /workerd
+    cp "$binary" /workerd; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends binutils; \
+    rm -rf /var/lib/apt/lists/*; \
+    before="$(stat -c%s /workerd)"; \
+    strip --strip-unneeded /workerd; \
+    after="$(stat -c%s /workerd)"; \
+    echo "workerd: $((before / 1024 / 1024)) MB -> $((after / 1024 / 1024)) MB (--strip-unneeded)"; \
+    ls -lh /workerd
 
 # ============================================================================
 # 3. 运行阶段：debian slim + workerd 原生二进制（不装 Node）

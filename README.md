@@ -33,8 +33,9 @@ docker compose up --build
 镜像里用 `turbo prune dashboard --docker` 裁剪 workspace：先只装 dashboard 需要的
 依赖（依赖层可缓存），再跑 `turbo run build --filter=dashboard`。运行阶段基于
 `debian:bookworm-slim` + workerd 原生二进制（**不装 Node**）——`workerd` 的 npm
-包只是启动器，真正跑 Worker 的是平台相关的原生二进制；静态资源与后端接口由
-workerd 的 assets 服务在 8787 一个端口上提供。
+包只是启动器，真正跑 Worker 的是平台相关的原生二进制；构建阶段会
+`strip --strip-unneeded` 掉它的符号表（Cloudflare 发的是未 strip 版本，能省约一半
+体积）。静态资源与后端接口由 workerd 的 assets 服务在 8787 一个端口上提供。
 详见 `apps/dashboard/README.md` 的 Docker 一节。
 
 ## 目录
