@@ -1,0 +1,28 @@
+# 依赖与构建产物：镜像里重新安装、重新构建
+node_modules
+**/node_modules
+.turbo
+**/.turbo
+dist
+**/dist
+.workerd
+**/.workerd
+.wrangler
+**/.wrangler
+.cloudflare
+**/.cloudflare
+
+# turbo prune 的输出（构建时才生成）
+out/
+
+# 本地环境与杂项
+.git
+.gitignore
+.DS_Store
+*.log
+.env
+.env.*
+
+# 编辑器
+.vscode
+.idea

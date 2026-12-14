@@ -17,6 +17,35 @@ To build this application for production:
 bun --bun run build
 ```
 
+## Docker
+
+构建好的产物是 `dist/client`（静态资源）与 `dist/server`（Worker + `workerd.capnp`），
+镜像里由 workerd 在同一端口提供，不需要额外的 Web 服务器或 Node 进程。
+
+```bash
+# 单容器
+docker build -t vultro-dashboard .
+docker run --rm -p 8787:8787 vultro-dashboard
+
+# 或 compose
+docker compose up --build
+```
+
+打开 <http://localhost:8787/>：`/` 与静态资源由 assets 服务返回（SPA 回退），
+`/api`、`/_vultro`、`/_storage`、`/health` 交给 Worker。
+
+镜像内的启动命令：
+
+```bash
+workerd serve dist/server/workerd.capnp --experimental --socket-addr http=*:8787
+```
+
+`--experimental` 是 workerd 的 assets 服务要求的；`--socket-addr` 把 capnp 里默认的
+`127.0.0.1:8787` 覆盖成容器内监听。
+
+运行镜像不需要 Node：构建阶段从 `workerd` npm 包里取出当前架构的原生二进制，
+运行阶段基于 `debian:bookworm-slim`（只有 glibc + ca-certificates + curl）。
+
 ## Styling
 
 This project uses [Tailwind CSS](https://tailwindcss.com/) for styling.

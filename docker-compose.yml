@@ -1,0 +1,20 @@
+# 本地或单机部署：workerd 同时提供静态资源与 /api 后端（同一个端口）。
+services:
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: vultro-dashboard:local
+    container_name: vultro-dashboard
+    ports:
+      - "8787:8787"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # 镜像里装了 curl，直接探 SPA 首页（assets 服务返回 200）。
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8787/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
