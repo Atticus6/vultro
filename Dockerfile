@@ -2,7 +2,7 @@
 
 # ============================================================================
 # 1. 裁剪 workspace：用 turbo prune 只留下 dashboard 及其 workspace 依赖
-#    产物是 out/json（裁剪后的 package.json + bun.lock）与 out/full（源码）
+#    产物：out/json（裁剪后的 package.json）、out/full（源码）、out/bun.lock
 # ============================================================================
 FROM oven/bun:1.4.5 AS pruner
 
@@ -14,24 +14,20 @@ RUN bun install --frozen-lockfile
 RUN bunx turbo prune dashboard --docker --out-dir=/tmp/out
 
 # ============================================================================
-# 2. 只安装裁剪后的依赖：源码变化时这一层仍可命中缓存
-# ============================================================================
-FROM oven/bun:1.4.5 AS deps
-
-WORKDIR /repo
-COPY --from=pruner /tmp/out/json/ ./
-RUN bun install --frozen-lockfile
-
-# ============================================================================
-# 3. 构建：补上源码，只跑 dashboard（client + server 两个构建阶段）
+# 2. 构建：在最终目录结构里装依赖再构建
+#    prune 的锁文件在 out/ 根，full/ 不带它，所以要单独拷过来；
+#    依赖必须装在完整源码旁边，node_modules/.bin 和 workspace 软链才会正确生成。
 # ============================================================================
 FROM oven/bun:1.4.5 AS build
 
 WORKDIR /repo
 ENV TURBO_TELEMETRY_DISABLED=1
 
-COPY --from=deps /repo/node_modules ./node_modules
+COPY --from=pruner /tmp/out/bun.lock ./bun.lock
+COPY --from=pruner /tmp/out/json/ ./
 COPY --from=pruner /tmp/out/full/ ./
+
+RUN bun install --frozen-lockfile
 RUN bunx turbo run build --filter=dashboard
 
 # workerd 的 npm 包 bin 只是 Node 启动器，真正干活的是平台相关的原生二进制，
@@ -39,12 +35,13 @@ RUN bunx turbo run build --filter=dashboard
 RUN cp "$(bun -e 'import w from "workerd"; console.log(typeof w === "string" ? w : w.default)')" /workerd
 
 # ============================================================================
-# 4. 运行阶段：debian slim + workerd 原生二进制（不装 Node）
+# 3. 运行阶段：debian slim + workerd 原生二进制（不装 Node）
 #    静态资源与 Worker 由 workerd 的 assets 服务在同一个端口提供。
 # ============================================================================
 FROM debian:bookworm-slim AS runtime
 
-# workerd 只依赖 glibc；ca-certificates 供出站 HTTPS，curl 供健康检查。
+# workerd 只依赖 glibc（libm/libdl/librt/libpthread/libc）；
+# ca-certificates 供出站 HTTPS，curl 供健康检查。
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl \
  && rm -rf /var/lib/apt/lists/* \
