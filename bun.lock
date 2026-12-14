@@ -25,9 +25,11 @@
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
         "@vitejs/plugin-react": "catalog:",
+        "rolldown": "catalog:",
         "tailwindcss": "catalog:",
         "typescript": "catalog:",
         "vite": "catalog:",
+        "workerd": "catalog:",
       },
     },
     "packages/core": {
@@ -74,10 +76,12 @@
     "hono": "^5.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "rolldown": "^1.4.0",
     "tailwindcss": "^4.3.5",
     "turbo": "^2.11.14",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
+    "workerd": "^1.20261208.1",
   },
   "packages": {
     "@babel/code-frame": ["@babel/code-frame@7.29.17", "https://registry.npmmirror.com/@babel/code-frame/-/code-frame-7.29.17.tgz", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.17", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-IdlVpcDeoDATtN2cfmnVk0A4XJKhu7SlpGuSaiOFdko09YC1MD07WokWUSEdw5R2o4o8VObX2LzViQW6VXnzkA=="],
@@ -111,6 +115,16 @@
     "@babel/traverse": ["@babel/traverse@7.29.18", "https://registry.npmmirror.com/@babel/traverse/-/traverse-7.29.18.tgz", { "dependencies": { "@babel/code-frame": "^7.29.17", "@babel/generator": "^7.29.17", "@babel/helper-globals": "^7.29.17", "@babel/parser": "^7.29.18", "@babel/template": "^7.29.17", "@babel/types": "^7.29.18", "debug": "^4.3.1" } }, "sha512-4d9bEGBJqWmJAih7+fkSQQIzcnmzhXhk4Y7s3iBNj+EMBN/IkmX//3wa0HG0hH4vzf0oJfbqg0FWCmVn7rTFAQ=="],
 
     "@babel/types": ["@babel/types@7.29.18", "https://registry.npmmirror.com/@babel/types/-/types-7.29.18.tgz", { "dependencies": { "@babel/helper-string-parser": "^7.29.17", "@babel/helper-validator-identifier": "^7.29.17" } }, "sha512-mE7CnaDw8d6YZeACu9N6OVAI/XJ0G4QmWGBfQ0jC+1UOvZheAwPeygLhDZ1sCce9lR4q/NuCfa4r6Jqs86Mgcg=="],
+
+    "@cloudflare/workerd-darwin-64": ["@cloudflare/workerd-darwin-64@1.20261210.1", "https://registry.npmmirror.com/@cloudflare/workerd-darwin-64/-/workerd-darwin-64-1.20261210.1.tgz", { "os": "darwin", "cpu": "x64" }, "sha512-NAP6o5Vgc+hPkCKXmAgdMH2tl0ZsDEEWhh8+qYYKK89ACHnn3YIoA8aiPCddniU+QAmBmDDh0R7HIYyoXZYreQ=="],
+
+    "@cloudflare/workerd-darwin-arm64": ["@cloudflare/workerd-darwin-arm64@1.20261210.1", "https://registry.npmmirror.com/@cloudflare/workerd-darwin-arm64/-/workerd-darwin-arm64-1.20261210.1.tgz", { "os": "darwin", "cpu": "arm64" }, "sha512-ZeZI9Mqfl5bevpUY98MGpaYMM+P0dlJLQlAkgBwaYSBxIQ0bIIIodv3wJYzqDuTVDrx9vvfaH36YfhTVjKpfjg=="],
+
+    "@cloudflare/workerd-linux-64": ["@cloudflare/workerd-linux-64@1.20261210.1", "https://registry.npmmirror.com/@cloudflare/workerd-linux-64/-/workerd-linux-64-1.20261210.1.tgz", { "os": "linux", "cpu": "x64" }, "sha512-LP2W9+naqSaYLCY3nU+DL8cPfskJjiriCQ3s7p7MBGvCqv6jrS5zavvy7t7nhtrJ98s3LjU6pEWxzEmAHdITpw=="],
+
+    "@cloudflare/workerd-linux-arm64": ["@cloudflare/workerd-linux-arm64@1.20261210.1", "https://registry.npmmirror.com/@cloudflare/workerd-linux-arm64/-/workerd-linux-arm64-1.20261210.1.tgz", { "os": "linux", "cpu": "arm64" }, "sha512-9tbo15YeNmmnYorwOFFM+4UwFyLlVsusn1Qinhmk4Xvz601TZRZj8lsD/zAE9apM3EHaIsbx6XjRVtS4rjhsvw=="],
+
+    "@cloudflare/workerd-windows-64": ["@cloudflare/workerd-windows-64@1.20261210.1", "https://registry.npmmirror.com/@cloudflare/workerd-windows-64/-/workerd-windows-64-1.20261210.1.tgz", { "os": "win32", "cpu": "x64" }, "sha512-ALECM7UFvYkW3Cpw8hyXHGFcMEyI+RwIbUVeRbcoKRQQzfMtSY+Osp/3GaActFKviUV5I6GjgyI9F5+tzF66JQ=="],
 
     "@esbuild/aix-ppc64": ["@esbuild/aix-ppc64@0.27.0", "https://registry.npmmirror.com/@esbuild/aix-ppc64/-/aix-ppc64-0.27.0.tgz", { "os": "aix", "cpu": "ppc64" }, "sha512-KuZrd2hRjz01y5JK9mEBSD3Vj3mbCvemhT466rSuJYeE/hjuBrHfjjcjMdTm/sz7au+++sdbJZJmuBwQLuw68A=="],
 
@@ -473,6 +487,8 @@
     "vite": ["vite@8.4.3", "https://registry.npmmirror.com/vite/-/vite-8.4.3.tgz", { "dependencies": { "lightningcss": "^1.33.0", "picomatch": "^4.0.7", "postcss": "^8.5.35", "rolldown": "~1.4.0", "tinyglobby": "^0.2.17" }, "optionalDependencies": { "fsevents": "~2.3.3", "napi-windows-process-start-time": "^0.1.0" }, "peerDependencies": { "@types/node": "^20.19.0 || >=22.12.0", "@vitejs/devtools": "^0.7.1 || ^0.8.0 || ^0.9.0", "esbuild": "^0.27.0 || ^0.28.0", "jiti": ">=1.21.0", "less": "^4.0.0", "sass": "^1.70.0", "sass-embedded": "^1.70.0", "stylus": ">=0.54.8", "sugarss": "^5.0.0", "terser": "^5.16.0", "tsx": "^4.8.1", "yaml": "^2.4.2" }, "optionalPeers": ["@types/node", "@vitejs/devtools", "esbuild", "jiti", "less", "sass", "sass-embedded", "stylus", "sugarss", "terser", "tsx", "yaml"], "bin": { "vite": "bin/vite.js" } }, "sha512-mnTcDbQ162pSk9n/6RODI/jK0pz5CbqL23sIqwq6QUB3yseRLQZQX0lzrKP73vccwiE0aKCcI/WDQVX2dlp2Yg=="],
 
     "webpack-virtual-modules": ["webpack-virtual-modules@0.6.2", "https://registry.npmmirror.com/webpack-virtual-modules/-/webpack-virtual-modules-0.6.2.tgz", {}, "sha512-66/V2i5hQanC51vBQKPH4aI8NMAcBW59FVBs+rC7eGHupMyfn34q7rZIE+ETlJ+XTevqfUhVVBgSUNSW2flEUQ=="],
+
+    "workerd": ["workerd@1.20261210.1", "https://registry.npmmirror.com/workerd/-/workerd-1.20261210.1.tgz", { "optionalDependencies": { "@cloudflare/workerd-darwin-64": "1.20261210.1", "@cloudflare/workerd-darwin-arm64": "1.20261210.1", "@cloudflare/workerd-linux-64": "1.20261210.1", "@cloudflare/workerd-linux-arm64": "1.20261210.1", "@cloudflare/workerd-windows-64": "1.20261210.1" }, "hasInstallScript": true, "bin": { "workerd": "bin/workerd" } }, "sha512-UC2x7nJDaaLp+gx4Ouw8+9Mqp5O+NXs9yYnn4oBqoP28I8tpBqgYt34eNH/D1SOqx3ivcUpxTe05Hoc3pvYQrA=="],
 
     "ws": ["ws@8.23.1", "https://registry.npmmirror.com/ws/-/ws-8.23.1.tgz", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA=="],
 

@@ -1,0 +1,30 @@
+# `bun fmt` config for this package. `bunfig.toml` is resolved from the runtime working
+# directory, so it only applies inside `cd apps/dashboard && bun fmt` (or when Turbo runs in
+# the package directory).
+[fmt]
+# 90 columns, consistent with the other dashboard, so snippets can move between the two apps.
+printWidth = 90
+# Both paths are generated: the router plugin owns routeTree.gen.ts, and the Cloudflare Vite
+# plugin writes Build Output and binding types under .cloudflare/.
+ignorePatterns = [
+  "dist/",
+  "build/",
+  "out/",
+  "coverage/",
+  ".next/",
+  ".output/",
+  ".cloudflare/",
+  "public/assets/",
+  "vendor/",
+  "node_modules/",
+  "*.min.js",
+  "*.min.css",
+  "**/*.gen.ts",
+  "**/*_gen.go",
+  "**/worker-configuration.d.ts",
+  "src/routeTree.gen.ts",
+  "**/generated/",
+  "**/__generated__/",
+  "migrations/meta/",
+]
+sortTailwindcss = true
