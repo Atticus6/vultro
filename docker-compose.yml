@@ -9,6 +9,9 @@ services:
     ports:
       - "8787:8787"
     restart: unless-stopped
+    volumes:
+      # KV（data/kv 的 Durable Object SQLite + data/blobs）放在卷里，容器重建不丢。
+      - vultro-data:/app/data
     security_opt:
       - no-new-privileges:true
     healthcheck:
@@ -18,3 +21,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+
+volumes:
+  vultro-data:

@@ -46,6 +46,31 @@ workerd serve dist/server/workerd.capnp --experimental --socket-addr http=*:8787
 运行镜像不需要 Node：构建阶段从 `workerd` npm 包里取出当前架构的原生二进制，
 运行阶段基于 `debian:bookworm-slim`（只有 glibc + ca-certificates + curl）。
 
+KV 数据（Durable Object 的 SQLite 与 blobs）落在容器里的 `/app/data`；
+compose 已经把命名卷 `vultro-data` 挂到该目录，`docker run` 时请自行
+`-v vultro-data:/app/data`，否则容器重建后计数器会归零。
+
+## KV 计数器
+
+`backend/index.ts` 里用 `env.COUNTER` 做了一个计数接口，capnp 里由 workerd 自带的
+`/workerd/kv.js` 提供（SQLite 支撑的 `KVNamespace` Durable Object，数据在
+`data/kv`，大 value 的 blobs 在 `data/blobs`）：
+
+```bash
+curl http://localhost:8787/api/counter   # {"count":1}
+curl http://localhost:8787/api/counter   # {"count":2}
+```
+
+dev（`bun run dev`）与 preview（`bun run preview`）共用同一个 `data/` 目录，
+重启后计数继续累加。绑定名与 namespace id 可在插件里配置：
+
+```ts
+workerdBackend({
+  kvNamespaces: { COUNTER: "counter" }, // binding → namespace id
+  kvDataDir: "data", // 数据目录，相对项目根
+});
+```
+
 ## Styling
 
 This project uses [Tailwind CSS](https://tailwindcss.com/) for styling.

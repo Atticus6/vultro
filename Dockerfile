@@ -60,6 +60,9 @@ COPY --from=build --chmod=755 /workerd /usr/local/bin/workerd
 WORKDIR /app
 COPY --from=build --chown=10001:10001 /repo/apps/dashboard/dist ./dist
 
+# KV 数据目录：workerd 要求 disk 目录已存在；挂卷到 /app/data 才能跨重启保留。
+RUN mkdir -p /app/data/kv /app/data/blobs && chown -R 10001:10001 /app/data
+
 ENV NODE_ENV=production
 # 不用 root 跑：workerd 只读 dist，不需要额外权限。
 USER 10001:10001

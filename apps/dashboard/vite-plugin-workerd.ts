@@ -67,6 +67,13 @@ export interface WorkerdBackendOptions {
    * 默认 `["/_vultro", "/api", "/_storage", "/health"]`；传 `["/"]` 表示全部。
    */
   paths?: string[];
+  /**
+   * KV 命名空间：binding → namespace id，默认 `{ COUNTER: "counter" }`。
+   * 由 workerd 自带的 `/workerd/kv.js` 提供，数据落在 `data/`；传 `{}` 表示不启用。
+   */
+  kvNamespaces?: Record<string, string>;
+  /** KV 数据目录，相对项目根；默认 `data`（kv → data/kv，blobs → data/blobs）。 */
+  kvDataDir?: string;
 }
 
 /** 默认由后端处理的路径：Convex 兼容前缀、HTTP API、对象存储与健康检查。 */
@@ -107,6 +114,10 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
   const paths = normalizePaths(options.paths ?? DEFAULT_PATHS);
   const outDirName = options.outDir ?? "dist";
   const clientDirName = options.clientDir ?? "client";
+  /** KV 命名空间映射；空对象表示不启用。 */
+  const kvNamespaces = options.kvNamespaces ?? { COUNTER: "counter" };
+  const kvEnabled = Object.keys(kvNamespaces).length > 0;
+  const kvDataDir = options.kvDataDir ?? "data";
 
   let target: ServeTarget | undefined;
   let dev: ViteDevServer | undefined;
@@ -168,13 +179,62 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
    * 生成 dev 用的 capnp：单个 service + 单个回环 socket（端口 0 由系统分配），
    * 静态资源仍由 Vite 自己提供。
    */
+  /**
+   * workerd 自带 KV 服务的 capnp 片段。
+   *
+   * 按 `/workerd/kv.js` 源码注释里的接口写：SQLite 支撑的 `KVNamespace` Durable
+   * Object（`SHARD` 是它自己的命名空间绑定），大 value 走可写 disk 服务 `BLOBS`。
+   * 目录由调用方确保存在（workerd 不会自动创建）。
+   */
+  function kvServiceLines(): string[] {
+    if (!kvEnabled) return [];
+    const compatibilityDate = options.compatibilityDate ?? workerd.compatibilityDate;
+    return [
+      `    ( name = "kv-state", disk = ( path = ${capnpString(`${kvDataDir}/kv`)}, writable = true ) ),`,
+      `    ( name = "kv-blobs", disk = ( path = ${capnpString(`${kvDataDir}/blobs`)}, writable = true ) ),`,
+      '    ( name = "kv", worker = (',
+      '        modules = [ ( name = "kv.js", bundled = "/workerd/kv.js" ) ],',
+      `        compatibilityDate = ${capnpString(compatibilityDate)},`,
+      "        durableObjectNamespaces = [",
+      '          ( className = "KVNamespace", uniqueKey = "vultro-kv", enableSql = true ),',
+      "        ],",
+      '        durableObjectStorage = ( localDisk = "kv-state" ),',
+      "        bindings = [",
+      '          ( name = "SHARD", durableObjectNamespace = "KVNamespace" ),',
+      '          ( name = "BLOBS", service = "kv-blobs" ),',
+      "        ],",
+      "      ) ),",
+    ];
+  }
+
+  /** 主 Worker 里的 KV 绑定；props 告诉 kv.js 用哪个 namespace id。 */
+  function kvBindingLines(): string[] {
+    if (!kvEnabled) return [];
+    return Object.entries(kvNamespaces).map(
+      ([name, namespace]) =>
+        `    ( name = ${capnpString(name)}, kvNamespace = ( name = "kv", props = ( json = ${capnpString(
+          JSON.stringify({ namespace }),
+        )} ) ) ),`,
+    );
+  }
+
+  /** workerd 要求 disk 目录已存在，启动 / 构建前创建。 */
+  async function ensureKvDirs(root: string): Promise<void> {
+    if (!kvEnabled) return;
+    await mkdir(resolve(root, kvDataDir, "kv"), { recursive: true });
+    await mkdir(resolve(root, kvDataDir, "blobs"), { recursive: true });
+  }
+
   async function writeDevCapnp(file: string, script: string): Promise<void> {
     const flags = options.compatibilityFlags ?? [];
-    const bindings = Object.entries(options.bindings ?? {}).map(([name, value]) =>
-      typeof value === "string"
-        ? `    ( name = ${capnpString(name)}, text = ${capnpString(value)} ),`
-        : `    ( name = ${capnpString(name)}, json = ${capnpString(JSON.stringify(value))} ),`,
-    );
+    const bindings = [
+      ...Object.entries(options.bindings ?? {}).map(([name, value]) =>
+        typeof value === "string"
+          ? `    ( name = ${capnpString(name)}, text = ${capnpString(value)} ),`
+          : `    ( name = ${capnpString(name)}, json = ${capnpString(JSON.stringify(value))} ),`,
+      ),
+      ...kvBindingLines(),
+    ];
     // 模块名必须是 bundle 内的相对路径（不能有 `..`），embed 才是读文件用的路径。
     const moduleName = basename(script);
     const embedPath = relative(dirname(file), script);
@@ -186,6 +246,7 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
       "",
       "const config :Workerd.Config = (",
       "  services = [",
+      ...kvServiceLines(),
       '    ( name = "main", worker = .worker ),',
       "  ],",
       "  sockets = [",
@@ -223,8 +284,12 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
     await writeDevCapnp(file, script);
     await stopWorker();
 
-    const child = spawn(workerd.binary, ["serve", file], {
-      cwd: dirname(file),
+    const root = target!.config.root;
+    await ensureKvDirs(root);
+    // KV 用的 bundled 模块 / DO 本地磁盘都是 workerd 的实验特性，需要 --experimental。
+    const args = ["serve", file, ...(kvEnabled ? ["--experimental"] : [])];
+    const child = spawn(workerd.binary, args, {
+      cwd: root,
       stdio: ["ignore", "pipe", "pipe"],
       env: process.env,
     });
@@ -352,6 +417,7 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
       "",
       "const config :Workerd.Config = (",
       "  services = [",
+      ...kvServiceLines(),
       '    ( name = "assets",',
       "      assets = (",
       `        path = ${capnpString(`${outDirName}/${clientDirName}`)},`,
@@ -373,10 +439,12 @@ export function workerdBackend(options: WorkerdBackendOptions = {}): Plugin {
       ...(flags.length > 0
         ? [`  compatibilityFlags = [${flags.map(capnpString).join(", ")}],`]
         : []),
+      ...(kvEnabled ? ["  bindings = [", ...kvBindingLines(), "  ],"] : []),
       ");",
       "",
     ];
 
+    await ensureKvDirs(root);
     await mkdir(serverDir, { recursive: true });
     await writeFile(resolve(serverDir, "workerd.capnp"), lines.join("\n"), "utf8");
   }
