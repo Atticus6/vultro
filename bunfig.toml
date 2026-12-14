@@ -1,0 +1,25 @@
+# Bun 的格式化配置（bun fmt）
+#
+# 生成文件只改生成器 / 模板，不要手动格式化；构建产物和依赖目录同样排除，
+# 避免 `bun fmt` 把它们写脏。
+[fmt]
+ignorePatterns = [
+  "node_modules/",
+  "dist/",
+  ".turbo/",
+  ".tanstack/",
+  ".vite/",
+  "**/.cloudflare/",
+  "**/.wrangler/",
+  "**/routeTree.gen.ts",
+  # Convex / Vultro 的生成目录：`vultro codegen` 的产物，不要手改。
+  "**/_generated/**",
+  # 从 skills CLI 安装的 agent 技能（文档原样保留）。
+  ".agents/",
+  "skills-lock.json",
+  "*.min.js",
+  "*.min.css",
+]
+sortImports = true
+sortPackageJson = true
+sortTailwindcss = true
