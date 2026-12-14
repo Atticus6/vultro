@@ -30,9 +30,17 @@ COPY --from=pruner /tmp/out/full/ ./
 RUN bun install --frozen-lockfile
 RUN bunx turbo run build --filter=dashboard
 
-# workerd 的 npm 包 bin 只是 Node 启动器，真正干活的是平台相关的原生二进制，
-# 这里取当前架构的那份，运行阶段就不用装 Node。
-RUN cp "$(bun -e 'import w from "workerd"; console.log(typeof w === "string" ? w : w.default)')" /workerd
+# workerd 的 npm 包 bin 只是 Node 启动器，真正干活的是平台相关的原生二进制。
+# 直接按路径找：不同环境下 bun 对 @cloudflare/workerd-* 的解析/提升行为不一致，
+# 在 Northflank 的 linux 构建里 bun -e 解析不到 workerd，find 不受影响。
+RUN set -eu; \
+    binary="$(find /repo/node_modules -type f -path '*@cloudflare/workerd-*/bin/workerd' | head -n1)"; \
+    if [ -z "$binary" ]; then \
+      echo "未找到 workerd 原生二进制，请确认 node_modules 里有 @cloudflare/workerd-*" >&2; \
+      exit 1; \
+    fi; \
+    echo "使用 $binary"; \
+    cp "$binary" /workerd
 
 # ============================================================================
 # 3. 运行阶段：debian slim + workerd 原生二进制（不装 Node）
