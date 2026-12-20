@@ -624,7 +624,7 @@ export function createMcpServer(state: McpState, version: string): McpServer {
         const backendUrl = requireBackendUrl();
         const mapping = (await postQuery(
           backendUrl,
-          "_system/frontend/getTableMapping",
+          "_system/frontend/getTableMapping:default",
           {},
         )) as Record<string, string> | undefined;
         const tables = Object.values(mapping ?? {}).sort();
@@ -667,7 +667,7 @@ export function createMcpServer(state: McpState, version: string): McpServer {
         const backendUrl = requireBackendUrl();
         const data = (await postQuery(
           backendUrl,
-          "_system/frontend/paginatedTableDocuments",
+          "_system/frontend/paginatedTableDocuments:default",
           {
             table,
             paginationOpts: {
@@ -730,7 +730,7 @@ export function createMcpServer(state: McpState, version: string): McpServer {
         const backendUrl = requireBackendUrl();
         const schema = (await postQuery(
           backendUrl,
-          "_system/frontend/getSchemas",
+          "_system/frontend/getSchemas:default",
           {},
         )) as { active?: string } | undefined;
         let parsed: unknown = schema?.active;
@@ -805,8 +805,8 @@ export function createMcpServer(state: McpState, version: string): McpServer {
       try {
         const backendUrl = requireBackendUrl();
         const [jobs, crons] = await Promise.all([
-          postQuery(backendUrl, "_system/frontend/paginatedScheduledJobs", {}),
-          postQuery(backendUrl, "_system/frontend/listCronJobs", {}),
+          postQuery(backendUrl, "_system/frontend/paginatedScheduledJobs:default", {}),
+          postQuery(backendUrl, "_system/frontend/listCronJobs:default", {}),
         ]);
         return ok({ ok: true, scheduled: jobs ?? [], crons: crons ?? [] });
       } catch (error) {

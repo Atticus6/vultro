@@ -4,8 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "bun --bun vite dev",
-    "dev:worker": "NITRO_PRESET=cloudflare-module bun --bun vite dev",
     "build": "bun --bun vite build",
+    "dev:worker": "NITRO_PRESET=cloudflare-module vite dev",
+    "build:worker": "NITRO_PRESET=cloudflare-module vite build",
     "preview": "bun --bun vite preview",
     "typecheck": "bun check",
     "format": "bun fmt",

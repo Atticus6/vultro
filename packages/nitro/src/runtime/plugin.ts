@@ -18,7 +18,7 @@ export { useConvexRuntime } from "./state";
 
 export default definePlugin(async (nitroApp) => {
   const configuredPath =
-    process.env.CONVEX_SQLITE_PATH || ".data/convex.sqlite";
+    process.env.CONVEX_SQLITE_PATH || ".vultro/data/convex.sqlite";
   const path =
     configuredPath === ":memory:" ? configuredPath : resolve(configuredPath);
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });

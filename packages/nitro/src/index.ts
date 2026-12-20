@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { normalizePathPrefix } from "@vultro/core";
 import type { Nitro } from "nitro/types";
 import type { NitroModule } from "nitro/types";
+import { readAgentStatus, writeAgentStatus } from "./agent-status";
 import { renderConvexRegistry } from "./registry";
 import { devDashboardOrigin } from "./runtime/dev-access";
 
@@ -172,6 +173,12 @@ function printDevDashboard(
   // Nitro 原生开发服务器和 Vite 集成都在监听就绪后原子写入此文件。
   const directory = join(nitro.options.rootDir, "node_modules", ".nitro");
   const filename = "nitro.dev.json";
+  const startedAt = new Date().toISOString();
+  const runtime =
+    typeof (globalThis as { Bun?: unknown }).Bun !== "undefined"
+      ? "bun"
+      : "node";
+  let readyWritten = false;
   mkdirSync(directory, { recursive: true });
   const watcher = watch(directory, { persistent: false }, (_event, changed) => {
     if (changed !== filename) return;
@@ -202,7 +209,36 @@ function printDevDashboard(
       process.env.CONVEX_ADMIN_TOKEN || "local",
     );
     nitro.logger.info("Dashboard  " + dashboard.href);
+    // 同步写 .vultro/agent/status.json，供 vultro mcp 自动发现本次 dev 后端。
+    const backendUrl = deployment.href.replace(/\/+$/, "");
+    writeAgentStatus(nitro.options.rootDir, {
+      pid: process.pid,
+      startedAt,
+      runtime,
+      backendUrl,
+      ready: true,
+      stopped: false,
+    });
+    readyWritten = true;
     watcher.close();
   });
-  nitro.hooks.hook("close", () => watcher.close());
+  const markStopped = () => {
+    // 只更新本次进程写的状态，避免覆盖另一个正在运行的 dev server。
+    if (!readyWritten) return;
+    const current = readAgentStatus(nitro.options.rootDir);
+    if (current?.pid === process.pid) {
+      writeAgentStatus(nitro.options.rootDir, { ready: false, stopped: true });
+    }
+  };
+  // SIGINT / SIGTERM / 正常退出都先把状态标成 stopped，MCP 不会误连已退出进程。
+  process.once("exit", markStopped);
+  process.once("SIGINT", markStopped);
+  process.once("SIGTERM", markStopped);
+  nitro.hooks.hook("close", () => {
+    watcher.close();
+    markStopped();
+    process.off("exit", markStopped);
+    process.off("SIGINT", markStopped);
+    process.off("SIGTERM", markStopped);
+  });
 }
