@@ -9,7 +9,8 @@
     "format:check": "turbo run format:check"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "latest",
+    "turbo": "^2.11.17"
   },
   "peerDependencies": {
     "typescript": "^7"
