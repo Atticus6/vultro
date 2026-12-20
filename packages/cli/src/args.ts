@@ -107,7 +107,7 @@ export interface CliOptions {
   platformDeployment?: string;
   /** WfP 里用户后端绑定的 R2 bucket 名。 */
   platformBucket?: string;
-  /** `vultro dev`：监听端口；默认 3210。 */
+  /** `vultro dev`：监听端口；默认 3100（独立服务，不使用 Nitro）。 */
   devPort?: number;
   /** `vultro dev`：监听地址；默认 127.0.0.1。 */
   devHost?: string;
@@ -168,7 +168,7 @@ export function defaultOptions(): CliOptions {
     prod: false,
     noBrowser: false,
     yes: false,
-    devPort: 3210,
+    devPort: 3100,
     devHost: "127.0.0.1",
     persist: true,
     outDir: ".vultro/build",
@@ -265,20 +265,14 @@ export function parseArgs(argv: string[]): CliOptions {
           if (options.envName === undefined) options.envName = token;
           else {
             throw new UsageError(
-              localize(
-                "env rm accepts one NAME",
-                "env rm 只接受一个 NAME",
-              ),
+              localize("env rm accepts one NAME", "env rm 只接受一个 NAME"),
             );
           }
         } else if (options.envAction === "pull") {
           if (options.envFile === undefined) options.envFile = token;
           else {
             throw new UsageError(
-              localize(
-                "env pull accepts one file path",
-                "env pull 只接受一个文件路径",
-              ),
+              localize("env pull accepts one file path", "env pull 只接受一个文件路径"),
             );
           }
         } else {

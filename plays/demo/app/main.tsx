@@ -18,13 +18,27 @@ import "./styles.css";
  * - useConvexConnectionState()：展示 WebSocket 实时连接状态。
  */
 
-/** 读取 Nitro 注入的 Convex 路径，并解析成浏览器可连接的绝对地址。 */
+/**
+ * 读取后端地址并解析成浏览器可连接的绝对地址。
+ *
+ * - Nitro / Vite 开发时由插件注入 import.meta.env.VITE_CONVEX_URL；
+ * - 独立 Bun 前端（bun index.html）没有 import.meta.env，回退到 CLI dev 默认的
+ *   127.0.0.1:3100（页面在 localhost 时也使用 127.0.0.1，避免 IPv6 解析差异）。
+ */
 function resolveConvexUrl(): string {
-  const injected = import.meta.env.VITE_CONVEX_URL;
-  if (typeof injected !== "string" || injected.length === 0) {
-    throw new Error("VITE_CONVEX_URL was not injected by @vultro/nitro");
+  const injected = (
+    import.meta as ImportMeta & {
+      env?: Record<string, string | undefined>;
+    }
+  ).env?.VITE_CONVEX_URL;
+  if (typeof injected === "string" && injected.length > 0) {
+    return new URL(injected, window.location.origin).href;
   }
-  return new URL(injected, window.location.origin).href;
+  const host =
+    window.location.hostname === "localhost"
+      ? "127.0.0.1"
+      : window.location.hostname;
+  return `http://${host}:3100`;
 }
 
 /** 非 convex.cloud 本地/自定义域名需要跳过官方部署地址格式检查。 */

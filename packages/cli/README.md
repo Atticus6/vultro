@@ -1,4 +1,20 @@
-# Vultro MCP 操作说明
+# Vultro CLI
+
+## `vultro dev`
+
+```bash
+cd <project>
+bunx vultro dev
+# 默认监听 http://127.0.0.1:3100，独立 Bun 服务，不使用 Nitro
+```
+
+- 默认端口 `3100`，可用 `--port <n>`、`--host <addr>` 覆盖；
+- 直接使用 `@vultro/core` + `bun:sqlite` + `.vultro/data/convex.sqlite`（文件目录 `.vultro/data/convex.sqlite.files`）；
+- 自动 codegen，监听 `convex/` 变更并热重载；`--no-codegen` 可关闭；
+- 写入 `.vultro/agent/status.json` 供 `vultro mcp` 自动发现后端；
+- 支持 `VULTRO_PREFIX`（或 `CONVEX_PREFIX`）挂载前缀、`CONVEX_ADMIN_TOKEN` / `VULTRO_ADMIN_TOKEN`、`CONVEX_URL`。
+
+## `vultro mcp`
 
 `vultro mcp` 通过 stdio 把运行中的 Vultro dev 后端暴露为 MCP server，供 Claude Code、Cursor 等 agent 客户端调用。它本身不启动 dev server，也不直接读写数据库，而是把工具调用转发成后端 HTTP 请求。
 

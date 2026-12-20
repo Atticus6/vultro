@@ -7,6 +7,7 @@
     "build": "bun --bun vite build",
     "dev:worker": "NITRO_PRESET=cloudflare-module vite dev",
     "build:worker": "NITRO_PRESET=cloudflare-module vite build",
+    "dev:single": "vultro dev & bun index.html",
     "preview": "bun --bun vite preview",
     "typecheck": "bun check",
     "format": "bun fmt",

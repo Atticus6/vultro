@@ -1,7 +1,10 @@
+#!/usr/bin/env bun
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import type { CliOptions } from "./args.ts";
+import { parseArgs, UsageError, type CliOptions } from "./args.ts";
 import { localize } from "./i18n.ts";
+import { mcpOptionsFromCli, runMcp } from "./mcp.ts";
+import { runDev } from "./dev.ts";
 import {
   componentsManifestPath,
   renderComponentsManifest,
@@ -317,4 +320,96 @@ export function printTypecheck(
       ),
     );
   }
+}
+
+/** 读取 CLI 版本号（package.json）。 */
+function readCliVersion(): string {
+  try {
+    const pkg = JSON.parse(
+      readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+    ) as { version?: string };
+    return pkg.version ?? "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+
+/** 简单帮助文本（详细子命令帮助后续再补）。 */
+function helpText(): string {
+  return localize(
+    [
+      "vultro <command> [options]",
+      "",
+      "Commands:",
+      "  dev [directory] [--port 3100] [--host 127.0.0.1]   独立 Bun dev 服务（不使用 Nitro）",
+      "  codegen [directory] [--typecheck enable|try|disable] 生成 convex/_generated",
+      "  mcp [--writes] [--allow-internal] [--allow <patterns>] 启动 MCP stdio server",
+      "  version",
+      "  help",
+    ].join("\n"),
+    [
+      "vultro <命令> [选项]",
+      "",
+      "可用命令：",
+      "  dev [目录] [--port 3100] [--host 127.0.0.1]   独立 Bun 开发服务（不使用 Nitro）",
+      "  codegen [目录] [--typecheck enable|try|disable] 生成 convex/_generated",
+      "  mcp [--writes] [--allow-internal] [--allow <模式>] 启动 MCP stdio server",
+      "  version",
+      "  help",
+    ].join("\n"),
+  );
+}
+
+/** CLI 主入口：解析参数并分发命令。 */
+export async function main(argv: string[]): Promise<number> {
+  let options: CliOptions;
+  try {
+    options = parseArgs(argv);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      console.error(`✗ ${error.message}`);
+      return 2;
+    }
+    throw error;
+  }
+
+  if (options.command === "version") {
+    console.log(`@vultro/cli ${readCliVersion()}`);
+    return 0;
+  }
+  if (options.command === "help") {
+    console.log(helpText());
+    return 0;
+  }
+  if (options.command === "codegen") return runCodegen(options);
+  if (options.command === "mcp") {
+    return runMcp(mcpOptionsFromCli(options), readCliVersion());
+  }
+  if (options.command === "dev") {
+    try {
+      return await runDev(options);
+    } catch (error) {
+      console.error(
+        localize(
+          `✗ dev failed: ${error instanceof Error ? error.message : String(error)}`,
+          `✗ dev 失败：${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
+      return 1;
+    }
+  }
+
+  console.error(
+    localize(
+      `✗ command "${options.command}" is not implemented yet`,
+      `✗ 命令 "${options.command}" 尚未实现`,
+    ),
+  );
+  return 1;
+}
+
+if (import.meta.main) {
+  const exitCode = await main(process.argv.slice(2));
+  // 不强制 process.exit：大 JSON 输出写到管道时可能被截断。
+  process.exitCode = exitCode;
 }
