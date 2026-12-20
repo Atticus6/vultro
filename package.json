@@ -1,0 +1,24 @@
+{
+  "name": "vultro",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "typecheck": "bun check"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  },
+  "packageManager": "bun@1.4.5",
+  "workspaces": {
+    "packages": ["apps/*", "packages/*", "plays/*"],
+    "catalog": {
+      "@types/bun": "latest",
+      "nitro": "^3.0.261211-rc",
+      "typescript": "^7.0.2",
+      "vite": "^8"
+    }
+  }
+}
