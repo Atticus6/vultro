@@ -9,8 +9,8 @@ bunx vultro dev
 ```
 
 - 默认端口 `3100`，可用 `--port <n>`、`--host <addr>` 覆盖；
+- 启动流程：codegen 并生成 `.vultro/dev/entry.ts`，用 `Bun.build`（`target: bun`）编译为 `.vultro/dev/index.js`，再由 Bun 子进程执行该 target 文件；修改 `convex/` 后会重新构建 target 并重启子进程（热重载）；`--no-codegen` 可关闭自动 codegen；
 - 直接使用 `@vultro/core` + `bun:sqlite` + `.vultro/data/convex.sqlite`（文件目录 `.vultro/data/convex.sqlite.files`）；
-- 自动 codegen，监听 `convex/` 变更并热重载；`--no-codegen` 可关闭；
 - 写入 `.vultro/agent/status.json` 供 `vultro mcp` 自动发现后端；
 - 支持 `VULTRO_PREFIX`（或 `CONVEX_PREFIX`）挂载前缀、`CONVEX_ADMIN_TOKEN` / `VULTRO_ADMIN_TOKEN`、`CONVEX_URL`。
 

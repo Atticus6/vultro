@@ -1,217 +1,182 @@
 /**
  * vultro dev：不依赖 Nitro 的独立 Bun 后端开发服务。
  *
- * - 默认监听 127.0.0.1:3100；
- * - 使用 bun:sqlite + .vultro/data 存文档和文件；
- * - 用 Core 的 createHttpHandler / SyncEngine 处理 HTTP 和 WebSocket；
- * - 监听 convex/ 变更，自动 codegen 并热替换运行时；
- * - 写入 .vultro/agent/status.json，供 vultro mcp 自动发现。
+ * 流程：
+ * 1. codegen 并扫描 convex/，生成 .vultro/dev/entry.ts；
+ * 2. 用 Bun.build（target: bun）打包成 .vultro/dev/index.js；
+ * 3. 用独立 Bun 子进程执行该 target JS 文件；
+ * 4. 监听 convex/ 变化，重新构建 target 并重启子进程。
  */
-import { existsSync, mkdirSync, watch, type FSWatcher } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import { Database } from "bun:sqlite";
 import {
-  createHttpHandler,
-  Engine,
-  normalizePathPrefix,
-  SyncEngine,
-  type ComponentDefinitionInput,
-  type KeyValueStore,
-  type SqlDatabase,
-  type SqlStatement,
-  type SyncConnection,
-} from "@vultro/core";
+  existsSync,
+  mkdirSync,
+  watch,
+  writeFileSync,
+  type FSWatcher,
+} from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { CliOptions } from "./args.ts";
 import { defaultOptions } from "./args.ts";
-import { writeAgentStatus } from "./agent-status.ts";
+import { readAgentStatus, writeAgentStatus } from "./agent-status.ts";
 import { detectCodegenMode, generate } from "./codegen.ts";
 import { localize } from "./i18n.ts";
-import { findProjectDir, loadProject, type ProjectComponent } from "./project.ts";
+import {
+  findProjectDir,
+  loadProject,
+  type ConvexProject,
+  type ProjectComponent,
+} from "./project.ts";
 
 /** 默认开发端口；独立于 Nitro。 */
 export const DEFAULT_DEV_PORT = 3100;
 /** 默认监听地址。 */
 const DEFAULT_DEV_HOST = "127.0.0.1";
-/** 托管控制台 origin，允许其跨域连接本机 dev。 */
-const DEV_DASHBOARD_ORIGIN = "https://dashboard-embedded.vultro.app";
+/** 生成入口与 target JS 的目录。 */
+const DEV_DIR = join(".vultro", "dev");
+/** 生成的 target JS 文件名。 */
+const TARGET_FILE = "index.js";
 
-/** 一次可替换的运行时集合。 */
-interface RuntimeState {
-  engine: Engine;
-  http: ReturnType<typeof createHttpHandler>;
-  sync: SyncEngine;
-}
-
-interface DevContext {
-  rootDir: string;
+interface DevEnv {
+  host: string;
+  port: number;
   prefix: string;
   adminToken?: string;
   deploymentUrl?: string;
-  database: SqlDatabase;
-  kv: KeyValueStore;
-  codegen: boolean;
-  version: number;
+  dbPathConfig: string;
+  dashboardUrl?: string | false;
 }
 
-/** 把 Bun sqlite 适配为 Core 的 SqlDatabase。 */
-function createSqlDatabase(db: Database): SqlDatabase {
-  return {
-    dialect: "sqlite",
-    prepare(sql): SqlStatement {
-      const query = db.query(sql);
-      const statement = (params: unknown[]): SqlStatement => ({
-        bind: (...values: unknown[]) => statement([...params, ...values]),
-        all: async <T = Record<string, unknown>>() =>
-          query.all(...(params as never[])) as T[],
-        get: async <T = Record<string, unknown>>() =>
-          (query.get(...(params as never[])) as T | null) ?? null,
-        run: async () => query.run(...(params as never[])),
-      });
-      return statement([]);
-    },
-    async exec(sql: string) {
-      db.run(sql);
-    },
-    execSync<T = Record<string, unknown>>(sql: string, ...params: unknown[]): T[] {
-      return db.query(sql).all(...(params as never[])) as T[];
-    },
-    transactionSync<T>(callback: () => T): T {
-      return db.transaction(callback).immediate();
-    },
+interface EntryBuilder {
+  devDir: string;
+  imports: string[];
+  ids: Map<string, string>;
+  counter: number;
+}
+
+function relativeImport(fromDir: string, file: string): string {
+  const path = relative(fromDir, file).split(sep).join("/");
+  return path.startsWith(".") ? path : `./${path}`;
+}
+
+function importOf(builder: EntryBuilder, file: string): string {
+  const existing = builder.ids.get(file);
+  if (existing) return existing;
+  const id = `m${builder.counter++}`;
+  builder.ids.set(file, id);
+  builder.imports.push(
+    `import * as ${id} from ${JSON.stringify(relativeImport(builder.devDir, file))};`,
+  );
+  return id;
+}
+
+function schemaRef(
+  builder: EntryBuilder,
+  file: string,
+  exportName: "default" | "schema" | undefined,
+): string {
+  const id = importOf(builder, file);
+  return exportName === "schema" ? `${id}.schema` : `${id}.default`;
+}
+
+/** 生成组件注册表达式（递归子组件）。 */
+function componentExpression(
+  builder: EntryBuilder,
+  component: ProjectComponent,
+): string {
+  const parts: string[] = [];
+  const modules = component.modules
+    .map(
+      (module) =>
+        `${JSON.stringify(module.name)}: ${importOf(builder, module.filePath)}`,
+    )
+    .join(", ");
+  parts.push(`modules: { ${modules} }`);
+  if (component.schemaPath) {
+    parts.push(
+      `schema: ${schemaRef(builder, component.schemaPath, component.schemaExportName)}`,
+    );
+  }
+  const children = component.children
+    .map(
+      (child) =>
+        `${JSON.stringify(child.name)}: ${componentExpression(builder, child)}`,
+    )
+    .join(", ");
+  if (children) parts.push(`components: { ${children} }`);
+  return `{ ${parts.join(", ")} }`;
+}
+
+/** 渲染可独立打包执行的入口 TS；打包后会成为 .vultro/dev/index.js。 */
+function renderEntry(
+  project: ConvexProject,
+  devDir: string,
+  prefix: string,
+): { entry: string; imports: number } {
+  const builder: EntryBuilder = {
+    devDir,
+    imports: [],
+    ids: new Map(),
+    counter: 0,
   };
-}
 
-/** 本地文件存储 KV：元数据 / 上传 token 存 SQLite，文件内容存 .vultro/data/<db>.files。 */
-async function createStorageKv(
-  db: Database,
-  directory: string,
-): Promise<KeyValueStore> {
-  const { mkdir, readFile, rename, rm, writeFile } = await import("node:fs/promises");
-  await mkdir(directory, { recursive: true });
-  db.run(
-    "CREATE TABLE IF NOT EXISTS _vultro_kv (key TEXT PRIMARY KEY, value BLOB NOT NULL)",
+  const runtimeFile = fileURLToPath(
+    new URL("./dev-runtime.ts", import.meta.url),
   );
-  const read = db.query<{ value: string }, [string]>(
-    "SELECT value FROM _vultro_kv WHERE key = ?",
+  const runtimeId = importOf(builder, runtimeFile);
+
+  const modules = project.modules
+    .map(
+      (module) =>
+        `${JSON.stringify(module.name)}: ${importOf(builder, module.filePath)}`,
+    )
+    .join(", ");
+  const components = project.components
+    .map(
+      (component) =>
+        `${JSON.stringify(component.name)}: ${componentExpression(builder, component)}`,
+    )
+    .join(", ");
+  const schema = project.schemaPath
+    ? schemaRef(builder, project.schemaPath, project.schemaExportName)
+    : undefined;
+  const crons = project.cronsPath
+    ? `(${importOf(builder, project.cronsPath)}.default ?? ${importOf(builder, project.cronsPath)}.crons)`
+    : undefined;
+  const httpPath = project.sourceFiles.find((file) =>
+    /^http\.[^.]+$/.test(file.slice(project.convexDir.length + 1)),
   );
-  const write = db.query(
-    "INSERT OR REPLACE INTO _vultro_kv (key, value) VALUES (?, ?)",
-  );
-  const remove = db.query("DELETE FROM _vultro_kv WHERE key = ?");
-  const list = db.query<{ key: string }, [string]>(
-    "SELECT key FROM _vultro_kv WHERE instr(key, ?) = 1",
-  );
-  const objectPrefix = "storage/objects/";
+  const httpRouter = httpPath
+    ? `[${importOf(builder, httpPath)}.default ?? ${importOf(builder, httpPath)}.httpRouter].filter(Boolean)`
+    : "[]";
 
-  function objectPath(key: string): string | null {
-    const id = key.slice(objectPrefix.length);
-    return key.startsWith(objectPrefix) && /^[0-9a-f]{36}$/.test(id)
-      ? join(directory, id)
-      : null;
-  }
-
-  async function writeObject(key: string, value: Uint8Array): Promise<void> {
-    const path = objectPath(key);
-    if (!path) throw new Error(`无效的 Convex 文件键：${key}`);
-    const temporaryPath = `${path}.${crypto.randomUUID()}.tmp`;
-    try {
-      await writeFile(temporaryPath, value, { flush: true });
-      await rename(temporaryPath, path);
-    } catch (error) {
-      await rm(temporaryPath, { force: true }).catch(() => undefined);
-      throw error;
-    }
-  }
-
-  const legacy = db.query<{ key: string; value: Uint8Array }, []>(
-    "SELECT key, value FROM _vultro_kv WHERE key GLOB 'storage/objects/*' ORDER BY key LIMIT 1",
-  );
-  for (let row = legacy.get(); row; row = legacy.get()) {
-    await writeObject(row.key, row.value);
-    remove.run(row.key);
-  }
-
-  return {
-    async getItem(key) {
-      const row = read.get(key);
-      return row ? JSON.parse(row.value) : null;
-    },
-    async setItem(key, value) {
-      write.run(key, JSON.stringify(value ?? null));
-    },
-    async removeItem(key) {
-      if (key.startsWith(objectPrefix)) {
-        const path = objectPath(key);
-        if (path) await rm(path, { force: true });
-        return;
-      }
-      remove.run(key);
-    },
-    async getItemRaw(key) {
-      const path = objectPath(key);
-      if (!path) return null;
-      try {
-        return await readFile(path);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-        throw error;
-      }
-    },
-    setItemRaw: writeObject,
-    async getKeys(prefix) {
-      return list.all(prefix ?? "").map(({ key }) => key);
-    },
-  };
+  const code = [
+    "// 由 @vultro/cli dev 生成，请勿手动修改。",
+    ...builder.imports,
+    "",
+    `await ${runtimeId}.startDevServer({`,
+    `  prefix: ${JSON.stringify(prefix)},`,
+    ...(schema ? [`  schema: ${schema},`] : []),
+    `  modules: { ${modules} },`,
+    ...(components ? [`  components: { ${components} },`] : []),
+    `  httpRouters: ${httpRouter},`,
+    ...(crons ? [`  crons: ${crons},`] : []),
+    "});",
+    "",
+  ].join("\n");
+  return { entry: code, imports: builder.imports.length };
 }
 
-function isLoopbackIP(address: string | undefined): boolean {
-  const ip = address?.toLowerCase().replace(/^::ffff:/, "");
-  return Boolean(ip && /^(?:127(?:\.\d{1,3}){3}|::1)$/.test(ip));
-}
-
-function isLoopbackURL(url: URL | null): boolean {
-  return Boolean(url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
-}
-
-/** 仅开发模式接纳本机 / 托管 Dashboard 来源，避免外部网页随意调用本地接口。 */
-function isLocalDevRequest(request: Request, address: string | undefined): boolean {
-  if (!isLoopbackIP(address)) return false;
-  if (!isLoopbackURL(URL.parse(request.url))) return false;
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded && !forwarded.split(",").every((ip) => isLoopbackIP(ip.trim()))) {
-    return false;
-  }
-  const origin = request.headers.get("origin");
-  if (origin) {
-    return origin === DEV_DASHBOARD_ORIGIN || isLoopbackURL(URL.parse(origin));
-  }
-  return request.headers.get("sec-fetch-site") !== "cross-site";
-}
-
-/** 递归构建组件注册对象，结构与 Nitro registry 生成的一致。 */
-function componentRegistration(component: ProjectComponent): ComponentDefinitionInput {
-  return {
-    ...(component.rawSchema !== undefined ? { schema: component.rawSchema } : {}),
-    modules: Object.fromEntries(
-      component.modules.map((module) => [module.name, module.raw]),
-    ),
-    components: Object.fromEntries(
-      component.children.map((child) => [child.name, componentRegistration(child)]),
-    ),
-  };
-}
-
-/** 读取并构建一个运行时；每次 reload 都重新 import 用户模块。 */
-async function buildRuntime(context: DevContext): Promise<RuntimeState> {
-  const { rootDir } = context;
+/** 编译 target JS 之前先确保 _generated 最新并生成入口。 */
+async function buildTarget(
+  rootDir: string,
+  options: CliOptions,
+  prefix: string,
+): Promise<string> {
+  const version = Date.now();
   const convexDir = join(rootDir, "convex");
-  context.version = Date.now();
-  const version = context.version;
-
-  if (context.codegen) {
+  const codegen = options.codegen !== false;
+  if (codegen) {
     const detected = detectCodegenMode(convexDir);
     await generate(
       {
@@ -243,46 +208,42 @@ async function buildRuntime(context: DevContext): Promise<RuntimeState> {
     );
   }
 
-  // http.ts 不包含可调用 UDF，不会被放进 project.modules，这里单独 import。
-  const httpPath = project.sourceFiles.find((file) =>
-    /^http\.[^.]+$/.test(file.slice(project.convexDir.length + 1)),
-  );
-  const httpRouters: unknown[] = [];
-  if (httpPath) {
-    const loaded = (await import(
-      `${pathToFileURL(httpPath).href}?v=${version}`
-    )) as Record<string, unknown>;
-    const router = loaded.default ?? loaded.httpRouter;
-    if (router) httpRouters.push(router);
-  }
+  const devDir = join(rootDir, DEV_DIR);
+  mkdirSync(devDir, { recursive: true });
+  const entryFile = join(devDir, "entry.ts");
+  const { entry } = renderEntry(project, devDir, prefix);
+  writeFileSync(entryFile, entry, "utf8");
 
-  const engine = await Engine.create({
-    prefix: context.prefix,
-    ...(project.rawSchema !== undefined ? { schema: project.rawSchema } : {}),
-    modules: Object.fromEntries(
-      project.modules.map((module) => [module.name, module.raw]),
-    ),
-    components: Object.fromEntries(
-      project.components.map((component) => [
-        component.name,
-        componentRegistration(component),
-      ]),
-    ),
-    httpRouters,
-    ...(project.crons !== undefined ? { crons: project.crons } : {}),
-    database: context.database,
-    kv: context.kv,
-    ...(context.deploymentUrl ? { deploymentUrl: context.deploymentUrl } : {}),
-    ...(context.adminToken ? { adminToken: context.adminToken } : {}),
+  const result = await Bun.build({
+    entrypoints: [entryFile],
+    target: "bun",
+    format: "esm",
+    sourcemap: "inline",
   });
-  const sync = new SyncEngine({
-    engine,
-    ...(context.adminToken ? { adminToken: context.adminToken } : {}),
-  });
-  return { engine, http: createHttpHandler(engine), sync };
+  if (!result.success) {
+    throw new Error(
+      [
+        localize("Target build failed:", "target 构建失败："),
+        ...result.logs.map((log) => `  - ${log.message}`),
+      ].join("\n"),
+    );
+  }
+  const artifact =
+    result.outputs.find((output) => output.kind === "entry-point") ??
+    result.outputs[0];
+  if (!artifact) throw new Error("Bun.build did not produce any output");
+  const targetFile = join(devDir, TARGET_FILE);
+  writeFileSync(targetFile, await artifact.text(), "utf8");
+  return targetFile;
 }
 
-/** 生成给开发者复制的 Dashboard 链接。 */
+function normalizedHost(host: string): string {
+  if (host === "0.0.0.0") return "127.0.0.1";
+  if (host === "::" || host === "[::]") return "[::1]";
+  if (host.includes(":") && !host.startsWith("[")) return `[${host}]`;
+  return host;
+}
+
 function dashboardLink(
   options: CliOptions,
   backendUrl: string,
@@ -299,286 +260,235 @@ function dashboardLink(
   return url.href;
 }
 
-/** 启动独立 dev server，收到 SIGINT/SIGTERM 后清理并返回 0。 */
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** 启动独立 dev：构建 target JS 并用子进程执行。 */
 export async function runDev(options: CliOptions): Promise<number> {
   const rootDir = findProjectDir(options.dir);
   const host = options.devHost || DEFAULT_DEV_HOST;
   const port = options.devPort ?? DEFAULT_DEV_PORT;
-  const prefix = normalizePathPrefix(
-    process.env.VULTRO_PREFIX ?? process.env.CONVEX_PREFIX ?? "",
-  );
+  const prefix = (process.env.VULTRO_PREFIX ?? process.env.CONVEX_PREFIX ?? "")
+    .trim()
+    .replace(/^\/+|\/+$/g, "");
+  const normalizedPrefix = prefix ? `/${prefix}` : "";
   const adminToken =
-    process.env.CONVEX_ADMIN_TOKEN ?? process.env.VULTRO_ADMIN_TOKEN ?? undefined;
+    process.env.CONVEX_ADMIN_TOKEN ??
+    process.env.VULTRO_ADMIN_TOKEN ??
+    undefined;
+  const deploymentUrl =
+    process.env.CONVEX_URL || process.env.VULTRO_URL || undefined;
   const persisted = options.persist !== false;
-  const configuredPath =
+  const dbPathConfig =
     process.env.CONVEX_SQLITE_PATH ||
     (persisted ? ".vultro/data/convex.sqlite" : ":memory:");
-  const dbPath =
-    configuredPath === ":memory:"
-      ? ":memory:"
-      : persisted
-        ? resolve(rootDir, configuredPath)
-        : ":memory:";
-  if (dbPath !== ":memory:") mkdirSync(dirname(dbPath), { recursive: true });
+  const dbPathDisplay =
+    dbPathConfig === ":memory:" ? ":memory:" : resolve(rootDir, dbPathConfig);
+  const env: DevEnv = {
+    host,
+    port,
+    prefix: normalizedPrefix,
+    adminToken,
+    deploymentUrl,
+    dbPathConfig,
+    dashboardUrl: options.dashboardUrl,
+  };
+  const backendUrl =
+    `http://${normalizedHost(host)}:${port}${normalizedPrefix}`.replace(
+      /\/+$/,
+      "",
+    );
 
-  const db = new Database(dbPath);
-  let temporaryStorage: string | undefined;
+  const childEnv: Record<string, string> = {
+    ...(process.env as Record<string, string>),
+    VULTRO_DEV_HOST: env.host,
+    VULTRO_DEV_PORT: String(env.port),
+    VULTRO_DEV_PREFIX: env.prefix,
+    VULTRO_DEV_DB_PATH: env.dbPathConfig,
+    ...(env.adminToken ? { VULTRO_DEV_ADMIN_TOKEN: env.adminToken } : {}),
+    ...(env.deploymentUrl
+      ? { VULTRO_DEV_DEPLOYMENT_URL: env.deploymentUrl }
+      : {}),
+  };
+
   let watcher: FSWatcher | undefined;
-  let runtime: RuntimeState | undefined;
-  let server: ReturnType<typeof Bun.serve> | undefined;
   let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+  let currentChild: Bun.Subprocess | undefined;
+  let lastChildPid: number | undefined;
+  const stopping = new WeakSet<object>();
   let closing = false;
   let reloading = false;
   let reloadAgain = false;
+  let resolveDone!: (code: number) => void;
+  const finished = new Promise<number>((resolve) => {
+    resolveDone = resolve;
+  });
 
-  const startedAt = new Date().toISOString();
-  const normalizedHost =
-    host === "0.0.0.0" || host === "::"
-      ? host === "::"
-        ? "[::1]"
-        : "127.0.0.1"
-      : host.includes(":") && !host.startsWith("[")
-        ? `[${host}]`
-        : host;
-  const backendUrl = `http://${normalizedHost}:${port}${prefix}`.replace(/\/+$/, "");
-  const deploymentUrl = process.env.CONVEX_URL || process.env.VULTRO_URL || undefined;
-  const sockets = new Map<object, { sync: SyncEngine; connection: SyncConnection }>();
-
-  try {
-    db.run("PRAGMA busy_timeout = 5000");
-    db.run("PRAGMA journal_mode = WAL");
-    const configuredStorage = process.env.CONVEX_STORAGE_DIR;
-    if (!configuredStorage && dbPath === ":memory:") {
-      temporaryStorage = await mkdtemp(join(tmpdir(), "vultro-dev-storage-"));
+  const markStoppedIfOurs = (): void => {
+    const status = readAgentStatus(rootDir);
+    if (
+      status &&
+      !status.stopped &&
+      lastChildPid !== undefined &&
+      status.pid === lastChildPid
+    ) {
+      writeAgentStatus(rootDir, { ready: false, stopped: true });
     }
-    const storageDirectory = configuredStorage
-      ? resolve(rootDir, configuredStorage)
-      : (temporaryStorage ?? `${dbPath}.files`);
-    const kv = await createStorageKv(db, storageDirectory);
-    const context: DevContext = {
-      rootDir,
-      prefix,
-      adminToken,
-      deploymentUrl,
-      database: createSqlDatabase(db),
-      kv,
-      codegen: options.codegen !== false,
-      version: Date.now(),
-    };
+  };
 
-    runtime = await buildRuntime(context);
-
-    const syncPathPattern = new RegExp(
-      `^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/api/[^/]+/sync/?$`,
-    );
-
-    const swapRuntime = async (): Promise<void> => {
-      if (closing || reloading) {
-        if (reloading) reloadAgain = true;
-        return;
-      }
-      reloading = true;
+  const stopChild = async (): Promise<void> => {
+    const child = currentChild;
+    if (!child) return;
+    currentChild = undefined;
+    stopping.add(child);
+    try {
+      child.kill("SIGTERM");
+    } catch {
+      // 进程可能已退出
+    }
+    const exited = await Promise.race([
+      child.exited.then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2500)),
+    ]);
+    if (!exited) {
       try {
-        const next = await buildRuntime(context);
-        const previous = runtime;
-        runtime = next;
-        // 关闭旧 WebSocket，让客户端自动重连到新运行时。
-        for (const ws of sockets.keys()) {
-          try {
-            (ws as { close(code?: number, reason?: string): void }).close(
-              1012,
-              "runtime restarted",
-            );
-          } catch {
-            // 已断开的 socket 忽略。
-          }
-        }
-        sockets.clear();
-        previous?.sync.close();
-        previous?.engine.close();
-        console.log(localize("➜ Backend reloaded", "➜ 后端已重新加载"));
-      } catch (error) {
+        child.kill("SIGKILL");
+      } catch {
+        // 已退出
+      }
+      await child.exited.catch(() => undefined);
+    }
+    markStoppedIfOurs();
+  };
+
+  const spawnChild = (targetFile: string): Bun.Subprocess => {
+    const child = Bun.spawn([process.execPath, targetFile], {
+      cwd: rootDir,
+      env: childEnv,
+      stdin: "inherit",
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    lastChildPid = child.pid;
+    child.exited.then((code) => {
+      if (stopping.has(child)) return;
+      if (currentChild !== child) return;
+      currentChild = undefined;
+      if (!closing) {
         console.error(
           localize(
-            `✖ reload failed: ${error instanceof Error ? error.message : String(error)}`,
-            `✖ 重新加载失败：${error instanceof Error ? error.message : String(error)}`,
+            `✖ Backend process exited (code ${code})`,
+            `✖ 后端进程已退出（退出码 ${code}）`,
           ),
         );
-      } finally {
-        reloading = false;
-        if (reloadAgain && !closing) {
-          reloadAgain = false;
-          scheduleReload();
-        }
+        markStoppedIfOurs();
+        void shutdown(code === 0 ? 1 : code);
       }
-    };
+    });
+    return child;
+  };
 
-    const scheduleReload = (): void => {
+  const shutdown = async (exitCode = 0): Promise<void> => {
+    if (closing) return;
+    closing = true;
+    if (reloadTimer) clearTimeout(reloadTimer);
+    watcher?.close();
+    await stopChild();
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+    resolveDone(exitCode);
+  };
+  const onSignal = (): void => {
+    void shutdown(0);
+  };
+
+  const scheduleReload = (): void => {
+    if (closing) return;
+    if (reloadTimer) clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => {
+      reloadTimer = undefined;
+      void reload();
+    }, 120);
+  };
+
+  const reload = async (): Promise<void> => {
+    if (closing) return;
+    if (reloading) {
+      reloadAgain = true;
+      return;
+    }
+    reloading = true;
+    try {
+      const targetFile = await buildTarget(rootDir, options, normalizedPrefix);
       if (closing) return;
-      if (reloadTimer) clearTimeout(reloadTimer);
-      reloadTimer = setTimeout(() => {
-        reloadTimer = undefined;
-        void swapRuntime();
-      }, 120);
-    };
+      await stopChild();
+      if (closing) return;
+      currentChild = spawnChild(targetFile);
+      console.log(localize("➜ Backend reloaded", "➜ 后端已重新加载"));
+    } catch (error) {
+      console.error(
+        localize(
+          `✖ reload failed: ${errorMessage(error)}`,
+          `✖ 重新加载失败：${errorMessage(error)}`,
+        ),
+      );
+    } finally {
+      reloading = false;
+      if (reloadAgain && !closing) {
+        reloadAgain = false;
+        scheduleReload();
+      }
+    }
+  };
+
+  try {
+    const targetFile = await buildTarget(rootDir, options, normalizedPrefix);
+    currentChild = spawnChild(targetFile);
+
+    console.log(localize(`➜ Backend: ${backendUrl}`, `➜ 后端: ${backendUrl}`));
+    console.log(
+      localize(
+        `➜ Target: ${relative(rootDir, targetFile)}`,
+        `➜ 目标文件: ${relative(rootDir, targetFile)}`,
+      ),
+    );
+    console.log(
+      localize(`➜ Data: ${dbPathDisplay}`, `➜ 数据: ${dbPathDisplay}`),
+    );
+    const dashboard = dashboardLink(options, backendUrl, adminToken);
+    if (dashboard) {
+      console.log(
+        localize(`➜ Dashboard: ${dashboard}`, `➜ 控制台: ${dashboard}`),
+      );
+    }
 
     const convexDir = join(rootDir, "convex");
     if (existsSync(convexDir)) {
       try {
         watcher = watch(convexDir, { recursive: true }, (_event, filename) => {
           const name = filename ? String(filename) : "";
-          if (name.includes("_generated") || name.includes("node_modules")) return;
+          if (name.includes("_generated") || name.includes("node_modules")) {
+            return;
+          }
           scheduleReload();
         });
       } catch (error) {
         console.warn(
           localize(
-            `! File watch unavailable: ${error instanceof Error ? error.message : String(error)}`,
-            `! 无法监听文件变化：${error instanceof Error ? error.message : String(error)}`,
+            `! File watch unavailable: ${errorMessage(error)}`,
+            `! 无法监听文件变化：${errorMessage(error)}`,
           ),
         );
       }
     }
-
-    server = Bun.serve<{ local: boolean }>({
-      hostname: host,
-      port,
-      fetch: async (request, bunServer) => {
-        const local = isLocalDevRequest(request, bunServer.requestIP(request)?.address);
-        const pathname = new URL(request.url).pathname;
-        if (
-          request.headers.get("upgrade")?.toLowerCase() === "websocket" &&
-          syncPathPattern.test(pathname)
-        ) {
-          if (bunServer.upgrade(request, { data: { local } })) return undefined;
-          return new Response("WebSocket upgrade failed", { status: 500 });
-        }
-        const current = runtime;
-        if (!current) {
-          return new Response("Vultro dev server is not ready", { status: 503 });
-        }
-        try {
-          return await current.http(request, { local });
-        } catch (error) {
-          console.error("[vultro] request failed:", error);
-          return new Response(
-            JSON.stringify({
-              status: "error",
-              errorMessage: error instanceof Error ? error.message : String(error),
-            }),
-            {
-              status: 500,
-              headers: { "content-type": "application/json" },
-            },
-          );
-        }
-      },
-      websocket: {
-        open(ws) {
-          const current = runtime;
-          if (!current) {
-            ws.close(1011, "runtime not ready");
-            return;
-          }
-          const connection = current.sync.attach(
-            {
-              send: (data) => ws.send(data),
-              close: (code, reason) => ws.close(code, reason),
-            },
-            { local: ws.data?.local === true },
-          );
-          sockets.set(ws, { sync: current.sync, connection });
-        },
-        message(ws, message) {
-          const state = sockets.get(ws);
-          if (!state) return;
-          const text =
-            typeof message === "string" ? message : new TextDecoder().decode(message);
-          void state.sync.receive(state.connection, text);
-        },
-        close(ws) {
-          const state = sockets.get(ws);
-          if (state) {
-            state.sync.detach(state.connection);
-            sockets.delete(ws);
-          }
-        },
-      },
-    });
-
-    writeAgentStatus(rootDir, {
-      pid: process.pid,
-      startedAt,
-      runtime: "bun",
-      backendUrl,
-      ready: true,
-      stopped: false,
-    });
-
-    console.log(localize(`➜ Backend: ${backendUrl}`, `➜ 后端: ${backendUrl}`));
-    console.log(
-      localize(
-        `➜ Data: ${dbPath === ":memory:" ? ":memory:" : dbPath}`,
-        `➜ 数据: ${dbPath === ":memory:" ? ":memory:" : dbPath}`,
-      ),
-    );
-    const dashboard = dashboardLink(
-      options,
-      backendUrl.replace(/^http:\/\/\[?::1\]?/, "http://localhost"),
-      adminToken,
-    );
-    if (dashboard) {
-      console.log(localize(`➜ Dashboard: ${dashboard}`, `➜ 控制台: ${dashboard}`));
-    }
   } catch (error) {
     watcher?.close();
-    server?.stop(true);
-    runtime?.sync.close();
-    runtime?.engine.close();
-    db.close();
-    if (temporaryStorage) {
-      await rm(temporaryStorage, { recursive: true, force: true }).catch(
-        () => undefined,
-      );
-    }
+    await stopChild();
     throw error;
   }
 
-  return await new Promise<number>((resolveDone) => {
-    const close = async (): Promise<void> => {
-      if (closing) return;
-      closing = true;
-      if (reloadTimer) clearTimeout(reloadTimer);
-      watcher?.close();
-      writeAgentStatus(rootDir, { ready: false, stopped: true });
-      for (const ws of sockets.keys()) {
-        try {
-          (ws as { close(code?: number, reason?: string): void }).close(
-            1001,
-            "server stopped",
-          );
-        } catch {
-          // socket 可能已断开。
-        }
-      }
-      sockets.clear();
-      server?.stop(true);
-      runtime?.sync.close();
-      runtime?.engine.close();
-      db.close();
-      if (temporaryStorage) {
-        await rm(temporaryStorage, { recursive: true, force: true }).catch(
-          () => undefined,
-        );
-      }
-      process.off("SIGINT", onSignal);
-      process.off("SIGTERM", onSignal);
-      resolveDone(0);
-    };
-    const onSignal = (): void => {
-      void close();
-    };
-    process.once("SIGINT", onSignal);
-    process.once("SIGTERM", onSignal);
-  });
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+  return await finished;
 }
