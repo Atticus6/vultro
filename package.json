@@ -3,12 +3,16 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "changeset": "changeset",
+    "version-packages": "changeset version && bun install",
+    "release": "bun run --filter @vultro/cli build && bun publish --recursive --access public",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
     "format": "turbo run format",
     "format:check": "turbo run format:check"
   },
   "devDependencies": {
+    "@changesets/cli": "^3.2.0",
     "@types/bun": "latest",
     "turbo": "^2.11.17"
   },
