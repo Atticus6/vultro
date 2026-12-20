@@ -118,6 +118,23 @@ The output is built with Nitro's `cloudflare-module` preset: `.output/public` ho
 hashed Vite assets and `.output/server/wrangler.json` describes the Worker entry and routes.
 Unknown paths still fall back to `index.html` so browser history routing keeps working.
 
+## DevTools script
+
+The build also emits a standalone ESM bundle at `.output/public/devtools.js`, deployed as
+`https://dashboard-embedded.vultro.app/devtools.js`. Other sites can load the DevTools
+overlay directly; all of its source and translations are bundled into that single file:
+
+```html
+<script
+  type="module"
+  src="https://dashboard-embedded.vultro.app/devtools.js?position=bottom-right"
+></script>
+```
+
+`position` supports `bottom-right`, `bottom-left`, `top-right` and `top-left`; the
+optional `locale=en|zh` query parameter sets the initial language. The response sends
+`Access-Control-Allow-Origin: *` so cross-origin sites can load it.
+
 ## Internationalization
 
 The dashboard ships with Chinese and English UIs. The language is switched at the bottom of

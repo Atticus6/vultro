@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "bun --bun vite build",
     "preview": "vite preview",
     "deploy": "bun run build && bunx wrangler deploy --config .output/server/wrangler.json --message \"embedded dashboard: $(git log -1 --pretty=%s) @$(git rev-parse --short HEAD)\"",
     "deploy:dry": "bun run build && bunx wrangler deploy --config .output/server/wrangler.json --dry-run --message \"embedded dashboard: $(git log -1 --pretty=%s) @$(git rev-parse --short HEAD) (dry run)\"",
@@ -40,6 +40,7 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
+    "@vultro/devtools": "workspace:*",
     "miniflare": "catalog:",
     "vite": "catalog:"
   }

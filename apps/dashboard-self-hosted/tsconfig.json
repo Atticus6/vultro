@@ -13,7 +13,7 @@
     "noUncheckedIndexedAccess": true,
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
-    "types": ["react", "react-dom", "vite/client"],
+    "types": ["react", "react-dom", "vite/client", "bun"],
     "paths": {
       "@/*": ["./src/*"]
     }
