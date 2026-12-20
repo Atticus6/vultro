@@ -19,6 +19,11 @@ export function vultroNitro({ prefix }: vultroNitroOptions = {}): NitroModule {
     name: "vultro-convex",
     setup(nitro) {
       const { options } = nitro;
+      // 把 Nitro 的挂载前缀注入 Vite 客户端环境，前端用 import.meta.env.VITE_CONVEX_URL
+      // 读取，不在应用代码里硬编码 /convex。外部显式设置的地址优先保留。
+      if (!process.env.VITE_CONVEX_URL) {
+        process.env.VITE_CONVEX_URL = pathPrefix || "/";
+      }
       if (options.dev) printDevDashboard(nitro, pathPrefix);
       const runtimeFile = (path: string) =>
         fileURLToPath(new URL(`./runtime/${path}.ts`, import.meta.url));

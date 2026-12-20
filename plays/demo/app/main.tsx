@@ -18,11 +18,13 @@ import "./styles.css";
  * - useConvexConnectionState()：展示 WebSocket 实时连接状态。
  */
 
-/** 解析 Convex 后端地址：优先 VITE_CONVEX_URL，默认同源 /convex 前缀。 */
+/** 读取 Nitro 注入的 Convex 路径，并解析成浏览器可连接的绝对地址。 */
 function resolveConvexUrl(): string {
-  const configured = import.meta.env.VITE_CONVEX_URL?.trim();
-  if (configured) return configured;
-  return new URL("/convex", window.location.origin).href;
+  const injected = import.meta.env.VITE_CONVEX_URL;
+  if (typeof injected !== "string" || injected.length === 0) {
+    throw new Error("VITE_CONVEX_URL was not injected by @vultro/nitro");
+  }
+  return new URL(injected, window.location.origin).href;
 }
 
 /** 非 convex.cloud 本地/自定义域名需要跳过官方部署地址格式检查。 */
