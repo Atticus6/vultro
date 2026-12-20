@@ -1,0 +1,34 @@
+/** 判断 Convex HTTP 和 WebSocket 是否可使用本地开发权限。 */
+
+/** Nitro 输出的 Dashboard 地址，也是允许连接本地部署的托管页面来源。 */
+export const devDashboardOrigin = "https://dashboard-embedded.vultro.cn";
+
+function isLoopbackIP(address: string | undefined) {
+  const ip = address?.toLowerCase().replace(/^::ffff:/, "");
+  return Boolean(ip && /^(?:127(?:\.\d{1,3}){3}|::1)$/.test(ip));
+}
+
+function isLoopbackURL(url: URL | null) {
+  return Boolean(
+    url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname),
+  );
+}
+
+/** 仅开发构建接纳回环连接。浏览器跨站请求必须来自本机或指定的 Dashboard。 */
+export function isLocalDevRequest(
+  request: Request,
+  address: string | undefined,
+) {
+  if (!import.meta.dev || !isLoopbackIP(address)) return false;
+  if (!isLoopbackURL(URL.parse(request.url))) return false;
+
+  // Nitro 开发代理可能让后端看到回环地址。转发链可以收紧权限，不能作为可信来源授予权限。
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded && !forwarded.split(",").every((ip) => isLoopbackIP(ip.trim())))
+    return false;
+
+  const origin = request.headers.get("origin");
+  if (origin)
+    return origin === devDashboardOrigin || isLoopbackURL(URL.parse(origin));
+  return request.headers.get("sec-fetch-site") !== "cross-site";
+}

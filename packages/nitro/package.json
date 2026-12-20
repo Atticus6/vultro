@@ -1,0 +1,25 @@
+{
+  "name": "@vultro/nitro",
+  "version": "0.0.1",
+  "private": true,
+  "description": "用于 Bun SQLite 的 Convex 兼容 Nitro 插件",
+  "type": "module",
+  "scripts": {
+    "typecheck": "bun check"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/runtime/server.ts"
+  },
+  "dependencies": {
+    "@vultro/cli": "workspace:*",
+    "@vultro/core": "workspace:*",
+    "convex": "catalog:"
+  },
+  "peerDependencies": {
+    "nitro": "^3.0.261211-rc"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:"
+  }
+}

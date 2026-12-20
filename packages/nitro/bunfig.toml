@@ -1,0 +1,8 @@
+[fmt]
+ignorePatterns = [
+  "dist/", "build/", "out/", "coverage/", ".next/", ".output/", ".cloudflare/",
+  "public/assets/", "vendor/", "node_modules/", "*.min.js", "*.min.css",
+  "**/*.gen.ts", "**/*_gen.go", "**/worker-configuration.d.ts",
+  "src/routeTree.gen.ts", "**/generated/", "**/__generated__/", "**/_generated/",
+]
+sortTailwindcss = true
