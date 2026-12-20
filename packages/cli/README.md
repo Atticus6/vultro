@@ -14,6 +14,28 @@ bunx vultro dev
 - 写入 `.vultro/agent/status.json` 供 `vultro mcp` 自动发现后端；
 - 支持 `VULTRO_PREFIX`（或 `CONVEX_PREFIX`）挂载前缀、`CONVEX_ADMIN_TOKEN` / `VULTRO_ADMIN_TOKEN`、`CONVEX_URL`。
 
+## `vultro build`
+
+```bash
+cd <project>
+bunx vultro build
+# 生成 .vultro/build/index.js（可独立运行的后端 target JS）
+bun .vultro/build/index.js
+```
+
+- 构建流程：codegen 并生成 `.vultro/build/entry.ts`，用 `Bun.build`（`target: bun`）打包为 `.vultro/build/index.js`，并默认生成外置 sourcemap `.vultro/build/index.js.map`；
+- 支持 `--out-dir <dir>`（默认 `.vultro/build`）、`--minify` / `--no-minify`（默认压缩）、`--sourcemap` / `--no-sourcemap`（默认生成 linked map）、`--no-codegen`、`--json`；
+- 当前只支持 Bun 运行时；Cloudflare Worker 等平台请使用 `@vultro/nitro` 的 Vite/Nitro 构建；
+- 运行产物时可配置的环境变量：
+  - `VULTRO_HOST` / `HOST`：监听地址，默认 `127.0.0.1`；
+  - `VULTRO_PORT` / `PORT`：监听端口，默认 `3100`；
+  - `VULTRO_PREFIX` / `CONVEX_PREFIX`：挂载前缀，默认空（也可在构建时通过同名环境变量写入产物）；
+  - `VULTRO_DB_PATH` / `CONVEX_SQLITE_PATH`：SQLite 文件路径，默认 `.vultro/data/convex.sqlite`；
+  - `VULTRO_STORAGE_DIR` / `CONVEX_STORAGE_DIR`：文件存储目录，默认 `<dbPath>.files`；
+  - `VULTRO_ADMIN_TOKEN` / `CONVEX_ADMIN_TOKEN`：管理 token；
+  - `VULTRO_URL` / `CONVEX_URL`：对外暴露的 deployment URL；
+- 与 dev 不同，生产产物不会把本机或托管 Dashboard 来源视为免 token，请配置 `VULTRO_ADMIN_TOKEN` 后通过 `Authorization: Convex <token>` 访问管理接口。
+
 ## `vultro mcp`
 
 `vultro mcp` 通过 stdio 把运行中的 Vultro dev 后端暴露为 MCP server，供 Claude Code、Cursor 等 agent 客户端调用。它本身不启动 dev server，也不直接读写数据库，而是把工具调用转发成后端 HTTP 请求。

@@ -2,31 +2,23 @@
  * vultro dev：不依赖 Nitro 的独立 Bun 后端开发服务。
  *
  * 流程：
- * 1. codegen 并扫描 convex/，生成 .vultro/dev/entry.ts；
+ * 1. 通过 target.ts 执行 codegen 并生成 .vultro/dev/entry.ts；
  * 2. 用 Bun.build（target: bun）打包成 .vultro/dev/index.js；
  * 3. 用独立 Bun 子进程执行该 target JS 文件；
  * 4. 监听 convex/ 变化，重新构建 target 并重启子进程。
  */
-import {
-  existsSync,
-  mkdirSync,
-  watch,
-  writeFileSync,
-  type FSWatcher,
-} from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { existsSync, watch, type FSWatcher } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CliOptions } from "./args.ts";
-import { defaultOptions } from "./args.ts";
 import { readAgentStatus, writeAgentStatus } from "./agent-status.ts";
-import { detectCodegenMode, generate } from "./codegen.ts";
 import { localize } from "./i18n.ts";
+import { findProjectDir } from "./project.ts";
 import {
-  findProjectDir,
-  loadProject,
-  type ConvexProject,
-  type ProjectComponent,
-} from "./project.ts";
+  buildTarget,
+  resolveCliPrefix,
+  type TargetBuildResult,
+} from "./target.ts";
 
 /** 默认开发端口；独立于 Nitro。 */
 export const DEFAULT_DEV_PORT = 3100;
@@ -34,8 +26,6 @@ export const DEFAULT_DEV_PORT = 3100;
 const DEFAULT_DEV_HOST = "127.0.0.1";
 /** 生成入口与 target JS 的目录。 */
 const DEV_DIR = join(".vultro", "dev");
-/** 生成的 target JS 文件名。 */
-const TARGET_FILE = "index.js";
 
 interface DevEnv {
   host: string;
@@ -47,194 +37,27 @@ interface DevEnv {
   dashboardUrl?: string | false;
 }
 
-interface EntryBuilder {
-  devDir: string;
-  imports: string[];
-  ids: Map<string, string>;
-  counter: number;
-}
-
-function relativeImport(fromDir: string, file: string): string {
-  const path = relative(fromDir, file).split(sep).join("/");
-  return path.startsWith(".") ? path : `./${path}`;
-}
-
-function importOf(builder: EntryBuilder, file: string): string {
-  const existing = builder.ids.get(file);
-  if (existing) return existing;
-  const id = `m${builder.counter++}`;
-  builder.ids.set(file, id);
-  builder.imports.push(
-    `import * as ${id} from ${JSON.stringify(relativeImport(builder.devDir, file))};`,
-  );
-  return id;
-}
-
-function schemaRef(
-  builder: EntryBuilder,
-  file: string,
-  exportName: "default" | "schema" | undefined,
-): string {
-  const id = importOf(builder, file);
-  return exportName === "schema" ? `${id}.schema` : `${id}.default`;
-}
-
-/** 生成组件注册表达式（递归子组件）。 */
-function componentExpression(
-  builder: EntryBuilder,
-  component: ProjectComponent,
-): string {
-  const parts: string[] = [];
-  const modules = component.modules
-    .map(
-      (module) =>
-        `${JSON.stringify(module.name)}: ${importOf(builder, module.filePath)}`,
-    )
-    .join(", ");
-  parts.push(`modules: { ${modules} }`);
-  if (component.schemaPath) {
-    parts.push(
-      `schema: ${schemaRef(builder, component.schemaPath, component.schemaExportName)}`,
-    );
-  }
-  const children = component.children
-    .map(
-      (child) =>
-        `${JSON.stringify(child.name)}: ${componentExpression(builder, child)}`,
-    )
-    .join(", ");
-  if (children) parts.push(`components: { ${children} }`);
-  return `{ ${parts.join(", ")} }`;
-}
-
-/** 渲染可独立打包执行的入口 TS；打包后会成为 .vultro/dev/index.js。 */
-function renderEntry(
-  project: ConvexProject,
-  devDir: string,
-  prefix: string,
-): { entry: string; imports: number } {
-  const builder: EntryBuilder = {
-    devDir,
-    imports: [],
-    ids: new Map(),
-    counter: 0,
-  };
-
-  const runtimeFile = fileURLToPath(
-    new URL("./dev-runtime.ts", import.meta.url),
-  );
-  const runtimeId = importOf(builder, runtimeFile);
-
-  const modules = project.modules
-    .map(
-      (module) =>
-        `${JSON.stringify(module.name)}: ${importOf(builder, module.filePath)}`,
-    )
-    .join(", ");
-  const components = project.components
-    .map(
-      (component) =>
-        `${JSON.stringify(component.name)}: ${componentExpression(builder, component)}`,
-    )
-    .join(", ");
-  const schema = project.schemaPath
-    ? schemaRef(builder, project.schemaPath, project.schemaExportName)
-    : undefined;
-  const crons = project.cronsPath
-    ? `(${importOf(builder, project.cronsPath)}.default ?? ${importOf(builder, project.cronsPath)}.crons)`
-    : undefined;
-  const httpPath = project.sourceFiles.find((file) =>
-    /^http\.[^.]+$/.test(file.slice(project.convexDir.length + 1)),
-  );
-  const httpRouter = httpPath
-    ? `[${importOf(builder, httpPath)}.default ?? ${importOf(builder, httpPath)}.httpRouter].filter(Boolean)`
-    : "[]";
-
-  const code = [
-    "// 由 @vultro/cli dev 生成，请勿手动修改。",
-    ...builder.imports,
-    "",
-    `await ${runtimeId}.startDevServer({`,
-    `  prefix: ${JSON.stringify(prefix)},`,
-    ...(schema ? [`  schema: ${schema},`] : []),
-    `  modules: { ${modules} },`,
-    ...(components ? [`  components: { ${components} },`] : []),
-    `  httpRouters: ${httpRouter},`,
-    ...(crons ? [`  crons: ${crons},`] : []),
-    "});",
-    "",
-  ].join("\n");
-  return { entry: code, imports: builder.imports.length };
-}
-
-/** 编译 target JS 之前先确保 _generated 最新并生成入口。 */
-async function buildTarget(
+/** 编译 dev target JS：入口与产物都放在 .vultro/dev，使用内联 sourcemap。 */
+function buildDevTarget(
   rootDir: string,
   options: CliOptions,
   prefix: string,
-): Promise<string> {
-  const version = Date.now();
-  const convexDir = join(rootDir, "convex");
-  const codegen = options.codegen !== false;
-  if (codegen) {
-    const detected = detectCodegenMode(convexDir);
-    await generate(
-      {
-        ...defaultOptions(),
-        command: "codegen",
-        dir: rootDir,
-        typecheck: "disable",
-        staticApi: detected.staticApi,
-        staticDataModel: detected.staticDataModel,
-      },
-      { refreshModules: true, moduleVersion: version },
-    );
-  }
-
-  const project = await loadProject({
-    dir: rootDir,
-    refreshModules: true,
-    bootstrapGeneratedServer: true,
-    moduleVersion: version,
-  });
-  if (project.moduleErrors.length > 0) {
-    throw new Error(
-      [
-        localize("The following modules failed to load:", "以下模块加载失败："),
-        ...project.moduleErrors.map(
-          (error) => `  - ${error.relativePath}: ${error.message}`,
-        ),
-      ].join("\n"),
-    );
-  }
-
-  const devDir = join(rootDir, DEV_DIR);
-  mkdirSync(devDir, { recursive: true });
-  const entryFile = join(devDir, "entry.ts");
-  const { entry } = renderEntry(project, devDir, prefix);
-  writeFileSync(entryFile, entry, "utf8");
-
-  const result = await Bun.build({
-    entrypoints: [entryFile],
-    target: "bun",
-    format: "esm",
+): Promise<TargetBuildResult> {
+  const runtimeFile = fileURLToPath(
+    new URL("./dev-runtime.ts", import.meta.url),
+  );
+  return buildTarget({
+    rootDir,
+    outDir: DEV_DIR,
+    prefix,
+    runtime: {
+      file: runtimeFile,
+      exportName: "startDevServer",
+      source: "dev",
+    },
+    codegen: options.codegen !== false,
     sourcemap: "inline",
   });
-  if (!result.success) {
-    throw new Error(
-      [
-        localize("Target build failed:", "target 构建失败："),
-        ...result.logs.map((log) => `  - ${log.message}`),
-      ].join("\n"),
-    );
-  }
-  const artifact =
-    result.outputs.find((output) => output.kind === "entry-point") ??
-    result.outputs[0];
-  if (!artifact) throw new Error("Bun.build did not produce any output");
-  const targetFile = join(devDir, TARGET_FILE);
-  writeFileSync(targetFile, await artifact.text(), "utf8");
-  return targetFile;
 }
 
 function normalizedHost(host: string): string {
@@ -269,10 +92,7 @@ export async function runDev(options: CliOptions): Promise<number> {
   const rootDir = findProjectDir(options.dir);
   const host = options.devHost || DEFAULT_DEV_HOST;
   const port = options.devPort ?? DEFAULT_DEV_PORT;
-  const prefix = (process.env.VULTRO_PREFIX ?? process.env.CONVEX_PREFIX ?? "")
-    .trim()
-    .replace(/^\/+|\/+$/g, "");
-  const normalizedPrefix = prefix ? `/${prefix}` : "";
+  const normalizedPrefix = resolveCliPrefix();
   const adminToken =
     process.env.CONVEX_ADMIN_TOKEN ??
     process.env.VULTRO_ADMIN_TOKEN ??
@@ -420,7 +240,11 @@ export async function runDev(options: CliOptions): Promise<number> {
     }
     reloading = true;
     try {
-      const targetFile = await buildTarget(rootDir, options, normalizedPrefix);
+      const { targetFile } = await buildDevTarget(
+        rootDir,
+        options,
+        normalizedPrefix,
+      );
       if (closing) return;
       await stopChild();
       if (closing) return;
@@ -443,7 +267,11 @@ export async function runDev(options: CliOptions): Promise<number> {
   };
 
   try {
-    const targetFile = await buildTarget(rootDir, options, normalizedPrefix);
+    const { targetFile } = await buildDevTarget(
+      rootDir,
+      options,
+      normalizedPrefix,
+    );
     currentChild = spawnChild(targetFile);
 
     console.log(localize(`➜ Backend: ${backendUrl}`, `➜ 后端: ${backendUrl}`));
