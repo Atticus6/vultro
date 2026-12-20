@@ -12,7 +12,8 @@ export default defineConfig({
 ```
 
 可通过 `modules: [vultroNitro({ prefix: "/convex" })]` 配置挂载路径，其中 `vultroNitro` 从 `@vultro/nitro` 导入。设置后，客户端部署地址使用 `http://localhost:3000/convex`，开发时输出的 Dashboard 链接也会带上该前缀。
-构建和运行均使用 Bun。`apps/xianyu` 已接入，可在该目录执行 `bun run dev`，或执行 `bun run build` 后用 `bun run preview` 启动产物。新增 Convex 模块或修改组件挂载配置后，重启开发服务以重新扫描。
+项目根目录没有 `convex/` 时，首次 `dev` 或 `build` 会自动创建 `convex/schema.ts`（`todos` 表）与 `convex/todos.ts`（`list` / `add` / `toggle` / `remove`），并生成 `convex/_generated/`。
+构建和运行均使用 Bun。`apps/xianyu` 已接入，可在该目录执行 `bun run dev`，或执行 `bun run build` 后用 `bun run preview` 启动产物。使用 Vite + Nitro 时，package.json 的脚本要写成 `bun --bun vite dev` / `bun --bun vite build`，否则 Vite 默认在 Node 运行时里加载服务端模块，遇到 `bun:sqlite` 会报 `ERR_UNSUPPORTED_ESM_URL_SCHEME`。新增 Convex 模块或修改组件挂载配置后，重启开发服务以重新扫描。
 
 - 默认配置下，官方客户端连接 Nitro 服务的根 URL。HTTP API 使用 `/api/*`，实时同步使用 `/api/:version/sync`，自定义 HTTP action 使用 `/_http/<path>`。
 - `CONVEX_SQLITE_PATH` 指定 SQLite 文件，默认是启动目录下的 `.data/convex.sqlite`。填 `:memory:` 可使用临时数据库。一个文件由一个运行实例负责。

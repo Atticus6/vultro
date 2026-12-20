@@ -1,7 +1,7 @@
 /** 判断 Convex HTTP 和 WebSocket 是否可使用本地开发权限。 */
 
 /** Nitro 输出的 Dashboard 地址，也是允许连接本地部署的托管页面来源。 */
-export const devDashboardOrigin = "https://dashboard-embedded.vultro.cn";
+export const devDashboardOrigin = "https://dashboard-embedded.vultro.app";
 
 function isLoopbackIP(address: string | undefined) {
   const ip = address?.toLowerCase().replace(/^::ffff:/, "");

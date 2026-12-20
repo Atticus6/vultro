@@ -1,14 +1,23 @@
 /** 在 Nitro 构建时发现 Convex 函数和组件，生成可直接打包的静态导入。 */
 import { loadProject, type ProjectComponent } from "@vultro/cli/project";
+import { ensureConvexScaffold } from "./scaffold";
 
 /** 生成虚拟模块。模块加载失败时终止构建，防止部署缺少函数的产物。 */
 export async function renderConvexRegistry(
   rootDir: string,
   prefix: string,
 ): Promise<string> {
+  // 用户项目还没有 convex/ 时，自动创建 todo-list 示例并生成 _generated。
+  const scaffold = await ensureConvexScaffold(rootDir);
+  if (scaffold) {
+    console.log(
+      `[vultro] 未找到 convex/，已自动创建 todo-list 示例：${scaffold.files.join(", ")}`,
+    );
+  }
   const project = await loadProject({
     dir: rootDir,
     refreshModules: false,
+    bootstrapGeneratedServer: true,
   });
   if (project.moduleErrors.length) {
     const errors = project.moduleErrors.map(
