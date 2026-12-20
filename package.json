@@ -15,10 +15,12 @@
   "workspaces": {
     "packages": ["apps/*", "packages/*", "plays/*"],
     "catalog": {
+      "convex": "^1.51.2",
       "@types/bun": "latest",
       "nitro": "^3.0.261211-rc",
       "typescript": "^7.0.2",
-      "vite": "^8"
+      "vite": "^8",
+      "hono": "^5.0.1"
     }
   }
 }
