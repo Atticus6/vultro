@@ -1,0 +1,19 @@
+{
+  "name": "@vultro/shared",
+  "version": "0.0.1",
+  "private": true,
+  "description": "跨 app / package 共用的纯函数与展示格式工具",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "bun check",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:"
+  }
+}
