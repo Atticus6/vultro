@@ -7,6 +7,9 @@ import { nitro } from "nitro/vite";
  * nitro() 挂载 /convex 协议路由并把前端产物打进 .output。
  */
 export default defineConfig({
+  server: {
+    port: 4000,
+  },
   resolve: { tsconfigPaths: true },
   plugins: [react(), nitro()],
 });

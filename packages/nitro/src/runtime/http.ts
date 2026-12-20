@@ -2,7 +2,7 @@
 import { defineHandler } from "nitro";
 import { getRequestIP } from "nitro/h3";
 import { isLocalDevRequest } from "./dev-access";
-import { useConvexRuntime } from "./plugin";
+import { useConvexRuntime } from "./state";
 
 export default defineHandler((event) =>
   useConvexRuntime().http(event.req, {

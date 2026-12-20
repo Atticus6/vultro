@@ -10,22 +10,11 @@ import { createHttpHandler, Engine, SyncEngine } from "@vultro/core";
 import { definePlugin } from "nitro";
 import registry from "#vultro/convex-registry";
 import { adaptConvexFunctions } from "./convex-functions";
+import { setConvexRuntime, useConvexRuntime } from "./state";
 import { createSqlDatabase } from "./sqlite";
 import { createStorageKv } from "./storage";
 
-let runtime:
-  | {
-      engine: Engine;
-      http: ReturnType<typeof createHttpHandler>;
-      sync: SyncEngine;
-    }
-  | undefined;
-
-/** 供 Nitro 路由获取已初始化的运行时。Nitro 会等待异步插件启动后再处理请求。 */
-export function useConvexRuntime() {
-  if (!runtime) throw new Error("Convex 运行时尚未启动");
-  return runtime;
-}
+export { useConvexRuntime } from "./state";
 
 export default definePlugin(async (nitroApp) => {
   const configuredPath =
@@ -67,12 +56,12 @@ export default definePlugin(async (nitroApp) => {
   }
 
   const sync = new SyncEngine({ engine, adminToken });
-  runtime = { engine, http: createHttpHandler(engine), sync };
+  setConvexRuntime({ engine, http: createHttpHandler(engine), sync });
   nitroApp.hooks.hook("close", async () => {
     sync.close();
     engine.close();
     db.close();
-    runtime = undefined;
+    setConvexRuntime(undefined);
     if (temporaryStorage)
       await rm(temporaryStorage, { recursive: true, force: true });
   });

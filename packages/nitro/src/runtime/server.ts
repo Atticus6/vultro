@@ -5,14 +5,14 @@ import {
   getFunctionName,
   type OptionalRestArgs,
 } from "convex/server";
-import { useConvexRuntime } from "./plugin";
+import { waitForConvexRuntime } from "./state";
 
 /** 执行已注册的公开查询，从函数引用推断参数和返回类型。 */
 export async function runQuery<Ref extends FunctionReference<"query">>(
   reference: Ref,
   ...[args]: OptionalRestArgs<Ref>
 ): Promise<FunctionReturnType<Ref>> {
-  const { engine } = useConvexRuntime();
+  const { engine } = await waitForConvexRuntime();
   const value = await engine.runQuery(getFunctionName(reference), args);
   return (value ?? null) as FunctionReturnType<Ref>;
 }
@@ -22,7 +22,7 @@ export async function runMutation<Ref extends FunctionReference<"mutation">>(
   reference: Ref,
   ...[args]: OptionalRestArgs<Ref>
 ): Promise<FunctionReturnType<Ref>> {
-  const { engine } = useConvexRuntime();
+  const { engine } = await waitForConvexRuntime();
   const { value } = await engine.runMutation(getFunctionName(reference), args);
   return (value ?? null) as FunctionReturnType<Ref>;
 }
@@ -32,7 +32,7 @@ export async function runAction<Ref extends FunctionReference<"action">>(
   reference: Ref,
   ...[args]: OptionalRestArgs<Ref>
 ): Promise<FunctionReturnType<Ref>> {
-  const { engine } = useConvexRuntime();
+  const { engine } = await waitForConvexRuntime();
   const value = await engine.runAction(getFunctionName(reference), args);
   return (value ?? null) as FunctionReturnType<Ref>;
 }
@@ -44,7 +44,7 @@ export async function runInternalMutation<
   reference: Ref,
   ...[args]: OptionalRestArgs<Ref>
 ): Promise<FunctionReturnType<Ref>> {
-  const { engine } = useConvexRuntime();
+  const { engine } = await waitForConvexRuntime();
   const { value } = await engine.runMutation(getFunctionName(reference), args, {
     allowInternal: true,
   });
@@ -58,7 +58,7 @@ export async function runInternalQuery<
   reference: Ref,
   ...[args]: OptionalRestArgs<Ref>
 ): Promise<FunctionReturnType<Ref>> {
-  const { engine } = useConvexRuntime();
+  const { engine } = await waitForConvexRuntime();
   const value = await engine.runQuery(getFunctionName(reference), args, {
     allowInternal: true,
   });

@@ -2,7 +2,7 @@
 import type { SyncConnection, SyncEngine } from "@vultro/core";
 import { defineWebSocketHandler } from "nitro";
 import { isLocalDevRequest } from "./dev-access";
-import { useConvexRuntime } from "./plugin";
+import { useConvexRuntime } from "./state";
 
 // 每个 peer 保留自己的连接状态，关闭时从同步引擎移除订阅。
 const connections = new WeakMap<
