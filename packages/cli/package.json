@@ -2,7 +2,7 @@
   "name": "@vultro/cli",
   "version": "0.0.4",
   "type": "module",
-  "description": "Vultro CLI: codegen and project checks for @vultro/core apps",
+  "description": "Vultro CLI: scaffold, codegen, dev, build and MCP server for @vultro/core apps",
   "bin": {
     "vultro": "./src/index.ts"
   },
@@ -10,7 +10,9 @@
     "./package.json": "./package.json",
     "./args": "./src/args.ts",
     "./codegen": "./src/codegen.ts",
-    "./project": "./src/project.ts"
+    "./project": "./src/project.ts",
+    "./scaffold": "./src/scaffold.ts",
+    "./version": "./src/version.ts"
   },
   "scripts": {
     "test": "bun test",
@@ -20,6 +22,7 @@
     "build": "bun build ./src/index.ts --target=bun --packages=external --outdir=dist"
   },
   "dependencies": {
+    "@clack/prompts": "^1.9.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@vultro/core": "workspace:*",
     "convex": "catalog:",

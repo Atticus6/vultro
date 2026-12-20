@@ -6,6 +6,7 @@ import { localize } from "./i18n.ts";
 import { mcpOptionsFromCli, runMcp } from "./mcp.ts";
 import { runBuild } from "./build.ts";
 import { runDev } from "./dev.ts";
+import { runCreateCommand, runInitCommand } from "./scaffold.ts";
 import {
   componentsManifestPath,
   renderComponentsManifest,
@@ -342,6 +343,8 @@ function helpText(): string {
       "vultro <command> [options]",
       "",
       "Commands:",
+      "  create <directory> [--runtime node|bun|cloudflare] [--no-workspace] 创建新项目",
+      "  init [directory] [--runtime node|bun|cloudflare] 为已有项目添加 Vultro",
       "  dev [directory] [--port 3100] [--host 127.0.0.1]   独立 Bun dev 服务（不使用 Nitro）",
       "  build [directory] [--out-dir .vultro/build] [--no-minify] 构建可独立运行的后端 target JS",
       "  codegen [directory] [--typecheck enable|try|disable] 生成 convex/_generated",
@@ -353,6 +356,8 @@ function helpText(): string {
       "vultro <命令> [选项]",
       "",
       "可用命令：",
+      "  create <目录> [--runtime node|bun|cloudflare] [--no-workspace] 创建新项目",
+      "  init [目录] [--runtime node|bun|cloudflare] 为已有项目添加 Vultro",
       "  dev [目录] [--port 3100] [--host 127.0.0.1]   独立 Bun 开发服务（不使用 Nitro）",
       "  build [目录] [--out-dir .vultro/build] [--no-minify] 构建可独立运行的后端 target JS",
       "  codegen [目录] [--typecheck enable|try|disable] 生成 convex/_generated",
@@ -384,6 +389,8 @@ export async function main(argv: string[]): Promise<number> {
     console.log(helpText());
     return 0;
   }
+  if (options.command === "create") return runCreateCommand(options);
+  if (options.command === "init") return runInitCommand(options);
   if (options.command === "codegen") return runCodegen(options);
   if (options.command === "mcp") {
     return runMcp(mcpOptionsFromCli(options), readCliVersion());
@@ -405,13 +412,9 @@ export async function main(argv: string[]): Promise<number> {
     }
   }
 
-  console.error(
-    localize(
-      `✗ command "${options.command}" is not implemented yet`,
-      `✗ 命令 "${options.command}" 尚未实现`,
-    ),
-  );
-  return 1;
+  // 所有 Command 分支都已在上方 return；这里用于让 TypeScript 检查命令穷尽性。
+  const unreachable: never = options.command;
+  throw new Error(`Unhandled command: ${String(unreachable)}`);
 }
 
 if (import.meta.main) {

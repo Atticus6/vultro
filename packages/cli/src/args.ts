@@ -1,172 +1,118 @@
 import { localize, resolveLocale, setLocale, type Locale } from "./i18n.ts";
 
 /**
- * Minimal CLI argument parsing.
+ * 轻量 CLI 参数解析。
  *
- * commander / yargs are deliberately avoided:
- * - The Vultro CLI has very few commands and options;
- * - Fewer dependencies mean a faster `vultro` startup;
- * - Argument errors should print our own localized messages instead of a
- *   framework's default wording.
+ * 不引入 commander / yargs：
+ * - 命令和选项很少，手写解析启动更快；
+ * - 参数错误可以输出自己的中英文提示，而不是框架默认文案。
  *
- * Supported forms:
- * - `vultro codegen`
+ * 支持的形式：
+ * - `vultro create my-app --template todo --runtime bun`
  * - `vultro codegen --static-api --static-data-model`
- * - `vultro check --json --no-typecheck`
- * - `vultro codegen --dir apps/play`
- * - `vultro codegen --typecheck=enable`
+ * - `vultro codegen --dir apps/play --typecheck=enable`
+ * - `vultro dev --port 3100 --host 127.0.0.1`
  */
 
-/** Commands the CLI currently supports. */
+/** 当前实际实现的命令集合。 */
 export type Command =
-  | "create"
-  | "init"
-  | "codegen"
-  | "check"
-  | "dev"
-  | "build"
-  | "deploy"
-  | "env"
-  | "rules"
-  | "mcp"
-  | "login"
-  | "logout"
-  | "whoami"
-  | "link"
-  | "unlink"
-  | "help"
-  | "version";
+  "create" | "init" | "codegen" | "dev" | "build" | "mcp" | "help" | "version";
 
-/** Project templates supported by `create`. */
-export type ScaffoldTemplate = "minimal" | "todo";
+/** `create` 支持的模板；目前只提供 todo 模板。 */
+export type ScaffoldTemplate = "todo";
 
-/** Runtimes supported by `create` / `init`. */
+/** 脚手架支持的 Nitro 运行时。 */
 export type ScaffoldRuntime = "node" | "bun" | "cloudflare";
 
-/** Package managers supported by `create` / `init`. */
+/** 脚手架支持的包管理器。 */
 export type PackageManager = "bun" | "npm" | "pnpm" | "yarn";
 
-/** TypeScript check policy for codegen, matching Concave's `--typecheck`. */
+/** codegen 的 TypeScript 检查策略，与 Concave 的 `--typecheck` 保持一致。 */
 export type TypecheckMode = "enable" | "try" | "disable";
 
-/** Parsed arguments. */
+/** 解析后的命令行参数。 */
 export interface CliOptions {
+  /** 当前执行的命令。 */
   command: Command;
-  /** Project directory; defaults to the cwd and searches upward for `convex/`. */
+  /** 项目或目标目录；未指定时由各命令决定默认值。 */
   dir?: string;
-  /** With `--help`, records which command's help to show (instead of exiting immediately). */
+  /** `--help` 时记录用户原命令，便于后续实现命令级帮助。 */
   helpFor?: Command;
+  /** codegen 使用静态 API 类型，而不是按模块推断。 */
   staticApi: boolean;
+  /** codegen 使用静态数据模型类型。 */
   staticDataModel: boolean;
+  /** codegen 的类型检查策略。 */
   typecheck: TypecheckMode;
+  /** codegen 输出未变化文件。 */
   verbose: boolean;
+  /** 输出 JSON 格式的结构化结果。 */
   json: boolean;
-  fix: boolean;
-  strict: boolean;
-  /**
-   * Runtime override for `dev` / `build` (`--cf` / `--bun` / `--node` / `--cloud`).
-   *
-   * Precedence: command line > vultro.config.ts > default `"node"`.
-   */
-  runtime?: "cloudflare" | "bun" | "node" | "cloud";
-  /** `deploy` 透传给 cf / wrangler 的参数。 */
-  passthrough: string[];
-  /** `vultro dev`：是否自动 codegen；默认 true。 */
-  codegen?: boolean;
-  /** `vultro build --cf`：生成 wrangler.jsonc。 */
-  cf: boolean;
-  /** `vultro dev`：自动启动检测到的 Vite 前端。 */
-  vite: boolean;
-  /** `vultro deploy --cf`：跳过 build，直接部署已有产物。 */
-  prebuilt: boolean;
-  /** `vultro deploy --self-hosted`：走 cf / wrangler，而不是托管平台。 */
-  selfHosted: boolean;
-  /** `vultro deploy --prod`：部署到 production。 */
-  prod: boolean;
-  /** `vultro login --no-browser`：不自动打开浏览器。 */
-  noBrowser: boolean;
-  /** `vultro env` 的子命令；缺省为 list。 */
-  envAction?: "list" | "add" | "remove" | "pull";
-  /** `vultro env add NAME` 的变量名。 */
-  envName?: string;
-  /** `vultro env add NAME VALUE` 的值；不传时从 stdin 读取。 */
-  envValue?: string;
-  /** `vultro env pull [file]` 的目标文件。 */
-  envFile?: string;
-  /** `--yes`：非交互确认。 */
+  /** create / init 选择的 Nitro 运行时（build 也用它校验只支持 bun）。 */
+  runtime?: ScaffoldRuntime;
+  /** dev / build 是否在构建前自动 codegen；默认 true。 */
+  codegen: boolean;
+  /** 非交互确认；`create` 等交互命令跳过提问并使用默认值。 */
   yes: boolean;
-  /** `vultro deploy --platform <url>`：上传到托管平台，不创建 Cloudflare Worker。 */
-  platform?: string;
-  /** 平台部署用的团队 Access Token。 */
-  platformToken?: string;
-  /** 平台部署的目标团队 slug。 */
-  platformTeam?: string;
-  /** 平台部署的目标项目 slug。 */
-  platformProject?: string;
-  /** 平台部署的目标部署名。 */
-  platformDeployment?: string;
-  /** WfP 里用户后端绑定的 R2 bucket 名。 */
-  platformBucket?: string;
-  /** `vultro dev`：监听端口；默认 3100（独立服务，不使用 Nitro）。 */
+  /** dev 监听端口，默认 3100。 */
   devPort?: number;
-  /** `vultro dev`：监听地址；默认 127.0.0.1。 */
+  /** dev 监听地址，默认 127.0.0.1。 */
   devHost?: string;
-  /** `vultro dev`：是否持久化；false 为内存。 */
-  persist?: boolean;
-  /** `vultro build`：输出目录；默认 .vultro/build。 */
+  /** dev 是否把数据持久化到本地 SQLite；false 时使用内存库。 */
+  persist: boolean;
+  /** build 输出目录，默认 .vultro/build。 */
   outDir?: string;
-  /** `vultro build`：是否压缩。 */
-  minify?: boolean;
-  /** `vultro build`：是否生成 sourcemap。 */
-  sourcemap?: boolean;
-  /** `vultro dev`：Dashboard 地址；false 关闭。 */
+  /** build 是否压缩产物；默认 true。 */
+  minify: boolean;
+  /** build 是否生成 sourcemap；默认 true。 */
+  sourcemap: boolean;
+  /** dev 打印的控制台地址；传 false 可关闭输出。 */
   dashboardUrl?: string | false;
-  /**
-   * `vultro mcp`: dev server port. When omitted, a running backend is
-   * auto-discovered from `.vultro/agent/status.json` first.
-   */
+  /** mcp 指定 dev server 端口；省略时从 status.json 自动发现。 */
   mcpPort?: number;
-  /** `vultro mcp`: backend URL (including the route prefix); overrides `--port`. */
+  /** mcp 直接指定后端地址（包含挂载前缀），优先于 --port。 */
   mcpUrl?: string;
-  /** `vultro mcp`: whether to expose the `run_mutation` / `run_action` write tools. */
+  /** mcp 是否暴露 run_mutation / run_action 写工具。 */
   mcpWrites?: boolean;
-  /** `vultro mcp`: whether internal functions may be called. */
+  /** mcp 是否允许调用 internal 函数。 */
   mcpAllowInternal?: boolean;
-  /** `vultro mcp`: function path allowlist (glob / prefix). */
+  /** mcp 函数路径白名单（前缀 / 通配符）。 */
   mcpAllow?: string[];
-  /** Template for `create`; ignored by `init`. */
+  /** create / init 的模板；目前只有 todo。 */
   template?: ScaffoldTemplate;
   /**
-   * Whether to install dependencies after create / init.
+   * create / init 是否安装依赖。
    *
-   * When not given explicitly: `create` does not install, `init` does.
-   * Override with `--install` / `--no-install`.
+   * 未显式指定时：非交互 create 默认 false，交互式会询问，init 默认 true。
    */
   install?: boolean;
-  /** `create` / `init`: allow overwriting generated config files. */
+  /** create / init 允许覆盖已存在的生成文件。 */
   force: boolean;
-  /** `vultro rules`: which harness files to write (default `claude`). */
-  harness?: "claude" | "cursor" | "all" | "generic";
-  /** `create` / `init`: package manager; auto-detected when omitted. */
+  /**
+   * create / init 是否用 workspace:* / catalog: 引用依赖。
+   *
+   * 默认 true，适配尚未发版的仓库 workspace；`--no-workspace` 改为写入版本号。
+   */
+  workspace: boolean;
+  /** create / init 选择的包管理器；省略时自动探测。 */
   packageManager?: PackageManager;
-  /** UI language; falls back to `VULTRO_LANG`, then English. */
+  /** 界面语言；优先于 VULTRO_LANG，默认英文。 */
   lang?: Locale;
 }
 
-/** Argument error; the entry point turns it into a localized message and exit code 2. */
+/** 参数错误；入口会打印本地化消息并返回退出码 2。 */
 export class UsageError extends Error {}
 
-/** Default arguments. */
+/** 返回所有选项的默认值。 */
 export function defaultOptions(): CliOptions {
   return {
     command: "help",
+    staticApi: false,
+    staticDataModel: false,
+    typecheck: "try",
+    verbose: false,
+    json: false,
     codegen: true,
-    cf: false,
-    vite: true,
-    prebuilt: false,
-    selfHosted: false,
-    prod: false,
-    noBrowser: false,
     yes: false,
     devPort: 3100,
     devHost: "127.0.0.1",
@@ -174,38 +120,26 @@ export function defaultOptions(): CliOptions {
     outDir: ".vultro/build",
     minify: true,
     sourcemap: true,
-    staticApi: false,
-    staticDataModel: false,
-    typecheck: "try",
-    verbose: false,
-    json: false,
-    fix: false,
-    strict: false,
     force: false,
-    harness: undefined,
-    passthrough: [],
+    workspace: true,
   };
 }
 
 /**
- * Parses `process.argv.slice(2)`.
+ * 解析 `process.argv.slice(2)`。
  *
- * Conventions:
- * - The first non-option argument is the command;
- * - The second positional argument is the project directory (same as `--dir`);
- * - Boolean options accept both `--flag` and `--flag=true/false`;
- * - Options with a value accept `--typecheck enable` and `--typecheck=enable`.
+ * 约定：
+ * - 第一个位置参数是命令，第二个是项目目录（等价于 `--dir`）；
+ * - 布尔选项支持 `--flag` 与 `--flag=true/false`；
+ * - 带值选项支持 `--typecheck enable` 与 `--typecheck=enable`。
  */
 export function parseArgs(argv: string[]): CliOptions {
   const options = defaultOptions();
   let hasCommand = false;
 
-  // Scan for --lang first so `vultro --help --lang zh` still prints Chinese
-  // help regardless of argument order; the real --lang handling stays in the
-  // switch below (validation and writing options).
+  // 先扫描 --lang，保证 `vultro --help --lang zh` 无论参数顺序都能输出中文帮助。
   for (let index = 0; index < argv.length; index++) {
     const token = argv[index]!;
-    if (token === "--") break;
     const inline = token.startsWith("--lang=")
       ? token.slice("--lang=".length)
       : token === "--lang"
@@ -224,12 +158,6 @@ export function parseArgs(argv: string[]): CliOptions {
   for (let index = 0; index < argv.length; index++) {
     const token = argv[index]!;
 
-    if (token === "--") {
-      // Everything after `--` is passed through to dev / build.
-      options.passthrough.push(...argv.slice(index + 1));
-      break;
-    }
-
     if (token === "--help" || token === "-h") {
       options.helpFor = hasCommand ? options.command : undefined;
       options.command = "help";
@@ -245,44 +173,6 @@ export function parseArgs(argv: string[]): CliOptions {
       if (!hasCommand) {
         options.command = parseCommand(token);
         hasCommand = true;
-      } else if (options.command === "deploy") {
-        options.passthrough.push(token);
-      } else if (options.command === "env") {
-        if (!options.envAction) {
-          options.envAction = parseEnvAction(token);
-        } else if (options.envAction === "add") {
-          if (options.envName === undefined) options.envName = token;
-          else if (options.envValue === undefined) options.envValue = token;
-          else {
-            throw new UsageError(
-              localize(
-                "env add accepts NAME [VALUE] only",
-                "env add 只接受 NAME [VALUE]",
-              ),
-            );
-          }
-        } else if (options.envAction === "remove") {
-          if (options.envName === undefined) options.envName = token;
-          else {
-            throw new UsageError(
-              localize("env rm accepts one NAME", "env rm 只接受一个 NAME"),
-            );
-          }
-        } else if (options.envAction === "pull") {
-          if (options.envFile === undefined) options.envFile = token;
-          else {
-            throw new UsageError(
-              localize("env pull accepts one file path", "env pull 只接受一个文件路径"),
-            );
-          }
-        } else {
-          throw new UsageError(
-            localize(
-              "env list does not accept positional arguments",
-              "env list 不接受位置参数",
-            ),
-          );
-        }
       } else if (options.dir === undefined) {
         options.dir = token;
       } else {
@@ -309,30 +199,15 @@ export function parseArgs(argv: string[]): CliOptions {
       case "--json":
         options.json = parseBoolean(name, inlineValue, true);
         break;
-      case "--fix":
-        options.fix = parseBoolean(name, inlineValue, true);
-        break;
       case "--force":
         options.force = parseBoolean(name, inlineValue, true);
         break;
-      case "--harness": {
-        const value = inlineValue ?? argv[++index];
-        if (
-          value !== "claude" &&
-          value !== "cursor" &&
-          value !== "all" &&
-          value !== "generic"
-        ) {
-          throw new UsageError(
-            localize(
-              `--harness expects claude, cursor, all or generic (got "${value ?? ""}")`,
-              `--harness 只接受 claude、cursor、all 或 generic（收到 "${value ?? ""}"）`,
-            ),
-          );
-        }
-        options.harness = value;
+      case "--workspace":
+        options.workspace = parseBoolean(name, inlineValue, true);
         break;
-      }
+      case "--no-workspace":
+        options.workspace = !parseBoolean(name, inlineValue, true);
+        break;
       case "--install":
         options.install = parseBoolean(name, inlineValue, true);
         break;
@@ -348,18 +223,17 @@ export function parseArgs(argv: string[]): CliOptions {
           );
         }
         options.lang = locale;
-        // Takes effect immediately so later argument errors use the chosen
-        // locale too.
+        // 立即生效，让后续参数错误也使用选定语言。
         setLocale(locale);
         break;
       }
       case "--template": {
         const value = inlineValue ?? argv[++index];
-        if (value !== "minimal" && value !== "todo") {
+        if (value !== "todo") {
           throw new UsageError(
             localize(
-              "--template must be minimal or todo",
-              "--template 只能是 minimal 或 todo",
+              `--template must be todo (got "${value ?? ""}")`,
+              `--template 只能是 todo（收到 "${value ?? ""}"）`,
             ),
           );
         }
@@ -397,23 +271,6 @@ export function parseArgs(argv: string[]): CliOptions {
         options.packageManager = value;
         break;
       }
-      case "--strict":
-        options.strict = parseBoolean(name, inlineValue, true);
-        break;
-      case "--cf":
-      case "--cloudflare":
-        options.runtime = "cloudflare";
-        options.cf = true;
-        break;
-      case "--bun":
-        options.runtime = "bun";
-        break;
-      case "--node":
-        options.runtime = "node";
-        break;
-      case "--cloud":
-        options.runtime = "cloud";
-        break;
       case "--writes":
         options.mcpWrites = parseBoolean(name, inlineValue, true);
         break;
@@ -437,25 +294,6 @@ export function parseArgs(argv: string[]): CliOptions {
         break;
       }
       case "--port": {
-        if (options.command === "dev") {
-          const value = inlineValue ?? argv[++index];
-          const parsed = Number(value);
-          if (!value || !Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
-            throw new UsageError(
-              localize(
-                "--port must be an integer between 1 and 65535",
-                "--port 需要 1-65535 之间的整数",
-              ),
-            );
-          }
-          options.devPort = parsed;
-          break;
-        }
-        if (options.command !== "mcp") {
-          throw new UsageError(
-            localize(`Unknown option: ${name}`, `未知选项：${name}`),
-          );
-        }
         const value = inlineValue ?? argv[++index];
         const parsed = Number(value);
         if (!value || !Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
@@ -464,6 +302,15 @@ export function parseArgs(argv: string[]): CliOptions {
               "--port must be an integer between 1 and 65535",
               "--port 需要 1-65535 之间的整数",
             ),
+          );
+        }
+        if (options.command === "dev") {
+          options.devPort = parsed;
+          break;
+        }
+        if (options.command !== "mcp") {
+          throw new UsageError(
+            localize(`Unknown option: ${name}`, `未知选项：${name}`),
           );
         }
         options.mcpPort = parsed;
@@ -503,90 +350,12 @@ export function parseArgs(argv: string[]): CliOptions {
       case "--no-codegen":
         options.codegen = !parseBoolean(name, inlineValue, true);
         break;
-      case "--no-vite":
-        options.vite = !parseBoolean(name, inlineValue, true);
-        break;
-      case "--vite":
-        options.vite = parseBoolean(name, inlineValue, true);
-        break;
-      case "--prebuilt":
-      case "--no-build":
-        options.prebuilt = parseBoolean(name, inlineValue, true);
-        break;
-      case "--self-hosted":
-        options.selfHosted = parseBoolean(name, inlineValue, true);
-        break;
-      case "--prod":
-        options.prod = parseBoolean(name, inlineValue, true);
+      case "--codegen":
+        options.codegen = parseBoolean(name, inlineValue, true);
         break;
       case "--yes":
       case "-y":
         options.yes = true;
-        break;
-      case "--no-browser":
-        options.noBrowser = true;
-        break;
-      case "--value": {
-        const value = inlineValue ?? argv[++index];
-        if (value === undefined) {
-          throw new UsageError(
-            localize("--value requires a value", "--value 需要一个值"),
-          );
-        }
-        options.envValue = value;
-        break;
-      }
-      case "--file": {
-        const value = inlineValue ?? argv[++index];
-        if (!value || value.startsWith("-")) {
-          throw new UsageError(
-            localize("--file requires a path", "--file 需要一个路径"),
-          );
-        }
-        options.envFile = value;
-        break;
-      }
-      case "--platform": {
-        const value = inlineValue ?? argv[++index];
-        if (!value || value.startsWith("-")) {
-          throw new UsageError(
-            localize("--platform requires a URL", "--platform 需要一个地址"),
-          );
-        }
-        options.platform = value;
-        break;
-      }
-      case "--token": {
-        const value = inlineValue ?? argv[++index];
-        if (!value || value.startsWith("-")) {
-          throw new UsageError(
-            localize("--token requires a value", "--token 需要一个值"),
-          );
-        }
-        options.platformToken = value;
-        break;
-      }
-      case "--team":
-      case "--project":
-      case "--deployment":
-      case "--bucket": {
-        const value = inlineValue ?? argv[++index];
-        if (!value || value.startsWith("-")) {
-          throw new UsageError(
-            localize(name + " requires a value", name + " 需要一个值"),
-          );
-        }
-        if (name === "--team") options.platformTeam = value;
-        else if (name === "--project") options.platformProject = value;
-        else if (name === "--deployment") options.platformDeployment = value;
-        else options.platformBucket = value;
-        break;
-      }
-      case "--build":
-        options.prebuilt = !parseBoolean(name, inlineValue, true);
-        break;
-      case "--codegen":
-        options.codegen = parseBoolean(name, inlineValue, true);
         break;
       case "--out-dir": {
         const value = inlineValue ?? argv[++index];
@@ -624,8 +393,7 @@ export function parseArgs(argv: string[]): CliOptions {
         options.dashboardUrl = false;
         break;
       case "--no-typecheck":
-        // An explicit `--no-typecheck=false` keeps the default try; only true
-        // disables typechecking.
+        // 显式传 --no-typecheck=false 时保持默认 try，只有 true 才禁用。
         if (inlineValue === undefined || parseBoolean(name, inlineValue, true)) {
           options.typecheck = "disable";
         }
@@ -654,10 +422,6 @@ export function parseArgs(argv: string[]): CliOptions {
         break;
       }
       default:
-        if (options.command === "deploy") {
-          options.passthrough.push(token);
-          break;
-        }
         throw new UsageError(localize(`Unknown option: ${name}`, `未知选项：${name}`));
     }
   }
@@ -665,57 +429,36 @@ export function parseArgs(argv: string[]): CliOptions {
   return options;
 }
 
-/** Converts a string into the command enum. */
-/** 归一化 `vultro env` 子命令。 */
-function parseEnvAction(value: string): "list" | "add" | "remove" | "pull" {
-  if (value === "ls" || value === "list") return "list";
-  if (value === "add" || value === "set") return "add";
-  if (value === "rm" || value === "remove" || value === "delete") return "remove";
-  if (value === "pull") return "pull";
-  throw new UsageError(
-    localize(
-      `Unknown env command: ${value} (available: ls, add, rm, pull)`,
-      `未知 env 子命令：${value}（可用：ls、add、rm、pull）`,
-    ),
-  );
-}
-
+/** 把字符串转换成命令枚举；只接受已经实现的命令。 */
 function parseCommand(value: string): Command {
   if (
     value === "create" ||
     value === "init" ||
     value === "codegen" ||
-    value === "check" ||
     value === "dev" ||
     value === "build" ||
-    value === "deploy" ||
-    value === "env" ||
-    value === "rules" ||
     value === "mcp" ||
-    value === "login" ||
-    value === "logout" ||
-    value === "whoami" ||
-    value === "link" ||
-    value === "unlink"
+    value === "help" ||
+    value === "version"
   ) {
     return value;
   }
   throw new UsageError(
     localize(
-      `Unknown command: ${value} (available: create, init, codegen, check, dev, build, deploy, env, rules, mcp, login, logout, whoami, link, unlink)`,
-      `未知命令：${value}（可用命令：create、init、codegen、check、dev、build、deploy、env、rules、mcp、login、logout、whoami、link、unlink）`,
+      `Unknown command: ${value} (available: create, init, codegen, dev, build, mcp, help, version)`,
+      `未知命令：${value}（可用命令：create、init、codegen、dev、build、mcp、help、version）`,
     ),
   );
 }
 
-/** Splits `--flag=value`. */
+/** 拆分 `--flag=value`。 */
 function splitOption(token: string): [string, string | undefined] {
   const equals = token.indexOf("=");
   if (equals === -1) return [token, undefined];
   return [token.slice(0, equals), token.slice(equals + 1)];
 }
 
-/** Parses a boolean option; the explicit form lets scripts and tests pass `--json=false`. */
+/** 解析布尔选项；显式取值方便脚本传 `--json=false`。 */
 function parseBoolean(
   name: string,
   value: string | undefined,
