@@ -149,6 +149,14 @@ export function vultroNitro({
       ]) {
         options.handlers.push({ route: pathPrefix + route, handler: http });
       }
+      // 开发环境在 HTML 页面 </head> 前插入托管 DevTools 单文件脚本。
+      if (options.dev) {
+        options.handlers.push({
+          route: "/**",
+          middleware: true,
+          handler: runtimeFile("devtools"),
+        });
+      }
     },
   };
 }
