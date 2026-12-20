@@ -1,0 +1,6 @@
+# Nitro 构建产物与本地 Cloudflare/Miniflare 状态
+.output/
+.wrangler/
+.nitro/
+.tanstack/
+.data/

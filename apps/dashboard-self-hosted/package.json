@@ -1,0 +1,46 @@
+{
+  "name": "@vultro/dashboard-self-hosted",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "deploy": "bun run build && bunx wrangler deploy --config .output/server/wrangler.json --message \"embedded dashboard: $(git log -1 --pretty=%s) @$(git rev-parse --short HEAD)\"",
+    "deploy:dry": "bun run build && bunx wrangler deploy --config .output/server/wrangler.json --dry-run --message \"embedded dashboard: $(git log -1 --pretty=%s) @$(git rev-parse --short HEAD) (dry run)\"",
+    "typecheck": "bun check",
+    "test": "bun test",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check"
+  },
+  "dependencies": {
+    "@codemirror/lang-javascript": "catalog:",
+    "@codemirror/lang-json": "catalog:",
+    "@dnd-kit/core": "catalog:",
+    "@dnd-kit/sortable": "catalog:",
+    "@dnd-kit/utilities": "catalog:",
+    "@tanstack/react-router": "catalog:",
+    "@ui-sdk/react": "catalog:",
+    "@uiw/react-codemirror": "catalog:",
+    "@vultro/dashboard-ui": "workspace:*",
+    "@vultro/shared": "workspace:*",
+    "@vultro/ui": "workspace:*",
+    "@xyflow/react": "catalog:",
+    "convex": "catalog:",
+    "lucide-react": "catalog:",
+    "nitro": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "recharts": "catalog:"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "catalog:",
+    "@tanstack/router-plugin": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "miniflare": "catalog:",
+    "vite": "catalog:"
+  }
+}

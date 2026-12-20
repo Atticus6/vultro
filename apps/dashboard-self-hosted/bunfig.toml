@@ -1,0 +1,14 @@
+# `bun fmt` config for this package. `bunfig.toml` is resolved from the runtime working directory,
+# so it only applies inside `cd apps/dashboard-self-hosted && bun fmt` (or when Turbo runs in
+# the package directory).
+[fmt]
+# 90 columns, consistent with `plays/play-*`, so component snippets can be copied between the two apps.
+printWidth = 90
+# 生成文件、Nitro 构建产物和本地运行时状态不参与格式化。
+ignorePatterns = [
+  "src/routeTree.gen.ts",
+  ".output/",
+  ".wrangler/",
+  ".nitro/",
+  ".tanstack/",
+]

@@ -1,0 +1,34 @@
+/*
+ * 部署控制台（Data / Schema / Functions 等）共用的样式。
+ *
+ * hosted 控制台通过 @vultro/deployment-dashboard 直接挂载 dashboard-self-hosted
+ * 的页面，Tailwind 只扫描源码并不会把这里的手写 CSS 带过去；因此这些规则必须
+ * 单独提取，由两个应用的 styles.css 各自 @import，否则嵌入页面会出现“类名存在
+ * 但样式缺失”的问题（例如实时更新高亮）。
+ */
+
+/*
+ * Data 页三栏布局的额外断点：表列表 20rem + 文档面板 26rem，大约 1600px
+ * 以上才放得下可读的数据网格；更窄的屏幕使用抽屉式面板。
+ */
+@theme {
+  --breakpoint-3xl: 100rem;
+}
+
+/*
+ * Data 页实时更新高亮。
+ *
+ * 官方 Convex 控制台会短暂高亮订阅更新带来的变化：新增行整行闪烁，修改文档
+ * 只闪烁真正变化的单元格。routes/data.lazy.tsx 根据 useDocumentChanges 的结果
+ * 添加 live-flash；过渡写在基础类上，添加 class 时立即显示，移除时淡出而不是闪烁。
+ */
+.live-cell,
+.live-row {
+  transition: background-color 700ms ease-out;
+}
+
+.live-cell.live-flash,
+.live-row.live-flash {
+  background-color: color-mix(in srgb, var(--success) 18%, transparent);
+  transition-duration: 120ms;
+}

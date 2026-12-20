@@ -1,0 +1,29 @@
+{
+  "name": "@vultro/dashboard-ui",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    ".": "./src/index.tsx",
+    "./deployment-dashboard.css": "./src/deployment-dashboard.css"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check"
+  },
+  "dependencies": {
+    "@tanstack/react-router": "^1.171.0",
+    "@vultro/ui": "workspace:*",
+    "@xyflow/react": "^12.12.1",
+    "lucide-react": "^0.577.0",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "vite": "^8"
+  }
+}

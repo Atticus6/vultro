@@ -1,0 +1,26 @@
+@import "@vultro/ui/globals.css";
+@import "@vultro/dashboard-ui/deployment-dashboard.css";
+
+/* Tailwind classes in the dashboard source must be scanned too: packages/ui's globals.css only
+ * declares app paths such as play explicitly, so a new app must add its own. */
+@source "./**/*.{ts,tsx}";
+@source "../../../packages/dashboard-ui/src/**/*.{ts,tsx}";
+
+/*
+ * Monospace stack for document ids, JSON and log lines.
+ *
+ * The dashboard follows the OpenCode console language: Inter for UI text and a
+ * mono stack for code-like content, so the whole page is *not* monospace any
+ * more. The variable only exists so the font-mono utility can be pinned to the
+ * same stack the shared theme exports.
+ */
+:root {
+  --dashboard-mono:
+    "OpenMono", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas,
+    "Sarasa Mono SC", "Sarasa Term SC", "Noto Sans Mono CJK SC",
+    "Noto Sans Mono", "Liberation Mono", "Courier New", monospace;
+}
+
+.font-mono {
+  font-family: var(--dashboard-mono);
+}
