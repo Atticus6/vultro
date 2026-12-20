@@ -1,0 +1,233 @@
+@layer ui-sdk;
+
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "./theme.css";
+
+@custom-variant dark (&:is(.dark *));
+/*
+ * 扫描范围：ui 组件自身 + plays 里的应用。每个 app 自己再补 `@source`，
+ * 这样各构建只扫描真正会渲染的文件。
+ */
+@source "../**/*.{ts,tsx}";
+@source "../../../../plays/demo/src/**/*.{ts,tsx}";
+@source "../../../../plays/demo/index.html";
+
+/*
+ * 设计 token 与 `vultro-back` 保持一致（OpenCode console 的设计语言，而不是
+ * 营销站）：
+ * - 字体：UI 用 Inter（13px，字重 440/530/670），代码 / id / 终端用 mono；
+ * - 中性色：grey-50 ~ grey-1200 灰阶，#fafafa 画布、#ffffff 卡片；
+ * - 形状：6px 控件、8px 列表卡、12px 容器；
+ * - 交互色只有一个：#034cff。
+ *
+ * 变量顺序与 shadcn 默认一致，方便主题互换；额外补充了 info / warning /
+ * success 与灰阶原始变量（--ink / --canvas 等）。
+ */
+@theme inline {
+  /* 字体：UI 文本用 sans，代码 / 终端 / 等宽数字用 mono。 */
+  --font-heading: var(--ds-sans);
+  --font-sans: var(--ds-sans);
+  --font-mono: var(--ds-mono);
+
+  /*
+   * 字号阶梯（DESIGN.md typography）：13px 用于阅读 / 导航，14px 用于控件和
+   * 表格；任何角色都不低于 11px。`text-code-md` 配合 `font-mono` 使用。
+   */
+  --text-metric-lg: 24px;
+  --text-metric-lg--line-height: 1.2;
+  --text-metric-lg--font-weight: 670;
+  --text-metric-lg--letter-spacing: -0.02em;
+  --text-page-title: 16px;
+  --text-page-title--line-height: 1.35;
+  --text-page-title--font-weight: 670;
+  --text-page-title--letter-spacing: -0.01em;
+  --text-section-title: 16px;
+  --text-section-title--line-height: 1.35;
+  --text-section-title--font-weight: 530;
+  --text-section-title--letter-spacing: -0.01em;
+  --text-control-md: 14px;
+  --text-control-md--line-height: 1.4;
+  --text-control-md--font-weight: 530;
+  --text-control-md--letter-spacing: -0.003em;
+  --text-body-md: 13px;
+  --text-body-md--line-height: 1.5;
+  --text-body-md--font-weight: 440;
+  --text-body-md--letter-spacing: -0.003em;
+  --text-body-strong: 13px;
+  --text-body-strong--line-height: 1.5;
+  --text-body-strong--font-weight: 530;
+  --text-body-strong--letter-spacing: -0.003em;
+  --text-label-md: 12px;
+  --text-label-md--line-height: 1.4;
+  --text-label-md--font-weight: 530;
+  --text-label-md--letter-spacing: 0;
+  --text-caption-md: 12px;
+  --text-caption-md--line-height: 1.5;
+  --text-caption-md--font-weight: 440;
+  --text-caption-md--letter-spacing: 0;
+  --text-micro-md: 11px;
+  --text-micro-md--line-height: 1.45;
+  --text-micro-md--font-weight: 440;
+  --text-micro-md--letter-spacing: 0;
+  --text-code-md: 12px;
+  --text-code-md--line-height: 1.6;
+  --text-code-md--font-weight: 400;
+  --text-code-md--letter-spacing: 0;
+
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  /* DESIGN.md 的 `surface` 与 shadcn 的 `card` 是同一层。 */
+  --color-surface: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+
+  /* 额外的语义色（状态 / 图表）。 */
+  --color-info: var(--info);
+  --color-info-hover: var(--info-hover);
+  --color-info-active: var(--info-active);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+  /* 更强的分隔线：tab 分隔、表头。 */
+  --color-hairline-strong: var(--hairline-strong);
+
+  /* 原始灰阶：终端面板、画布等直接引用。 */
+  --color-ink: var(--ink);
+  --color-ink-deep: var(--ink-deep);
+  --color-charcoal: var(--charcoal);
+  --color-body: var(--body);
+  --color-mute: var(--mute);
+  --color-stone: var(--stone);
+  --color-ash: var(--ash);
+  --color-canvas: var(--canvas);
+  --color-surface-soft: var(--surface-soft);
+  --color-surface-card: var(--surface-card);
+  --color-surface-dark: var(--surface-dark);
+  --color-surface-dark-elevated: var(--surface-dark-elevated);
+  --color-hairline: var(--hairline);
+
+  /*
+   * 圆角阶梯（DESIGN.md shapes）：4px checkbox / 6px 控件 / 8px 分组块 /
+   * 10px 卡片 / 12px 窗口，超过 12px 只用于 pill 和圆形头像。
+   */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 14px;
+  --radius-3xl: 16px;
+  --radius-4xl: 18px;
+
+  /*
+   * 密度（DESIGN.md layout）：4px 基础间距，控件高度 24 / 28 / 32 / 36 / 40px；
+   * 对应 `h-control-xs` … `h-control-xl`。
+   */
+  --spacing-xxs: 2px;
+  --spacing-tight: 6px;
+  --spacing-rail: 9.75rem;
+  --spacing-list: 20rem;
+  --spacing-content: 62rem;
+  --spacing-control-xs: 1.5rem;
+  --spacing-control-sm: 1.75rem;
+  --spacing-control-md: 2rem;
+  --spacing-control-lg: 2.25rem;
+  --spacing-control-xl: 2.5rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    /* 13px 的 UI 文本需要灰度平滑才够清晰。 */
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: var(--ds-sans);
+    /* console 基础字号：13px / 1.5，字重 440（Inter 可变字重）。 */
+    font-size: 13px;
+    font-weight: 440;
+    line-height: 1.5;
+    letter-spacing: -0.003em;
+  }
+  /* 代码类元素显式使用 mono 栈。 */
+  code,
+  kbd,
+  pre,
+  samp {
+    font-family: var(--ds-mono);
+  }
+  /* 选区用交互蓝，而不是反色。 */
+  ::selection {
+    background: color-mix(in oklab, var(--info) 22%, transparent);
+    color: var(--ink);
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  /* 表格 / 指标里的数字对齐，避免抖动。 */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/*
+ * Thin scrollbars for long text (document ids, logs, JSON and page content).
+ * Both dashboards share this rule; keep the thumb on the border token so it
+ * fades into the palette in light and dark themes.
+ */
+.thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+/* 保留原行高直到动画结束，避免收拢时相邻行跳动。 */
+.departing-row {
+  background-color: color-mix(in srgb, var(--destructive) 14%, transparent);
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .departing-row {
+    animation: departing-row 240ms ease-in 1200ms both;
+  }
+}
+
+@keyframes departing-row {
+  to {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+}

@@ -1,0 +1,102 @@
+/* 控制台与静态站点共用调色板。显式分开亮暗配色，避免构建器降级 light-dark() 后拼接无效颜色。 */
+:root {
+  /* 灰阶（console grey-50 ... grey-1200）。 */
+  --ink: #161616;
+  --ink-deep: #080808;
+  --charcoal: #242424;
+  --body: #3a3a3a;
+  --mute: #5c5c5c;
+  --stone: #808080;
+  --ash: #aeaeae;
+
+  /* 表面：#fafafa 画布、#f2f2f2 凹陷层、#ffffff 卡片。 */
+  --canvas: #fafafa;
+  --surface-soft: #f2f2f2;
+  --surface-card: #ffffff;
+  --surface-dark: #161616;
+  --surface-dark-elevated: #242424;
+
+  /* 分隔线：中性 hairline，而不是暖色 tint。 */
+  --hairline: rgba(0, 0, 0, 0.1);
+  --hairline-strong: rgba(0, 0, 0, 0.16);
+
+  /* 语义色：状态色 + 唯一的交互蓝。 */
+  --info: #034cff;
+  --info-hover: #0036c4;
+  --info-active: #002b9b;
+  --warning: #f5a623;
+  --success: #2dba26;
+  --danger: #ed4831;
+
+  /* Sans 栈：有 Inter 就用，否则走平台 UI 字体（不下载 webfont）。 */
+  --ds-sans:
+    "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+  /* Mono 栈：代码、id、快捷键、终端输出；末尾补 CJK 等宽字体。 */
+  --ds-mono:
+    "OpenMono", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas,
+    "Sarasa Mono SC", "Sarasa Term SC", "Noto Sans Mono CJK SC",
+    "Noto Sans Mono", "Liberation Mono", "Courier New", monospace;
+
+  /* shadcn 语义变量映射到 console 灰阶。 */
+  --background: var(--canvas);
+  --foreground: var(--ink);
+  --card: var(--surface-card);
+  --card-foreground: var(--ink);
+  --popover: var(--surface-card);
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: #ffffff;
+  --secondary: var(--surface-soft);
+  --secondary-foreground: var(--ink);
+  --muted: var(--surface-soft);
+  --muted-foreground: var(--mute);
+  --accent: var(--surface-soft);
+  --accent-foreground: var(--ink);
+  --destructive: var(--danger);
+  --border: var(--hairline);
+  --input: var(--hairline-strong);
+  --ring: var(--info);
+
+  /* 图表：以灰阶为主，点缀状态色。 */
+  --chart-1: var(--ink);
+  --chart-2: var(--info);
+  --chart-3: var(--success);
+  --chart-4: var(--warning);
+  --chart-5: var(--stone);
+
+  /* 控件圆角。 */
+  --radius: 8px;
+
+  --sidebar: var(--canvas);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--ink);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: var(--surface-soft);
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--hairline);
+  --sidebar-ring: var(--info);
+}
+
+.dark {
+  color-scheme: dark;
+  --ink: #fafafa;
+  --ink-deep: #ffffff;
+  --charcoal: #2e2e2e;
+  --body: #dbdbdb;
+  --mute: #aeaeae;
+  --ash: #5c5c5c;
+  --canvas: #161616;
+  --surface-soft: #2e2e2e;
+  --surface-card: #242424;
+  --surface-dark: #080808;
+  --surface-dark-elevated: #161616;
+  --hairline: rgba(255, 255, 255, 0.12);
+  --hairline-strong: rgba(255, 255, 255, 0.18);
+  --primary-foreground: #0a0a0a;
+  --accent: var(--charcoal);
+  --ring: #4d8dff;
+  --chart-2: #4d8dff;
+  --sidebar-primary-foreground: #0a0a0a;
+  --sidebar-ring: #4d8dff;
+}
