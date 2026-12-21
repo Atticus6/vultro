@@ -83,7 +83,10 @@ describe("vultro create", () => {
     expect(pkg.devDependencies["@vultro/nitro"]).toBe("workspace:*");
     expect(pkg.devDependencies["@vultro/test"]).toBeUndefined();
 
-    expect(readFileSync(join(root, "vite.config.ts"), "utf8")).toContain("react()");
+    const viteConfig = readFileSync(join(root, "vite.config.ts"), "utf8");
+    expect(viteConfig).toContain("react()");
+    // 生成的 vite.config 使用 @vultro/nitro 包装的插件，由插件内部处理 fs.allow。
+    expect(viteConfig).toContain('from "@vultro/nitro/vite"');
     expect(readFileSync(join(root, "nitro.config.ts"), "utf8")).toContain(
       'preset: "node-server"',
     );

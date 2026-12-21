@@ -41,6 +41,7 @@
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "@vultro/devtools": "workspace:*",
+    "@vultro/nitro": "workspace:*",
     "miniflare": "catalog:",
     "vite": "catalog:"
   }

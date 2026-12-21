@@ -1,7 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
-import { nitro } from "nitro/vite";
+import { nitro } from "@vultro/nitro/vite";
 import { defineConfig } from "vite";
 
 /**

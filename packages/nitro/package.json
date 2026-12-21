@@ -11,7 +11,8 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./server": "./src/runtime/server.ts"
+    "./server": "./src/runtime/server.ts",
+    "./vite": "./src/vite.ts"
   },
   "dependencies": {
     "@vultro/cli": "workspace:*",
@@ -19,9 +20,16 @@
     "convex": "catalog:"
   },
   "peerDependencies": {
-    "nitro": "^3.0.261211-rc"
+    "nitro": "^3.0.261211-rc",
+    "vite": "^8"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
   },
   "devDependencies": {
-    "@types/bun": "catalog:"
+    "@types/bun": "catalog:",
+    "vite": "catalog:"
   }
 }

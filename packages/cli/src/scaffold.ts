@@ -347,7 +347,7 @@ function renderViteConfig(): string {
   const imports = [
     'import react from "@vitejs/plugin-react";',
     'import { defineConfig } from "vite";',
-    'import { nitro } from "nitro/vite";',
+    'import { nitro } from "@vultro/nitro/vite";',
   ];
   const plugins = ["react()", "nitro()"];
   return `${GENERATED_MARKER}
