@@ -185,7 +185,7 @@ function FilesPage() {
     if (files.error) {
       return (
         <PageBody wide>
-          <p className="text-sm text-destructive">
+          <p className="text-destructive text-sm">
             {t("files.loadFailed", { message: files.error.message })}
           </p>
         </PageBody>
@@ -220,7 +220,7 @@ function FilesPage() {
         <div className="flex flex-wrap items-center gap-2">
           {/* Full width on phones so the lookup field does not leave a ragged column. */}
           <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
             <Input
               aria-label={t("files.lookupPlaceholder")}
               className="h-8 pl-7"
@@ -232,7 +232,7 @@ function FilesPage() {
           <select
             aria-label={t("files.uploadedAt")}
             disabled={lookupId.trim().length > 0}
-            className="h-8 rounded-sm border border-input bg-muted px-2 text-sm disabled:opacity-50"
+            className="border-input bg-muted h-8 rounded-sm border px-2 text-sm disabled:opacity-50"
             value={timeFilter}
             onChange={(event) => setTimeFilter(event.target.value)}
           >
@@ -260,7 +260,7 @@ function FilesPage() {
               {uploading ? t("files.uploading") : t("files.upload")}
             </Button>
             {/* Drag and drop has no meaning on touch screens, so the hint is desktop-only. */}
-            <span className="hidden text-xs text-muted-foreground sm:inline">
+            <span className="text-muted-foreground hidden text-xs sm:inline">
               {t("files.dragHint")}
             </span>
             {selected.size > 0 ? (
@@ -278,7 +278,7 @@ function FilesPage() {
         </div>
 
         {error ? (
-          <p className="text-sm text-destructive">
+          <p className="text-destructive text-sm">
             {t("files.actionFailed", { message: error })}
           </p>
         ) : null}
@@ -326,7 +326,7 @@ function FilesPage() {
                 <TableHead>
                   <button
                     type="button"
-                    className="inline-flex items-center gap-1 hover:text-foreground"
+                    className="hover:text-foreground inline-flex items-center gap-1"
                     onClick={() => setSortAsc((value) => !value)}
                   >
                     {t("files.uploadedAtColumn")}
@@ -353,14 +353,14 @@ function FilesPage() {
                     !lookupId.trim() &&
                     timeFilter === "all" ? (
                       <div className="flex flex-col items-center gap-3 py-20 text-center">
-                        <div className="flex size-12 items-center justify-center rounded-lg bg-muted text-foreground">
+                        <div className="bg-muted text-foreground flex size-12 items-center justify-center rounded-lg">
                           <File className="size-6" />
                         </div>
                         <div className="flex flex-col gap-1">
                           <p className="text-base font-medium">
                             {t("files.noFilesTitle")}
                           </p>
-                          <p className="text-sm text-muted-foreground">
+                          <p className="text-muted-foreground text-sm">
                             {t("files.noFilesDescription")}
                           </p>
                         </div>
@@ -368,13 +368,13 @@ function FilesPage() {
                           href="https://docs.convex.dev/file-storage"
                           target="_blank"
                           rel="noreferrer"
-                          className="text-sm text-primary underline-offset-4 hover:underline"
+                          className="text-primary text-sm underline-offset-4 hover:underline"
                         >
                           {t("files.learnMore")}
                         </a>
                       </div>
                     ) : (
-                      <p className="py-8 text-center text-sm text-muted-foreground">
+                      <p className="text-muted-foreground py-8 text-center text-sm">
                         {t("files.noMatch")}
                       </p>
                     )}
@@ -421,7 +421,7 @@ function FilesPage() {
                     <TableCell className="text-xs">
                       {file.contentType ?? "application/octet-stream"}
                     </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
+                    <TableCell className="text-muted-foreground text-xs">
                       {formatTimestamp(file._creationTime)}
                     </TableCell>
                     <TableCell>

@@ -14,7 +14,7 @@ function Unavailable() {
       <h3 className="text-section-title">
         {t("settings.unavailable.projectUsage.title")}
       </h3>
-      <p className="mt-2 text-sm text-muted-foreground">
+      <p className="text-muted-foreground mt-2 text-sm">
         {t("settings.unavailable.projectUsage.description")}
       </p>
     </SettingsCard>

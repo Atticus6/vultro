@@ -40,12 +40,16 @@ export const test = base.extend<{}, { deployment: Deployment }>({
   deployment: [
     async ({}, use, worker) => {
       const runtime = worker.project.name;
-      const directory = await mkdtemp(join(tmpdir(), `vultro-playwright-${runtime}-`));
+      const directory = await mkdtemp(
+        join(tmpdir(), `vultro-playwright-${runtime}-`),
+      );
       let stopBackend: (() => Promise<void>) | undefined;
       let frontend: Awaited<ReturnType<typeof createVite>> | undefined;
       try {
         await Promise.all([
-          cp(join(root, "convex"), join(directory, "convex"), { recursive: true }),
+          cp(join(root, "convex"), join(directory, "convex"), {
+            recursive: true,
+          }),
           cp(join(root, "package.json"), join(directory, "package.json")),
           symlink(
             join(root, "node_modules"),
@@ -88,7 +92,11 @@ export const test = base.extend<{}, { deployment: Deployment }>({
         let cancelReady: (() => void) | undefined;
         stopBackend = async () => {
           cancelReady?.();
-          if (!child.pid || child.exitCode !== null || child.signalCode !== null)
+          if (
+            !child.pid ||
+            child.exitCode !== null ||
+            child.signalCode !== null
+          )
             return;
           const exit = once(child, "exit");
           const force = setTimeout(() => child.kill("SIGKILL"), 7000);
@@ -102,7 +110,10 @@ export const test = base.extend<{}, { deployment: Deployment }>({
         // CLI 在实际请求 /health 成功后才输出 Backend，不只检查端口是否绑定。
         await new Promise<void>((ready, fail) => {
           const timeout = setTimeout(
-            () => fail(new Error(`Vultro ${runtime} did not become ready:\n${output}`)),
+            () =>
+              fail(
+                new Error(`Vultro ${runtime} did not become ready:\n${output}`),
+              ),
             28_000,
           );
           cancelReady = () => clearTimeout(timeout);
@@ -121,7 +132,11 @@ export const test = base.extend<{}, { deployment: Deployment }>({
           });
           child.once("exit", (code, signal) => {
             clearTimeout(timeout);
-            fail(new Error(`Vultro ${runtime} exited (${code ?? signal}):\n${output}`));
+            fail(
+              new Error(
+                `Vultro ${runtime} exited (${code ?? signal}):\n${output}`,
+              ),
+            );
           });
         });
 
@@ -130,7 +145,9 @@ export const test = base.extend<{}, { deployment: Deployment }>({
           root,
           configFile: false,
           envDir: false,
-          define: { "import.meta.env.VITE_CONVEX_URL": JSON.stringify(backend) },
+          define: {
+            "import.meta.env.VITE_CONVEX_URL": JSON.stringify(backend),
+          },
           plugins: [react()],
           cacheDir: join(directory, "vite-cache"),
           server: { host, port: 0 },

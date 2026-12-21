@@ -82,19 +82,14 @@ function adaptFunction(value: unknown): unknown {
 }
 
 /** 递归转换根应用和组件的函数注册表，组件仍由 Core 负责隔离。 */
-export function adaptConvexFunctions<T extends ComponentDefinitionInput>(
-  entry: T,
-): T {
+export function adaptConvexFunctions<T extends ComponentDefinitionInput>(entry: T): T {
   return {
     ...entry,
     modules: Object.fromEntries(
       Object.entries(entry.modules).map(([name, exports]) => [
         name,
         Object.fromEntries(
-          Object.entries(exports).map(([key, value]) => [
-            key,
-            adaptFunction(value),
-          ]),
+          Object.entries(exports).map(([key, value]) => [key, adaptFunction(value)]),
         ),
       ]),
     ),

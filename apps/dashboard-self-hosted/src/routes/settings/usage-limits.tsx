@@ -209,7 +209,7 @@ function UsageLimitsSettings() {
       <SettingsCard className="flex flex-col gap-4">
         <div>
           <h3 className="text-section-title">{t("settings.usage.title")}</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="text-muted-foreground mt-1 text-sm">
             {t("settings.usage.description")}{" "}
             <a
               className="text-primary underline-offset-4 hover:underline"
@@ -225,9 +225,9 @@ function UsageLimitsSettings() {
         <div className="flex flex-col gap-2">
           <span className="flex items-center gap-1 text-sm font-medium">
             {t("settings.usage.window")}
-            <Info className="size-3 text-muted-foreground" />
+            <Info className="text-muted-foreground size-3" />
           </span>
-          <div className="flex w-fit rounded-lg border border-border p-0.5">
+          <div className="border-border flex w-fit rounded-lg border p-0.5">
             {(
               [
                 ["month", t("settings.usage.monthly")],
@@ -240,7 +240,7 @@ function UsageLimitsSettings() {
                 onClick={() => setWindow(value)}
                 className={`rounded-md px-3 py-1 text-sm ${
                   window === value
-                    ? "bg-foreground font-medium text-background"
+                    ? "bg-foreground text-background font-medium"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -248,12 +248,12 @@ function UsageLimitsSettings() {
               </button>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-muted-foreground text-xs">
             {window === "month"
               ? t("settings.usage.monthlyReset")
               : t("settings.usage.dailyReset")}
           </p>
-          <p className="text-xs text-muted-foreground">{resetLabel(window, locale)}</p>
+          <p className="text-muted-foreground text-xs">{resetLabel(window, locale)}</p>
         </div>
 
         <Table>
@@ -264,36 +264,42 @@ function UsageLimitsSettings() {
               <TableHead>
                 <span className="inline-flex items-center gap-1">
                   {t("settings.usage.warningThreshold")}
-                  <Info className="size-3 text-muted-foreground" />
+                  <Info className="text-muted-foreground size-3" />
                 </span>
               </TableHead>
               <TableHead>
                 <span className="inline-flex items-center gap-1">
                   {t("settings.usage.disableThreshold")}
-                  <Info className="size-3 text-muted-foreground" />
+                  <Info className="text-muted-foreground size-3" />
                 </span>
               </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {METRICS.map((metric) => {
-              const hostedMetric = metric.value === "functionCalls" || metric.value === "actionComputeConvexGbHours";
-              const totals = hostedUsage !== undefined && hostedMetric
-                ? hostedUsage[metric.value]
-                : usage.data?.[metric.value];
-              const usageValue = totals?.usage[window === "month" ? "current_month" : "current_day"];
+              const hostedMetric =
+                metric.value === "functionCalls" ||
+                metric.value === "actionComputeConvexGbHours";
+              const totals =
+                hostedUsage !== undefined && hostedMetric
+                  ? hostedUsage[metric.value]
+                  : usage.data?.[metric.value];
+              const usageValue =
+                totals?.usage[window === "month" ? "current_month" : "current_day"];
               return (
                 <TableRow key={metric.value}>
                   <TableCell className="text-sm">
                     <span className="inline-flex items-center gap-1">
                       {t(metric.labelKey)}
-                      <Info className="size-3 text-muted-foreground" />
+                      <Info className="text-muted-foreground size-3" />
                     </span>
                   </TableCell>
                   <TableCell className="text-sm tabular-nums">
-                    {usageValue === undefined ? "—" : `${usageValue.toLocaleString(locale, {
-                      maximumSignificantDigits: 5,
-                    })} ${metric.unit}`}
+                    {usageValue === undefined
+                      ? "—"
+                      : `${usageValue.toLocaleString(locale, {
+                          maximumSignificantDigits: 5,
+                        })} ${metric.unit}`}
                   </TableCell>
                   {(["warning", "disable"] as LimitType[]).map((type) => {
                     const limit = configured.get(`${metric.value}:${window}:${type}`);
@@ -311,14 +317,14 @@ function UsageLimitsSettings() {
                                 value={draft}
                                 onChange={(event) => setDraft(event.target.value)}
                               />
-                              <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-xs text-muted-foreground">
+                              <span className="text-muted-foreground pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-xs">
                                 {metric.unit} /{" "}
                                 {window === "month"
                                   ? t("settings.usage.month")
                                   : t("settings.usage.day")}
                               </span>
                             </div>
-                            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <label className="text-muted-foreground flex items-center gap-1.5 text-xs">
                               <Checkbox
                                 checked={draftEnabled}
                                 onCheckedChange={(checked: boolean) =>
@@ -330,7 +336,7 @@ function UsageLimitsSettings() {
                             <div className="flex items-center gap-3 text-xs">
                               <button
                                 type="button"
-                                className="font-medium text-primary hover:underline"
+                                className="text-primary font-medium hover:underline"
                                 disabled={busy}
                                 onClick={() => void save()}
                               >
@@ -346,7 +352,7 @@ function UsageLimitsSettings() {
                               {editing?.existing ? (
                                 <button
                                   type="button"
-                                  className="ml-auto text-destructive hover:underline"
+                                  className="text-destructive ml-auto hover:underline"
                                   disabled={busy}
                                   onClick={() => void remove()}
                                 >
@@ -355,7 +361,7 @@ function UsageLimitsSettings() {
                               ) : null}
                             </div>
                             {error ? (
-                              <p className="text-xs text-destructive">{error}</p>
+                              <p className="text-destructive text-xs">{error}</p>
                             ) : null}
                           </div>
                         ) : (
@@ -369,7 +375,7 @@ function UsageLimitsSettings() {
                                 {limit.limit.toLocaleString()}
                               </button>
                             ) : (
-                              <span className="text-sm text-muted-foreground">–</span>
+                              <span className="text-muted-foreground text-sm">–</span>
                             )}
                             <Button
                               variant="ghost"

@@ -167,7 +167,11 @@ export class IndexRangeBuilder {
   private upperBound = false;
   private readonly indexName: string;
   private readonly indexFields: string[];
-  private readonly onMatch: (op: "eq" | "gt" | "gte" | "lt" | "lte", field: string, value: unknown) => void;
+  private readonly onMatch: (
+    op: "eq" | "gt" | "gte" | "lt" | "lte",
+    field: string,
+    value: unknown,
+  ) => void;
 
   constructor(
     indexName: string,
@@ -191,22 +195,42 @@ export class IndexRangeBuilder {
   }
 
   /** 排他下界。 */
-  gt(field: string, value: unknown): this { return this.bound("gt", field, value); }
+  gt(field: string, value: unknown): this {
+    return this.bound("gt", field, value);
+  }
   /** 包含下界。 */
-  gte(field: string, value: unknown): this { return this.bound("gte", field, value); }
+  gte(field: string, value: unknown): this {
+    return this.bound("gte", field, value);
+  }
   /** 排他上界。 */
-  lt(field: string, value: unknown): this { return this.bound("lt", field, value); }
+  lt(field: string, value: unknown): this {
+    return this.bound("lt", field, value);
+  }
   /** 包含上界。 */
-  lte(field: string, value: unknown): this { return this.bound("lte", field, value); }
+  lte(field: string, value: unknown): this {
+    return this.bound("lte", field, value);
+  }
 
   /** 等值前缀完成后，两个范围端点只能约束同一索引字段。 */
-  private bound(op: Parameters<IndexRangeBuilder["onMatch"]>[0], field: string, value: unknown): this {
+  private bound(
+    op: Parameters<IndexRangeBuilder["onMatch"]>[0],
+    field: string,
+    value: unknown,
+  ): this {
     const expected = this.indexFields[this.fieldIndex];
-    if (!expected) throw new Error(`Index "${this.indexName}" has no more fields to match`);
-    if (field !== expected) throw new Error(`Index "${this.indexName}" expects field "${expected}" at position ${this.fieldIndex}, got "${field}"`);
+    if (!expected)
+      throw new Error(`Index "${this.indexName}" has no more fields to match`);
+    if (field !== expected)
+      throw new Error(
+        `Index "${this.indexName}" expects field "${expected}" at position ${this.fieldIndex}, got "${field}"`,
+      );
     const lower = op === "gt" || op === "gte";
     const upper = op === "lt" || op === "lte";
-    if ((op === "eq" && (this.lowerBound || this.upperBound)) || (lower && this.lowerBound) || (upper && this.upperBound)) {
+    if (
+      (op === "eq" && (this.lowerBound || this.upperBound)) ||
+      (lower && this.lowerBound) ||
+      (upper && this.upperBound)
+    ) {
       throw new Error(`Duplicate or incompatible index range for "${field}"`);
     }
     this.lowerBound ||= lower;
@@ -258,7 +282,12 @@ export class DocumentQuery {
     this.indexFields = [...index.fields];
     range?.(
       new IndexRangeBuilder(name, this.indexFields, (op, field, value) => {
-        this.customFilters.push(new FilterExpression(op, undefined, [new FilterBuilder().field(field), toExpression(value)]));
+        this.customFilters.push(
+          new FilterExpression(op, undefined, [
+            new FilterBuilder().field(field),
+            toExpression(value),
+          ]),
+        );
       }),
     );
     return this;
@@ -306,25 +335,39 @@ export class DocumentQuery {
       throw new Error("Pagination requires a positive numItems");
     }
     const fields = [...new Set([...this.indexFields, "_creationTime", "_id"])];
-    const keyOf = (doc: ConvexDocument) => fields.map((field) => ({ value: doc[field] }));
+    const keyOf = (doc: ConvexDocument) =>
+      fields.map((field) => ({ value: doc[field] }));
     const docs = await this.collect();
     let next = docs;
     if (options.cursor !== null) {
       const keys = jsonToConvex(JSON.parse(options.cursor));
-      if (!Array.isArray(keys) || keys.length !== fields.length || keys.some((key) => !key || typeof key !== "object" || Array.isArray(key))) {
+      if (
+        !Array.isArray(keys) ||
+        keys.length !== fields.length ||
+        keys.some(
+          (key) => !key || typeof key !== "object" || Array.isArray(key),
+        )
+      ) {
         throw new Error("Invalid pagination cursor");
       }
       next = docs.filter((doc) => {
         for (const [i, key] of keys.entries()) {
           const cmp = compareValues(doc[fields[i]!], key.value);
-          if (cmp !== 0) return this.orderDirection === "asc" ? cmp > 0 : cmp < 0;
+          if (cmp !== 0)
+            return this.orderDirection === "asc" ? cmp > 0 : cmp < 0;
         }
         return false;
       });
     }
     const page = next.slice(0, options.numItems);
     const last = page.at(-1);
-    return { page, isDone: next.length <= options.numItems, continueCursor: last ? JSON.stringify(convexToJson(keyOf(last))) : options.cursor ?? "" };
+    return {
+      page,
+      isDone: next.length <= options.numItems,
+      continueCursor: last
+        ? JSON.stringify(convexToJson(keyOf(last)))
+        : (options.cursor ?? ""),
+    };
   }
 
   /** 第一条，没有则为 null。 */
@@ -409,34 +452,53 @@ export class DatabaseReader {
   /** 判断一个物理表名是否属于当前命名空间。 */
   protected ownsTable(physical: string): boolean {
     const prefix = this.namespace ? `${this.namespace}/` : "";
-    return physical.startsWith(prefix) && !physical.slice(prefix.length).includes("/");
+    return (
+      physical.startsWith(prefix) &&
+      !physical.slice(prefix.length).includes("/")
+    );
   }
 
   /** 按 ID 或表名 + ID 读取，不允许跨组件访问。 */
-  async get(tableOrId: string, documentId?: string): Promise<ConvexDocument | null> {
+  async get(
+    tableOrId: string,
+    documentId?: string,
+  ): Promise<ConvexDocument | null> {
     const id = documentId ?? tableOrId;
     if (typeof id !== "string" || id.length === 0) {
       throw new Error("db.get(id) requires a non-empty document id");
     }
-    const expected = documentId === undefined ? undefined : this.physicalTable(tableOrId);
+    const expected =
+      documentId === undefined ? undefined : this.physicalTable(tableOrId);
     const pendingEntry = this.pending?.entries.get(id);
     if (pendingEntry) {
-      return this.ownsTable(pendingEntry.table) && (!expected || expected === pendingEntry.table) ? pendingEntry.doc : null;
+      return this.ownsTable(pendingEntry.table) &&
+        (!expected || expected === pendingEntry.table)
+        ? pendingEntry.doc
+        : null;
     }
     const table = await this.store.findTable(id);
-    if (!table || !this.ownsTable(table) || (expected && expected !== table)) return null;
+    if (!table || !this.ownsTable(table) || (expected && expected !== table))
+      return null;
     return this.store.get(table, id);
   }
 
   /** 只返回当前命名空间、指定表中已知的文档 ID。 */
   normalizeId(table: string, id: string): string | null {
     if (typeof id !== "string" || !id) return null;
-    const tableName = this.pending?.entries.get(id)?.table ?? this.store.findTableSync(id);
-    return tableName && this.ownsTable(tableName) && this.physicalTable(table) === tableName ? id : null;
+    const tableName =
+      this.pending?.entries.get(id)?.table ?? this.store.findTableSync(id);
+    return tableName &&
+      this.ownsTable(tableName) &&
+      this.physicalTable(table) === tableName
+      ? id
+      : null;
   }
 
   /** 由引擎安装的当前组件只读系统表入口。 */
-  system?: { get(table: string, id: string): Promise<ConvexDocument | null>; query(table: string): DocumentQuery };
+  system?: {
+    get(table: string, id: string): Promise<ConvexDocument | null>;
+    query(table: string): DocumentQuery;
+  };
 
   /** 查询一张表。 */
   query(table: string): DocumentQuery {
@@ -520,12 +582,21 @@ export class DatabaseWriter extends DatabaseReader {
 
   /** 局部更新。 */
   async patch(id: string, value: Record<string, unknown>): Promise<void>;
-  async patch(table: string, id: string, value: Record<string, unknown>): Promise<void>;
-  async patch(tableOrId: string, idOrValue: string | Record<string, unknown>, fields?: Record<string, unknown>): Promise<void> {
+  async patch(
+    table: string,
+    id: string,
+    value: Record<string, unknown>,
+  ): Promise<void>;
+  async patch(
+    tableOrId: string,
+    idOrValue: string | Record<string, unknown>,
+    fields?: Record<string, unknown>,
+  ): Promise<void> {
     const id = typeof idOrValue === "string" ? idOrValue : tableOrId;
     const value = typeof idOrValue === "string" ? fields! : idOrValue;
     const { table, doc } = await this.require(id);
-    if (fields && this.physicalTable(tableOrId) !== table) throw new Error(`Document "${id}" not found`);
+    if (fields && this.physicalTable(tableOrId) !== table)
+      throw new Error(`Document "${id}" not found`);
     const next: ConvexDocument = {
       ...doc,
       ...value,
@@ -534,19 +605,29 @@ export class DatabaseWriter extends DatabaseReader {
     };
     // Convex patch 中的 undefined 表示移除字段。
     for (const key of Object.keys(value)) {
-      if (key !== "_id" && key !== "_creationTime" && value[key] === undefined) delete next[key];
+      if (key !== "_id" && key !== "_creationTime" && value[key] === undefined)
+        delete next[key];
     }
     this.put(table, next, "replace");
   }
 
   /** 整体替换（保留 `_id` / `_creationTime`）。 */
   async replace(id: string, value: Record<string, unknown>): Promise<void>;
-  async replace(table: string, id: string, value: Record<string, unknown>): Promise<void>;
-  async replace(tableOrId: string, idOrValue: string | Record<string, unknown>, fields?: Record<string, unknown>): Promise<void> {
+  async replace(
+    table: string,
+    id: string,
+    value: Record<string, unknown>,
+  ): Promise<void>;
+  async replace(
+    tableOrId: string,
+    idOrValue: string | Record<string, unknown>,
+    fields?: Record<string, unknown>,
+  ): Promise<void> {
     const id = typeof idOrValue === "string" ? idOrValue : tableOrId;
     const value = typeof idOrValue === "string" ? fields! : idOrValue;
     const { table, doc } = await this.require(id);
-    if (fields && this.physicalTable(tableOrId) !== table) throw new Error(`Document "${id}" not found`);
+    if (fields && this.physicalTable(tableOrId) !== table)
+      throw new Error(`Document "${id}" not found`);
     const next: ConvexDocument = {
       ...value,
       _id: doc._id,
@@ -559,7 +640,8 @@ export class DatabaseWriter extends DatabaseReader {
   async delete(tableOrId: string, documentId?: string): Promise<void> {
     const id = documentId ?? tableOrId;
     const { table } = await this.require(id);
-    if (documentId !== undefined && this.physicalTable(tableOrId) !== table) throw new Error(`Document "${id}" not found`);
+    if (documentId !== undefined && this.physicalTable(tableOrId) !== table)
+      throw new Error(`Document "${id}" not found`);
     this.state.entries.set(id, { table, doc: null });
     this.state.operations.push({ kind: "delete", table, id });
   }

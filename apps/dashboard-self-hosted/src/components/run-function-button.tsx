@@ -145,7 +145,7 @@ export function RunFunctionButton() {
       >
         <Terminal />
         {t("runFunction.title")}
-        <kbd className="rounded border border-primary-foreground/30 px-1 text-[10px] opacity-80">
+        <kbd className="border-primary-foreground/30 rounded border px-1 text-[10px] opacity-80">
           ⌘ + `
         </kbd>
       </Button>
@@ -158,7 +158,7 @@ export function RunFunctionButton() {
           </DialogHeader>
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-1">
-              <Label className="text-xs text-muted-foreground">
+              <Label className="text-muted-foreground text-xs">
                 {t("runFunction.function")}
               </Label>
               <Select
@@ -184,7 +184,7 @@ export function RunFunctionButton() {
             <div className="flex flex-col gap-1">
               <Label
                 htmlFor="run-function-args"
-                className="text-xs text-muted-foreground"
+                className="text-muted-foreground text-xs"
               >
                 {t("runFunction.argumentsJson")}
               </Label>
@@ -198,20 +198,20 @@ export function RunFunctionButton() {
               />
             </div>
             {error ? (
-              <p className="text-sm text-destructive">
+              <p className="text-destructive text-sm">
                 {t("runFunction.runFailed", { message: error })}
               </p>
             ) : null}
             {result !== undefined ? (
               <div className="flex flex-col gap-1">
-                <Label className="text-xs text-muted-foreground">
+                <Label className="text-muted-foreground text-xs">
                   {t("runFunction.result")}
                 </Label>
                 <JsonBlock value={result} maxHeight="16rem" />
               </div>
             ) : null}
             {!target ? (
-              <p className="text-sm text-destructive">{t("runFunction.noDeployment")}</p>
+              <p className="text-destructive text-sm">{t("runFunction.noDeployment")}</p>
             ) : null}
           </div>
           <DialogFooter>

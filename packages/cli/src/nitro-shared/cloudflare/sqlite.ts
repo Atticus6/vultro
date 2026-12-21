@@ -47,10 +47,7 @@ export function createDurableObjectSqlDatabase(
     async exec(query: string): Promise<void> {
       sql.exec(query);
     },
-    execSync<T = Record<string, unknown>>(
-      query: string,
-      ...params: unknown[]
-    ): T[] {
+    execSync<T = Record<string, unknown>>(query: string, ...params: unknown[]): T[] {
       return cursorRows(sql.exec(query, ...params)) as T[];
     },
     transactionSync<T>(callback: () => T): T {

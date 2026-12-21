@@ -11,10 +11,14 @@ test("官方 Workflow 执行两个步骤并保存结果", async () => {
   const id = await t.mutation(api.workflow.start);
   const status = await runScheduled(
     t,
-    () => t.query<{ type: string; result?: unknown }>(api.workflow.status, { id }),
+    () =>
+      t.query<{ type: string; result?: unknown }>(api.workflow.status, { id }),
     (state) => state.type !== "inProgress",
   );
-  expect(status).toMatchObject({ type: "completed", result: expect.any(String) });
+  expect(status).toMatchObject({
+    type: "completed",
+    result: expect.any(String),
+  });
   expect(await t.query(api.workflow.list)).toMatchObject([
     {
       _id: status.result,

@@ -252,8 +252,11 @@ export class SyncEngine {
 
   /** JWT 到期后不能依靠旧连接或 DO 休眠恢复保留会话身份。 */
   private currentIdentity(connection: SyncConnection): unknown {
-    const expiresAt = (connection.identity as { vultroSessionExpiresAt?: number } | undefined)?.vultroSessionExpiresAt;
-    if (expiresAt !== undefined && this.now() >= expiresAt) connection.identity = undefined;
+    const expiresAt = (
+      connection.identity as { vultroSessionExpiresAt?: number } | undefined
+    )?.vultroSessionExpiresAt;
+    if (expiresAt !== undefined && this.now() >= expiresAt)
+      connection.identity = undefined;
     return connection.identity;
   }
 

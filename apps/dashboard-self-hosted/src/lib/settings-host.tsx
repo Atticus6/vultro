@@ -14,9 +14,14 @@ export interface DeploymentSettingsHost {
   customDomains?: ReactNode;
   components?: ReactNode;
   backups?: ReactNode;
-  usage?: Partial<Record<"functionCalls" | "actionComputeConvexGbHours", {
-    usage: { current_day: number; current_month: number };
-  }>>;
+  usage?: Partial<
+    Record<
+      "functionCalls" | "actionComputeConvexGbHours",
+      {
+        usage: { current_day: number; current_month: number };
+      }
+    >
+  >;
 }
 
 const DeploymentSettingsHostContext = createContext<DeploymentSettingsHost | null>(null);

@@ -32,19 +32,19 @@ function AuthenticationSettings() {
           providers.map((provider, index) => (
             <div
               key={index}
-              className="w-full rounded-lg border border-border p-2 font-mono text-xs"
+              className="border-border w-full rounded-lg border p-2 font-mono text-xs"
             >
               {JSON.stringify(provider)}
             </div>
           ))
         ) : (
-          <p className="text-sm text-muted-foreground">{t("settings.auth.empty")}</p>
+          <p className="text-muted-foreground text-sm">{t("settings.auth.empty")}</p>
         )}
         <a
           href="https://docs.convex.dev/auth"
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1 text-sm text-primary underline-offset-4 hover:underline"
+          className="text-primary inline-flex items-center gap-1 text-sm underline-offset-4 hover:underline"
         >
           {t("settings.auth.learnMore")}
           <ExternalLink className="size-3.5" />

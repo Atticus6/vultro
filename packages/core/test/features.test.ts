@@ -433,7 +433,11 @@ describe("components", () => {
       const handler = createHttpHandler(engine);
       const direct = request("/api/query", {
         method: "POST",
-        body: JSON.stringify({ path: "counter:read", componentPath: "counter", args: {} }),
+        body: JSON.stringify({
+          path: "counter:read",
+          componentPath: "counter",
+          args: {},
+        }),
       });
       expect((await handler(direct.clone())).status).toBe(403);
       const response = await handler(

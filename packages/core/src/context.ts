@@ -16,7 +16,10 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { parseFunctionHandle, resolveComponentReference } from "./function-handles.ts";
+import {
+  parseFunctionHandle,
+  resolveComponentReference,
+} from "./function-handles.ts";
 import type { DatabaseReader, DatabaseWriter } from "./database.ts";
 
 /**
@@ -119,7 +122,10 @@ export function resolveFunctionReference(
   reference: FunctionReferenceLike,
 ): ResolvedFunctionReference {
   if (typeof reference === "string" && reference.length > 0) {
-    return parseFunctionHandle(reference) ?? resolveComponentReference(reference) ?? { path: reference };
+    return (
+      parseFunctionHandle(reference) ??
+      resolveComponentReference(reference) ?? { path: reference }
+    );
   }
   if (reference && typeof reference === "object") {
     const path = reference.__convexFunctionPath;
@@ -131,7 +137,9 @@ export function resolveFunctionReference(
           : {}),
       };
     }
-    const componentRef = (reference as Record<PropertyKey, unknown>)[Symbol.for("toReferencePath")];
+    const componentRef = (reference as Record<PropertyKey, unknown>)[
+      Symbol.for("toReferencePath")
+    ];
     if (typeof componentRef === "string") {
       const resolved = resolveComponentReference(componentRef);
       if (resolved) return resolved;

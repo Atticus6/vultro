@@ -294,7 +294,7 @@ function SchemaPage() {
           </div>
         )}
         {selectedTable ? (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-muted-foreground text-xs">
             {t("schema.selected")} <span className="font-mono">{selectedTable}</span>
           </p>
         ) : null}

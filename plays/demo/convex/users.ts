@@ -7,7 +7,10 @@ import { internalMutation, query } from "./_generated/server";
 /** 官方用户名密码注册方法回调；用户名索引由 Auth Username 组件维护。 */
 export const createUser = internalMutation({
   args: {
-    method: v.object({ name: v.literal("usernamePassword"), profile: v.object({}) }),
+    method: v.object({
+      name: v.literal("usernamePassword"),
+      profile: v.object({}),
+    }),
   },
   returns: v.id("users"),
   handler: (ctx) => ctx.db.insert("users", {}),

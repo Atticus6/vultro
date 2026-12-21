@@ -43,7 +43,9 @@ test("两个浏览器会话实时同步新增、勾选和删除", async ({
     // 受控复选框要等服务器返回；click 后分别等待发起侧和订阅侧收敛。
     await remote.click();
     await expect(remote).toBeChecked();
-    await expect(page.getByRole("checkbox", { name: `切换 ${label}` })).toBeChecked();
+    await expect(
+      page.getByRole("checkbox", { name: `切换 ${label}` }),
+    ).toBeChecked();
     await page.getByRole("button", { name: `删除 ${label}` }).click();
     await expect(remote).toHaveCount(0);
   } finally {
@@ -62,7 +64,9 @@ test("官方 Workflow 执行完成，HTTP action 可读到对应汇总", async (
       timeout: 12_000,
     })
     .toMatchObject({ type: "completed", result: expect.any(String) });
-  const status = await invoke(request, backend, "query", "workflow:status", { id });
+  const status = await invoke(request, backend, "query", "workflow:status", {
+    id,
+  });
   const summaries = await request.get(`${backend}/_http/demo/workflows`);
   expect(summaries.ok()).toBe(true);
   expect(await summaries.json()).toContainEqual(

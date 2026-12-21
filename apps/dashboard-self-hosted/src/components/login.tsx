@@ -43,7 +43,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="relative flex min-h-dvh flex-col items-center justify-center gap-6 bg-canvas p-6 text-ink">
+    <div className="bg-canvas text-ink relative flex min-h-dvh flex-col items-center justify-center gap-6 p-6">
       <div className="absolute top-4 right-4">
         <LanguageToggle />
       </div>
@@ -126,7 +126,7 @@ export function LoginPage() {
         </SettingsCard>
       </form>
 
-      <p className="max-w-md text-center text-caption-md text-muted-foreground">
+      <p className="text-caption-md text-muted-foreground max-w-md text-center">
         {t("login.paramHintBefore")}{" "}
         <code className="font-mono">?deploymentUrl=…&amp;adminKey=…</code>{" "}
         {t("login.paramHintAfter")}

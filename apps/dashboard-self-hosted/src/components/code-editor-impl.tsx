@@ -21,9 +21,7 @@ export default function CodeEditorImpl({
       theme={resolvedTheme === "dark" ? "dark" : "light"}
       editable={!readOnly}
       readOnly={readOnly}
-      extensions={[
-        language === "json" ? json() : javascript({ typescript: true }),
-      ]}
+      extensions={[language === "json" ? json() : javascript({ typescript: true })]}
       basicSetup={{
         lineNumbers: true,
         highlightActiveLine: true,

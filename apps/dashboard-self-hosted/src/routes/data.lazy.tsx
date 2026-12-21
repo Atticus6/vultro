@@ -1280,12 +1280,12 @@ function DataPage() {
           // left the data grid 0px wide and hid the table entirely; below `3xl` the
           // panel is a drawer (see below) and the table keeps the content width.
           panelOpen
-            ? "grid min-h-dvh gap-0 bg-background lg:grid-cols-[20rem_minmax(0,1fr)] 3xl:grid-cols-[20rem_minmax(0,1fr)_26rem]"
-            : "grid min-h-dvh gap-0 bg-background lg:grid-cols-[20rem_minmax(0,1fr)] 2xl:grid-cols-[23.625rem_minmax(0,1fr)]"
+            ? "bg-background 3xl:grid-cols-[20rem_minmax(0,1fr)_26rem] grid min-h-dvh gap-0 lg:grid-cols-[20rem_minmax(0,1fr)]"
+            : "bg-background grid min-h-dvh gap-0 lg:grid-cols-[20rem_minmax(0,1fr)] 2xl:grid-cols-[23.625rem_minmax(0,1fr)]"
         }
       >
         {/* The table list is a sidebar from `lg` up; phones use the table <select> in the toolbar instead. */}
-        <aside className="hidden flex-col gap-2 border-r border-border bg-muted/30 px-3 py-4 lg:flex">
+        <aside className="border-border bg-muted/30 hidden flex-col gap-2 border-r px-3 py-4 lg:flex">
           <ComponentSelector
             value={componentId}
             onChange={(next) => {
@@ -1296,11 +1296,11 @@ function DataPage() {
             }}
           />
           <div className="flex flex-col gap-1">
-            <h3 className="text-xs font-semibold text-muted-foreground">
+            <h3 className="text-muted-foreground text-xs font-semibold">
               {t("data.tables")}
             </h3>
             <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
               <Input
                 aria-label={t("data.searchTables")}
                 className="h-8 pl-7"
@@ -1323,9 +1323,9 @@ function DataPage() {
                     },
                   })
                 }
-                className={`flex items-center justify-between gap-2 rounded px-2 py-1.5 text-left font-mono text-xs hover:bg-muted ${
+                className={`hover:bg-muted flex items-center justify-between gap-2 rounded px-2 py-1.5 text-left font-mono text-xs ${
                   table.tableName === activeTable
-                    ? "bg-muted font-medium text-foreground"
+                    ? "bg-muted text-foreground font-medium"
                     : "text-muted-foreground"
                 }`}
               >
@@ -1334,7 +1334,7 @@ function DataPage() {
               </button>
             ))}
             {filteredTables.length === 0 ? (
-              <p className="px-2 py-2 text-xs text-muted-foreground">
+              <p className="text-muted-foreground px-2 py-2 text-xs">
                 {t("data.noMatchingTables")}
               </p>
             ) : null}
@@ -1383,7 +1383,7 @@ function DataPage() {
                     </Button>
                     {settingsMenuOpen ? (
                       <div
-                        className="absolute top-full right-0 z-50 mt-1 flex w-44 flex-col rounded-lg border border-border bg-popover p-1 text-xs"
+                        className="border-border bg-popover absolute top-full right-0 z-50 mt-1 flex w-44 flex-col rounded-lg border p-1 text-xs"
                         onPointerDown={(event) => event.stopPropagation()}
                       >
                         <MenuButton
@@ -1419,7 +1419,7 @@ function DataPage() {
                             setSettingsMenuOpen(false);
                           }}
                         />
-                        <div className="my-1 h-px bg-border" />
+                        <div className="bg-border my-1 h-px" />
                         <MenuButton
                           icon={<Trash2 className="size-3.5" />}
                           label={t("data.clearTable")}
@@ -1446,7 +1446,7 @@ function DataPage() {
           {/* Dropdown instead of the left table list on mobile. */}
           <select
             aria-label={t("data.tables")}
-            className="h-8 rounded-sm border border-input bg-muted px-2 text-sm lg:hidden"
+            className="border-input bg-muted h-8 rounded-sm border px-2 text-sm lg:hidden"
             value={activeTable ?? ""}
             onChange={(event) => {
               void navigate({
@@ -1483,10 +1483,10 @@ function DataPage() {
                   >
                     <Fingerprint />
                     {indexName}
-                    <ChevronRight className="size-3 text-muted-foreground" />
+                    <ChevronRight className="text-muted-foreground size-3" />
                   </Button>
                   {indexMenuOpen ? (
-                    <div className="absolute top-full left-0 z-50 mt-1 flex w-64 flex-col gap-1 rounded-lg border border-border bg-popover p-2">
+                    <div className="border-border bg-popover absolute top-full left-0 z-50 mt-1 flex w-64 flex-col gap-1 rounded-lg border p-2">
                       <Input
                         autoFocus
                         aria-label={t("data.searchIndexes")}
@@ -1509,18 +1509,18 @@ function DataPage() {
                               setIndexMenuOpen(false);
                               setIndexSearch("");
                             }}
-                            className={`flex items-start justify-between gap-2 rounded px-2 py-1.5 text-left hover:bg-muted ${
+                            className={`hover:bg-muted flex items-start justify-between gap-2 rounded px-2 py-1.5 text-left ${
                               option.name === indexName ? "bg-muted" : ""
                             }`}
                           >
                             <span className="flex flex-col">
                               <span className="font-mono text-xs">{option.name}</span>
-                              <span className="font-mono text-[10px] text-muted-foreground">
+                              <span className="text-muted-foreground font-mono text-[10px]">
                                 {option.fields.join(", ")}
                               </span>
                             </span>
                             {option.name === indexName ? (
-                              <span className="text-[10px] text-muted-foreground">✓</span>
+                              <span className="text-muted-foreground text-[10px]">✓</span>
                             ) : null}
                           </button>
                         ))}
@@ -1532,7 +1532,7 @@ function DataPage() {
                   variant="outline"
                   size="sm"
                   aria-label={t("data.filterByCreationTime")}
-                  className="gap-1.5 border-dashed font-mono text-xs text-muted-foreground"
+                  className="text-muted-foreground gap-1.5 border-dashed font-mono text-xs"
                   onClick={() => addFilter("_creationTime")}
                 >
                   <Filter />
@@ -1587,7 +1587,7 @@ function DataPage() {
                         {editingFilter === index ? (
                           // `min(27.75rem, 100vw - 2rem)`: the filter editor is anchored to the
                           // chip, so on a phone a fixed width would push it off the screen.
-                          <div className="absolute top-full left-0 z-50 mt-1 flex w-[min(27.75rem,calc(100vw-2rem))] flex-col gap-2 rounded-lg border border-border bg-popover p-3 text-xs">
+                          <div className="border-border bg-popover absolute top-full left-0 z-50 mt-1 flex w-[min(27.75rem,calc(100vw-2rem))] flex-col gap-2 rounded-lg border p-3 text-xs">
                             <div className="flex items-center gap-2">
                               <span title={filter.field}>
                                 {fieldMetas.get(filter.field)?.title ?? filter.field}
@@ -1596,7 +1596,7 @@ function DataPage() {
                                 aria-label={t("data.operatorAria", {
                                   label: t(FILTER_OPS[filter.op].labelKey),
                                 })}
-                                className="h-7 rounded border border-input bg-background px-1 text-xs"
+                                className="border-input bg-background h-7 rounded border px-1 text-xs"
                                 value={filter.op}
                                 onChange={(event) => {
                                   const op = event.target.value as FilterOp;
@@ -1633,7 +1633,7 @@ function DataPage() {
                             {filter.op === "type" || filter.op === "notType" ? (
                               <select
                                 aria-label={t("data.type")}
-                                className="h-8 rounded-md border border-input bg-background px-2 font-mono text-xs"
+                                className="border-input bg-background h-8 rounded-md border px-2 font-mono text-xs"
                                 value={filter.typeName ?? defaultTypeName(filter.kind)}
                                 onChange={(event) =>
                                   setFilters((current) =>
@@ -1701,7 +1701,7 @@ function DataPage() {
                                     <Input
                                       autoFocus
                                       type="number"
-                                      className="h-8 w-full font-mono text-xs [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                      className="h-8 w-full [appearance:textfield] font-mono text-xs [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                                       value={filter.value}
                                       onChange={(event) =>
                                         setFilters((current) =>
@@ -1716,12 +1716,12 @@ function DataPage() {
                                         )
                                       }
                                     />
-                                    <span className="py-0.5 text-muted-foreground">
+                                    <span className="text-muted-foreground py-0.5">
                                       {t("data.and")}
                                     </span>
                                     <Input
                                       type="number"
-                                      className="h-8 w-full font-mono text-xs [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                      className="h-8 w-full [appearance:textfield] font-mono text-xs [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                                       value={filter.value2 ?? ""}
                                       onChange={(event) =>
                                         setFilters((current) =>
@@ -1760,7 +1760,7 @@ function DataPage() {
                               <Input
                                 autoFocus
                                 type="number"
-                                className="h-8 font-mono text-xs [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                className="h-8 [appearance:textfield] font-mono text-xs [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                                 value={filter.value}
                                 onChange={(event) =>
                                   setFilters((current) =>
@@ -1775,7 +1775,7 @@ function DataPage() {
                             ) : (
                               <Input
                                 autoFocus
-                                className="h-8 bg-background font-mono text-xs"
+                                className="bg-background h-8 font-mono text-xs"
                                 placeholder='"value"'
                                 value={filter.value}
                                 onChange={(event) =>
@@ -1801,7 +1801,7 @@ function DataPage() {
                     variant="outline"
                     size="sm"
                     aria-label={t("data.addFilter")}
-                    className="border-dashed text-muted-foreground"
+                    className="text-muted-foreground border-dashed"
                     disabled={filterFields.length === 0}
                     onClick={() => {
                       setFilterMenuOpen((value) => !value);
@@ -1812,9 +1812,9 @@ function DataPage() {
                     {t("data.addFilter")}
                   </Button>
                   {filterMenuOpen ? (
-                    <div className="absolute top-full left-0 z-50 mt-1 flex w-52 flex-col rounded-lg border border-border bg-popover p-1 text-xs">
+                    <div className="border-border bg-popover absolute top-full left-0 z-50 mt-1 flex w-52 flex-col rounded-lg border p-1 text-xs">
                       <div className="relative p-1">
-                        <Search className="pointer-events-none absolute top-1/2 left-3 size-3 -translate-y-1/2 text-muted-foreground" />
+                        <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-3 -translate-y-1/2" />
                         <Input
                           autoFocus
                           className="h-7 pl-7 text-xs"
@@ -1841,12 +1841,12 @@ function DataPage() {
                               key={field}
                               type="button"
                               title={fieldMetas.get(field)?.description ?? field}
-                              className="flex items-center justify-between rounded px-2 py-1.5 text-left hover:bg-muted"
+                              className="hover:bg-muted flex items-center justify-between rounded px-2 py-1.5 text-left"
                               onClick={() => addFilter(field)}
                             >
                               <span>{fieldMetas.get(field)?.title ?? field}</span>
                               {indexedFilterFields.has(field) ? (
-                                <ChevronRight className="size-3 text-muted-foreground" />
+                                <ChevronRight className="text-muted-foreground size-3" />
                               ) : null}
                             </button>
                           ))}
@@ -1881,7 +1881,7 @@ function DataPage() {
                   >
                     <Eye />
                   </Button>
-                  <span className="flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground">
+                  <span className="text-muted-foreground flex items-center gap-1 text-xs whitespace-nowrap">
                     <span className="font-semibold" title={docs.length.toLocaleString()}>
                       {docs.length.toLocaleString()}
                     </span>
@@ -1919,7 +1919,7 @@ function DataPage() {
                 </p>
               ) : null}
               {actionError ? (
-                <p className="text-sm text-destructive">
+                <p className="text-destructive text-sm">
                   {t("data.actionFailed", { message: actionError })}
                 </p>
               ) : null}
@@ -1930,7 +1930,7 @@ function DataPage() {
                 // The official UI hides the header when the filtered result is empty, keeping only the
                 // centred hint and the "Clear filters" button; pagination / column headers disappear too.
                 <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-                  <p className="text-sm text-muted-foreground">{t("data.noDocsMatch")}</p>
+                  <p className="text-muted-foreground text-sm">{t("data.noDocsMatch")}</p>
                   <Button
                     size="sm"
                     onClick={() => {
@@ -1951,7 +1951,7 @@ function DataPage() {
                 >
                   <div
                     ref={tableWrapperRef}
-                    className="relative overflow-x-auto rounded-lg border border-border dark:border-white/20 [&_td]:border-r [&_td]:border-border [&_td:last-child]:border-r-0 [&_th]:border-r [&_th]:border-border [&_th:last-child]:border-r-0 dark:[&_td]:border-white/20 dark:[&_th]:border-white/20"
+                    className="border-border [&_td]:border-border [&_th]:border-border relative overflow-x-auto rounded-lg border dark:border-white/20 [&_td]:border-r dark:[&_td]:border-white/20 [&_td:last-child]:border-r-0 [&_th]:border-r dark:[&_th]:border-white/20 [&_th:last-child]:border-r-0"
                   >
                     {/*
                       `table-fixed` keeps column widths stable while sorting, but
@@ -1966,11 +1966,11 @@ function DataPage() {
                     {dropLine !== null ? (
                       <div
                         aria-hidden
-                        className="pointer-events-none absolute inset-y-0 z-30 w-0.5 bg-info"
+                        className="bg-info pointer-events-none absolute inset-y-0 z-30 w-0.5"
                         style={{ left: dropLine }}
                       />
                     ) : null}
-                    <Table className="table-fixed min-w-[720px]">
+                    <Table className="min-w-[720px] table-fixed">
                       {/* Explicit widths: the resize handle writes into `layout.widths`,
                         and `table-fixed` needs a colgroup to honour them. */}
                       <colgroup>
@@ -2030,14 +2030,14 @@ function DataPage() {
                           <TableRow>
                             <TableCell colSpan={gridColumns.length + 2} className="p-0">
                               <div className="flex flex-col items-center gap-3 py-16 text-center">
-                                <div className="flex size-12 items-center justify-center rounded-lg bg-muted text-foreground">
+                                <div className="bg-muted text-foreground flex size-12 items-center justify-center rounded-lg">
                                   <Table2 className="size-6" />
                                 </div>
                                 <div className="flex flex-col gap-1">
                                   <p className="text-base font-medium">
                                     {t("data.emptyTitle")}
                                   </p>
-                                  <p className="text-sm text-muted-foreground">
+                                  <p className="text-muted-foreground text-sm">
                                     {t("data.emptyDescription")}
                                   </p>
                                 </div>
@@ -2051,7 +2051,7 @@ function DataPage() {
                                     {t("data.addDocuments")}
                                   </Button>
                                   <a
-                                    className="inline-flex items-center gap-1 text-sm text-primary underline-offset-4 hover:underline"
+                                    className="text-primary inline-flex items-center gap-1 text-sm underline-offset-4 hover:underline"
                                     href="https://docs.convex.dev/quickstart"
                                     target="_blank"
                                     rel="noreferrer"
@@ -2145,7 +2145,7 @@ function DataPage() {
                                       // the overlay is wider than the column, so the tie
                                       // between them needs to stay visible.
                                       editing &&
-                                        "-outline-offset-2 outline-1 outline-ring",
+                                        "outline-ring outline-1 -outline-offset-2",
                                       activeField === column && "opacity-40",
                                     )}
                                     onClick={(event) => {
@@ -2219,18 +2219,18 @@ function DataPage() {
                   <DragOverlay dropAnimation={null}>
                     {activeField ? (
                       <div
-                        className="overflow-hidden rounded-md border border-border bg-card shadow-xl"
+                        className="border-border bg-card overflow-hidden rounded-md border shadow-xl"
                         style={{
                           width: Math.min(Math.max(columnWidth(activeField), 120), 320),
                         }}
                       >
-                        <div className="flex h-10 items-center border-b border-border px-3 text-[12px] font-medium">
+                        <div className="border-border flex h-10 items-center border-b px-3 text-[12px] font-medium">
                           {fieldMetas.get(activeField)?.title ?? activeField}
                         </div>
                         {docs.slice(0, 8).map((doc) => (
                           <div
                             key={doc._id}
-                            className="flex h-10 items-center border-b border-border px-3 text-xs text-muted-foreground last:border-0"
+                            className="border-border text-muted-foreground flex h-10 items-center border-b px-3 text-xs last:border-0"
                           >
                             <span className="truncate">
                               {displayCellValue(
@@ -2286,7 +2286,7 @@ function DataPage() {
           <button
             type="button"
             aria-label={t("functions.closePanel")}
-            className="fixed inset-0 z-40 cursor-default bg-black/40 3xl:hidden"
+            className="3xl:hidden fixed inset-0 z-40 cursor-default bg-black/40"
             onClick={() => {
               setAddPanelOpen(false);
               setSettingsView(null);
@@ -2294,7 +2294,7 @@ function DataPage() {
           />
         ) : null}
         {panelOpen ? (
-          <aside className="fixed inset-y-0 right-0 z-50 flex w-[min(26rem,100vw)] flex-col gap-3 overflow-y-auto border-l border-border bg-background p-4 pb-16 3xl:static 3xl:z-auto 3xl:h-dvh 3xl:w-auto 3xl:self-start 3xl:overflow-visible 3xl:pb-16">
+          <aside className="border-border bg-background 3xl:static 3xl:z-auto 3xl:h-dvh 3xl:w-auto 3xl:self-start 3xl:overflow-visible 3xl:pb-16 fixed inset-y-0 right-0 z-50 flex w-[min(26rem,100vw)] flex-col gap-3 overflow-y-auto border-l p-4 pb-16">
             <div className="flex items-start justify-between gap-2">
               <div className="flex flex-col gap-1">
                 <h3 className="text-sm font-medium">
@@ -2308,7 +2308,7 @@ function DataPage() {
                 </h3>
                 {addPanelOpen ? (
                   <a
-                    className="text-xs text-primary underline-offset-4 hover:underline"
+                    className="text-primary text-xs underline-offset-4 hover:underline"
                     href="https://docs.convex.dev/database/writing-data"
                     target="_blank"
                     rel="noreferrer"
@@ -2318,7 +2318,7 @@ function DataPage() {
                 ) : null}
                 {settingsView === "schema" ? (
                   <a
-                    className="text-xs text-primary underline-offset-4 hover:underline"
+                    className="text-primary text-xs underline-offset-4 hover:underline"
                     href="https://docs.convex.dev/database/schemas"
                     target="_blank"
                     rel="noreferrer"
@@ -2359,7 +2359,7 @@ function DataPage() {
 
             {settingsView === "schema" ? (
               <div className="flex min-h-0 flex-1 flex-col gap-3">
-                <div className="flex gap-4 border-b border-border">
+                <div className="border-border flex gap-4 border-b">
                   {(
                     [
                       ["saved", t("data.saved")],
@@ -2372,8 +2372,8 @@ function DataPage() {
                       onClick={() => setSchemaTab(value)}
                       className={`-mb-px border-b-2 px-1 pb-2 text-sm ${
                         schemaTab === value
-                          ? "border-primary font-medium text-foreground"
-                          : "border-transparent text-muted-foreground"
+                          ? "border-primary text-foreground font-medium"
+                          : "text-muted-foreground border-transparent"
                       }`}
                     >
                       {label}
@@ -2399,7 +2399,7 @@ function DataPage() {
                 {(schemaTable?.indexes ?? []).map((index) => (
                   <div
                     key={index.indexDescriptor}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-border p-2 text-xs"
+                    className="border-border flex items-center justify-between gap-2 rounded-lg border p-2 text-xs"
                   >
                     <span className="font-mono">{index.indexDescriptor}</span>
                     <span className="text-muted-foreground">
@@ -2408,22 +2408,22 @@ function DataPage() {
                   </div>
                 ))}
                 {(schemaTable?.indexes.length ?? 0) === 0 ? (
-                  <p className="text-sm text-muted-foreground">{t("data.noIndexes")}</p>
+                  <p className="text-muted-foreground text-sm">{t("data.noIndexes")}</p>
                 ) : null}
               </div>
             ) : null}
 
             {settingsView === "metrics" ? (
               <div className="grid gap-2 sm:grid-cols-3">
-                <div className="rounded-lg border border-border p-2 text-xs">
+                <div className="border-border rounded-lg border p-2 text-xs">
                   <div className="text-muted-foreground">{t("data.metricDocuments")}</div>
                   <div className="font-mono">{(totalForTable ?? 0).toLocaleString()}</div>
                 </div>
-                <div className="rounded-lg border border-border p-2 text-xs">
+                <div className="border-border rounded-lg border p-2 text-xs">
                   <div className="text-muted-foreground">{t("data.metricFields")}</div>
                   <div className="font-mono">{allFields.length}</div>
                 </div>
-                <div className="rounded-lg border border-border p-2 text-xs">
+                <div className="border-border rounded-lg border p-2 text-xs">
                   <div className="text-muted-foreground">{t("data.metricIndexes")}</div>
                   <div className="font-mono">{schemaTable?.indexes.length ?? 0}</div>
                 </div>
@@ -2434,11 +2434,11 @@ function DataPage() {
       </div>
 
       {customQueryOpen ? (
-        <div className="fixed inset-x-0 bottom-0 z-40 flex h-[46vh] flex-col border-t border-border bg-background md:left-[9.75rem]">
-          <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-4">
+        <div className="border-border bg-background fixed inset-x-0 bottom-0 z-40 flex h-[46vh] flex-col border-t md:left-[9.75rem]">
+          <div className="border-border flex h-10 shrink-0 items-center justify-between border-b px-4">
             <span className="text-sm font-medium">{t("data.functionInput")}</span>
             <div className="flex items-center gap-1">
-              <span className="text-xs text-muted-foreground">{t("data.output")}</span>
+              <span className="text-muted-foreground text-xs">{t("data.output")}</span>
               <Button
                 variant="ghost"
                 size="icon-xs"
@@ -2449,7 +2449,7 @@ function DataPage() {
               </Button>
             </div>
           </div>
-          <div className="grid min-h-0 flex-1 grid-cols-2 divide-x divide-border">
+          <div className="divide-border grid min-h-0 flex-1 grid-cols-2 divide-x">
             <div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4">
               <ComponentSelector
                 value={componentId}
@@ -2458,13 +2458,13 @@ function DataPage() {
               />
               <select
                 aria-label={t("runFunction.function")}
-                className="h-8 rounded-sm border border-input bg-muted px-2 text-sm"
+                className="border-input bg-muted h-8 rounded-sm border px-2 text-sm"
                 value="custom"
                 onChange={() => undefined}
               >
                 <option value="custom">{t("data.customTestQuery")}</option>
               </select>
-              <span className="text-xs text-muted-foreground">
+              <span className="text-muted-foreground text-xs">
                 {t("data.customQueryPath")}
               </span>
               <Input
@@ -2472,7 +2472,7 @@ function DataPage() {
                 onChange={(event) => setCustomQueryPath(event.target.value)}
                 placeholder="messages:list"
               />
-              <span className="text-xs text-muted-foreground">
+              <span className="text-muted-foreground text-xs">
                 {t("data.customQueryArgs")}
               </span>
               <CodeEditor
@@ -2488,11 +2488,11 @@ function DataPage() {
             </div>
             <div className="min-h-0 overflow-auto p-4">
               {customQueryOutput ? (
-                <pre className="thin-scrollbar overflow-auto rounded-lg border border-border bg-muted/30 p-3 font-mono text-xs">
+                <pre className="thin-scrollbar border-border bg-muted/30 overflow-auto rounded-lg border p-3 font-mono text-xs">
                   {customQueryOutput}
                 </pre>
               ) : (
-                <p className="text-sm italic text-muted-foreground">
+                <p className="text-muted-foreground text-sm italic">
                   {t("data.emptyResult")}
                 </p>
               )}
@@ -2503,7 +2503,7 @@ function DataPage() {
 
       {columnMenu ? (
         <div
-          className="fixed z-50 flex w-52 flex-col rounded-lg border border-border bg-popover p-1 text-xs"
+          className="border-border bg-popover fixed z-50 flex w-52 flex-col rounded-lg border p-1 text-xs"
           style={{
             left: Math.min(columnMenu.x, window.innerWidth - 220),
             top: Math.min(columnMenu.y, window.innerHeight - 240),
@@ -2511,15 +2511,15 @@ function DataPage() {
           onPointerDown={(event) => event.stopPropagation()}
         >
           {fieldMetas.get(columnMenu.field) ? (
-            <div className="border-b border-border px-2 pt-1 pb-2">
-              <div className="text-[11px] font-medium text-foreground">
+            <div className="border-border border-b px-2 pt-1 pb-2">
+              <div className="text-foreground text-[11px] font-medium">
                 {fieldMetas.get(columnMenu.field)?.title}
               </div>
-              <div className="font-mono text-[10px] text-muted-foreground">
+              <div className="text-muted-foreground font-mono text-[10px]">
                 {columnMenu.field}
               </div>
               {fieldMetas.get(columnMenu.field)?.description ? (
-                <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                <p className="text-muted-foreground mt-0.5 text-[11px] leading-snug">
                   {fieldMetas.get(columnMenu.field)?.description}
                 </p>
               ) : null}
@@ -2588,7 +2588,7 @@ function DataPage() {
               }}
             />
           ) : null}
-          <div className="my-1 h-px bg-border" />
+          <div className="bg-border my-1 h-px" />
           {/* Order, widths and date toggles are display-only preferences, so the
               escape hatch sits right where they were changed. */}
           <MenuButton
@@ -2604,7 +2604,7 @@ function DataPage() {
 
       {cellMenu ? (
         <div
-          className="fixed z-50 flex w-56 flex-col rounded-lg border border-border bg-popover p-1 text-xs"
+          className="border-border bg-popover fixed z-50 flex w-56 flex-col rounded-lg border p-1 text-xs"
           style={{
             left: Math.min(cellMenu.x, window.innerWidth - 240),
             top: Math.min(cellMenu.y, window.innerHeight - 320),
@@ -2664,7 +2664,7 @@ function DataPage() {
               setCellMenu(null);
             }}
           />
-          <div className="my-1 h-px bg-border" />
+          <div className="bg-border my-1 h-px" />
           <MenuButton
             icon={<Eye className="size-3.5" />}
             label={t("data.viewDocument")}
@@ -2744,7 +2744,7 @@ function DataPage() {
           {/* The official dialog has a search box: a table with twenty fields is
               otherwise a long scroll just to toggle one column. */}
           <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
             <Input
               className="h-8 pl-7 text-xs"
               placeholder={t("data.searchFields")}
@@ -2791,7 +2791,7 @@ function DataPage() {
                 </label>
               ))}
             {allFields.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t("data.noVisibleFields")}</p>
+              <p className="text-muted-foreground text-sm">{t("data.noVisibleFields")}</p>
             ) : null}
           </div>
           <DialogFooter className="flex-wrap gap-2 sm:justify-between">
@@ -3042,7 +3042,7 @@ function DataColumnHeader({
       <button
         type="button"
         title={hover || undefined}
-        className="inline-flex min-w-0 items-center gap-1 hover:text-foreground"
+        className="hover:text-foreground inline-flex min-w-0 items-center gap-1"
         onClick={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
           onOpen({ field, x: rect.left, y: rect.bottom + 4 });
@@ -3059,7 +3059,7 @@ function DataColumnHeader({
         aria-label={sortLabel}
         title={sortLabel}
         className={cn(
-          "flex size-4 shrink-0 items-center justify-center rounded-full hover:bg-muted",
+          "hover:bg-muted flex size-4 shrink-0 items-center justify-center rounded-full",
           active
             ? "text-foreground"
             : "text-muted-foreground opacity-0 group-hover/header:opacity-100",
@@ -3082,7 +3082,7 @@ function DataColumnHeader({
           type="button"
           aria-label={isDate ? t("data.showAsNumber") : t("data.showAsDate")}
           title={t("data.toggleDateRendering")}
-          className="flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="text-muted-foreground hover:bg-muted hover:text-foreground flex size-4 shrink-0 items-center justify-center rounded-full"
           onClick={onToggleDate}
         >
           {isDate ? (
@@ -3102,7 +3102,7 @@ function DataColumnHeader({
         {...dragHandleProps.listeners}
         aria-label={t("data.dragColumn")}
         title={t("data.dragColumn")}
-        className="ml-auto flex size-5 shrink-0 cursor-grab items-center justify-center rounded-sm text-muted-foreground opacity-0 hover:bg-muted group-hover/header:opacity-100 active:cursor-grabbing"
+        className="text-muted-foreground hover:bg-muted ml-auto flex size-5 shrink-0 cursor-grab items-center justify-center rounded-sm opacity-0 group-hover/header:opacity-100 active:cursor-grabbing"
       >
         <GripVertical className="size-3.5" />
       </button>
@@ -3144,14 +3144,14 @@ function MenuButton({
       title={title}
       disabled={disabled}
       onClick={onClick}
-      className={`flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 ${
+      className={`hover:bg-muted flex items-center gap-2 rounded px-2 py-1.5 text-left disabled:cursor-not-allowed disabled:opacity-50 ${
         destructive ? "text-destructive" : ""
       }`}
     >
       {icon}
       <span className="flex-1">{label}</span>
       {shortcut ? (
-        <span className="text-[10px] text-muted-foreground">{shortcut}</span>
+        <span className="text-muted-foreground text-[10px]">{shortcut}</span>
       ) : null}
     </button>
   );
@@ -3193,7 +3193,7 @@ function CreateTableDialog({
               if (event.key === "Enter") void onSubmit();
             }}
           />
-          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          {error ? <p className="text-destructive text-sm">{error}</p> : null}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -3295,7 +3295,7 @@ function CellEditor({
       role="dialog"
       aria-label={t("data.editCell", { field })}
       className={cn(
-        "fixed z-50 flex flex-col gap-1 rounded-lg border border-ring bg-popover p-2 text-xs",
+        "border-ring bg-popover fixed z-50 flex flex-col gap-1 rounded-lg border p-2 text-xs",
         // Hidden during the first measuring pass, by opacity rather than
         // `visibility`: a `visibility: hidden` element cannot take focus, which
         // would break the textarea's `autoFocus`.
@@ -3307,7 +3307,7 @@ function CellEditor({
         <select
           autoFocus
           aria-label={t("data.editCell", { field })}
-          className="h-7 w-full rounded-sm border border-input bg-background px-1 font-mono text-xs outline-none"
+          className="border-input bg-background h-7 w-full rounded-sm border px-1 font-mono text-xs outline-none"
           value={value}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
@@ -3347,17 +3347,17 @@ function CellEditor({
           }}
         />
       )}
-      {error ? <span className="px-1 text-[10px] text-destructive">{error}</span> : null}
-      <div className="flex items-center justify-between gap-2 border-t border-border pt-1.5">
-        <div className="flex items-center gap-3 text-[10px] text-muted-foreground">
+      {error ? <span className="text-destructive px-1 text-[10px]">{error}</span> : null}
+      <div className="border-border flex items-center justify-between gap-2 border-t pt-1.5">
+        <div className="text-muted-foreground flex items-center gap-3 text-[10px]">
           <span className="flex items-center gap-1">
-            <kbd className="rounded-xs border border-border bg-muted px-1 font-mono text-[9px] leading-4 text-foreground">
+            <kbd className="border-border bg-muted text-foreground rounded-xs border px-1 font-mono text-[9px] leading-4">
               Esc
             </kbd>
             {t("data.cellCancelHint")}
           </span>
           <span className="flex items-center gap-1">
-            <kbd className="rounded-xs border border-border bg-muted px-1 font-mono text-[9px] leading-4 text-foreground">
+            <kbd className="border-border bg-muted text-foreground rounded-xs border px-1 font-mono text-[9px] leading-4">
               Return
             </kbd>
             {t("data.cellSaveHint")}

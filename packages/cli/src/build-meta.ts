@@ -51,7 +51,12 @@ export function readBuildMeta(outDir: string): BuildMeta | null {
   if (!existsSync(path)) return null;
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<BuildMeta>;
-    if (parsed.runtime !== "bun" && parsed.runtime !== "node" && parsed.runtime !== "cloudflare") return null;
+    if (
+      parsed.runtime !== "bun" &&
+      parsed.runtime !== "node" &&
+      parsed.runtime !== "cloudflare"
+    )
+      return null;
     if (typeof parsed.target !== "string" || parsed.target.length === 0) {
       return null;
     }

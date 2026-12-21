@@ -98,13 +98,18 @@ export function vultroNitro({
 export default vultroNitro();
 
 /** Nitro 写入实际监听地址后，输出 Dashboard 链接。 */
-function printDevDashboard(nitro: Parameters<NitroModule["setup"]>[0], prefix: string) {
+function printDevDashboard(
+  nitro: Parameters<NitroModule["setup"]>[0],
+  prefix: string,
+) {
   // Nitro 原生开发服务器和 Vite 集成都在监听就绪后原子写入此文件。
   const directory = join(nitro.options.rootDir, "node_modules", ".nitro");
   const filename = "nitro.dev.json";
   const startedAt = new Date().toISOString();
   const runtime =
-    typeof (globalThis as { Bun?: unknown }).Bun !== "undefined" ? "bun" : "node";
+    typeof (globalThis as { Bun?: unknown }).Bun !== "undefined"
+      ? "bun"
+      : "node";
   let readyWritten = false;
   mkdirSync(directory, { recursive: true });
   const watcher = watch(directory, { persistent: false }, (_event, changed) => {
@@ -131,7 +136,10 @@ function printDevDashboard(nitro: Parameters<NitroModule["setup"]>[0], prefix: s
     const dashboard = new URL(devDashboardOrigin);
     dashboard.searchParams.set("deploymentUrl", deployment.href);
     // 兼容仍要求参数非空的托管页面；未配置 token 时，local 只是协议占位值。
-    dashboard.searchParams.set("adminKey", process.env.CONVEX_ADMIN_TOKEN || "local");
+    dashboard.searchParams.set(
+      "adminKey",
+      process.env.CONVEX_ADMIN_TOKEN || "local",
+    );
     nitro.logger.info("Dashboard  " + dashboard.href);
     // 同步写 .vultro/agent/status.json，供 vultro mcp 自动发现本次 dev 后端。
     const backendUrl = deployment.href.replace(/\/+$/, "");

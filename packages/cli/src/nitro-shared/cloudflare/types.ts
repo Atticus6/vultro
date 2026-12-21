@@ -51,11 +51,7 @@ export interface R2BucketLike {
   ): Promise<unknown>;
   get(key: string): Promise<R2ObjectLike | null>;
   delete(key: string): Promise<void>;
-  list(options?: {
-    prefix?: string;
-    limit?: number;
-    cursor?: string;
-  }): Promise<{
+  list(options?: { prefix?: string; limit?: number; cursor?: string }): Promise<{
     objects: Array<{ key: string; size?: number }>;
     truncated: boolean;
     cursor?: string;

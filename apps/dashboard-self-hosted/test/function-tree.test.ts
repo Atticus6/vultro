@@ -32,9 +32,7 @@ describe("buildFunctionFolders", () => {
     expect(demo.entries.map((entry) => entry.label)).toEqual(["logDemo"]);
 
     const tools = tree.folders.find((folder) => folder.name === "tools")!;
-    expect(tools.entries.map((entry) => entry.label)).toEqual([
-      "toEmployee:updateStus",
-    ]);
+    expect(tools.entries.map((entry) => entry.label)).toEqual(["toEmployee:updateStus"]);
     expect(tools.entries[0]?.path).toBe("tools/toEmployee:updateStus");
   });
 

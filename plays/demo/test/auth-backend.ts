@@ -8,11 +8,15 @@ export type AuthBackend = Awaited<ReturnType<typeof authBackend>>;
 /** 官方组件需要部署 URL 与签名密钥，测试只生成临时密钥。 */
 export function authBackend() {
   const url = "https://demo.example.test/convex";
-  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const { privateKey } = generateKeyPairSync("ec", {
+    namedCurve: "prime256v1",
+  });
   return demoBackend({
     convexAuth: {
       url,
-      privateKey: privateKey.export({ format: "pem", type: "pkcs8" }).toString(),
+      privateKey: privateKey
+        .export({ format: "pem", type: "pkcs8" })
+        .toString(),
     },
     initialEnvVars: [{ name: "CONVEX_CLOUD_URL", value: url }],
   });
@@ -33,7 +37,10 @@ export interface Tokens {
 }
 
 /** 通过官方组件注册用户，返回真实会话令牌。 */
-export async function signUp(t: AuthBackend, account = credentials()): Promise<Tokens> {
+export async function signUp(
+  t: AuthBackend,
+  account = credentials(),
+): Promise<Tokens> {
   const result = await t.mutation<
     | { status: "complete"; tokens: Tokens }
     | { status: "error"; userError: { error: string } }
@@ -55,7 +62,10 @@ export function authenticatedRequest(
   return t.fetch(
     new Request(`http://localhost/convex/api/${kind}`, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
       body: JSON.stringify({ path, args, componentPath }),
     }),
   );

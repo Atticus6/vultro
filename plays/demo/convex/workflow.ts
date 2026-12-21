@@ -1,9 +1,18 @@
 /** 官方 Workflow 组件示例：读取待办，再持久化一条汇总。 */
-import { WorkflowManager, vWorkflowId, type WorkflowId } from "@convex-dev/workflow";
+import {
+  WorkflowManager,
+  vWorkflowId,
+  type WorkflowId,
+} from "@convex-dev/workflow";
 import { v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import {
+  internalMutation,
+  internalQuery,
+  mutation,
+  query,
+} from "./_generated/server";
 
 const workflow = new WorkflowManager(components.workflow);
 const source = v.union(v.literal("manual"), v.literal("cron"));
@@ -18,7 +27,10 @@ export const summarizeTodos = workflow
   .define({ args: { source }, returns: v.id("todoSummaries") })
   .handler(async (step, { source }): Promise<Id<"todoSummaries">> => {
     const report = await step.runQuery(internal.workflow.countTodos, {});
-    return await step.runMutation(internal.workflow.saveSummary, { source, report });
+    return await step.runMutation(internal.workflow.saveSummary, {
+      source,
+      report,
+    });
   });
 
 /** 手动运行并获得官方 Workflow ID。 */

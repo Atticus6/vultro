@@ -1,14 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import {
-  ArrowLeft,
-  ChevronRight,
-  Code2,
-  Pause,
-  Play,
-  Search,
-  X,
-} from "lucide-react";
+import { ArrowLeft, ChevronRight, Code2, Pause, Play, Search, X } from "lucide-react";
 import { useConvex } from "convex/react";
 import { Badge } from "@vultro/ui/components/badge";
 import {
@@ -166,7 +158,7 @@ function FunctionsPage() {
         wide, so the page shows them one at a time and the detail gets a back link.
       */}
       <aside
-        className={`${selected ? "hidden lg:flex" : "flex"} w-full shrink-0 flex-col border-r border-border lg:w-[22rem]`}
+        className={`${selected ? "hidden lg:flex" : "flex"} border-border w-full shrink-0 flex-col border-r lg:w-[22rem]`}
       >
         <div className="flex flex-col gap-2 p-3">
           <ComponentSelector
@@ -180,7 +172,7 @@ function FunctionsPage() {
           />
           <h2 className="px-1 text-base font-bold">{t("functions.title")}</h2>
           <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
             <Input
               aria-label={t("functions.searchPlaceholder")}
               className="h-8 pl-7"
@@ -222,8 +214,8 @@ function FunctionsPage() {
         </div>
       ) : (
         <div className="hidden flex-1 items-center justify-center p-8 lg:flex">
-          <div className="flex w-[26rem] max-w-full items-center gap-4 rounded-lg border border-border bg-card p-6">
-            <ArrowLeft className="size-6 shrink-0 text-muted-foreground" />
+          <div className="border-border bg-card flex w-[26rem] max-w-full items-center gap-4 rounded-lg border p-6">
+            <ArrowLeft className="text-muted-foreground size-6 shrink-0" />
             <p className="text-sm">{t("functions.selectHint")}</p>
           </div>
         </div>
@@ -259,7 +251,7 @@ function FunctionFolderTree({
         <button
           type="button"
           onClick={() => onToggle(folder.path)}
-          className="flex items-center gap-1.5 rounded px-2 py-1 text-left text-xs font-medium text-muted-foreground hover:bg-muted"
+          className="text-muted-foreground hover:bg-muted flex items-center gap-1.5 rounded px-2 py-1 text-left text-xs font-medium"
           style={{ paddingLeft: 8 + depth * 12 }}
           aria-expanded={open}
         >
@@ -288,16 +280,15 @@ function FunctionFolderTree({
               ))}
               {folder.entries.map((entry) => {
                 const active =
-                  selected?.component === entry.component &&
-                  selected.path === entry.path;
+                  selected?.component === entry.component && selected.path === entry.path;
                 return (
                   <button
                     key={`${entry.component ?? ""}/${entry.path}`}
                     type="button"
                     onClick={() => onSelect(entry)}
-                    className={`flex items-center gap-2 rounded px-2 py-1 text-left font-mono text-xs hover:bg-muted ${
+                    className={`hover:bg-muted flex items-center gap-2 rounded px-2 py-1 text-left font-mono text-xs ${
                       active
-                        ? "bg-muted font-medium text-foreground"
+                        ? "bg-muted text-foreground font-medium"
                         : "text-muted-foreground"
                     }`}
                     style={{ paddingLeft: 8 + (depth + 1) * 12 }}
@@ -305,7 +296,7 @@ function FunctionFolderTree({
                     <span className="shrink-0 text-[11px]">ƒ</span>
                     <span className="truncate">{entry.label}</span>
                     {entry.visibility === "internal" ? (
-                      <span className="ml-auto shrink-0 rounded border border-border px-1 text-[10px]">
+                      <span className="border-border ml-auto shrink-0 rounded border px-1 text-[10px]">
                         Internal
                       </span>
                     ) : null}
@@ -316,7 +307,7 @@ function FunctionFolderTree({
           )
         : null}
       {!hasChildren && !folder.name ? (
-        <p className="px-2 py-4 text-xs text-muted-foreground">{emptyLabel}</p>
+        <p className="text-muted-foreground px-2 py-4 text-xs">{emptyLabel}</p>
       ) : null}
     </div>
   );
@@ -330,7 +321,7 @@ function StatsChartCard({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-2 border border-border bg-card p-3">
+    <div className="border-border bg-card flex flex-col gap-2 border p-3">
       <h4 className="text-xs font-medium">{title}</h4>
       {children}
     </div>
@@ -427,7 +418,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
       <Link
         to="/functions"
         search={{}}
-        className="inline-flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground lg:hidden"
+        className="text-muted-foreground hover:text-foreground inline-flex w-fit items-center gap-1 text-xs lg:hidden"
       >
         <ArrowLeft className="size-3.5" />
         {t("functions.backToList")}
@@ -440,7 +431,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
               ? t("functions.internalType", { type: entry.udfType })
               : entry.udfType}
           </Badge>
-          <span className="rounded border border-border px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+          <span className="border-border text-muted-foreground rounded border px-1.5 py-0.5 font-mono text-xs">
             {entry.component ? `${entry.component}/` : ""}
             {entry.path}
           </span>
@@ -451,7 +442,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
         </Button>
       </div>
 
-      <div className="flex gap-4 border-b border-border">
+      <div className="border-border flex gap-4 border-b">
         {(
           [
             ["statistics", t("functions.statistics")],
@@ -464,8 +455,8 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
             onClick={() => setTab(value)}
             className={`-mb-px border-b-2 px-1 pb-2 text-sm ${
               tab === value
-                ? "border-primary font-medium text-foreground"
-                : "border-transparent text-muted-foreground"
+                ? "border-primary text-foreground font-medium"
+                : "text-muted-foreground border-transparent"
             }`}
           >
             {label}
@@ -498,7 +489,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
       {tab === "statistics" ? (
         <div className="flex flex-col gap-3">
           {functionMetrics.error ? (
-            <p className="text-sm text-destructive">
+            <p className="text-destructive text-sm">
               {t("functions.failedMetrics", { message: functionMetrics.error.message })}
             </p>
           ) : null}
@@ -543,7 +534,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
               />
             </StatsChartCard>
             <StatsChartCard title={t("functions.subscriptionInvalidations")}>
-              <div className="flex min-h-48 items-center justify-center px-4 text-center text-sm text-muted-foreground">
+              <div className="text-muted-foreground flex min-h-48 items-center justify-center px-4 text-center text-sm">
                 {t("functions.emptyStats")}
               </div>
             </StatsChartCard>
@@ -558,7 +549,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
               {t("functions.viewAllLogs")}
             </Button>
             <div className="relative min-w-48 flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
               <Input
                 aria-label={t("logs.filterPlaceholder")}
                 className="h-8 pl-7"
@@ -569,7 +560,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
             </div>
             <select
               aria-label={t("functions.logTypes")}
-              className="h-8 rounded-sm border border-input bg-muted px-2 text-sm"
+              className="border-input bg-muted h-8 rounded-sm border px-2 text-sm"
               value={logType}
               onChange={(event) =>
                 setLogType(event.target.value as "all" | "success" | "failure")
@@ -592,11 +583,11 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
           {!logs.data ? (
             <TableSkeleton rows={4} />
           ) : functionLogs.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
+            <div className="border-border text-muted-foreground rounded-lg border border-dashed p-10 text-center text-sm">
               {t("functions.noLogs")}
             </div>
           ) : (
-            <div className="overflow-hidden rounded-lg border border-border">
+            <div className="border-border overflow-hidden rounded-lg border">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -613,10 +604,10 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
                       className="cursor-pointer"
                       onClick={() => setSelectedLog(log)}
                     >
-                      <TableCell className="font-mono text-xs text-muted-foreground">
+                      <TableCell className="text-muted-foreground font-mono text-xs">
                         {formatLogTimestamp(log.timestamp * 1000, locale)}
                       </TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
+                      <TableCell className="text-muted-foreground font-mono text-xs">
                         {shortId(log.requestId)}
                       </TableCell>
                       <TableCell className="text-xs">
@@ -628,7 +619,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
                       </TableCell>
                       <TableCell className="text-xs">
                         <span className="inline-flex items-center gap-1.5">
-                          <span className="font-mono text-[10px] text-muted-foreground">
+                          <span className="text-muted-foreground font-mono text-[10px]">
                             {log.udfType === "Mutation"
                               ? "M"
                               : log.udfType === "Action"
@@ -648,7 +639,7 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
             </div>
           )}
           {logs.error ? (
-            <p className="text-sm text-destructive">
+            <p className="text-destructive text-sm">
               {t("functions.failedLogs", { message: logs.error.message })}
             </p>
           ) : null}
@@ -693,12 +684,12 @@ function FunctionDetail({ entry }: { entry: FunctionEntry }) {
                 </span>
               </div>
               {selectedLog.error ? (
-                <pre className="rounded-md bg-destructive/10 p-2 font-mono text-xs text-destructive">
+                <pre className="bg-destructive/10 text-destructive rounded-md p-2 font-mono text-xs">
                   {selectedLog.error}
                 </pre>
               ) : null}
               {selectedLog.logLines.length > 0 ? (
-                <pre className="thin-scrollbar max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs">
+                <pre className="thin-scrollbar bg-muted max-h-48 overflow-auto rounded-md p-2 font-mono text-xs">
                   {selectedLog.logLines.join("\n")}
                 </pre>
               ) : null}

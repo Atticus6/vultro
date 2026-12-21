@@ -14,10 +14,15 @@ test("汇总 HTTP action 返回真实 JSON，未注册路径或方法返回 404"
   expect(response.headers.get("content-type")).toContain("application/json");
   expect(await response.json()).toEqual(await t.query(api.workflow.list));
   expect(
-    (await t.fetch(new Request(`${base}/_http/demo/workflows`, { method: "POST" })))
-      .status,
+    (
+      await t.fetch(
+        new Request(`${base}/_http/demo/workflows`, { method: "POST" }),
+      )
+    ).status,
   ).toBe(404);
-  expect((await t.fetch(new Request(`${base}/_http/demo/missing`))).status).toBe(404);
+  expect(
+    (await t.fetch(new Request(`${base}/_http/demo/missing`))).status,
+  ).toBe(404);
 });
 
 test("HTTP 客户端不能直调内部函数或未授权的组件函数", async () => {

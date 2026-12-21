@@ -63,7 +63,9 @@ export async function createStorageKv(
       if (!row) return null;
       // 兼容 SQLite 以 TEXT 或旧版 BLOB 保存的 JSON 元数据。
       return JSON.parse(
-        typeof row.value === "string" ? row.value : new TextDecoder().decode(row.value),
+        typeof row.value === "string"
+          ? row.value
+          : new TextDecoder().decode(row.value),
       );
     },
     async setItem(key, value) {

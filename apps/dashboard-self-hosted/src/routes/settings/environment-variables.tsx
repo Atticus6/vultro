@@ -125,13 +125,13 @@ function EnvironmentVariables() {
   return (
     <SettingsCard>
       <h3 className="text-section-title">{t("settings.env.title")}</h3>
-      <p className="mt-2 text-sm text-muted-foreground">
+      <p className="text-muted-foreground mt-2 text-sm">
         {t("settings.env.description")}
       </p>
 
       <div className="mt-6 flex flex-col">
         {rows.length > 0 || editing !== null ? (
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-3 border-b border-border pb-2 text-xs text-muted-foreground">
+          <div className="border-border text-muted-foreground grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-3 border-b pb-2 text-xs">
             <span>{t("settings.env.name")}</span>
             <span>{t("settings.env.value")}</span>
             <span className="w-24" />
@@ -142,7 +142,7 @@ function EnvironmentVariables() {
           editing === index ? (
             <div
               key={`edit-${index}`}
-              className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-3 border-b border-border py-2 last:border-b-0"
+              className="border-border grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-3 border-b py-2 last:border-b-0"
             >
               <Input
                 autoFocus
@@ -175,12 +175,12 @@ function EnvironmentVariables() {
           ) : (
             <div
               key={`${row.name}-${index}`}
-              className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-3 border-b border-border py-3 last:border-b-0"
+              className="border-border grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-3 border-b py-3 last:border-b-0"
             >
               <span className="truncate font-mono text-sm font-medium">{row.name}</span>
               <span className="flex min-w-0 items-center gap-2">
                 <span
-                  className="truncate font-mono text-xs text-muted-foreground"
+                  className="text-muted-foreground truncate font-mono text-xs"
                   data-agent-secret
                 >
                   {revealed.has(index)
@@ -244,7 +244,7 @@ function EnvironmentVariables() {
         )}
 
         {editing === "new" ? (
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-3 border-b border-border py-2">
+          <div className="border-border grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-3 border-b py-2">
             <Input
               autoFocus
               aria-label={t("settings.env.newName")}
@@ -276,7 +276,7 @@ function EnvironmentVariables() {
       </div>
 
       {rows.length > 0 ? (
-        <p className="mt-3 text-xs text-muted-foreground">{t("settings.env.tip")}</p>
+        <p className="text-muted-foreground mt-3 text-xs">{t("settings.env.tip")}</p>
       ) : null}
 
       <div className="mt-4 flex items-center justify-start gap-2">
@@ -292,7 +292,7 @@ function EnvironmentVariables() {
         ) : null}
       </div>
 
-      {error ? <p className="mt-2 text-sm text-destructive">{error}</p> : null}
+      {error ? <p className="text-destructive mt-2 text-sm">{error}</p> : null}
     </SettingsCard>
   );
 }

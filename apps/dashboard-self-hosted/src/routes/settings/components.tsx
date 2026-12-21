@@ -32,7 +32,7 @@ function ComponentsSettings() {
   return (
     <SettingsCard>
       <h3 className="text-section-title">{t("settings.components.title")}</h3>
-      <p className="mt-2 max-w-prose text-sm text-muted-foreground">
+      <p className="text-muted-foreground mt-2 max-w-prose text-sm">
         {t("settings.components.descriptionBefore")}{" "}
         <code className="font-mono">convex.config.ts</code>{" "}
         {t("settings.components.descriptionAfter")}{" "}
@@ -49,7 +49,7 @@ function ComponentsSettings() {
         {(components ?? []).map((component) => (
           <div
             key={component.id}
-            className="flex items-center justify-between gap-3 border-b border-border py-3 last:border-b-0"
+            className="border-border flex items-center justify-between gap-3 border-b py-3 last:border-b-0"
           >
             <span className="font-mono text-sm">{component.path}</span>
             <Button
@@ -68,7 +68,7 @@ function ComponentsSettings() {
           </div>
         ))}
         {components && components.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">
+          <p className="text-muted-foreground py-6 text-center text-sm">
             {t("settings.components.none")}
           </p>
         ) : null}

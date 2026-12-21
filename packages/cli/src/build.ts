@@ -31,22 +31,32 @@ export async function runBuild(options: CliOptions): Promise<number> {
     const prefix = resolveCliPrefix();
     const entryFile = await writeRegistry(rootDir, entryDir, prefix, options.codegen);
     // Worker 使用 Nitro 的 server/ 布局，避免覆盖同一目录中的本地服务入口。
-    const targetName = runtime === "cloudflare" ? "server/index.mjs" : targetFileForRuntime(runtime);
-    const nitro = await createBackendNitro(rootDir, runtime, entryFile, {
-      output: { dir: outDir, serverDir: join(outDir, runtime === "cloudflare" ? "server" : ".") },
-      // 本地服务保持单文件入口；Worker 保留 Nitro 默认的分块布局。
-      ...(runtime !== "cloudflare" && {
-        inlineDynamicImports: true,
-        rolldownConfig: { output: { entryFileNames: targetName } },
-      }),
-      // 本地 workerd 版本可能早于兼容日期，显式开启 Worker 依赖的 Node API。
-      ...(runtime === "cloudflare" && {
-        cloudflare: { wrangler: { compatibility_flags: ["nodejs_compat"] } },
-      }),
-      minify: options.minify,
-      sourcemap: options.sourcemap,
-      ...(options.json ? { logLevel: 0 } : {}),
-    }, prefix);
+    const targetName =
+      runtime === "cloudflare" ? "server/index.mjs" : targetFileForRuntime(runtime);
+    const nitro = await createBackendNitro(
+      rootDir,
+      runtime,
+      entryFile,
+      {
+        output: {
+          dir: outDir,
+          serverDir: join(outDir, runtime === "cloudflare" ? "server" : "."),
+        },
+        // 本地服务保持单文件入口；Worker 保留 Nitro 默认的分块布局。
+        ...(runtime !== "cloudflare" && {
+          inlineDynamicImports: true,
+          rolldownConfig: { output: { entryFileNames: targetName } },
+        }),
+        // 本地 workerd 版本可能早于兼容日期，显式开启 Worker 依赖的 Node API。
+        ...(runtime === "cloudflare" && {
+          cloudflare: { wrangler: { compatibility_flags: ["nodejs_compat"] } },
+        }),
+        minify: options.minify,
+        sourcemap: options.sourcemap,
+        ...(options.json ? { logLevel: 0 } : {}),
+      },
+      prefix,
+    );
     try {
       await build(nitro);
     } finally {
@@ -66,7 +76,10 @@ export async function runBuild(options: CliOptions): Promise<number> {
     });
     // 成功构建并更新元信息后，才清理另一平台的旧产物和已禁用的 sourcemap。
     if (runtime !== "cloudflare") {
-      const other = join(outDir, targetFileForRuntime(runtime === "bun" ? "node" : "bun"));
+      const other = join(
+        outDir,
+        targetFileForRuntime(runtime === "bun" ? "node" : "bun"),
+      );
       rmSync(other, { force: true });
       rmSync(`${other}.map`, { force: true });
     }
@@ -113,10 +126,17 @@ export async function runBuild(options: CliOptions): Promise<number> {
       }
       if (runtime === "cloudflare") {
         const config = relative(rootDir, join(outDir, "server", "wrangler.json"));
-        console.log(localize(`  Worker configuration: ${config}`, `  Worker 配置：${config}`));
+        console.log(
+          localize(`  Worker configuration: ${config}`, `  Worker 配置：${config}`),
+        );
       } else {
         const directRun = `${runtime} ${targetLabel}`;
-        console.log(localize(`  Run: vultro start  (or ${directRun})`, `  运行：vultro start（或 ${directRun}）`));
+        console.log(
+          localize(
+            `  Run: vultro start  (or ${directRun})`,
+            `  运行：vultro start（或 ${directRun}）`,
+          ),
+        );
       }
     }
     return 0;

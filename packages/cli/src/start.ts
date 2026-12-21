@@ -124,10 +124,12 @@ export async function runStartCommand(options: CliOptions): Promise<number> {
     const outDir = resolve(rootDir, options.outDir ?? DEFAULT_BUILD_OUT_DIR);
     const meta = readBuildMeta(outDir);
     if (meta?.runtime === "cloudflare") {
-      throw new Error(localize(
-        "This build targets Cloudflare Workers. Use vultro dev --cloudflare for local development.",
-        "此产物面向 Cloudflare Workers，本地开发请使用 vultro dev --cloudflare。",
-      ));
+      throw new Error(
+        localize(
+          "This build targets Cloudflare Workers. Use vultro dev --cloudflare for local development.",
+          "此产物面向 Cloudflare Workers，本地开发请使用 vultro dev --cloudflare。",
+        ),
+      );
     }
     const explicitRuntime =
       options.runtime === "bun" || options.runtime === "node"

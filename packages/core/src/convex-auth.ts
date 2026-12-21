@@ -11,9 +11,15 @@ export interface ConvexAuthOptions {
 }
 
 /** 从部署绑定读取 Auth 配置；不设置私钥时保持匿名模式。 */
-export function convexAuthOptions(privateKey?: string, url?: string): ConvexAuthOptions | undefined {
+export function convexAuthOptions(
+  privateKey?: string,
+  url?: string,
+): ConvexAuthOptions | undefined {
   if (!privateKey) return undefined;
-  if (!url) throw new Error("CONVEX_CLOUD_URL is required with VULTRO_AUTH_PRIVATE_KEY");
+  if (!url)
+    throw new Error(
+      "CONVEX_CLOUD_URL is required with VULTRO_AUTH_PRIVATE_KEY",
+    );
   return { privateKey, url };
 }
 
@@ -29,16 +35,30 @@ const algorithm = "ES256";
 /** 初始化签名、验签及 JWKS。签名权限只交给名为 auth 的服务端组件。 */
 export async function createConvexAuth(options: ConvexAuthOptions) {
   const url = new URL(options.url);
-  if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) {
+  if (
+    !/^https?:$/.test(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
     throw new Error("CONVEX_CLOUD_URL must be an HTTP(S) base URL");
   }
-  if (url.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+  if (
+    url.protocol !== "https:" &&
+    !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+  ) {
     throw new Error("Convex Auth requires HTTPS outside loopback development");
   }
   const issuer = url.href.replace(/\/+$/, "") + "/components/auth";
   const privateKey = createPrivateKey(options.privateKey);
-  if (privateKey.asymmetricKeyType !== "ec" || privateKey.asymmetricKeyDetails?.namedCurve !== "prime256v1") {
-    throw new Error("VULTRO_AUTH_PRIVATE_KEY must be an ES256 (P-256) private key");
+  if (
+    privateKey.asymmetricKeyType !== "ec" ||
+    privateKey.asymmetricKeyDetails?.namedCurve !== "prime256v1"
+  ) {
+    throw new Error(
+      "VULTRO_AUTH_PRIVATE_KEY must be an ES256 (P-256) private key",
+    );
   }
   const publicKey = createPublicKey(privateKey);
   const jwk = await exportJWK(publicKey);
@@ -46,9 +66,18 @@ export async function createConvexAuth(options: ConvexAuthOptions) {
 
   return {
     jwks: { keys: [{ ...jwk, alg: algorithm, use: "sig", kid }] },
-    async sign({ claims, expiresInSeconds }: SignSessionToken): Promise<string> {
-      if (typeof claims?.sub !== "string" || !claims.sub || claims.aud !== audience ||
-          !Number.isInteger(expiresInSeconds) || expiresInSeconds < 1 || expiresInSeconds > 3600) {
+    async sign({
+      claims,
+      expiresInSeconds,
+    }: SignSessionToken): Promise<string> {
+      if (
+        typeof claims?.sub !== "string" ||
+        !claims.sub ||
+        claims.aud !== audience ||
+        !Number.isInteger(expiresInSeconds) ||
+        expiresInSeconds < 1 ||
+        expiresInSeconds > 3600
+      ) {
         throw new Error("Invalid Convex Auth session claims or token lifetime");
       }
       return await new SignJWT({})
@@ -63,10 +92,18 @@ export async function createConvexAuth(options: ConvexAuthOptions) {
     async verify(token: string) {
       try {
         const { payload } = await jwtVerify(token, publicKey, {
-          algorithms: [algorithm], issuer, audience, requiredClaims: ["sub", "exp"],
+          algorithms: [algorithm],
+          issuer,
+          audience,
+          requiredClaims: ["sub", "exp"],
         });
         if (!payload.sub) return null;
-        return { issuer, subject: payload.sub, tokenIdentifier: `${issuer}|${payload.sub}`, vultroSessionExpiresAt: payload.exp! * 1000 };
+        return {
+          issuer,
+          subject: payload.sub,
+          tokenIdentifier: `${issuer}|${payload.sub}`,
+          vultroSessionExpiresAt: payload.exp! * 1000,
+        };
       } catch {
         return null;
       }

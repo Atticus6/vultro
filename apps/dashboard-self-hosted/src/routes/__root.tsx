@@ -50,7 +50,7 @@ function RootGate() {
 
   if (status === "checking") {
     return (
-      <div className="flex min-h-dvh items-center justify-center gap-2 bg-background text-sm text-muted-foreground">
+      <div className="bg-background text-muted-foreground flex min-h-dvh items-center justify-center gap-2 text-sm">
         <Loader2 className="size-4 animate-spin" />
         {t("root.connecting")}
       </div>
@@ -64,10 +64,10 @@ function RootGate() {
 function NotFound() {
   const { t } = useI18n();
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
+    <div className="bg-background flex min-h-dvh items-center justify-center">
       <div className="flex items-center gap-3 text-sm">
         <h2 className="text-[2.375rem] leading-[1.5] font-bold">404</h2>
-        <span className="h-8 w-px bg-border" />
+        <span className="bg-border h-8 w-px" />
         <p className="text-muted-foreground">{t("root.notFound")}</p>
         <Button variant="link" render={<Link to="/" />}>
           {t("root.goHome")}

@@ -8,6 +8,36 @@
 # 88 columns: the CLI contains many `option: "..."` entries and error strings,
 # so 88 columns keeps the diff small.
 printWidth = 88
+# 排除生成代码、构建结果和本地测试输出。
+ignorePatterns = [
+  "dist/",
+  "build/",
+  "out/",
+  "coverage/",
+  ".next/",
+  ".output/",
+  ".cloudflare/",
+  "public/assets/",
+  "vendor/",
+  "node_modules/",
+  "*.min.js",
+  "*.min.css",
+  "**/*.gen.ts",
+  "**/*_gen.go",
+  "**/worker-configuration.d.ts",
+  "src/routeTree.gen.ts",
+  "**/generated/",
+  "**/__generated__/",
+  "**/_generated/",
+  ".vultro/",
+  ".wrangler/",
+  ".nitro/",
+  ".tanstack/",
+  ".convex/",
+  "test-results/",
+  "playwright-report/",
+]
+sortTailwindcss = true
 
 [test]
 # Keep the test language consistent; the English-default behavior is covered

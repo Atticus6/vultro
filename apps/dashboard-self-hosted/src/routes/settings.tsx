@@ -106,15 +106,15 @@ function SettingsLayout() {
             Phone / tablet: the items wrap onto a few lines instead of sitting in a
             horizontally scrolling strip whose last entries stay invisible.
           */}
-          <nav className="flex flex-wrap gap-1 pb-2 lg:flex-col lg:flex-nowrap lg:border-r lg:border-border lg:pr-4">
+          <nav className="lg:border-border flex flex-wrap gap-1 pb-2 lg:flex-col lg:flex-nowrap lg:border-r lg:pr-4">
             {SETTINGS_NAV.map((item) => (
               <div key={item.to} className="contents">
                 {"divider" in item && item.divider ? (
-                  <div className="my-1 hidden h-px bg-border lg:block" />
+                  <div className="bg-border my-1 hidden h-px lg:block" />
                 ) : null}
                 {"disabled" in item && item.disabled ? (
                   <span
-                    className="flex shrink-0 cursor-not-allowed items-center gap-2 rounded-md px-2.5 py-1.5 text-sm whitespace-nowrap text-muted-foreground/50"
+                    className="text-muted-foreground/50 flex shrink-0 cursor-not-allowed items-center gap-2 rounded-md px-2.5 py-1.5 text-sm whitespace-nowrap"
                     title={t("settings.unavailableLocal")}
                   >
                     <item.icon className="size-4" />
@@ -127,7 +127,7 @@ function SettingsLayout() {
                   <Link
                     to={item.to}
                     activeOptions={{ exact: item.to === "/settings" }}
-                    className="flex shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="text-muted-foreground hover:bg-muted hover:text-foreground flex shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm whitespace-nowrap"
                     activeProps={{ className: "bg-muted font-medium text-foreground" }}
                   >
                     <item.icon className="size-4" />
@@ -137,7 +137,7 @@ function SettingsLayout() {
               </div>
             ))}
           </nav>
-          <div className="min-w-0 max-w-[62rem]">
+          <div className="max-w-[62rem] min-w-0">
             <Outlet />
           </div>
         </div>

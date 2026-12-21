@@ -109,7 +109,7 @@ function HealthPage() {
       <PageHeader icon={Activity} title={t("health.title")} />
       <PageBody wide>
         {metrics.error ? (
-          <p className="text-sm text-destructive">
+          <p className="text-destructive text-sm">
             {t("health.failedMetrics", { message: metrics.error.message })}
           </p>
         ) : null}
@@ -270,7 +270,7 @@ function CollapsibleSection({
 function EmptyChart({ text }: { text?: string }) {
   const { t } = useI18n();
   return (
-    <div className="flex min-h-48 items-center justify-center px-4 text-center text-sm text-muted-foreground">
+    <div className="text-muted-foreground flex min-h-48 items-center justify-center px-4 text-center text-sm">
       {text ?? t("health.emptyFunctions")}
     </div>
   );
@@ -300,7 +300,7 @@ function ChartCard({
   const { t } = useI18n();
   const [optionsOpen, setOptionsOpen] = useState(false);
   return (
-    <div className="relative flex min-h-64 flex-col gap-3 rounded-lg border border-border bg-card p-3">
+    <div className="border-border bg-card relative flex min-h-64 flex-col gap-3 rounded-lg border p-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-[13px] font-medium">{title}</h3>
         <div className="flex items-center gap-1">
@@ -309,7 +309,7 @@ function ChartCard({
               type="button"
               aria-label={t("health.chartDisplayOptions", { title })}
               title={t("health.chartDisplayOptionsTitle")}
-              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="text-muted-foreground hover:bg-muted hover:text-foreground rounded p-0.5"
               onClick={() => setOptionsOpen((value) => !value)}
             >
               <SlidersHorizontal className="size-3.5" />
@@ -320,7 +320,7 @@ function ChartCard({
               type="button"
               aria-label={t("health.showHelp")}
               title={help}
-              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="text-muted-foreground hover:bg-muted hover:text-foreground rounded p-0.5"
             >
               <CircleHelp className="size-3.5" />
             </button>
@@ -328,7 +328,7 @@ function ChartCard({
         </div>
       </div>
       {optionsOpen && onVariantChange ? (
-        <div className="absolute top-9 right-3 z-20 flex w-36 flex-col rounded-lg border border-border bg-popover p-1 text-xs">
+        <div className="border-border bg-popover absolute top-9 right-3 z-20 flex w-36 flex-col rounded-lg border p-1 text-xs">
           {(
             [
               ["heatmap", t("health.heatmap")],
@@ -338,7 +338,7 @@ function ChartCard({
             <button
               key={value}
               type="button"
-              className="flex items-center justify-between rounded px-2 py-1.5 text-left hover:bg-muted"
+              className="hover:bg-muted flex items-center justify-between rounded px-2 py-1.5 text-left"
               onClick={() => {
                 onVariantChange(value);
                 setOptionsOpen(false);
