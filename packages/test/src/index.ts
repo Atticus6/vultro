@@ -26,7 +26,12 @@
 
 import { Database } from "bun:sqlite";
 
-import { Engine, type KeyValueStore, type MutationContext } from "@vultro/core";
+import {
+  Engine,
+  type EngineOptions,
+  type KeyValueStore,
+  type MutationContext,
+} from "@vultro/core";
 
 import { BunSqliteDatabase } from "./sqlite.ts";
 
@@ -43,7 +48,10 @@ export interface TestIdentity {
 }
 
 /** `createTestBackend()` 的选项。 */
-export interface CreateTestBackendOptions {
+export interface CreateTestBackendOptions extends Pick<
+  EngineOptions,
+  "adminToken" | "convexAuth" | "initialEnvVars" | "prefix" | "timer"
+> {
   /**
    * 模块表，key 可以是 `"messages.ts"`、`"../convex/messages.ts"` 或 `"messages"`。
    *
@@ -153,6 +161,11 @@ export function normalizeTestIdentity(
 export function getFunctionPath(reference: unknown): string {
   if (typeof reference === "string" && reference.length > 0) return reference;
   if (reference && typeof reference === "object") {
+    // 官方 anyApi 引用以 Symbol 携带名称；先读取它，避免把 Proxy 的属性当成路径。
+    const official = (reference as Record<PropertyKey, unknown>)[
+      Symbol.for("functionName")
+    ];
+    if (typeof official === "string" && official.includes(":")) return official;
     const record = reference as Record<string, unknown>;
     for (const key of ["__convexFunctionPath", "_path", "path", "name"]) {
       const value = record[key];
@@ -198,6 +211,11 @@ export function createTestBackend(
   const db = new BunSqliteDatabase();
   const kv = new MemoryKv();
   const enginePromise = Engine.create({
+    adminToken: options.adminToken,
+    convexAuth: options.convexAuth,
+    initialEnvVars: options.initialEnvVars,
+    prefix: options.prefix,
+    timer: options.timer,
     database: db,
     kv,
     schema: extractSchema(modules, options.schema),

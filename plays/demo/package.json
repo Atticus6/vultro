@@ -8,23 +8,36 @@
     "dev:worker": "NITRO_PRESET=cloudflare-module vite dev",
     "build:worker": "NITRO_PRESET=cloudflare-module vite build",
     "dev:single": "vultro dev & bun index.html",
+    "dev:components": "vultro dev --bun",
+    "test": "bun test test",
+    "test:components": "bun run test",
+    "dev:convex": "convex dev",
+    "codegen": "vultro codegen --typecheck disable",
     "preview": "bun --bun vite preview",
     "typecheck": "bun check",
     "format": "bun fmt",
     "format:check": "bun fmt --check"
   },
   "dependencies": {
+    "@convex-dev/auth": "^2.1.0",
+    "@convex-dev/workflow": "^0.5.1",
+    "@convex-dev/workpool": "^0.5.1",
+    "@vultro/core": "workspace:*",
     "convex": "catalog:",
+    "convex-helpers": "^0.1.140",
     "nitro": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
   },
   "devDependencies": {
+    "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
+    "@vultro/cli": "workspace:*",
     "@vultro/nitro": "workspace:*",
+    "@vultro/test": "workspace:*",
     "typescript": "catalog:",
     "vite": "catalog:"
   }

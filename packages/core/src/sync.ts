@@ -94,6 +94,7 @@ export interface SyncEngineOptions {
 
 /** 同步引擎。 */
 export class SyncEngine {
+  private readonly now = Date.now.bind(Date);
   private readonly connections = new Map<string, SyncConnection>();
   private readonly engine: Engine;
   private readonly adminToken?: string;
@@ -107,7 +108,7 @@ export class SyncEngine {
   constructor(options: SyncEngineOptions) {
     this.engine = options.engine;
     this.adminToken = options.adminToken;
-    this.authenticate = options.authenticate;
+    this.authenticate = options.authenticate ?? this.engine.convexAuth?.verify;
     this.pingIntervalMs = options.pingIntervalMs ?? 20_000;
     this.unsubscribeCommit = this.engine.onCommit((version) => {
       // commit 监听器是旁路：刷新失败不能变成未处理的 Promise 拒绝。
@@ -249,6 +250,13 @@ export class SyncEngine {
   // 内部实现
   // --------------------------------------------------------------------------
 
+  /** JWT 到期后不能依靠旧连接或 DO 休眠恢复保留会话身份。 */
+  private currentIdentity(connection: SyncConnection): unknown {
+    const expiresAt = (connection.identity as { vultroSessionExpiresAt?: number } | undefined)?.vultroSessionExpiresAt;
+    if (expiresAt !== undefined && this.now() >= expiresAt) connection.identity = undefined;
+    return connection.identity;
+  }
+
   private async handleMessage(
     connection: SyncConnection,
     raw: string,
@@ -350,8 +358,9 @@ export class SyncEngine {
         message.udfPath,
         args,
         {
-          identity: connection.identity,
+          identity: this.currentIdentity(connection),
           allowInternal: connection.allowSystem,
+          allowComponentAccess: connection.allowSystem,
           ...(message.componentPath
             ? { componentPath: message.componentPath }
             : {}),
@@ -393,8 +402,9 @@ export class SyncEngine {
     try {
       const args = decodeArgsArray(message.args);
       const value = await this.engine.runAction(message.udfPath, args, {
-        identity: connection.identity,
+        identity: this.currentIdentity(connection),
         allowInternal: connection.allowSystem,
+        allowComponentAccess: connection.allowSystem,
         ...(message.componentPath
           ? { componentPath: message.componentPath }
           : {}),
@@ -457,6 +467,7 @@ export class SyncEngine {
       }
       const identity = await this.authenticate(message.value).catch(() => null);
       if (!identity) {
+        connection.identity = undefined;
         const error: AuthErrorMessage = {
           type: "AuthError",
           error: "Invalid authentication token",
@@ -543,8 +554,9 @@ export class SyncEngine {
             : {}),
         })),
         {
-          identity: connection.identity,
+          identity: this.currentIdentity(connection),
           allowInternal: connection.allowSystem,
+          allowComponentAccess: connection.allowSystem,
         },
       );
       return results.map((result) =>

@@ -23,7 +23,8 @@ import {
   type WriteOperation,
 } from "./store.ts";
 import { validateValue } from "./validation.ts";
-import { compareValues } from "./values.ts";
+import { CommitTsPlaceholder } from "convex/values";
+import { compareValues, convexToJson, jsonToConvex } from "./values.ts";
 
 /** 事务内尚未提交的写入。 */
 export interface PendingState {
@@ -161,19 +162,21 @@ function evaluate(expression: FilterExpression, doc: ConvexDocument): unknown {
 /** `withIndex(name, q => q.eq(...))` 里的 `q`。 */
 export class IndexRangeBuilder {
   /** 已经匹配过的字段，用于校验「按索引字段顺序等值」的约束。 */
-  private readonly matched: string[] = [];
+  private fieldIndex = 0;
+  private lowerBound = false;
+  private upperBound = false;
   private readonly indexName: string;
   private readonly indexFields: string[];
-  private readonly onEq: (field: string, value: unknown) => void;
+  private readonly onMatch: (op: "eq" | "gt" | "gte" | "lt" | "lte", field: string, value: unknown) => void;
 
   constructor(
     indexName: string,
     indexFields: string[],
-    onEq: (field: string, value: unknown) => void,
+    onMatch: IndexRangeBuilder["onMatch"],
   ) {
     this.indexName = indexName;
     this.indexFields = indexFields;
-    this.onEq = onEq;
+    this.onMatch = onMatch;
   }
 
   /**
@@ -183,18 +186,33 @@ export class IndexRangeBuilder {
    * 避免写错字段顺序却静默返回错误结果。
    */
   eq(field: string, value: unknown): IndexRangeBuilder {
-    const position = this.matched.length;
-    const expected = this.indexFields[position];
-    if (expected === undefined) {
-      throw new Error(`Index "${this.indexName}" has no more fields to match`);
+    this.bound("eq", field, value);
+    return this;
+  }
+
+  /** 排他下界。 */
+  gt(field: string, value: unknown): this { return this.bound("gt", field, value); }
+  /** 包含下界。 */
+  gte(field: string, value: unknown): this { return this.bound("gte", field, value); }
+  /** 排他上界。 */
+  lt(field: string, value: unknown): this { return this.bound("lt", field, value); }
+  /** 包含上界。 */
+  lte(field: string, value: unknown): this { return this.bound("lte", field, value); }
+
+  /** 等值前缀完成后，两个范围端点只能约束同一索引字段。 */
+  private bound(op: Parameters<IndexRangeBuilder["onMatch"]>[0], field: string, value: unknown): this {
+    const expected = this.indexFields[this.fieldIndex];
+    if (!expected) throw new Error(`Index "${this.indexName}" has no more fields to match`);
+    if (field !== expected) throw new Error(`Index "${this.indexName}" expects field "${expected}" at position ${this.fieldIndex}, got "${field}"`);
+    const lower = op === "gt" || op === "gte";
+    const upper = op === "lt" || op === "lte";
+    if ((op === "eq" && (this.lowerBound || this.upperBound)) || (lower && this.lowerBound) || (upper && this.upperBound)) {
+      throw new Error(`Duplicate or incompatible index range for "${field}"`);
     }
-    if (field !== expected) {
-      throw new Error(
-        `Index "${this.indexName}" expects field "${expected}" at position ${position}, got "${field}"`,
-      );
-    }
-    this.matched.push(field);
-    this.onEq(field, value);
+    this.lowerBound ||= lower;
+    this.upperBound ||= upper;
+    if (op === "eq") this.fieldIndex++;
+    this.onMatch(op, field, value);
     return this;
   }
 }
@@ -205,7 +223,6 @@ export class IndexRangeBuilder {
  * `load()` 由调用方注入：读事务从存储读取，写事务会额外叠加未提交状态。
  */
 export class DocumentQuery {
-  private readonly filters: Array<{ field: string; value: unknown }> = [];
   private readonly customFilters: FilterExpression[] = [];
   private orderDirection: "asc" | "desc" = "asc";
   private indexFields: string[] = [];
@@ -240,8 +257,8 @@ export class DocumentQuery {
     }
     this.indexFields = [...index.fields];
     range?.(
-      new IndexRangeBuilder(name, index.fields, (field, value) => {
-        this.filters.push({ field, value });
+      new IndexRangeBuilder(name, this.indexFields, (op, field, value) => {
+        this.customFilters.push(new FilterExpression(op, undefined, [new FilterBuilder().field(field), toExpression(value)]));
       }),
     );
     return this;
@@ -262,10 +279,14 @@ export class DocumentQuery {
   }
 
   /** 收集全部结果。 */
+  /** 支持官方组件通过 for-await 遍历查询结果。 */
+  async *[Symbol.asyncIterator](): AsyncGenerator<ConvexDocument> {
+    yield* await this.collect();
+  }
+
   async collect(): Promise<ConvexDocument[]> {
     const docs = filterAndSort(
       await this.load(),
-      this.filters,
       this.customFilters,
       this.indexFields,
       this.orderDirection,
@@ -277,6 +298,33 @@ export class DocumentQuery {
   async take(count: number): Promise<ConvexDocument[]> {
     const docs = await this.collect();
     return docs.slice(0, Math.max(0, count));
+  }
+
+  /** 按索引排序键分页；即使上一页最后一条已经删除，也能找到正确的续读位置。 */
+  async paginate(options: { cursor: string | null; numItems: number }) {
+    if (!Number.isSafeInteger(options.numItems) || options.numItems < 1) {
+      throw new Error("Pagination requires a positive numItems");
+    }
+    const fields = [...new Set([...this.indexFields, "_creationTime", "_id"])];
+    const keyOf = (doc: ConvexDocument) => fields.map((field) => ({ value: doc[field] }));
+    const docs = await this.collect();
+    let next = docs;
+    if (options.cursor !== null) {
+      const keys = jsonToConvex(JSON.parse(options.cursor));
+      if (!Array.isArray(keys) || keys.length !== fields.length || keys.some((key) => !key || typeof key !== "object" || Array.isArray(key))) {
+        throw new Error("Invalid pagination cursor");
+      }
+      next = docs.filter((doc) => {
+        for (const [i, key] of keys.entries()) {
+          const cmp = compareValues(doc[fields[i]!], key.value);
+          if (cmp !== 0) return this.orderDirection === "asc" ? cmp > 0 : cmp < 0;
+        }
+        return false;
+      });
+    }
+    const page = next.slice(0, options.numItems);
+    const last = page.at(-1);
+    return { page, isDone: next.length <= options.numItems, continueCursor: last ? JSON.stringify(convexToJson(keyOf(last))) : options.cursor ?? "" };
   }
 
   /** 第一条，没有则为 null。 */
@@ -300,15 +348,11 @@ export class DocumentQuery {
 /** 过滤 + 排序；索引只影响排序字段，过滤逻辑统一在内存里。 */
 function filterAndSort(
   docs: ConvexDocument[],
-  filters: Array<{ field: string; value: unknown }>,
   customFilters: FilterExpression[],
   indexFields: string[],
   direction: "asc" | "desc",
 ): ConvexDocument[] {
   const filtered = docs.filter((doc) => {
-    for (const filter of filters) {
-      if (compareValues(doc[filter.field], filter.value) !== 0) return false;
-    }
     for (const expression of customFilters) {
       if (!evaluate(expression, doc)) return false;
     }
@@ -363,26 +407,36 @@ export class DatabaseReader {
   }
 
   /** 判断一个物理表名是否属于当前命名空间。 */
-  private ownsTable(physical: string): boolean {
-    return this.namespace === ""
-      ? true
-      : physical.startsWith(`${this.namespace}/`);
+  protected ownsTable(physical: string): boolean {
+    const prefix = this.namespace ? `${this.namespace}/` : "";
+    return physical.startsWith(prefix) && !physical.slice(prefix.length).includes("/");
   }
 
-  /** 按 ID 读取文档；不存在返回 null。 */
-  async get(id: string): Promise<ConvexDocument | null> {
+  /** 按 ID 或表名 + ID 读取，不允许跨组件访问。 */
+  async get(tableOrId: string, documentId?: string): Promise<ConvexDocument | null> {
+    const id = documentId ?? tableOrId;
     if (typeof id !== "string" || id.length === 0) {
       throw new Error("db.get(id) requires a non-empty document id");
     }
+    const expected = documentId === undefined ? undefined : this.physicalTable(tableOrId);
     const pendingEntry = this.pending?.entries.get(id);
     if (pendingEntry) {
-      // 事务内的条目按物理表名保存；不属于当前命名空间时视为不存在。
-      return this.ownsTable(pendingEntry.table) ? pendingEntry.doc : null;
+      return this.ownsTable(pendingEntry.table) && (!expected || expected === pendingEntry.table) ? pendingEntry.doc : null;
     }
     const table = await this.store.findTable(id);
-    if (!table || !this.ownsTable(table)) return null;
+    if (!table || !this.ownsTable(table) || (expected && expected !== table)) return null;
     return this.store.get(table, id);
   }
+
+  /** 只返回当前命名空间、指定表中已知的文档 ID。 */
+  normalizeId(table: string, id: string): string | null {
+    if (typeof id !== "string" || !id) return null;
+    const tableName = this.pending?.entries.get(id)?.table ?? this.store.findTableSync(id);
+    return tableName && this.ownsTable(tableName) && this.physicalTable(table) === tableName ? id : null;
+  }
+
+  /** 由引擎安装的当前组件只读系统表入口。 */
+  system?: { get(table: string, id: string): Promise<ConvexDocument | null>; query(table: string): DocumentQuery };
 
   /** 查询一张表。 */
   query(table: string): DocumentQuery {
@@ -408,6 +462,8 @@ export class DatabaseReader {
 
 /** 事务内可写的数据库句柄。 */
 export class DatabaseWriter extends DatabaseReader {
+  /** 转为实际的纳秒时间戳前，事务内读取时仍保留 SDK 的占位值。 */
+  readonly vars = { commitTs: new CommitTsPlaceholder() };
   private readonly state: PendingState;
 
   constructor(
@@ -441,7 +497,7 @@ export class DatabaseWriter extends DatabaseReader {
       table: physical,
       id,
       creationTime: doc._creationTime,
-      data: JSON.stringify(doc),
+      data: JSON.stringify(convexToJson(doc)),
     });
     return id;
   }
@@ -463,20 +519,34 @@ export class DatabaseWriter extends DatabaseReader {
   }
 
   /** 局部更新。 */
-  async patch(id: string, value: Record<string, unknown>): Promise<void> {
+  async patch(id: string, value: Record<string, unknown>): Promise<void>;
+  async patch(table: string, id: string, value: Record<string, unknown>): Promise<void>;
+  async patch(tableOrId: string, idOrValue: string | Record<string, unknown>, fields?: Record<string, unknown>): Promise<void> {
+    const id = typeof idOrValue === "string" ? idOrValue : tableOrId;
+    const value = typeof idOrValue === "string" ? fields! : idOrValue;
     const { table, doc } = await this.require(id);
+    if (fields && this.physicalTable(tableOrId) !== table) throw new Error(`Document "${id}" not found`);
     const next: ConvexDocument = {
       ...doc,
       ...value,
       _id: doc._id,
       _creationTime: doc._creationTime,
     };
+    // Convex patch 中的 undefined 表示移除字段。
+    for (const key of Object.keys(value)) {
+      if (key !== "_id" && key !== "_creationTime" && value[key] === undefined) delete next[key];
+    }
     this.put(table, next, "replace");
   }
 
   /** 整体替换（保留 `_id` / `_creationTime`）。 */
-  async replace(id: string, value: Record<string, unknown>): Promise<void> {
+  async replace(id: string, value: Record<string, unknown>): Promise<void>;
+  async replace(table: string, id: string, value: Record<string, unknown>): Promise<void>;
+  async replace(tableOrId: string, idOrValue: string | Record<string, unknown>, fields?: Record<string, unknown>): Promise<void> {
+    const id = typeof idOrValue === "string" ? idOrValue : tableOrId;
+    const value = typeof idOrValue === "string" ? fields! : idOrValue;
     const { table, doc } = await this.require(id);
+    if (fields && this.physicalTable(tableOrId) !== table) throw new Error(`Document "${id}" not found`);
     const next: ConvexDocument = {
       ...value,
       _id: doc._id,
@@ -486,8 +556,10 @@ export class DatabaseWriter extends DatabaseReader {
   }
 
   /** 删除。 */
-  async delete(id: string): Promise<void> {
+  async delete(tableOrId: string, documentId?: string): Promise<void> {
+    const id = documentId ?? tableOrId;
     const { table } = await this.require(id);
+    if (documentId !== undefined && this.physicalTable(tableOrId) !== table) throw new Error(`Document "${id}" not found`);
     this.state.entries.set(id, { table, doc: null });
     this.state.operations.push({ kind: "delete", table, id });
   }
@@ -529,7 +601,7 @@ export class DatabaseWriter extends DatabaseReader {
       table,
       id: doc._id,
       creationTime: doc._creationTime,
-      data: JSON.stringify(doc),
+      data: JSON.stringify(convexToJson(doc)),
     });
   }
 }

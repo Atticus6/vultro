@@ -7,7 +7,7 @@
  * - 插件通过 cloudflare:durable:init 拿到 DO state/env，再用 DO SQLite + R2
  *   初始化 Engine；首次 HTTP / WebSocket 请求会 await 同一份初始化 Promise。
  */
-import { createHttpHandler, Engine, SyncEngine } from "@vultro/core";
+import { createHttpHandler, convexAuthOptions, Engine, SyncEngine } from "@vultro/core";
 import registry from "#vultro/convex-registry";
 import { adaptConvexFunctions } from "../convex-functions.ts";
 import type { ConvexRuntimeState } from "../state.ts";
@@ -107,6 +107,7 @@ export async function createCloudflareRuntime(): Promise<ConvexRuntimeState> {
     prefix: registry.prefix,
     database,
     kv,
+    convexAuth: convexAuthOptions(readEnv(env, "VULTRO_AUTH_PRIVATE_KEY"), readEnv(env, "CONVEX_CLOUD_URL")),
     ...(adminToken ? { adminToken } : {}),
     ...(deploymentUrl ? { deploymentUrl } : {}),
     // DO alarm 驱动定时任务：进程被回收后 Cloudflare 仍会唤醒 DO。

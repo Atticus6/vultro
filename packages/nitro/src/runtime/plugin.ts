@@ -5,7 +5,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createHttpHandler, Engine, SyncEngine } from "@vultro/core";
+import { createHttpHandler, convexAuthOptions, Engine, SyncEngine } from "@vultro/core";
 import { definePlugin } from "nitro";
 import registry from "#vultro/convex-registry";
 import { adaptConvexFunctions } from "@vultro/cli/nitro-shared/convex-functions";
@@ -40,6 +40,7 @@ export default definePlugin(async (nitroApp) => {
       kv: await createStorageKv(database, storageDirectory),
       deploymentUrl: process.env.CONVEX_URL || undefined,
       adminToken,
+      convexAuth: convexAuthOptions(process.env.VULTRO_AUTH_PRIVATE_KEY, process.env.CONVEX_CLOUD_URL),
     });
   } catch (error) {
     close();

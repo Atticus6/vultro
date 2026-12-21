@@ -15,6 +15,8 @@
  * `storage/objects/<id>` / `storage/meta/<id>`，平台驱动由 Nitro 选择。
  */
 
+import { randomBytes } from "node:crypto";
+import { parseFunctionHandle, resolveComponentReference } from "./function-handles.ts";
 import type { DatabaseReader, DatabaseWriter } from "./database.ts";
 
 /**
@@ -117,7 +119,7 @@ export function resolveFunctionReference(
   reference: FunctionReferenceLike,
 ): ResolvedFunctionReference {
   if (typeof reference === "string" && reference.length > 0) {
-    return { path: reference };
+    return parseFunctionHandle(reference) ?? resolveComponentReference(reference) ?? { path: reference };
   }
   if (reference && typeof reference === "object") {
     const path = reference.__convexFunctionPath;
@@ -128,6 +130,11 @@ export function resolveFunctionReference(
           ? { componentPath: reference.__componentPath }
           : {}),
       };
+    }
+    const componentRef = (reference as Record<PropertyKey, unknown>)[Symbol.for("toReferencePath")];
+    if (typeof componentRef === "string") {
+      const resolved = resolveComponentReference(componentRef);
+      if (resolved) return resolved;
     }
     // 官方 `makeFunctionReference()` 只带 `Symbol.for("functionName")`，
     // 业务代码里两种引用都可能出现，这里都认。
@@ -150,8 +157,7 @@ export function resolveFunctionPath(reference: FunctionReferenceLike): string {
 
 /** 生成随机 token。 */
 function randomToken(): string {
-  const bytes = new Uint8Array(18);
-  crypto.getRandomValues(bytes);
+  const bytes = randomBytes(18);
   return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
@@ -340,12 +346,16 @@ export interface QueryContext {
   db: DatabaseReader;
   auth: { getUserIdentity(): Promise<unknown | null> };
   storage: StorageApi;
+  /** 在与当前调用相同的只读视图中调用另一个查询。 */
+  runQuery?: ActionContext["runQuery"];
 }
 
 /** mutation 上下文。 */
 export interface MutationContext extends QueryContext {
   db: DatabaseWriter;
   scheduler: SchedulerApi;
+  /** 调用子 mutation，成功时合并进当前事务。 */
+  runMutation?: ActionContext["runMutation"];
 }
 
 /** action 上下文。 */
@@ -383,6 +393,7 @@ export function createQueryContext(options: {
   db: DatabaseReader;
   identity?: unknown;
   storage: StorageApi;
+  runQuery?: ActionContext["runQuery"];
 }): QueryContext {
   return {
     db: options.db,
@@ -392,6 +403,7 @@ export function createQueryContext(options: {
       },
     },
     storage: options.storage,
+    runQuery: options.runQuery,
   };
 }
 
@@ -401,11 +413,14 @@ export function createMutationContext(options: {
   identity?: unknown;
   storage: StorageApi;
   scheduler: SchedulerApi;
+  runQuery?: ActionContext["runQuery"];
+  runMutation?: ActionContext["runMutation"];
 }): MutationContext {
   return {
     ...createQueryContext(options),
     db: options.db,
     scheduler: options.scheduler,
+    runMutation: options.runMutation,
   };
 }
 

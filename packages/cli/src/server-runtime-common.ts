@@ -11,12 +11,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createHttpHandler,
+  convexAuthOptions,
   Engine,
   SyncEngine,
   type ComponentDefinitionInput,
   type KeyValueStore,
   type SqlDatabase,
 } from "@vultro/core";
+import { adaptConvexFunctions } from "./nitro-shared/convex-functions.ts";
 
 /** 生成入口传入的 Convex 项目注册表。 */
 export interface RuntimeRegistry {
@@ -233,12 +235,9 @@ export async function createRuntimeComponents(
       options.storageDirectory ?? temporaryStorage ?? `${dbPath}.files`;
     const kv = await createStorageKv(database, storageDirectory);
     engine = await Engine.create({
+      ...adaptConvexFunctions(registry),
+      convexAuth: convexAuthOptions(process.env.VULTRO_AUTH_PRIVATE_KEY, process.env.CONVEX_CLOUD_URL),
       prefix,
-      ...(registry.schema !== undefined ? { schema: registry.schema } : {}),
-      modules: registry.modules,
-      ...(registry.components ? { components: registry.components } : {}),
-      httpRouters: registry.httpRouters ?? [],
-      ...(registry.crons !== undefined ? { crons: registry.crons } : {}),
       database,
       kv,
       ...(deploymentUrl ? { deploymentUrl } : {}),

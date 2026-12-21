@@ -19,6 +19,7 @@
  * 这里需要一个纯函数版本，同时也方便在测试 / 浏览器环境复用。
  */
 
+import { CommitTsPlaceholder } from "convex/values";
 import type { ValidatorLike } from "./schema.ts";
 
 /** 校验失败；与官方一致的错误名前缀让客户端能识别。 */
@@ -133,6 +134,9 @@ export function validateValue(
       if (!(value instanceof ArrayBuffer)) {
         fail(path, `expected ArrayBuffer (bytes), got ${typeName(value)}`);
       }
+      return;
+    case "commitTs":
+      if (typeof value !== "bigint" && !(value instanceof CommitTsPlaceholder)) fail(path, "expected commit timestamp");
       return;
     case "id":
       if (typeof value !== "string") {

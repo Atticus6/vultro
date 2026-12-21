@@ -32,6 +32,11 @@ try {
 | `schema`   | 显式 schema；不传时从 `schema` 模块自动发现                                            |
 | `identity` | 默认身份，`ctx.auth.getUserIdentity()` 返回它                                          |
 | `onCommit` | 每次成功提交后回调版本号                                                               |
+| `components` | 传入项目的组件注册树，按组件命名空间隔离表和函数 |
+| `http` / `crons` | HTTP router / cron 入口，也可从相应模块的默认导出读取 |
+| `adminToken` / `prefix` | 传给内存引擎的管理 token 和 HTTP 挂载前缀 |
+| `convexAuth` / `initialEnvVars` | 为官方 Auth 测试提供测试签名配置与初始环境变量 |
+| `timer` | 可接管定时器，再用 `t.runtime.runDueJobs()` 手动推进测试调度 |
 
 方法：
 
@@ -50,15 +55,10 @@ t.runtime; // 初始化完成后的 Engine
 await t.close(); // 幂等
 ```
 
-- 函数引用支持字符串、`makeFunctionReference()`、`api.x.y`（Proxy 返回字符串）；
+- 函数引用支持字符串、`makeFunctionReference()` 和生成的 `api.x.y`；
 - internal 函数可以直接调用（测试调用方受信任）；
 - 每个 backend 完全隔离；
 - 别名：`createTestFlat` / `createTestRuntime`。
 
-## 与 vultro 的 @vultro/test 的差异
-
-- 没有组件（components）、WASM fetch 注入；flat 的引擎尚不支持这些；
-- 参数 / 文档 validator 运行时校验还没有实现，因此不会出现 vultro 里的
-  `expected string` 校验错误用例；
-- `createTestBackend` 仍是同步创建，但 Engine 初始化是异步的：
-  第一次调用方法会 await，直接读 `t.runtime` 前请先 `await t.ready`。
+`createTestBackend` 同步返回，Engine 在后台初始化。调用 query、mutation 或 action
+会等待初始化；直接读取 `t.runtime` 前请先 `await t.ready`。

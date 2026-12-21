@@ -14,6 +14,7 @@
  * 文档里会明确说明。
  */
 
+import { randomBytes } from "node:crypto";
 import {
   type ActionContext,
   createActionContext,
@@ -27,12 +28,16 @@ import {
   type SchedulerApi,
   StorageService,
 } from "./context.ts";
+import { createConvexAuth, type ConvexAuthOptions } from "./convex-auth.ts";
 import { computeNextRun, type CronSchedule, readCronSpecs } from "./crons.ts";
 import {
   createPendingState,
   DatabaseReader,
   DatabaseWriter,
+  DocumentQuery,
+  type PendingState,
 } from "./database.ts";
+import { stringifyFunctionHandle, withFunctionHandles } from "./function-handles.ts";
 import {
   type FunctionDefinition,
   type FunctionKind,
@@ -45,15 +50,26 @@ import {
   type ExecutionResources,
   type VultroPlatform,
 } from "./platform.ts";
-import { normalizeSchema, type SchemaInfo } from "./schema.ts";
+import { defineSchema, defineTable, normalizeSchema, type SchemaInfo } from "./schema.ts";
 import {
   type CommitStatement,
   DocumentStore,
+  type ConvexDocument,
   type SqlDatabase,
 } from "./store.ts";
 import { createSystemModules } from "./system.ts";
 import { validateArgs, validateReturns } from "./validation.ts";
-import { convexToJson, jsonToConvex } from "./values.ts";
+import { convexToJson, jsonToConvex, v } from "./values.ts";
+
+// 官方 Workflow 临时替换 Date；引擎调度和提交必须始终使用真实时钟。
+const wallNow = Date.now.bind(Date);
+
+const scheduledTable = "_scheduled_functions";
+const schedulerSchema = normalizeSchema(defineSchema({
+  [scheduledTable]: defineTable(v.object({ _creationTime: v.number(), scheduledTime: v.number() }))
+    .index("by_creation_time", ["_creationTime"])
+    .index("by_scheduled_time", ["scheduledTime"]),
+}));
 
 /**
  * 函数注册表类型。
@@ -147,6 +163,8 @@ export interface RunOptions {
   allowInternal?: boolean;
   /** 目标组件路径；不传表示根应用。 */
   componentPath?: string;
+  /** 传入 false 时，不允许客户端直接调用组件的公开或内部 UDF。 */
+  allowComponentAccess?: boolean;
   /** 父执行上下文；嵌套调用时由 action 上下文传入。 */
   meta?: ExecutionMeta;
   /** 顶层调用来源；嵌套调用会自动变成 nested。 */
@@ -177,6 +195,8 @@ export interface EngineOptions {
   prefix?: string;
   /** 管理 token；预留给 `_system` / dashboard。 */
   adminToken?: string;
+  /** 可选的官方 Auth 组件签名配置。 */
+  convexAuth?: ConvexAuthOptions;
   /** `convex/http.ts` 默认导出的 httpRouter 列表；通过 `/_http<path>` 分发。 */
   httpRouters?: unknown[];
   /** `convex/crons.ts` 默认导出的 `cronJobs()` 对象。 */
@@ -344,6 +364,8 @@ export class Engine {
   readonly schema: SchemaInfo;
   readonly storage: StorageService;
   readonly adminToken?: string;
+  /** 已加载的 Auth 组件会话服务；不配置时不会签发 JWT。 */
+  convexAuth?: Awaited<ReturnType<typeof createConvexAuth>>;
   /** 平台能力；不传时只用 DO 兼容指标，不写 Analytics Engine。 */
   private readonly platform?: VultroPlatform;
   /** 部署公开地址（dashboard 的 convexCloudUrl / storage URL 使用）。 */
@@ -409,6 +431,7 @@ export class Engine {
   /** 创建并初始化引擎（建表 + 读取当前版本 + 恢复定时任务）。 */
   static async create(options: EngineOptions): Promise<Engine> {
     const engine = new Engine(options);
+    if (options.convexAuth) engine.convexAuth = await createConvexAuth(options.convexAuth);
     await engine.store.initialize();
     engine.versionValue = await engine.store.readVersion();
     // dashboard 兼容层的系统 UDF；在用户模块注册之后合并。
@@ -479,7 +502,7 @@ export class Engine {
       next.set(name, String(entry?.value ?? ""));
     }
     await this.database.prepare(`DELETE FROM ${ENV_TABLE}`).run();
-    const now = Date.now();
+    const now = wallNow();
     for (const [name, value] of next) {
       await this.database
         .prepare(
@@ -586,12 +609,12 @@ export class Engine {
     }
   }
 
-  /** 单调时钟；Cloudflare Workers 的 Date.now() 在一次请求内可能不前进。 */
+  /** 单调时钟；Cloudflare Workers 的 wallNow() 在一次请求内可能不前进。 */
   private monotonicNow(): number {
     return typeof performance !== "undefined" &&
       typeof performance.now === "function"
       ? performance.now()
-      : Date.now();
+      : wallNow();
   }
 
   /** 生成一次执行 / 请求的短 ID；Workers、Bun、Node 都提供 crypto.randomUUID。 */
@@ -601,7 +624,7 @@ export class Engine {
     ).crypto?.randomUUID?.();
     return (
       prefix +
-      (uuid ?? Math.random().toString(36).slice(2) + Date.now().toString(36))
+      (uuid ?? Math.random().toString(36).slice(2) + wallNow().toString(36))
     );
   }
 
@@ -683,12 +706,12 @@ export class Engine {
       error?: string;
       returnBytes?: number;
       statusCode?: number;
-      /** 单调时钟耗时；Date.now() 在 Workers 请求内可能不前进。 */
+      /** 单调时钟耗时；wallNow() 在 Workers 请求内可能不前进。 */
       durationMs?: number;
     } = {},
   ): Promise<void> {
     if (path.startsWith("_system/")) return;
-    const durationMs = Math.max(0, extra.durationMs ?? Date.now() - at);
+    const durationMs = Math.max(0, extra.durationMs ?? wallNow() - at);
     const finishedAt = at + durationMs;
     const metric: ExecutionMetric = {
       path,
@@ -815,7 +838,7 @@ export class Engine {
       !Array.isArray(input.config)
         ? { config: input.config as Record<string, string> }
         : {}),
-      configuredAt: Date.now(),
+      configuredAt: wallNow(),
     };
     this.integrations.set(kind, integration);
     return integration;
@@ -891,23 +914,10 @@ export class Engine {
     const entry = this.require(path, "query", options);
     validateArgs(entry.definition.args as never, args);
     const meta = this.createExecutionMeta(options);
-    const started = Date.now();
+    const started = wallNow();
     const startedPerf = this.monotonicNow();
     try {
-      const target = this.target(options.componentPath);
-      const reader = new DatabaseReader(
-        this.store,
-        target.schema,
-        undefined,
-        target.prefix,
-      );
-      const context = createQueryContext({
-        db: reader,
-        identity: options.identity,
-        storage: this.storage,
-      });
-      const value = await entry.definition.handler(context, args);
-      validateReturns(entry.definition.returns as never, value);
+      const value = await this.readFunction(entry, args, options);
       await this.recordMetric(path, "query", started, "success", meta, {
         durationMs: this.monotonicNow() - startedPerf,
         returnBytes: this.measureReturnBytes(value),
@@ -920,6 +930,53 @@ export class Engine {
       });
       throw error;
     }
+  }
+
+  /** 在当前组件的读视图中执行已授权的 query；嵌套调用可读取父事务未提交的内容。 */
+  private async readFunction(
+    entry: RegisteredFunction,
+    args: Record<string, unknown>,
+    options: RunOptions,
+    pending?: PendingState,
+  ): Promise<unknown> {
+    const target = this.target(options.componentPath);
+    const context = createQueryContext({
+      db: this.withScheduledFunctions(new DatabaseReader(this.store, target.schema, pending, target.prefix), target.path),
+      identity: options.identity,
+      storage: this.storage,
+      runQuery: async (reference, nestedArgs = {}) => {
+        const nested = this.nestedReference(reference, options);
+        const query = this.require(nested.path, "query", nested.options);
+        validateArgs(query.definition.args as never, nestedArgs);
+        return await this.readFunction(query, nestedArgs, nested.options, pending);
+      },
+    });
+    const value = await this.invoke(options, () => entry.definition.handler(this.functionContext(context, entry.path), args));
+    validateReturns(entry.definition.returns as never, value);
+    return value;
+  }
+
+  /** 组件生成的引用相对于调用方；持久化句柄解出的路径已经是绝对路径。 */
+  private nestedReference(reference: FunctionReferenceLike, options: RunOptions) {
+    const resolved = resolveFunctionReference(reference);
+    const explicit = typeof reference === "string"
+      ? reference.startsWith("function://")
+      : typeof reference.__convexFunctionPath === "string";
+    const componentPath = explicit
+      ? resolved.componentPath ?? options.componentPath
+      : [options.componentPath, resolved.componentPath].filter(Boolean).join(".") || undefined;
+    return { path: resolved.path, options: { ...options, componentPath, allowInternal: true, allowComponentAccess: true } };
+  }
+
+  /** 只为已注册的函数发放句柄，并把 SDK 解析限制在当前异步调用内。 */
+  private invoke<T>(options: RunOptions, run: () => T): T {
+    return withFunctionHandles((reference) => {
+      const target = this.nestedReference(reference, options);
+      if (!this.target(target.options.componentPath).registry.has(target.path)) {
+        throw new Error(`Function "${target.path}" is not registered`);
+      }
+      return stringifyFunctionHandle(target.path, target.options.componentPath ?? "");
+    }, run, this.targets.has("workflow.workpool"));
   }
 
   /** 批量查询（WebSocket 订阅刷新用）；单条失败不影响其它。 */
@@ -983,10 +1040,10 @@ export class Engine {
     const entry = this.require(path, "mutation", options);
     validateArgs(entry.definition.args as never, args);
     const meta = this.createExecutionMeta(options);
-    const started = Date.now();
+    const started = wallNow();
     const startedPerf = this.monotonicNow();
     return this.executeTransaction(async (context) => {
-      const value = await entry.definition.handler(context, args);
+      const value = await entry.definition.handler(this.functionContext(context, entry.path), args);
       // 在提交前校验返回值：类型不符时不落库，与官方一致。
       validateReturns(entry.definition.returns as never, value);
       return value;
@@ -1026,25 +1083,10 @@ export class Engine {
     options: RunOptions,
   ): Promise<{ value: T; version: number }> {
     return this.enqueueWrite(async () => {
-      const target = this.target(options.componentPath);
       const pending = createPendingState();
-      const writer = new DatabaseWriter(
-        this.store,
-        target.schema,
-        pending,
-        target.prefix,
-      );
-      // scheduler 的写入先放在内存里：mutation 回滚时不应该留下任务，
-      // 而且任务必须等提交完成后再触发（否则可能读到旧数据）。
       const scheduledJobs: PendingScheduledJob[] = [];
-      const context: MutationContext = createMutationContext({
-        db: writer,
-        identity: options.identity,
-        storage: this.storage,
-        scheduler: this.createScheduler(options.componentPath, scheduledJobs),
-      });
-      const value = await handler(context);
-      const version = Math.max(Date.now(), this.versionValue + 1);
+      const value = await this.writeFunction(handler, options, pending, scheduledJobs);
+      const version = Math.max(wallNow(), this.versionValue + 1);
       // 定时任务和文档 / 版本写在同一笔事务里：任一侧失败都整体回滚。
       await this.store.commit(
         pending.operations,
@@ -1071,6 +1113,96 @@ export class Engine {
     });
   }
 
+  /** 提供官方组件用于定位当前 UDF 的元数据，不把请求内部信息暴露给组件。 */
+  private functionContext<T extends object>(ctx: T, name: string): T {
+    return Object.assign(ctx, { meta: { getFunctionMetadata: async () => ({ name }), getSnapshotTs: () => BigInt(this.versionValue) * 1_000_000n } });
+  }
+
+  /** 将当前组件的持久化 scheduler 数据映射为 SDK 的只读系统表。 */
+  private withScheduledFunctions<T extends DatabaseReader>(db: T, componentPath: string, pending: PendingScheduledJob[] = []): T {
+    const assertTable = (table: string) => {
+      if (table !== scheduledTable) throw new Error(`Unsupported system table ${table}`);
+    };
+    const load = async (id?: string): Promise<ConvexDocument[]> => {
+      const sql = `SELECT * FROM ${JOBS_TABLE} WHERE component_path = ?${id ? " AND id = ?" : ""}`;
+      const rows = await this.database.prepare(sql).bind(componentPath, ...(id ? [id] : [])).all<ScheduledJobRow>();
+      const result = new Map<string, ConvexDocument>();
+      const format = (job: { id: string; path: string; args: string; run_at: number; created_at: number; status: string; error?: string | null }) => ({
+        _id: job.id, _creationTime: job.created_at, name: job.path,
+        scheduledTime: job.run_at, args: [decodeScheduledArgs(job.args)],
+        state: job.status === "error" ? { kind: "failed", error: job.error ?? "Unknown error" } : { kind: job.status === "running" ? "inProgress" : job.status === "cancelled" ? "canceled" : job.status },
+      });
+      for (const row of rows) result.set(row.id, format(row));
+      for (const entry of pending) {
+        if (id && entry.id !== id) continue;
+        if (entry.type === "schedule" && entry.componentPath === componentPath) {
+          result.set(entry.id, format({ ...entry, run_at: entry.runAt, created_at: wallNow(), status: "pending" }));
+        } else if (entry.type === "cancel") {
+          const previous = result.get(entry.id);
+          if (previous) result.set(entry.id, { ...previous, state: { kind: "canceled" } });
+        }
+      }
+      return [...result.values()];
+    };
+    db.system = {
+      async get(table, id) { assertTable(table); return (await load(id))[0] ?? null; },
+      query(table) { assertTable(table); return new DocumentQuery(table, schedulerSchema, () => load()); },
+    };
+    return db;
+  }
+
+  /** 给子 mutation 单独的暂存视图；失败时丢弃该步骤的文档及调度操作。 */
+  private async writeFunction<T>(
+    handler: (context: MutationContext) => T | Promise<T>,
+    options: RunOptions,
+    pending: PendingState,
+    scheduledJobs: PendingScheduledJob[],
+  ): Promise<T> {
+    const target = this.target(options.componentPath);
+    let children: Promise<unknown> = Promise.resolve();
+    const context = createMutationContext({
+      db: this.withScheduledFunctions(new DatabaseWriter(this.store, target.schema, pending, target.prefix), target.path, scheduledJobs),
+      identity: options.identity,
+      storage: this.storage,
+      scheduler: this.createScheduler(options.componentPath, scheduledJobs),
+      runQuery: async (reference, args = {}) => {
+        const nested = this.nestedReference(reference, options);
+        const query = this.require(nested.path, "query", nested.options);
+        validateArgs(query.definition.args as never, args);
+        return await this.readFunction(query, args, nested.options, pending);
+      },
+      runMutation: (reference, args = {}) => {
+        const next = children.then(async () => {
+          const nested = this.nestedReference(reference, options);
+          const mutation = this.require(nested.path, "mutation", nested.options);
+          validateArgs(mutation.definition.args as never, args);
+          const child: PendingState = { entries: new Map(pending.entries), operations: [] };
+          const jobs: PendingScheduledJob[] = [];
+          const value = await this.writeFunction(async (ctx) => {
+            const result = await mutation.definition.handler(this.functionContext(ctx, mutation.path), args);
+            validateReturns(mutation.definition.returns as never, result);
+            return result;
+          }, nested.options, child, jobs);
+          for (const write of child.operations) pending.entries.set(write.id, child.entries.get(write.id)!);
+          pending.operations.push(...child.operations);
+          scheduledJobs.push(...jobs);
+          return value ?? null;
+        });
+        // 同一父函数的并行调用按提交顺序合并，内层调用使用自己的队列，避免互锁。
+        children = next.catch(() => undefined);
+        return next;
+      },
+    });
+    if (target.path === "auth" && this.convexAuth) {
+      Object.assign(context.auth, { signJwt: this.convexAuth.sign });
+    }
+    try {
+      return await this.invoke(options, () => handler(context));
+    } finally {
+      await children;
+    }
+  }
+
   /** 执行 action（已注册路径会推断参数 / 返回值）。 */
   async runAction<P extends RegistryPath>(
     path: P,
@@ -1090,11 +1222,11 @@ export class Engine {
     const entry = this.require(path, "action", options);
     validateArgs(entry.definition.args as never, args);
     const meta = this.createExecutionMeta(options);
-    const started = Date.now();
+    const started = wallNow();
     const startedPerf = this.monotonicNow();
     const context = this.createActionContext({ ...options, meta });
     try {
-      const value = await entry.definition.handler(context, args);
+      const value = await this.invoke(options, () => entry.definition.handler(this.functionContext(context, entry.path), args));
       validateReturns(entry.definition.returns as never, value);
       await this.recordMetric(path, "action", started, "success", meta, {
         durationMs: this.monotonicNow() - startedPerf,
@@ -1202,7 +1334,7 @@ export class Engine {
       caller: "http",
       allowInternal: true,
     });
-    const started = Date.now();
+    const started = wallNow();
     const startedPerf = this.monotonicNow();
     try {
       const response = await (
@@ -1259,42 +1391,34 @@ export class Engine {
   private createActionContext(options: RunOptions): ActionContext {
     // 组件里调用本组件的函数时引用是普通字符串，默认沿用当前组件；
     // 带 `__componentPath` 的对象引用则可以指向任意已挂载组件（绝对路径）。
-    const resolveOptions = (reference: FunctionReferenceLike): RunOptions => {
-      const resolved = resolveFunctionReference(reference);
-      return {
-        ...options,
-        allowInternal: true,
-        componentPath: resolved.componentPath ?? options.componentPath,
-      };
-    };
     return createActionContext({
       identity: options.identity,
       storage: this.storage,
       scheduler: this.createScheduler(options.componentPath),
       runQuery: (reference, args) => {
-        const resolved = resolveFunctionReference(reference);
+        const resolved = this.nestedReference(reference, options);
         return this.runQuery(
           resolved.path,
           args ?? {},
-          resolveOptions(reference),
+          resolved.options,
         );
       },
       runMutation: async (reference, args) => {
-        const resolved = resolveFunctionReference(reference);
+        const resolved = this.nestedReference(reference, options);
         // 官方 `ctx.runMutation` 返回函数值，而不是 `{ value, version }`。
         const result = await this.runMutation(
           resolved.path,
           args ?? {},
-          resolveOptions(reference),
+          resolved.options,
         );
         return result.value;
       },
       runAction: (reference, args) => {
-        const resolved = resolveFunctionReference(reference);
+        const resolved = this.nestedReference(reference, options);
         return this.runAction(
           resolved.path,
           args ?? {},
-          resolveOptions(reference),
+          resolved.options,
         );
       },
     });
@@ -1317,6 +1441,9 @@ export class Engine {
     kind: FunctionKind,
     options: RunOptions,
   ): RegisteredFunction {
+    if (options.componentPath && options.allowComponentAccess === false) {
+      throw new Error("Only administrators can call component functions directly");
+    }
     const target = this.target(options.componentPath);
     const entry = target.registry.get(path);
     if (!entry) {
@@ -1420,10 +1547,8 @@ export class Engine {
       reference: FunctionReferenceLike,
       args: Record<string, unknown> | undefined,
     ): Promise<string> => {
-      const resolved = resolveFunctionReference(reference);
-      // 组件里的普通字符串引用默认留在当前组件。
-      const componentPath =
-        resolved.componentPath ?? defaultComponentPath ?? undefined;
+      const resolved = this.nestedReference(reference, { componentPath: defaultComponentPath });
+      const componentPath = resolved.options.componentPath;
       const target = this.target(componentPath);
       const entry = target.registry.get(resolved.path);
       if (!entry) {
@@ -1444,7 +1569,7 @@ export class Engine {
         path: resolved.path,
         kind: entry.definition.kind,
         args: JSON.stringify(convexToJson(args ?? {})),
-        runAt: Math.max(runAt, Date.now()),
+        runAt: Math.max(runAt, wallNow()),
         componentPath: componentPath ?? "",
       };
       if (pending) {
@@ -1458,7 +1583,7 @@ export class Engine {
 
     return {
       runAfter: async (delayMs, reference, args) =>
-        schedule(Date.now() + Math.max(0, delayMs), reference, args),
+        schedule(wallNow() + Math.max(0, delayMs), reference, args),
       runAt: async (timestamp, reference, args) =>
         schedule(timestamp, reference, args),
       cancel: async (jobId) => {
@@ -1476,7 +1601,7 @@ export class Engine {
   private scheduledJobStatements(
     jobs: PendingScheduledJob[],
   ): CommitStatement[] {
-    const now = Date.now();
+    const now = wallNow();
     return jobs.map((job) =>
       job.type === "cancel"
         ? {
@@ -1521,7 +1646,7 @@ export class Engine {
         job.kind,
         job.args,
         job.runAt,
-        Date.now(),
+        wallNow(),
         job.componentPath,
       )
       .run();
@@ -1636,7 +1761,7 @@ export class Engine {
       return;
     }
 
-    const now = Date.now();
+    const now = wallNow();
     const seen = new Set<string>();
     for (const spec of specs) {
       const entry = this.registry.get(spec.path);
@@ -1731,7 +1856,7 @@ export class Engine {
       await this.timerDriver.schedule(next);
       return;
     }
-    const delay = Math.min(Math.max(0, next - Date.now()), MAX_TIMER_DELAY);
+    const delay = Math.min(Math.max(0, next - wallNow()), MAX_TIMER_DELAY);
     const timer = setTimeout(() => {
       this.jobTimer = undefined;
       this.jobTimerAt = undefined;
@@ -1947,7 +2072,7 @@ export class Engine {
     }
     this.jobsRunning = true;
     try {
-      const now = Date.now();
+      const now = wallNow();
       const jobs = await this.database
         .prepare(
           `SELECT id, path, kind, args, run_at, component_path FROM ${JOBS_TABLE}
@@ -1998,7 +2123,7 @@ export class Engine {
         .bind(now)
         .all<CronRow>();
       for (const cron of crons) {
-        const startedAt = Date.now();
+        const startedAt = wallNow();
         const startedPerf = this.monotonicNow();
         let errorMessage: string | null = null;
         try {
@@ -2063,8 +2188,7 @@ function decodeScheduledArgs(value: string): Record<string, unknown> {
 
 /** 随机 job id；避免依赖 crypto.randomUUID（部分平台没有）。 */
 function randomToken(): string {
-  const bytes = new Uint8Array(9);
-  crypto.getRandomValues(bytes);
+  const bytes = randomBytes(9);
   return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 

@@ -17,7 +17,8 @@
   },
   "dependencies": {
     "convex": "catalog:",
-    "hono": "catalog:"
+    "hono": "catalog:",
+    "jose": "^6.3.1"
   },
   "devDependencies": {
     "@types/bun": "catalog:"

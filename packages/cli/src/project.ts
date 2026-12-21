@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import * as nodeModule from "node:module";
 import { createRequire } from "node:module";
+import { enableConvexWasmImports } from "./convex-wasm.ts";
 import { localize } from "./i18n.ts";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -993,6 +994,7 @@ async function importModule(
   const displayPath = relative(rootDir, filePath).split(sep).join("/");
   try {
     ensureNodeExtensionHooks();
+    enableConvexWasmImports();
     // A file URL handles spaces, non-ASCII paths and Windows drive letters.
     const href = pathToFileURL(filePath).href;
     const target =

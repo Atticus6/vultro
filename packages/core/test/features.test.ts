@@ -423,7 +423,7 @@ describe("components", () => {
     }
   });
 
-  test("HTTP 请求体里的 componentPath 会被转发到引擎", async () => {
+  test("HTTP componentPath 需要管理权限，已有管理调用可访问组件", async () => {
     const { engine, close } = await createTestEngine({
       modules: rootModules,
       components: { counter: component },
@@ -431,6 +431,11 @@ describe("components", () => {
     try {
       await engine.runAction("demo:bump", { by: 4 });
       const handler = createHttpHandler(engine);
+      const direct = request("/api/query", {
+        method: "POST",
+        body: JSON.stringify({ path: "counter:read", componentPath: "counter", args: {} }),
+      });
+      expect((await handler(direct.clone())).status).toBe(403);
       const response = await handler(
         request("/api/query", {
           body: JSON.stringify({
@@ -440,6 +445,7 @@ describe("components", () => {
           }),
           method: "POST",
         }),
+        { local: true },
       );
       expect(response.status).toBe(200);
       const body = (await response.json()) as {
@@ -460,6 +466,7 @@ describe("components", () => {
           }),
           method: "POST",
         }),
+        { local: true },
       );
       expect(generic.status).toBe(200);
       expect(((await generic.json()) as { value: unknown }).value).toBe(4);

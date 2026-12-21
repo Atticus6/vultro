@@ -20,6 +20,8 @@
  * 数据量变大后可以把过滤条件下推到 SQL 的 json_extract，接口不用变。
  */
 
+import { randomBytes } from "node:crypto";
+import { convexToJson, jsonToConvex } from "./values.ts";
 import type { SchemaInfo } from "./schema.ts";
 
 /** 绑定参数后的 SQL 语句；与 db0 的 `Statement` 结构兼容。 */
@@ -81,8 +83,7 @@ const META_TABLE = "_convex_meta";
 /** 随机文档 ID；Convex 客户端只把它当不透明字符串。 */
 export function createDocumentId(): string {
   const alphabet = "0123456789abcdefghijklmnopqrstuvwxyz";
-  const bytes = new Uint8Array(20);
-  crypto.getRandomValues(bytes);
+  const bytes = randomBytes(20);
   let id = "";
   for (const byte of bytes) id += alphabet[byte % alphabet.length];
   return id;
@@ -161,7 +162,7 @@ export class DocumentStore {
       )
       .bind(table)
       .all<{ data: string }>();
-    return rows.map((row) => JSON.parse(row.data) as ConvexDocument);
+    return rows.map((row) => jsonToConvex(JSON.parse(row.data)) as ConvexDocument);
   }
 
   /** 读取单个文档。 */
@@ -172,7 +173,7 @@ export class DocumentStore {
       )
       .bind(table, id)
       .get<{ data: string }>();
-    return row ? (JSON.parse(row.data) as ConvexDocument) : null;
+    return row ? (jsonToConvex(JSON.parse(row.data)) as ConvexDocument) : null;
   }
 
   /**
@@ -190,6 +191,14 @@ export class DocumentStore {
     return row ? row.table_name : null;
   }
 
+  /** SQLite 同步查表供 SDK 的同步 normalizeId 使用。 */
+  findTableSync(id: string): string | null {
+    const rows = this.db.execSync?.<{ table_name: string }>(
+      `SELECT table_name FROM ${DOCUMENTS_TABLE} WHERE doc_id = ? LIMIT 1`, id,
+    );
+    return rows?.[0]?.table_name ?? null;
+  }
+
   /**
    * 提交一次事务。
    *
@@ -202,6 +211,13 @@ export class DocumentStore {
     version: number,
     statements: CommitStatement[] = [],
   ): Promise<void> {
+    // 仅在提交边界替换 SDK 的时间戳占位，保留事务内的占位语义。
+    const stamp = convexToJson(BigInt(version) * 1_000_000n);
+    const committed = (data: string): string => data.includes('"$commitTs"')
+      ? JSON.stringify(JSON.parse(data, (_key, value) =>
+          value && typeof value === "object" && Object.keys(value).length === 1 && value.$commitTs === null ? stamp : value,
+        ))
+      : data;
     // Durable Object：SQLite 是同步 API，用 transactionSync 包住整笔提交，
     // 避免语句之间的 `await` 让其它请求看到中间状态。
     if (this.db.execSync && this.db.transactionSync) {
@@ -223,7 +239,7 @@ export class DocumentStore {
               operation.table,
               operation.id,
               operation.creationTime,
-              operation.data,
+              committed(operation.data),
             );
           }
         }
@@ -267,7 +283,7 @@ export class DocumentStore {
               operation.table,
               operation.id,
               operation.creationTime,
-              operation.data,
+              committed(operation.data),
             )
             .run();
         }

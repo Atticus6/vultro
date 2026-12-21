@@ -20,8 +20,7 @@ type SqlBinding = string | number | bigint | boolean | null | Uint8Array;
 /**
  * 把 `bun:sqlite` 连接适配成内核的 `SqlDatabase`。
  *
- * - `dialect = "sqlite"` + `capabilities.transactions = true`：让 `commit()`
- *   走 `BEGIN IMMEDIATE` 事务分支，和本地 SQLite 生产环境一致；
+ * - 同步读写和事务与本地 Bun 产物一致，也提供 `db.normalizeId` 所需的同步查询；
  * - `prepare()` 返回的语句支持链式 `bind()`，与内核其它驱动的用法一致；
  * - `dispose()` 关闭连接，`TestBackend.close()` 调用它。
  */
@@ -56,6 +55,16 @@ export class BunSqliteDatabase implements SqlDatabase {
   async exec(sql: string): Promise<void> {
     // 支持一次执行多条语句（建表、事务控制）。
     this.db.exec(sql);
+  }
+
+  /** 执行 SQLite 同步语句，支持查询结果和绑定参数。 */
+  execSync<T = Record<string, unknown>>(sql: string, ...params: unknown[]): T[] {
+    return this.db.query(sql).all(...(params as SqlBinding[])) as T[];
+  }
+
+  /** 在同一 SQLite 事务内执行同步写入，异常时由 SQLite 回滚。 */
+  transactionSync<T>(callback: () => T): T {
+    return this.db.transaction(callback).immediate();
   }
 
   /** 关闭连接；重复调用安全（bun:sqlite 的 close 本身幂等）。 */

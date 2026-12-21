@@ -172,3 +172,5 @@ export {
   type ValidatorMeta,
   type WithMeta,
 } from "./schema-values.ts";
+
+export { convexAuthOptions, type ConvexAuthOptions } from "./convex-auth.ts";

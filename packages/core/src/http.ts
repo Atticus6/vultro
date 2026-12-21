@@ -116,7 +116,7 @@ export function createHttpHandler(
   app.get(route("/api/version"), (c) => c.json({ version: engine.version }));
   // 公开的签名公钥端点；flat 暂未实现 JWT 签发，返回空 key 集合。
   app.get(route("/.well-known/jwks.json"), () =>
-    json({ keys: [] }, 200, { "cache-control": "public, max-age=300" }),
+    json(engine.convexAuth?.jwks ?? { keys: [] }, 200, { "cache-control": "public, max-age=300" }),
   );
   app.all(route("/api/query_ts"), () =>
     json({ ts: encodeU64(engine.version) }),
@@ -329,9 +329,14 @@ async function handleFunctionCall(
       400,
     );
   }
-  if (path.startsWith("_system/") && !systemAuthorized) return forbidden();
+  if ((path.startsWith("_system/") || body.componentPath) && !systemAuthorized) return forbidden();
+  // 用户 Bearer JWT 与 Convex 管理令牌分开处理，已配置 Auth 时拒绝无效的用户凭据。
+  const bearer = /^Bearer\s+(\S+)$/i.exec(c.req.header("Authorization")?.trim() ?? "");
+  const identity = bearer && engine.convexAuth ? await engine.convexAuth.verify(bearer[1]!) : undefined;
+  if (identity === null) return json({ status: "error", errorMessage: "Invalid authentication token" }, 401);
   const runOptions = {
     allowInternal: systemAuthorized && path.startsWith("_system/"),
+    identity,
     ...(typeof body.componentPath === "string" && body.componentPath
       ? { componentPath: body.componentPath }
       : {}),

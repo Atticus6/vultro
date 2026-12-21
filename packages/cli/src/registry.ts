@@ -94,7 +94,7 @@ function renderEntry(project: ConvexProject, entryDir: string, prefix: string): 
     ? schemaRef(builder, project.schemaPath, project.schemaExportName)
     : undefined;
   const crons = project.cronsPath
-    ? `(${importOf(builder, project.cronsPath)}.default ?? ${importOf(builder, project.cronsPath)}.crons)`
+    ? `(Reflect.get(${importOf(builder, project.cronsPath)}, "default") ?? Reflect.get(${importOf(builder, project.cronsPath)}, "crons"))`
     : undefined;
   const httpPath = project.sourceFiles.find((file) =>
     /^http\.[^.]+$/.test(file.slice(project.convexDir.length + 1)),

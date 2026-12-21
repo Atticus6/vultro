@@ -1,0 +1,44 @@
+/** 将 Convex 依赖的 WASM 静态导入解析为 WebAssembly.Module。 */
+import { readFileSync } from "node:fs";
+import * as nodeModule from "node:module";
+import { fileURLToPath } from "node:url";
+
+/** Convex 的 WASM import 默认导出已编译模块，胶水代码负责提供实例的 imports。 */
+export function convexWasmModuleSource(file: string): string {
+  const encoded = readFileSync(file).toString("base64");
+  return `export default new WebAssembly.Module(Uint8Array.from(atob(${JSON.stringify(encoded)}), c => c.charCodeAt(0)));`;
+}
+
+let installed = false;
+
+/** 仅描述使用的 Bun API，导入 CLI 的 Node 项目不必安装 Bun 类型。 */
+interface BunWasmLoader {
+  plugin(options: { name: string; setup(build: {
+    onLoad(options: { filter: RegExp }, load: (file: { path: string }) => { contents: string; loader: "js" }): void;
+  }): void }): void;
+}
+
+/** 为 codegen 在当前解释器中加载依赖提供相同的 WASM 语义。 */
+export function enableConvexWasmImports(): void {
+  if (installed) return;
+  installed = true;
+  const bun = (globalThis as { Bun?: BunWasmLoader }).Bun;
+  if (bun) {
+    bun.plugin({
+      name: "vultro-convex-wasm",
+      setup(build) {
+        build.onLoad({ filter: /\.wasm$/ }, ({ path }) => ({ contents: convexWasmModuleSource(path), loader: "js" }));
+      },
+    });
+    return;
+  }
+  // Node 的 ESM load hook 仅处理已经确定的本地 .wasm 模块，其它请求原样交给原 loader。
+  nodeModule.registerHooks?.({
+    load(url, context, nextLoad) {
+      if (url.startsWith("file:") && new URL(url).pathname.endsWith(".wasm")) {
+        return { format: "module", source: convexWasmModuleSource(fileURLToPath(url)), shortCircuit: true };
+      }
+      return nextLoad(url, context);
+    },
+  });
+}
