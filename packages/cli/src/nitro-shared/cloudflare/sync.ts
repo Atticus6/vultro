@@ -1,8 +1,8 @@
 /** Cloudflare Durable Object 内的 Convex WebSocket 同步入口。 */
 import type { SyncConnection, SyncEngine } from "@vultro/core";
 import { defineWebSocketHandler } from "nitro";
-import { isLocalDevRequest } from "../dev-access";
-import { waitForConvexRuntime } from "../state";
+import { isLocalDevRequest } from "../dev-access.ts";
+import { waitForConvexRuntime } from "../state.ts";
 
 /** 从 DO WebSocket peer 获取客户端地址；Cloudflare DO 中 remoteAddress 可能为空。 */
 function peerAddress(peer: {

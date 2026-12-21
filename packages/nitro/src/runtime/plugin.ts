@@ -1,3 +1,4 @@
+/// <reference types="@vultro/cli/nitro-shared/registry" />
 /// <reference path="./convex-registry.d.ts" />
 
 /** Nitro 生命周期内只创建一个 Core 引擎，供 HTTP 和 WebSocket 共享。 */
@@ -7,12 +8,12 @@ import { join, resolve } from "node:path";
 import { createHttpHandler, Engine, SyncEngine } from "@vultro/core";
 import { definePlugin } from "nitro";
 import registry from "#vultro/convex-registry";
-import { adaptConvexFunctions } from "./convex-functions";
-import { setConvexRuntime, useConvexRuntime } from "./state";
+import { adaptConvexFunctions } from "@vultro/cli/nitro-shared/convex-functions";
+import { setConvexRuntime, useConvexRuntime } from "@vultro/cli/nitro-shared/state";
 import { openDatabase } from "#vultro/sqlite";
 import { createStorageKv } from "./storage";
 
-export { useConvexRuntime } from "./state";
+export { useConvexRuntime } from "@vultro/cli/nitro-shared/state";
 
 export default definePlugin(async (nitroApp) => {
   const configuredPath =

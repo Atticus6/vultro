@@ -5,7 +5,7 @@ import {
   getFunctionName,
   type OptionalRestArgs,
 } from "convex/server";
-import { waitForConvexRuntime } from "./state";
+import { waitForConvexRuntime } from "@vultro/cli/nitro-shared/state";
 
 /** 执行已注册的公开查询，从函数引用推断参数和返回类型。 */
 export async function runQuery<Ref extends FunctionReference<"query">>(

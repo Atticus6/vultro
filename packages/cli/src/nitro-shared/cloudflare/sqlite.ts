@@ -4,7 +4,7 @@ import type {
   DoSqlStorageLike,
   DurableObjectStorageLike,
   SqlCursorLike,
-} from "./types";
+} from "./types.ts";
 
 /** 把 workerd 游标转成普通对象数组；兼容 toArray 与可迭代两种实现。 */
 function cursorRows(cursor: SqlCursorLike): Record<string, unknown>[] {

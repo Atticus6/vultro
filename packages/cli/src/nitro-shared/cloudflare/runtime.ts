@@ -9,16 +9,16 @@
  */
 import { createHttpHandler, Engine, SyncEngine } from "@vultro/core";
 import registry from "#vultro/convex-registry";
-import { adaptConvexFunctions } from "../convex-functions";
-import type { ConvexRuntimeState } from "../state";
-import { R2KeyValueStore } from "./r2";
-import { createDurableObjectSqlDatabase } from "./sqlite";
+import { adaptConvexFunctions } from "../convex-functions.ts";
+import type { ConvexRuntimeState } from "../state.ts";
+import { R2KeyValueStore } from "./r2.ts";
+import { createDurableObjectSqlDatabase } from "./sqlite.ts";
 import type {
   CloudflareEnvLike,
   CloudflareRequestInfo,
   DurableObjectStateLike,
   DurableObjectStorageLike,
-} from "./types";
+} from "./types.ts";
 
 /** 与 Nitro crossws 适配器约定的 DO 实例名。 */
 export const CLOUDFLARE_DO_INSTANCE = "server";

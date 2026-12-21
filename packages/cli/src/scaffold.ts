@@ -23,6 +23,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { writeAgentRules } from "./agent-rules.ts";
 import {
   defaultOptions,
   type CliOptions,
@@ -648,6 +649,10 @@ export async function createProject(
     });
   }
 
+  const rules = writeAgentRules(rootDir);
+  result.files.push(...rules.files);
+  result.warnings.push(...rules.warnings);
+
   if (options.install) {
     (options.runInstall ?? runPackageInstall)(rootDir, packageManager);
     result.installed = true;
@@ -698,6 +703,14 @@ function hasDependency(packageJson: Record<string, unknown>, name: string): bool
   return false;
 }
 
+/** 仅按目标项目的配置和显式依赖识别已有 Nitro。 */
+function usesNitro(
+  packageJson: Record<string, unknown> | null,
+  configFile: string | undefined,
+): boolean {
+  return Boolean(configFile || (packageJson && hasDependency(packageJson, "nitro")));
+}
+
 /** 往指定依赖段补充一个包；已存在时返回 false。 */
 function addDependency(
   packageJson: Record<string, unknown>,
@@ -716,27 +729,28 @@ function addDependency(
   return true;
 }
 
-/** 补充一个 script；已有同名脚本时保留原值并记录提醒。 */
+/** 补充脚本；只有与已知脚手架命令匹配时才允许替换已有值。 */
 function addScript(
   packageJson: Record<string, unknown>,
   result: ScaffoldResult,
   name: string,
   command: string,
+  replaces?: RegExp,
 ): boolean {
   const current = packageJson.scripts;
   const scripts =
     current && typeof current === "object" && !Array.isArray(current)
       ? (current as Record<string, string>)
       : {};
-  if (typeof scripts[name] === "string") {
-    if (scripts[name] !== command) {
-      result.warnings.push(
-        localize(
-          `scripts.${name} already exists (${scripts[name]}); keeping it. Change it to ${command} manually if needed.`,
-          `已有 scripts.${name}（${scripts[name]}），保留原值；需要时请手动改成 ${command}。`,
-        ),
-      );
-    }
+  const existing = scripts[name];
+  if (existing === command) return false;
+  if (typeof existing === "string" && !replaces?.test(existing)) {
+    result.warnings.push(
+      localize(
+        `scripts.${name} already exists (${existing}); keeping it. Change it to ${command} manually if needed.`,
+        `已有 scripts.${name}（${existing}），保留原值；需要时请手动改成 ${command}。`,
+      ),
+    );
     return false;
   }
   scripts[name] = command;
@@ -747,7 +761,7 @@ function addScript(
 /**
  * 为已有项目补齐 package.json。
  *
- * 只添加缺失的依赖和脚本，绝不覆盖用户已有配置；返回文件是否被修改。
+ * 补齐缺失的依赖和脚本，或升级旧版生成脚本；保留自定义命令。
  */
 function ensurePackageJson(
   rootDir: string,
@@ -794,11 +808,23 @@ function ensurePackageJson(
     }
   } else {
     // 独立后端使用带命名空间的脚本，避免与前端的 dev/build 冲突。
-    changed = addScript(packageJson, result, "dev:vultro", "vultro dev") || changed;
-    const build = runtime === "node" || runtime === "bun"
-      ? `vultro build --runtime ${runtime}`
-      : "vultro build";
-    changed = addScript(packageJson, result, "build:vultro", build) || changed;
+    // 未指定运行时时仅迁移旧版未带参数的模板，保留项目已经选择的运行时。
+    const scripts = packageJson.scripts as Record<string, unknown> | undefined;
+    const existingDev = scripts?.["dev:vultro"];
+    const generatedDev = /^vultro dev(?: --(?:bun|node|cloudflare))?$/;
+    const dev =
+      !runtime && typeof existingDev === "string" && existingDev !== "vultro dev"
+        ? existingDev
+        : `vultro dev --${runtime ?? "bun"}`;
+    changed = addScript(packageJson, result, "dev:vultro", dev, generatedDev) || changed;
+    const existingBuild = scripts?.["build:vultro"];
+    const generatedBuild = /^vultro build(?: --runtime (?:bun|node|cloudflare))?$/;
+    const devRuntime = /^vultro dev --(bun|node|cloudflare)$/.exec(dev)?.[1];
+    const build =
+      !runtime && typeof existingBuild === "string" && existingBuild !== "vultro build"
+        ? existingBuild
+        : `vultro build --runtime ${runtime ?? devRuntime ?? "bun"}`;
+    changed = addScript(packageJson, result, "build:vultro", build, generatedBuild) || changed;
   }
   changed = addScript(packageJson, result, "codegen", "vultro codegen") || changed;
 
@@ -870,9 +896,7 @@ export async function initProject(
 
   const existing = readPackageJson(rootDir);
   const nitroConfig = findNitroConfig(rootDir);
-  const integrated = Boolean(
-    nitroConfig || (existing && hasDependency(existing, "nitro")),
-  );
+  const integrated = usesNitro(existing, nitroConfig);
   const result: ScaffoldResult = {
     rootDir,
     files: [],
@@ -892,6 +916,9 @@ export async function initProject(
   );
   ensureConvexStarter(rootDir, result);
   ensureGitignore(rootDir, result);
+  const rules = writeAgentRules(rootDir);
+  result.files.push(...rules.files);
+  result.warnings.push(...rules.warnings);
 
   if (nitroConfig) {
     const source = readFileSync(join(rootDir, nitroConfig), "utf8");
@@ -1027,16 +1054,23 @@ function interactiveEnabled(options: CliOptions): boolean {
   return !options.json && !options.yes && isInteractiveTerminal();
 }
 
-/** 交互式选择运行时（cloud 暂不支持，不出现在选项里）。 */
-function promptRuntime(prompter: Prompter): Promise<ScaffoldRuntime> {
+/** 共用运行时选择器；独立后端优先选中当前脚本的运行时。 */
+function promptRuntime(
+  prompter: Prompter,
+  standalone?: { existingCommand?: unknown },
+): Promise<ScaffoldRuntime> {
+  const runtimes = ["node", "bun", "cloudflare"] as const;
+  const selected = runtimes.find(
+    (runtime) => standalone?.existingCommand === `vultro dev --${runtime}`,
+  );
   return prompter.select<ScaffoldRuntime>(
     localize("Runtime", "运行时"),
     [
-      { value: "node", description: "Nitro node-server" },
-      { value: "bun", description: "Nitro bun" },
-      { value: "cloudflare", description: "Nitro cloudflare-module" },
+      { value: "node", description: standalone ? "Node.js + node:sqlite" : "Nitro node-server" },
+      { value: "bun", description: standalone ? "Bun + bun:sqlite" : "Nitro bun" },
+      { value: "cloudflare", description: standalone ? "Miniflare" : "Nitro cloudflare-module" },
     ],
-    "node",
+    selected ?? (standalone ? "bun" : "node"),
   );
 }
 
@@ -1156,7 +1190,7 @@ export async function runInitCommand(options: CliOptions): Promise<number> {
   let prompter: Prompter | undefined;
   try {
     let dir = options.dir;
-    const runtime = options.runtime ?? "node";
+    let runtime = options.runtime;
     let packageManager = options.packageManager;
     let install = options.install ?? true;
 
@@ -1165,8 +1199,16 @@ export async function runInitCommand(options: CliOptions): Promise<number> {
       if (!dir) {
         dir = await prompter.text(localize("Project directory", "项目目录"), ".");
       }
+      const rootDir = resolve(dir);
+      if (!runtime) {
+        const manifest = readPackageJson(rootDir);
+        if (!usesNitro(manifest, findNitroConfig(rootDir))) {
+          const scripts = manifest?.scripts as Record<string, unknown> | undefined;
+          runtime = await promptRuntime(prompter, { existingCommand: scripts?.["dev:vultro"] });
+        }
+      }
       if (!packageManager) {
-        packageManager = await promptPackageManager(prompter, resolve(dir));
+        packageManager = await promptPackageManager(prompter, rootDir);
       }
       if (options.install === undefined) {
         install = await prompter.confirm(
@@ -1180,7 +1222,7 @@ export async function runInitCommand(options: CliOptions): Promise<number> {
     const resolvedPackageManager = packageManager ?? detectPackageManager(rootDir);
     const result = await initProject({
       dir: rootDir,
-      runtime: options.runtime,
+      runtime,
       packageManager: resolvedPackageManager,
       install,
       force: options.force,
@@ -1201,7 +1243,7 @@ export async function runInitCommand(options: CliOptions): Promise<number> {
         ),
       );
     } else {
-      printResult(result, "init", runtime, undefined, resolvedPackageManager);
+      printResult(result, "init", runtime ?? "bun", undefined, resolvedPackageManager);
     }
     return 0;
   } catch (error) {

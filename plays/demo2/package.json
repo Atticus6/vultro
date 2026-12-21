@@ -8,8 +8,8 @@
     "build": "bun build ./src/index.html --outdir=dist --sourcemap --target=browser --minify --define:process.env.NODE_ENV='\"production\"' --env='BUN_PUBLIC_*'",
     "start": "NODE_ENV=production bun src/index.ts",
     "typecheck": "bun check",
-    "dev:vultro": "vultro dev",
-    "build:vultro": "vultro build",
+    "dev:vultro": "vultro dev --cloudflare",
+    "build:vultro": "vultro build --runtime cloudflare",
     "codegen": "vultro codegen"
   },
   "dependencies": {

@@ -1,6 +1,6 @@
 /** 将 R2 bucket 适配为 Core 的 KeyValueStore（文件字节与元信息都存 R2）。 */
 import type { KeyValueStore } from "@vultro/core";
-import type { R2BucketLike, R2ObjectLike } from "./types";
+import type { R2BucketLike, R2ObjectLike } from "./types.ts";
 
 /** customMetadata 里记录对象类型：json 或 raw。 */
 const KIND_KEY = "kind";

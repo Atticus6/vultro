@@ -53,6 +53,9 @@ describe("vultro create", () => {
     });
 
     expect(result.files).toContain("package.json");
+    expect(result.files).toContain("AGENTS.md");
+    expect(result.files).toContain(".agents/skills/vultro-dev/SKILL.md");
+    expect(result.files).toContain(".agents/skills/vultro-functions/SKILL.md");
     expect(existsSync(join(root, "convex/schema.ts"))).toBe(true);
     expect(existsSync(join(root, "convex/todos.ts"))).toBe(true);
     // 生成项目有自己的连接入口，页面和样式要与仓库的 Todo 演示保持一致。
@@ -184,6 +187,58 @@ describe("vultro create", () => {
 });
 
 describe("vultro init", () => {
+  test("保留已有 AGENTS.md 规则与自定义技能，重复 init 不重复追加", async () => {
+    const root = createTempDir();
+    const agents = join(root, "AGENTS.md");
+    const skillDir = join(root, ".agents/skills/vultro-dev");
+    const skill = join(skillDir, "SKILL.md");
+    const existing = "# 项目约定\n\n保留这段内容。\n";
+    writeFileSync(agents, existing);
+    mkdirSync(skillDir, { recursive: true });
+    writeFileSync(skill, "# 自定义工作流\n");
+    const options = { dir: root, install: false, codegen: false } as const;
+    const result = await initProject(options);
+    const updated = readFileSync(agents, "utf8");
+    expect(updated.startsWith(existing)).toBe(true);
+    expect(updated).toContain("<!-- vultro:agents:start -->");
+    expect(readFileSync(skill, "utf8")).toBe("# 自定义工作流\n");
+    expect(result.warnings.join("\n")).toContain(".agents/skills/vultro-dev/SKILL.md");
+    expect((await initProject(options)).files).toEqual([]);
+    expect(readFileSync(agents, "utf8")).toBe(updated);
+  });
+
+  test("重新 init 会升级旧版后端脚本，并保留自定义命令", async () => {
+    const root = createTempDir();
+    const packagePath = join(root, "package.json");
+    writeFileSync(packagePath, JSON.stringify({ scripts: {
+      "dev:vultro": "vultro dev",
+      "build:vultro": "vultro build --out-dir backend",
+    } }));
+    const options = { dir: root, install: false, codegen: false } as const;
+    await initProject(options);
+    expect(readJson(packagePath).scripts["dev:vultro"]).toBe("vultro dev --bun");
+    await initProject({ ...options, runtime: "cloudflare" });
+    expect(readJson(packagePath).scripts["dev:vultro"]).toBe("vultro dev --cloudflare");
+    expect((await initProject(options)).files).toEqual([]);
+    expect(readJson(packagePath).scripts["build:vultro"]).toBe("vultro build --out-dir backend");
+  });
+
+  test("重新选择运行时会同步更新脚手架生成的 dev 和 build 命令", async () => {
+    const root = createTempDir();
+    const packagePath = join(root, "package.json");
+    writeFileSync(packagePath, JSON.stringify({ scripts: {
+      "dev:vultro": "vultro dev --bun",
+      "build:vultro": "vultro build",
+    } }));
+    const options = { dir: root, install: false, codegen: false } as const;
+    await initProject(options);
+    expect(readJson(packagePath).scripts["build:vultro"]).toBe("vultro build --runtime bun");
+    await initProject({ ...options, runtime: "cloudflare" });
+    const { scripts } = readJson(packagePath);
+    expect(scripts["dev:vultro"]).toBe("vultro dev --cloudflare");
+    expect(scripts["build:vultro"]).toBe("vultro build --runtime cloudflare");
+  });
+
   test("保留已有函数和脚本，只补齐缺失配置与依赖", async () => {
     const root = createTempDir();
     mkdirSync(join(root, "convex"), { recursive: true });
@@ -228,7 +283,7 @@ describe("vultro init", () => {
     expect(pkg.scripts.codegen).toBe("vultro codegen");
     expect(pkg.dependencies["@vultro/core"]).toBeTruthy();
     expect(result.integration).toBe("standalone");
-    expect(pkg.scripts["dev:vultro"]).toBe("vultro dev");
+    expect(pkg.scripts["dev:vultro"]).toBe("vultro dev --node");
     expect(pkg.scripts["build:vultro"]).toBe("vultro build --runtime node");
     expect(pkg.devDependencies.nitro).toBeUndefined();
     expect(pkg.devDependencies.vite).toBeUndefined();
@@ -249,7 +304,7 @@ describe("vultro init", () => {
     expect(existsSync(join(root, "convex/todos.ts"))).toBe(true);
     expect(result.integration).toBe("standalone");
     expect(readJson(join(root, "package.json")).scripts["dev:vultro"]).toBe(
-      "vultro dev",
+      "vultro dev --bun",
     );
     expect(result.files).toContain("convex/schema.ts");
   });

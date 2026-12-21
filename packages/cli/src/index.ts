@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { runRulesCommand } from "./agent-rules.ts";
 import { parseArgs, UsageError, type CliOptions } from "./args.ts";
 import { localize } from "./i18n.ts";
 import { mcpOptionsFromCli, runMcp } from "./mcp.ts";
@@ -346,9 +347,10 @@ function helpText(): string {
       "Commands:",
       "  create <directory> [--runtime node|bun|cloudflare] [--no-workspace] 创建新项目",
       "  init [directory] [--runtime node|bun|cloudflare] 为已有项目接入 Nitro 模块或独立后端",
-      "  dev [directory] [--port 3100] [--host 127.0.0.1]   独立 Convex 开发服务（不改动前端配置）",
-      "  build [directory] [--runtime bun|node] [--out-dir .vultro/build] 构建可独立运行的后端 target JS",
+      "  dev [directory] [--bun|--node|--cloudflare] [--port 3100] [--host 127.0.0.1]   独立 Convex 开发服务（不改动前端配置）",
+      "  build [directory] [--runtime bun|node|cloudflare] [--out-dir .vultro/build] 构建可独立运行的后端 target JS",
       "  start [directory] [--runtime bun|node] [--port 3100] 启动 build 产物",
+      "  rules [directory] [--json] 生成或刷新 AGENTS.md 和 Vultro 技能",
       "  codegen [directory] [--typecheck enable|try|disable] 生成 convex/_generated",
       "  mcp [--writes] [--allow-internal] [--allow <patterns>] 启动 MCP stdio server",
       "  version",
@@ -360,9 +362,10 @@ function helpText(): string {
       "可用命令：",
       "  create <目录> [--runtime node|bun|cloudflare] [--no-workspace] 创建新项目",
       "  init [目录] [--runtime node|bun|cloudflare] 为已有项目接入 Nitro 模块或独立后端",
-      "  dev [目录] [--port 3100] [--host 127.0.0.1]   独立 Convex 开发服务（不改动前端配置）",
-      "  build [目录] [--runtime bun|node] [--out-dir .vultro/build] 构建可独立运行的后端 target JS",
+      "  dev [目录] [--bun|--node|--cloudflare] [--port 3100] [--host 127.0.0.1]   独立 Convex 开发服务（不改动前端配置）",
+      "  build [目录] [--runtime bun|node|cloudflare] [--out-dir .vultro/build] 构建可独立运行的后端 target JS",
       "  start [目录] [--runtime bun|node] [--port 3100] 启动 build 产物",
+      "  rules [目录] [--json] 生成或刷新 AGENTS.md 和 Vultro 技能",
       "  codegen [目录] [--typecheck enable|try|disable] 生成 convex/_generated",
       "  mcp [--writes] [--allow-internal] [--allow <模式>] 启动 MCP stdio server",
       "  version",
@@ -394,6 +397,7 @@ export async function main(argv: string[]): Promise<number> {
   }
   if (options.command === "create") return runCreateCommand(options);
   if (options.command === "init") return runInitCommand(options);
+  if (options.command === "rules") return runRulesCommand(options);
   if (options.command === "codegen") return runCodegen(options);
   if (options.command === "mcp") {
     return runMcp(mcpOptionsFromCli(options), readCliVersion());

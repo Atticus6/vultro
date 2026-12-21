@@ -33,43 +33,83 @@ function dashboardLink(
 
 /** 启动 Nitro 开发服务器，收到 SIGINT / SIGTERM 后释放监听和运行时。 */
 export async function runDev(options: CliOptions): Promise<number> {
+  const runtime = options.runtime ?? "bun";
+  // Nitro 的 Miniflare runner 固定持久化 DO 和 R2。避免接受 --no-persist 却仍写入磁盘。
+  if (runtime === "cloudflare" && !options.persist) {
+    throw new Error(
+      localize(
+        "Cloudflare dev does not support --no-persist",
+        "Cloudflare 开发模式不支持 --no-persist",
+      ),
+    );
+  }
   const rootDir = findProjectDir(options.dir);
   const host = options.devHost || "127.0.0.1";
   const port = options.devPort ?? DEFAULT_DEV_PORT;
   const prefix = resolveCliPrefix();
-  const devDir = join(rootDir, ".vultro", "dev");
+  const adminToken = process.env.CONVEX_ADMIN_TOKEN ?? process.env.VULTRO_ADMIN_TOKEN;
+  const deploymentUrl = process.env.CONVEX_URL || process.env.VULTRO_URL;
+  const devDir = join(rootDir, ".vultro", "dev", runtime);
   const generateRegistry = () =>
     writeRegistry(rootDir, devDir, prefix, options.codegen);
   const entryFile = await generateRegistry();
-  const nitro = await createBackendNitro(rootDir, "bun", entryFile, {
-    dev: true,
-    output: { dir: join(devDir, "output") },
-    // 独立 runner 继续使用 bun:sqlite，即便 CLI 本身通过 Node 启动。
-    devServer: { runner: "bun-process", devtoolsJson: false },
-    devHandlers: [
-      {
-        route: "/**",
-        middleware: true,
-        handler(event) {
-          // worker 的连接来自 Nitro 代理；显式传递代理收到的真实对端地址，覆盖客户端同名值。
-          event.req.headers.set("x-vultro-client-ip", getRequestIP(event) ?? "unknown");
-        },
+  const nitro = await createBackendNitro(
+    rootDir,
+    runtime,
+    entryFile,
+    {
+      dev: true,
+      output: { dir: join(devDir, "output") },
+      // 明确指定 runner，目标运行时不随执行 CLI 的解释器变化。
+      devServer: {
+        runner:
+          runtime === "cloudflare"
+            ? "miniflare"
+            : runtime === "node"
+              ? "node-process"
+              : "bun-process",
+        devtoolsJson: false,
       },
-    ],
-    virtual: {
-      "#vultro-cli/settings": `export default ${JSON.stringify({ rootDir, memory: !options.persist })};`,
-    },
-    rolldownConfig: {
-      plugins: [
+      devHandlers: [
         {
-          name: "vultro-registry",
-          async buildStart() {
-            await generateRegistry();
+          route: "/**",
+          middleware: true,
+          handler(event) {
+            // worker 的连接来自 Nitro 代理；显式传递代理收到的真实对端地址，覆盖客户端同名值。
+            event.req.headers.set(
+              "x-vultro-client-ip",
+              getRequestIP(event) ?? "unknown",
+            );
           },
         },
       ],
+      // workerd 不继承 CLI 的环境变量，只转交后端使用的显式配置。
+      ...(runtime === "cloudflare" && {
+        cloudflare: {
+          wrangler: {
+            vars: {
+              ...(adminToken ? { CONVEX_ADMIN_TOKEN: adminToken } : {}),
+              ...(deploymentUrl ? { CONVEX_URL: deploymentUrl } : {}),
+            },
+          },
+        },
+      }),
+      virtual: {
+        "#vultro-cli/settings": `export default ${JSON.stringify({ rootDir, memory: !options.persist })};`,
+      },
+      rolldownConfig: {
+        plugins: [
+          {
+            name: "vultro-registry",
+            async buildStart() {
+              await generateRegistry();
+            },
+          },
+        ],
+      },
     },
-  });
+    prefix,
+  );
   const devServer = createDevServer(nitro);
   let reloadTimer: ReturnType<typeof setTimeout> | undefined;
   let watcher: ReturnType<typeof watch> | undefined;
@@ -103,7 +143,7 @@ export async function runDev(options: CliOptions): Promise<number> {
     const backendUrl = origin.origin + prefix;
     // 端口绑定成功之后还要等 Nitro worker 和数据库初始化完毕，再让 MCP 自动发现。
     const ready = await Promise.race([
-      devServer.fetch(new Request(origin.origin + "/health")),
+      devServer.fetch(new Request(backendUrl + "/health")),
       stopped,
     ]);
     if (!ready) return 0;
@@ -113,7 +153,7 @@ export async function runDev(options: CliOptions): Promise<number> {
     writeAgentStatus(rootDir, {
       pid: process.pid,
       startedAt,
-      runtime: "bun",
+      runtime,
       backendUrl,
       ready: true,
       stopped: false,
@@ -123,9 +163,12 @@ export async function runDev(options: CliOptions): Promise<number> {
       process.env.CONVEX_SQLITE_PATH ||
       (options.persist ? ".vultro/data/convex.sqlite" : ":memory:");
     const dataPath =
-      configuredDb === ":memory:" ? configuredDb : resolve(rootDir, configuredDb);
+      runtime === "cloudflare"
+        ? join(rootDir, ".wrangler", "state", "v3")
+        : configuredDb === ":memory:"
+          ? configuredDb
+          : resolve(rootDir, configuredDb);
     console.log(localize(`➜ Data: ${dataPath}`, `➜ 数据: ${dataPath}`));
-    const adminToken = process.env.CONVEX_ADMIN_TOKEN ?? process.env.VULTRO_ADMIN_TOKEN;
     const dashboard = dashboardLink(options, backendUrl, adminToken);
     if (dashboard)
       console.log(localize(`➜ Dashboard: ${dashboard}`, `➜ 控制台: ${dashboard}`));

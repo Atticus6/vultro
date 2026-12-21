@@ -1,13 +1,13 @@
 /** Cloudflare Worker HTTP 入口：把 Convex 协议请求转发到 $DurableObject。 */
 import { defineHandler } from "nitro";
 import { getRequestIP } from "nitro/h3";
-import { isLocalDevRequest } from "../dev-access";
-import { waitForConvexRuntime } from "../state";
+import { isLocalDevRequest } from "../dev-access.ts";
+import { waitForConvexRuntime } from "../state.ts";
 import {
   CLOUDFLARE_DO_INSTANCE,
   cloudflareRequestInfo,
   isDurableObjectRequest,
-} from "./runtime";
+} from "./runtime.ts";
 
 export default defineHandler(async (event) => {
   const info = cloudflareRequestInfo(event.req);

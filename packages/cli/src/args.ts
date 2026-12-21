@@ -18,6 +18,7 @@ import { localize, resolveLocale, setLocale, type Locale } from "./i18n.ts";
 export type Command =
   | "create"
   | "init"
+  | "rules"
   | "codegen"
   | "dev"
   | "build"
@@ -56,7 +57,7 @@ export interface CliOptions {
   verbose: boolean;
   /** 输出 JSON 格式的结构化结果。 */
   json: boolean;
-  /** create / init 选择的 Nitro 运行时；build / start 也用它选择 bun 或 node 目标。 */
+  /** create / init / dev / build 选择运行时；start 只支持 Bun 和 Node。 */
   runtime?: ScaffoldRuntime;
   /** dev / build 是否在构建前自动 codegen；默认 true。 */
   codegen: boolean;
@@ -283,6 +284,9 @@ export function parseArgs(argv: string[]): CliOptions {
       case "--node":
         options.runtime = "node";
         break;
+      case "--cloudflare":
+        options.runtime = "cloudflare";
+        break;
       case "--writes":
         options.mcpWrites = parseBoolean(name, inlineValue, true);
         break;
@@ -446,6 +450,7 @@ function parseCommand(value: string): Command {
   if (
     value === "create" ||
     value === "init" ||
+    value === "rules" ||
     value === "codegen" ||
     value === "dev" ||
     value === "build" ||
@@ -458,8 +463,8 @@ function parseCommand(value: string): Command {
   }
   throw new UsageError(
     localize(
-      `Unknown command: ${value} (available: create, init, codegen, dev, build, start, mcp, help, version)`,
-      `未知命令：${value}（可用命令：create、init、codegen、dev、build、start、mcp、help、version）`,
+      `Unknown command: ${value} (available: create, init, rules, codegen, dev, build, start, mcp, help, version)`,
+      `未知命令：${value}（可用命令：create、init、rules、codegen、dev、build、start、mcp、help、version）`,
     ),
   );
 }

@@ -3,7 +3,8 @@
  *
  * 产物目录默认 `.vultro/build/`，同时写入 `meta.json`：
  * - Bun 产物：`index.js`；
- * - Node 产物：`index.mjs`（强制 ESM，不依赖项目 package.json 的 type）。
+ * - Node 产物：`index.mjs`（强制 ESM，不依赖项目 package.json 的 type）；
+ * - Cloudflare Worker 产物：`server/index.mjs`，不可通过 vultro start 启动。
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +18,7 @@ export const BUILD_WORK_DIR = ".vultro/build";
 /** 构建元信息文件名。 */
 export const BUILD_META_FILE = "meta.json";
 
-/** 构建目标运行时。 */
+/** 支持使用 vultro start 启动的本地构建目标。 */
 export type BuildRuntime = "bun" | "node";
 
 /** 写入 meta.json 的结构。 */
@@ -25,7 +26,7 @@ export interface BuildMeta {
   /** 元信息格式版本，便于以后兼容扩展。 */
   version: 1;
   /** 本次构建的目标运行时。 */
-  runtime: BuildRuntime;
+  runtime: BuildRuntime | "cloudflare";
   /** 相对 outDir 的产物文件名，例如 index.js / index.mjs。 */
   target: string;
   /** 相对项目根目录的入口 TS 路径。 */
@@ -50,7 +51,7 @@ export function readBuildMeta(outDir: string): BuildMeta | null {
   if (!existsSync(path)) return null;
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<BuildMeta>;
-    if (parsed.runtime !== "bun" && parsed.runtime !== "node") return null;
+    if (parsed.runtime !== "bun" && parsed.runtime !== "node" && parsed.runtime !== "cloudflare") return null;
     if (typeof parsed.target !== "string" || parsed.target.length === 0) {
       return null;
     }

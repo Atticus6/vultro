@@ -1,8 +1,8 @@
 /** 把 Nitro WebSocket 连接接入 Core 的 Convex 实时同步协议。 */
 import type { SyncConnection, SyncEngine } from "@vultro/core";
 import { defineWebSocketHandler } from "nitro";
-import { isLocalDevRequest } from "./dev-access";
-import { useConvexRuntime } from "./state";
+import { isLocalDevRequest } from "@vultro/cli/nitro-shared/dev-access";
+import { useConvexRuntime } from "@vultro/cli/nitro-shared/state";
 
 // 每个 peer 保留自己的连接状态，关闭时从同步引擎移除订阅。
 const connections = new WeakMap<

@@ -35,10 +35,11 @@ describe("CLI 参数解析", () => {
     expect(options.devHost).toBe("0.0.0.0");
   });
 
-  test("build 支持 --runtime 以及 --bun / --node 简写", () => {
+  test("build 支持 --runtime 以及三个运行时简写", () => {
     expect(parseArgs(["build", "--runtime", "node"]).runtime).toBe("node");
     expect(parseArgs(["build", "--bun"]).runtime).toBe("bun");
     expect(parseArgs(["build", "--node"]).runtime).toBe("node");
+    expect(parseArgs(["build", "--cloudflare"]).runtime).toBe("cloudflare");
     expect(parseArgs(["build", "--out-dir", "dist"]).outDir).toBe("dist");
   });
 
@@ -46,6 +47,13 @@ describe("CLI 参数解析", () => {
     expect(defaultOptions().devPort).toBeUndefined();
     expect(parseArgs(["start"]).devPort).toBeUndefined();
     expect(parseArgs(["dev"]).devPort).toBeUndefined();
+  });
+
+  test("dev 接受三个运行时的简写和完整参数", () => {
+    for (const runtime of ["bun", "node", "cloudflare"] as const) {
+      expect(parseArgs(["dev", `--${runtime}`]).runtime).toBe(runtime);
+      expect(parseArgs(["dev", `--runtime=${runtime}`]).runtime).toBe(runtime);
+    }
   });
 });
 

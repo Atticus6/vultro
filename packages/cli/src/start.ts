@@ -114,8 +114,8 @@ export async function runStartCommand(options: CliOptions): Promise<number> {
     if (options.runtime === "cloudflare") {
       throw new Error(
         localize(
-          'vultro start only supports the "bun" and "node" runtimes; Cloudflare Workers should be deployed with @vultro/nitro.',
-          "vultro start 只支持 bun 和 node 运行时；Cloudflare Worker 请使用 @vultro/nitro 部署。",
+          'vultro start only supports the "bun" and "node" runtimes; use vultro dev --cloudflare for local development.',
+          "vultro start 只支持 bun 和 node 运行时；Cloudflare 本地开发请使用 vultro dev --cloudflare。",
         ),
       );
     }
@@ -123,6 +123,12 @@ export async function runStartCommand(options: CliOptions): Promise<number> {
     const rootDir = findProjectDir(options.dir);
     const outDir = resolve(rootDir, options.outDir ?? DEFAULT_BUILD_OUT_DIR);
     const meta = readBuildMeta(outDir);
+    if (meta?.runtime === "cloudflare") {
+      throw new Error(localize(
+        "This build targets Cloudflare Workers. Use vultro dev --cloudflare for local development.",
+        "此产物面向 Cloudflare Workers，本地开发请使用 vultro dev --cloudflare。",
+      ));
+    }
     const explicitRuntime =
       options.runtime === "bun" || options.runtime === "node"
         ? options.runtime

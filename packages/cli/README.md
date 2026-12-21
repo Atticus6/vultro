@@ -18,6 +18,7 @@ bunx vultro create my-app --runtime cloudflare --no-install
 - 非空目录默认拒绝，`--force` 可覆盖生成文件；
 - 默认生成 `workspace:*` / `catalog:` 依赖，适配尚未发版的仓库 workspace；传 `--no-workspace` 改为写入具体版本号供发布后独立项目安装；
 - 支持 `--json` 输出结构化结果，`--lang en|zh` 切换输出语言。
+- 生成项目级 `AGENTS.md` 和 `.agents/skills/` 下的 Vultro 开发技能。
 
 ## `vultro init`
 
@@ -28,18 +29,27 @@ bunx vultro init --no-install
 
 - 已使用 Nitro：在现有 Nitro 配置的 `modules` 中注册 `vultroNitro({ prefix: "/convex" })`，保留原有 preset、其他模块和开发命令。配置较复杂时，CLI 会提示手动合并。
 - 未使用 Nitro：添加 `dev:vultro` 和 `build:vultro`。`bun run dev:vultro` 独立启动后端（默认 `http://127.0.0.1:3100`）；`bun run build:vultro` 构建后端到 `.vultro/build/`，可用 `vultro start` 启动产物。前端继续使用原有的开发和构建命令。
+- 在终端交互运行 `vultro init` 时，独立后端可选择 Bun、Node 或 Cloudflare；已有 Nitro 的项目沿用原预设。
+- 重新执行 `vultro init --runtime node`（也可用 `--bun` 或 `--cloudflare`）会同步更新脚手架生成的 `dev:vultro` 和 `build:vultro`，并保留自定义脚本。
+- `init` 也会配置 `AGENTS.md` 和 Vultro 技能，已有项目规则会保留。
+
+## `vultro rules`
+
+运行 `vultro rules [目录]` 可单独生成或刷新 `AGENTS.md` 中的 Vultro 区块，以及 `.agents/skills/` 下的 `vultro-dev`、`vultro-functions`。不会修改项目脚本或安装依赖。自动化可用 `--json` 查看写入的文件和需要手动合并的提示。
 
 ## `vultro dev`
 
 ```bash
 cd <project>
-bunx vultro dev
-# 默认监听 http://127.0.0.1:3100
+vultro dev --bun          # 默认运行时
+vultro dev --node
+vultro dev --cloudflare   # 使用 Miniflare 在本地运行 Worker
 ```
 
 - 默认端口 `3100`，可用 `--port <n>`、`--host <addr>` 覆盖；
 - 通过 Nitro 的编程式 API 启动独立后端。Nitro 负责监听 HTTP、WebSocket 和热重载；CLI 会在构建时生成 Convex 注册表，`--no-codegen` 可关闭自动 codegen；
-- 直接使用 `@vultro/core` + `bun:sqlite` + `.vultro/data/convex.sqlite`（文件目录 `.vultro/data/convex.sqlite.files`）；
+- 也可用 `--runtime bun|node|cloudflare`。Bun 和 Node 分别使用 `bun:sqlite` 和 `node:sqlite`，默认共用 `.vultro/data/convex.sqlite`，可用 `--no-persist` 改用内存库；
+- Cloudflare 使用 Durable Object SQLite 和 R2，数据写入 `.wrangler/state/v3`；此模式不支持 `--no-persist`；
 - 写入 `.vultro/agent/status.json` 供 `vultro mcp` 自动发现后端；
 - 支持 `VULTRO_PREFIX`（或 `CONVEX_PREFIX`）挂载前缀、`CONVEX_ADMIN_TOKEN` / `VULTRO_ADMIN_TOKEN`、`CONVEX_URL`。
 
@@ -54,17 +64,21 @@ vultro start
 # 目标为 Bun
 vultro build --runtime bun
 vultro start --runtime bun
+
+# 构建 Cloudflare Worker
+vultro build --cloudflare
 ```
 
-- `vultro build` 通过 Nitro 的编程式 API 构建独立后端，Bun 对应 `bun` preset，Node 对应 `node-server` preset。构建命令可以在仅有 Node（>=22.18）的环境执行；
-- 支持 `--runtime bun|node`，也支持 `--bun` / `--node` 简写；未指定时在 Bun 下默认 `bun`，在纯 Node 下默认 `node`；
+- `vultro build` 通过 Nitro 的编程式 API 构建独立后端：Bun 使用 `bun` preset，Node 使用 `node-server`，Cloudflare 使用 `cloudflare-module`。构建命令可以在仅有 Node（>=22.18）的环境执行；
+- 支持 `--runtime bun|node|cloudflare`，也支持 `--bun` / `--node` / `--cloudflare` 简写；未指定时在 Bun 下默认 `bun`，在纯 Node 下默认 `node`；
 - 产物写入 `.vultro/build/`：
   - Bun：`index.js`（使用 `bun:sqlite` + Nitro 的 Bun 服务）；
   - Node：`index.mjs`（使用 `node:sqlite` + Nitro 的 Node 服务，需要 Node >=22.5）；
-  - 同时写入 `.vultro/build/meta.json` 记录运行时和入口，供 `vultro start` 自动识别；
+  - Cloudflare：`server/index.mjs` 和 `server/wrangler.json`，包含 Durable Object SQLite 和 R2 绑定；
+  - 同时写入 `.vultro/build/meta.json` 记录运行时和入口。`vultro start` 只启动 Bun 和 Node 产物；
 - `vultro start [directory]` 读取 `meta.json` 自动选择对应运行时启动产物，也支持 `--runtime bun|node` 显式校验，`--port <n>` / `--host <addr>` 会传给产物（映射为 `VULTRO_PORT` / `VULTRO_HOST`）；
 - `vultro build` 支持 `--out-dir <dir>`（默认 `.vultro/build`）、`--minify` / `--no-minify`（默认压缩）、`--sourcemap` / `--no-sourcemap`（默认生成 linked map）、`--no-codegen`、`--json`；
-- `vultro dev` 仍需本机安装 Bun 来执行开发产物；`build` / `start` 的 Node 目标不需要 Bun；
+- 只有 `dev`、`build` 或 `start` 的 Bun 目标使用 Bun 运行时；
 - 运行产物时可配置的环境变量：
   - `VULTRO_HOST` / `HOST`：监听地址，默认 `127.0.0.1`；
   - `VULTRO_PORT` / `PORT`：监听端口，默认 `3100`；

@@ -9,7 +9,10 @@
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
     "format": "turbo run format",
-    "format:check": "turbo run format:check"
+    "format:check": "turbo run format:check",
+    "dev:vultro": "vultro dev --bun",
+    "build:vultro": "vultro build",
+    "codegen": "vultro codegen"
   },
   "devDependencies": {
     "@changesets/cli": "^3.2.0",
@@ -63,5 +66,9 @@
       "vite": "^8",
       "zod": "^4.6.7"
     }
+  },
+  "dependencies": {
+    "@vultro/core": "workspace:*",
+    "convex": "catalog:"
   }
 }

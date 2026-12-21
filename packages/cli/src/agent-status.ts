@@ -17,7 +17,7 @@ export interface AgentStatus {
   /** dev server 进程 pid；MCP 用来判断进程是否仍存活。 */
   pid: number;
   startedAt: string;
-  /** 运行时标识（standalone CLI dev 为 bun）。 */
+  /** 运行时标识，例如 bun、node 或 cloudflare。 */
   runtime: string;
   /** 后端地址（包含挂载前缀）。 */
   backendUrl: string;

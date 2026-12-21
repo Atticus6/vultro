@@ -1,12 +1,12 @@
-/// <reference path="../convex-registry.d.ts" />
+/// <reference path="../registry.d.ts" />
 /** Cloudflare 运行时插件：捕获 DO state/env，并接入 alarm 定时任务。 */
 import { definePlugin } from "nitro";
-import { setConvexRuntimeLoader, waitForConvexRuntime } from "../state";
+import { setConvexRuntimeLoader, waitForConvexRuntime } from "../state.ts";
 import {
   createCloudflareRuntime,
   setCloudflareDurableContext,
-} from "./runtime";
-import type { DurableObjectStateLike } from "./types";
+} from "./runtime.ts";
+import type { DurableObjectStateLike } from "./types.ts";
 
 export default definePlugin((nitroApp) => {
   setConvexRuntimeLoader(createCloudflareRuntime);
