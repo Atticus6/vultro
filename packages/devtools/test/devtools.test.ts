@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import {
   clampAnchor,
   clampPanelSize,
   decodeClientFrame,
   decodeServerFrame,
   DevToolsStore,
+  observeWebSockets,
   parseLogLine,
   type ActivityEvent,
 } from "../src/client.ts";
@@ -564,6 +565,8 @@ describe("overlay delivery through Vite's pipeline", () => {
     });
     expect(allow).toHaveLength(1);
     expect(allow[0]).toContain("devtools");
+    // Vite 请求阶段按正斜杠比较；Windows 上不能把反斜杠路径直接塞进 allow。
+    expect(allow[0]).not.toContain("\\");
     // Calling it twice must not duplicate the entry.
     callHook(plugin.configResolved, {
       command: "serve",
@@ -903,6 +906,246 @@ describe("time travel snapshots", () => {
       );
       for (let index = 0; index < 12; index += 1) store.saveSnapshot();
       expect(store.snapshots()).toHaveLength(10);
+    });
+  });
+
+  test("clear immediately overwrites persisted history", () => {
+    withStorage(() => {
+      const { store } = storeWithClock();
+      store.recordClientFrame(
+        frame({ type: "Mutation", requestId: 1, udfPath: "todos:add", args: [] }),
+      );
+      store.persistEvents();
+      store.clear();
+
+      // 模拟在防抖定时器触发前刷新页面：旧记录不能从 localStorage 回来。
+      const reloaded = new DevToolsStore();
+      reloaded.restoreEvents();
+      expect(reloaded.activity()).toEqual([]);
+    });
+  });
+});
+
+describe("disconnect cleanup", () => {
+  test("drops one connection's subscriptions and pending requests only", () => {
+    const { store } = storeWithClock();
+    const add = (path: string) =>
+      frame({
+        type: "ModifyQuerySet",
+        modifications: [{ type: "Add", queryId: 1, udfPath: path, args: [] }],
+      });
+    store.recordClientFrame(frame({ type: "Connect", sessionId: "a" }), 1);
+    store.recordClientFrame(add("a:list"), 1);
+    store.recordClientFrame(frame({ type: "Connect", sessionId: "b" }), 2);
+    store.recordClientFrame(add("b:list"), 2);
+    store.recordClientFrame(
+      frame({ type: "Mutation", requestId: 8, udfPath: "a:save", args: [] }),
+      1,
+    );
+
+    store.disconnect(1);
+    expect(store.subscriptions().map((sub) => sub.path)).toEqual(["b:list"]);
+    // 已清掉 pendingRequests，关闭连接后迟到的响应不能再改写旧请求记录。
+    store.recordServerFrame(
+      frame({ type: "MutationResponse", requestId: 8, success: true, result: null }),
+      1,
+    );
+    expect(store.activity().find((event) => event.path === "a:save")?.status).toBe(
+      "pending",
+    );
+  });
+});
+
+/** 测试用原生 WebSocket 替身：派发真实 DOM 事件，记录 send 调用。 */
+class FakeWebSocket extends EventTarget {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+
+  readonly sent: unknown[] = [];
+
+  send(data: unknown): void {
+    this.sent.push(data);
+  }
+}
+
+/**
+ * 模拟浏览器原生 WebSocket 的属性访问器（如 onmessage）：
+ * getter 返回应用赋值给属性的原始处理函数，内部再注册事件监听。
+ */
+type FakeHandlerEntry = { handler: unknown; listener?: EventListener };
+const fakeHandlers = new WeakMap<FakeWebSocket, Map<string, FakeHandlerEntry>>();
+for (const type of ["open", "message", "error", "close"]) {
+  Object.defineProperty(FakeWebSocket.prototype, `on${type}`, {
+    configurable: true,
+    get(this: FakeWebSocket) {
+      return fakeHandlers.get(this)?.get(type)?.handler ?? null;
+    },
+    set(this: FakeWebSocket, value: unknown) {
+      const handlers = fakeHandlers.get(this) ?? new Map<string, FakeHandlerEntry>();
+      fakeHandlers.set(this, handlers);
+      const previous = handlers.get(type);
+      if (previous?.listener) this.removeEventListener(type, previous.listener);
+      if (typeof value === "function") {
+        const handler = value as (this: FakeWebSocket, event: Event) => unknown;
+        const listener: EventListener = (event) => {
+          handler.call(this, event);
+        };
+        handlers.set(type, { handler: value, listener });
+        this.addEventListener(type, listener);
+      } else {
+        handlers.set(type, { handler: null });
+      }
+    },
+  });
+}
+
+/** 在测试期间提供最小 window：只含 WebSocket 与计时器，并确保恢复全局。 */
+function withFakeWindow(run: () => void): void {
+  const previous = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {
+    WebSocket: FakeWebSocket,
+    setTimeout: (handler: () => void, timeout?: number, ...args: unknown[]) =>
+      globalThis.setTimeout(handler, timeout, ...args),
+    clearTimeout: (id: number) => globalThis.clearTimeout(id),
+  };
+  try {
+    run();
+  } finally {
+    (globalThis as { window?: unknown }).window = previous;
+  }
+}
+
+function openFakeSocket(): FakeWebSocket & WebSocket {
+  const scope = globalThis as unknown as {
+    window: { WebSocket: new (url: string) => FakeWebSocket };
+  };
+  return new scope.window.WebSocket("ws://localhost") as FakeWebSocket & WebSocket;
+}
+
+describe("WebSocket observation", () => {
+  test("jittered inbound messages keep order and share one delay per event", () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(1_000_000);
+    withFakeWindow(() => {
+      const delays = [30, 0];
+      let calls = 0;
+      const cleanup = observeWebSockets(
+        () => {},
+        () => {
+          calls += 1;
+          return delays.shift() ?? 0;
+        },
+      );
+      try {
+        const socket = openFakeSocket();
+        const received: string[] = [];
+        socket.addEventListener("message", (event) => {
+          received.push(`a:${(event as MessageEvent).data}`);
+        });
+        socket.addEventListener("message", (event) => {
+          received.push(`b:${(event as MessageEvent).data}`);
+        });
+        socket.onmessage = (event) => {
+          received.push(`prop:${(event as MessageEvent).data}`);
+        };
+        socket.onclose = () => {
+          received.push("close");
+        };
+
+        socket.dispatchEvent(new MessageEvent("message", { data: "m1" }));
+        socket.dispatchEvent(new MessageEvent("message", { data: "m2" }));
+        socket.dispatchEvent(new Event("close"));
+        // 三条消息 / 事件只调用两次 getDelay，且 close 不能越过尚未投递的消息。
+        expect(calls).toBe(2);
+        jest.advanceTimersByTime(29);
+        expect(received).toEqual([]);
+        jest.advanceTimersByTime(1);
+        expect(received).toEqual([
+          "a:m1",
+          "b:m1",
+          "prop:m1",
+          "a:m2",
+          "b:m2",
+          "prop:m2",
+          "close",
+        ]);
+      } finally {
+        cleanup();
+        jest.useRealTimers();
+      }
+    });
+  });
+
+  test("cleanup restores listeners, handlers and flushes queued frames", () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(1_000_000);
+    withFakeWindow(() => {
+      const cleanup = observeWebSockets(
+        () => {},
+        () => 50,
+      );
+      try {
+        const socket = openFakeSocket();
+        const received: string[] = [];
+        const listener = (event: Event) => {
+          received.push(`listener:${(event as MessageEvent).data}`);
+        };
+        const onMessage = function (this: WebSocket, event: Event) {
+          received.push(`prop:${(event as MessageEvent).data}`);
+        };
+        let closed = false;
+        socket.addEventListener("message", listener);
+        socket.onmessage = onMessage as (event: MessageEvent) => unknown;
+        socket.onclose = () => {
+          closed = true;
+        };
+        socket.send("queued-out");
+        socket.dispatchEvent(new MessageEvent("message", { data: "queued-in" }));
+        expect(socket.sent).toEqual([]);
+        expect(received).toEqual([]);
+
+        cleanup();
+        expect(socket.sent).toEqual(["queued-out"]);
+        expect(received).toEqual(["listener:queued-in", "prop:queued-in"]);
+        expect(socket.onmessage).toBe(onMessage);
+
+        // 清理后继续收到消息、发送帧，并且移除监听仍按原生语义生效。
+        socket.dispatchEvent(new MessageEvent("message", { data: "next" }));
+        expect(received).toContain("listener:next");
+        expect(received).toContain("prop:next");
+        socket.send("after");
+        expect(socket.sent).toEqual(["queued-out", "after"]);
+        socket.dispatchEvent(new Event("close"));
+        expect(closed).toBe(true);
+        socket.removeEventListener("message", listener);
+        received.length = 0;
+        socket.dispatchEvent(new MessageEvent("message", { data: "last" }));
+        expect(received).toEqual(["prop:last"]);
+      } finally {
+        cleanup();
+        jest.useRealTimers();
+      }
+    });
+  });
+
+  test("native close reports its connection id to the cleanup callback", () => {
+    withFakeWindow(() => {
+      const closed: number[] = [];
+      const cleanup = observeWebSockets(
+        () => {},
+        () => 0,
+        (connectionId) => closed.push(connectionId),
+      );
+      try {
+        const first = openFakeSocket();
+        openFakeSocket();
+        first.dispatchEvent(new Event("close"));
+        expect(closed).toEqual([1]);
+      } finally {
+        cleanup();
+      }
     });
   });
 });

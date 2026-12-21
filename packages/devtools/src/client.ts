@@ -714,16 +714,7 @@ export class DevToolsStore {
          */
         if (op.kind === "Connect") {
           // 只清空发生重连的连接，不能影响其它 socket 的订阅。
-          const prefix = connectionId + ":";
-          for (const map of [
-            this.liveQueries,
-            this.pendingQueries,
-            this.lastUpdateAt,
-          ] as Array<Map<string, unknown>>) {
-            for (const key of map.keys()) {
-              if (key.startsWith(prefix)) map.delete(key);
-            }
-          }
+          this.disconnect(connectionId);
         }
         this.push({
           id: ++this.sequence,
@@ -1154,6 +1145,26 @@ export class DevToolsStore {
     this.pendingRequests.clear();
     this.pendingQueries.clear();
     this.lastUpdateAt.clear();
+    // 立即覆盖持久化历史，避免刷新页面或下一次防抖写入前又恢复旧记录。
+    this.persistEvents();
+  }
+
+  /**
+   * 清理一个 WebSocket 连接的订阅与未完成请求索引。
+   * socket 关闭后调用，避免重连时新连接使用新 connectionId，旧订阅却永远留在界面上。
+   */
+  disconnect(connectionId: number): void {
+    const prefix = this.key(connectionId, 0).slice(0, -1);
+    for (const map of [
+      this.liveQueries,
+      this.pendingQueries,
+      this.lastUpdateAt,
+      this.pendingRequests,
+    ] as Array<Map<string, unknown>>) {
+      for (const key of map.keys()) {
+        if (key.startsWith(prefix)) map.delete(key);
+      }
+    }
   }
 }
 
@@ -1171,10 +1182,14 @@ export type DevToolsPosition = "bottom-right" | "bottom-left" | "top-right" | "t
  * calls \`instanceof\`, and passes subprotocols, so the statics and the prototype are
  * copied onto the wrapper instead of using a subclass (subclassing native
  * WebSocket is not reliable across browsers).
+ *
+ * 「onConnectionClose」在原生 socket 关闭时收到该连接的 connectionId，用于清理
+ * 订阅计数；清理函数会恢复应用原有的监听器、发送函数和挂起队列。
  */
 export function observeWebSockets(
   onFrame: (direction: "in" | "out", text: string, connectionId: number) => void,
   getDelay: () => number = () => 0,
+  onConnectionClose?: (connectionId: number) => void,
 ): () => void {
   if (typeof window === "undefined") return () => {};
   const Native = window.WebSocket;
@@ -1232,6 +1247,45 @@ export function observeWebSockets(
       flushOut();
     }) as typeof socket.send;
 
+    /*
+     * 入站事件共用一条按到期时间排序的队列：同一条事件只计算一次延迟，
+     * 它的所有监听器在同一个 due 投递；非 message 事件只作为屏障排在已排队消息之后，
+     * 避免 close / error 越过仍在模拟延迟中的消息。同一次原生派发的 Event 对象相同，
+     * 用 WeakMap 按事件记录 due 即可让各监听器共享一次 getDelay() 结果。
+     */
+    type InboundItem = { due: number; deliver: () => void };
+    const inboundQueue: InboundItem[] = [];
+    const eventDues = new WeakMap<Event, number>();
+    let inTimer: number | undefined;
+    let lastInDue = 0;
+    const flushIn = () => {
+      if (inTimer !== undefined || inboundQueue.length === 0) return;
+      const wait = Math.max(0, inboundQueue[0]!.due - Date.now());
+      inTimer = window.setTimeout(() => {
+        inTimer = undefined;
+        const now = Date.now();
+        while (inboundQueue.length > 0 && inboundQueue[0]!.due <= now) {
+          inboundQueue.shift()!.deliver();
+        }
+        flushIn();
+      }, wait);
+    };
+    const scheduleInbound = (type: string, event: Event, deliver: () => void): void => {
+      let due = eventDues.get(event);
+      if (due === undefined) {
+        const delay = type === "message" ? Math.max(0, getDelay()) : 0;
+        due = Math.max(Date.now() + delay, lastInDue);
+        lastInDue = due;
+        eventDues.set(event, due);
+      }
+      if (due <= Date.now() && inboundQueue.length === 0) {
+        deliver();
+        return;
+      }
+      inboundQueue.push({ due, deliver });
+      flushIn();
+    };
+
     // Convex 大 Transition 会拆成 TransitionChunk；先按连接组装再解码。
     let chunkBuffer: {
       transitionId: unknown;
@@ -1281,12 +1335,15 @@ export function observeWebSockets(
       onFrame("in", text, connectionId);
     };
 
+    // WebSocket 实际会派发的顺序事件；open 之前没有待投递消息，无需包装。
+    const orderedEvents = new Set(["message", "close", "error"]);
     const listenerStacks = new Map<
       EventListenerOrEventListenerObject,
-      Map<boolean, EventListener[]>
+      Map<string, EventListener[]>
     >();
     const wrappedRegistrations: Array<{
       type: string;
+      listener: EventListenerOrEventListenerObject;
       wrapped: EventListener;
       options?: boolean | EventListenerOptions;
     }> = [];
@@ -1295,15 +1352,12 @@ export function observeWebSockets(
         ? Boolean(options.capture)
         : Boolean(options);
     const wrap =
-      (listener: EventListenerOrEventListenerObject): EventListener =>
+      (type: string, listener: EventListenerOrEventListenerObject): EventListener =>
       (event: Event) => {
-        const delay = Math.max(0, getDelay());
-        const deliver = () => {
+        scheduleInbound(type, event, () => {
           if (typeof listener === "function") listener.call(socket, event);
           else listener.handleEvent(event);
-        };
-        if (delay <= 0) deliver();
-        else window.setTimeout(deliver, delay);
+        });
       };
 
     socket.addEventListener = ((
@@ -1311,21 +1365,23 @@ export function observeWebSockets(
       listener: EventListenerOrEventListenerObject | null,
       options?: boolean | AddEventListenerOptions,
     ) => {
-      if (type !== "message" || !listener) {
-        if (listener) nativeAdd(type, listener, options);
+      if (!listener) return;
+      if (!orderedEvents.has(type)) {
+        nativeAdd(type, listener, options);
         return;
       }
-      const wrapped = wrap(listener);
+      const wrapped = wrap(type, listener);
       const capture = captureOf(options);
-      let byCapture = listenerStacks.get(listener);
-      if (!byCapture) {
-        byCapture = new Map();
-        listenerStacks.set(listener, byCapture);
+      let byKey = listenerStacks.get(listener);
+      if (!byKey) {
+        byKey = new Map();
+        listenerStacks.set(listener, byKey);
       }
-      const stack = byCapture.get(capture) ?? [];
+      const stackKey = `${type}:${capture}`;
+      const stack = byKey.get(stackKey) ?? [];
       stack.push(wrapped);
-      byCapture.set(capture, stack);
-      wrappedRegistrations.push({ type, wrapped, options });
+      byKey.set(stackKey, stack);
+      wrappedRegistrations.push({ type, listener, wrapped, options });
       nativeAdd(type, wrapped, options);
     }) as typeof socket.addEventListener;
 
@@ -1334,12 +1390,13 @@ export function observeWebSockets(
       listener: EventListenerOrEventListenerObject | null,
       options?: boolean | EventListenerOptions,
     ) => {
-      if (type !== "message" || !listener) {
-        if (listener) nativeRemove(type, listener, options);
+      if (!listener) return;
+      if (!orderedEvents.has(type)) {
+        nativeRemove(type, listener, options);
         return;
       }
       const capture = captureOf(options);
-      const stack = listenerStacks.get(listener)?.get(capture);
+      const stack = listenerStacks.get(listener)?.get(`${type}:${capture}`);
       const wrapped = stack?.pop();
       if (!wrapped) {
         nativeRemove(type, listener, options);
@@ -1350,31 +1407,39 @@ export function observeWebSockets(
       nativeRemove(type, wrapped, options);
     }) as typeof socket.removeEventListener;
 
-    // Convex 使用 socket.onmessage 接收帧；只包装 addEventListener 会漏掉延迟。
-    let assignedOnMessage: ((this: WebSocket, ev: MessageEvent) => unknown) | null = null;
-    let wrappedOnMessage: EventListener | null = null;
-    Object.defineProperty(socket, "onmessage", {
-      configurable: true,
-      get: () => assignedOnMessage,
-      set: (handler: unknown) => {
-        if (wrappedOnMessage) {
-          nativeRemove("message", wrappedOnMessage);
-          wrappedOnMessage = null;
-        }
-        assignedOnMessage =
-          typeof handler === "function"
-            ? (handler as (this: WebSocket, ev: MessageEvent) => unknown)
-            : null;
-        if (!assignedOnMessage) return;
-        wrappedOnMessage = (event) => {
-          const delay = Math.max(0, getDelay());
-          const deliver = () => assignedOnMessage!.call(socket, event as MessageEvent);
-          if (delay <= 0) deliver();
-          else window.setTimeout(deliver, delay);
-        };
-        nativeAdd("message", wrappedOnMessage);
-      },
-    });
+    // Convex 使用 onmessage / onclose / onerror 属性接收事件；属性访问器同样要包装。
+    const handlerEvents = ["message", "close", "error"] as const;
+    const assignedHandlers = new Map<
+      string,
+      ((this: WebSocket, event: Event) => unknown) | null
+    >();
+    const wrappedHandlers = new Map<string, EventListener>();
+    for (const type of handlerEvents) {
+      Object.defineProperty(socket, `on${type}`, {
+        configurable: true,
+        get: () => assignedHandlers.get(type) ?? null,
+        set: (handler: unknown) => {
+          const previous = wrappedHandlers.get(type);
+          if (previous) {
+            nativeRemove(type, previous);
+            wrappedHandlers.delete(type);
+          }
+          const assigned =
+            typeof handler === "function"
+              ? (handler as (this: WebSocket, event: Event) => unknown)
+              : null;
+          assignedHandlers.set(type, assigned);
+          if (!assigned) return;
+          const wrapped: EventListener = (event) => {
+            scheduleInbound(type, event, () => {
+              assigned.call(socket, event);
+            });
+          };
+          wrappedHandlers.set(type, wrapped);
+          nativeAdd(type, wrapped);
+        },
+      });
+    }
 
     const observer = (event: Event) => {
       if (typeof (event as MessageEvent).data === "string") {
@@ -1383,26 +1448,68 @@ export function observeWebSockets(
     };
     nativeAdd("message", observer as EventListener);
 
-    sockets.add({
+    let restored = false;
+    let entry: SocketEntry | undefined;
+    const onSocketClose = () => {
+      if (entry) sockets.delete(entry);
+      onConnectionClose?.(connectionId);
+    };
+    entry = {
       socket,
       restore: () => {
+        if (restored) return;
+        restored = true;
+        nativeRemove("close", onSocketClose);
         if (outTimer !== undefined) {
           window.clearTimeout(outTimer);
           outTimer = undefined;
         }
-        outQueue = [];
-        nativeRemove("message", observer as EventListener);
-        if (wrappedOnMessage) nativeRemove("message", wrappedOnMessage);
-        for (const entry of wrappedRegistrations) {
-          nativeRemove(entry.type, entry.wrapped, entry.options);
+        if (inTimer !== undefined) {
+          window.clearTimeout(inTimer);
+          inTimer = undefined;
         }
-        wrappedRegistrations.length = 0;
+        const pendingOut = outQueue.splice(0);
+        const pendingIn = inboundQueue.splice(0);
+        nativeRemove("message", observer as EventListener);
+        for (const [type, wrapped] of wrappedHandlers) {
+          nativeRemove(type, wrapped);
+        }
+        wrappedHandlers.clear();
+        /*
+         * 先恢复原生 send、监听注册与属性，再重新挂回应用监听并投递挂起事件：
+         * 这样应用在回调里重新注册监听或调用 send 时直接走原生实现，不会再次被包装
+         * 或滞留在旧队列。
+         */
+        for (const registration of wrappedRegistrations) {
+          nativeRemove(registration.type, registration.wrapped, registration.options);
+        }
         socket.send = originalSend;
         socket.addEventListener = originalAdd;
         socket.removeEventListener = originalRemove;
-        delete (socket as { onmessage?: unknown }).onmessage;
+        for (const registration of wrappedRegistrations) {
+          nativeAdd(registration.type, registration.listener, registration.options);
+        }
+        wrappedRegistrations.length = 0;
+        for (const type of handlerEvents) {
+          const property = `on${type}`;
+          delete (socket as unknown as Record<string, unknown>)[property];
+          const assigned = assignedHandlers.get(type);
+          if (assigned) {
+            (socket as unknown as Record<string, unknown>)[property] = assigned;
+          }
+        }
+        for (const item of pendingOut) {
+          try {
+            originalSend.call(socket, item.data as never);
+          } catch {
+            // socket 可能已经关闭，清理阶段不再抛出。
+          }
+        }
+        for (const item of pendingIn) item.deliver();
       },
-    });
+    };
+    nativeAdd("close", onSocketClose);
+    sockets.add(entry);
 
     return socket;
   } as unknown as typeof WebSocket;
@@ -1903,6 +2010,7 @@ export function initDevTools(
       schedule();
     },
     () => store.simulatedDelay(),
+    (connectionId) => store.disconnect(connectionId),
   );
 
   const host = document.createElement("div");
