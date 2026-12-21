@@ -1,5 +1,7 @@
 # Vultro
 
+日常开发以 `dev` 为基线，功能 PR 默认合并到 `dev`。推送 `dev` 只运行 CI；需要发版时，提交 `dev → main` 的 PR，通过检查后再合并。发布流程见 [Changesets](.changeset/README.md)。
+
 安装依赖后，在仓库根目录运行完整质量检查：
 
 ```bash

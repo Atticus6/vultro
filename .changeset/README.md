@@ -10,11 +10,13 @@
    bun changeset
    ```
 
-   按提示选择需要发布的包和版本类型（`patch` / `minor` / `major`），生成的 changeset 文件一并提交。
+   按提示选择需要发布的包和版本类型（`patch` / `minor` / `major`），生成的 changeset 文件随功能 PR 合并到 `dev`。
 
-2. 合并到 `main` 后，GitHub Actions 会自动运行 `changeset version` 并创建 Version PR，更新各包版本号、内部依赖范围和 `CHANGELOG.md`。
+2. 准备发版时，开一个 `dev → main` 的 PR。合并后，`main` 的 Release 工作流会先验证代码，再运行 Changesets；有待发布的 changeset 时会创建目标为 `main` 的 Version PR，更新版本号、内部依赖范围和 `CHANGELOG.md`。推送 `dev` 不会触发发布。
 
 3. 合并 Version PR 后，工作流执行 `bun run release`，按依赖顺序运行 `bun publish --recursive --access public` 发布尚未发布的版本。
+
+4. 发布完成后，通过 `main → dev` 的 PR 把版本和 changelog 更新同步回开发分支。
 
 ## 说明
 
