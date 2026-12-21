@@ -55,10 +55,10 @@ DevTools 支持简体中文和英文。首次打开时按浏览器的语言偏�
 ## Without the Vite plugin
 
 ```ts
-import { initDevTools } from "@vultro/devtools/client";
-
 if (import.meta.env.DEV) {
-  initDevTools({ position: "bottom-right", locale: "zh" });
+  void import("@vultro/devtools/client").then(({ initDevTools }) => {
+    initDevTools({ position: "bottom-right", locale: "zh" });
+  });
 }
 ```
 

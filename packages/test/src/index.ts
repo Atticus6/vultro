@@ -208,6 +208,8 @@ export function createTestBackend(
         : undefined;
   const crons = options.crons ?? cronsDefault;
 
+  // 先校验并取出 schema，lazy loader 同步抛错时不能留下已创建却无法关闭的数据库。
+  const schema = extractSchema(modules, options.schema);
   const db = new BunSqliteDatabase();
   const kv = new MemoryKv();
   const enginePromise = Engine.create({
@@ -218,7 +220,7 @@ export function createTestBackend(
     timer: options.timer,
     database: db,
     kv,
-    schema: extractSchema(modules, options.schema),
+    schema,
     modules: modules as Record<string, Record<string, unknown>>,
     ...(httpRouters ? { httpRouters } : {}),
     ...(crons !== undefined ? { crons } : {}),
@@ -235,6 +237,7 @@ export function createTestBackend(
     : undefined;
 
   let closed = false;
+  let closing: Promise<void> | undefined;
   let engine: Engine | undefined;
   const ready = enginePromise.then((value) => {
     engine = value;
@@ -291,15 +294,22 @@ export function createTestBackend(
       withIdentity(next: TestIdentity) {
         return view(normalizeTestIdentity(next));
       },
-      async close() {
-        if (closed) return;
+      close() {
+        if (closing) return closing;
+        // 立即阻止后续执行调用，同时复用同一个清理 Promise，重复 close 都等待真正释放。
         closed = true;
-        if (unsubscribe) void (await unsubscribe)();
-        // 等初始化结束再关库，避免 close() 紧跟 createTestBackend() 时
-        // dispose 与 initialize 并发。
-        const runtime = engine ?? (await ready.catch(() => undefined));
-        runtime?.close();
-        await db.dispose();
+        closing = (async () => {
+          try {
+            if (unsubscribe) (await unsubscribe)();
+            // 等初始化结束再关库，避免 close() 紧跟 createTestBackend() 时
+            // dispose 与 initialize 并发。
+            const runtime = engine ?? (await ready.catch(() => undefined));
+            runtime?.close();
+          } finally {
+            await db.dispose();
+          }
+        })();
+        return closing;
       },
       get ready() {
         return ready;
