@@ -106,6 +106,16 @@ describe("vultro create", () => {
     expect(readFileSync(join(root, "nitro.config.ts"), "utf8")).toContain(
       'preset: "cloudflare-module"',
     );
+    const pkg = readJson(join(root, "package.json"));
+    expect(pkg.scripts.dev).toBe("vultro codegen --typecheck disable && vite dev");
+    expect(pkg.scripts.build).toBe("vultro codegen --typecheck disable && vite build");
+    expect(pkg.scripts.typecheck).toBe("tsc --noEmit");
+    expect(pkg.devDependencies["@types/bun"]).toBeUndefined();
+    expect(pkg.devDependencies.miniflare).toBe("catalog:");
+    expect(readJson(join(root, "tsconfig.json")).compilerOptions.types).toEqual([
+      "node",
+      "vite/client",
+    ]);
   });
 
   test("非空目录默认被拒绝，--force 可覆盖生成文件但保留未知文件", async () => {
