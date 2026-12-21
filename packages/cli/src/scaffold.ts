@@ -269,7 +269,6 @@ function renderPackageJson(
   dependencies["react-dom"] = thirdParty(REACT_DOM_VERSION);
 
   const devDependencies: Record<string, string> = {
-    "@types/bun": thirdParty(BUN_TYPES_VERSION),
     "@types/node": thirdParty(NODE_TYPES_VERSION),
     "@vultro/cli": vultro,
     "@vultro/nitro": vultro,
@@ -277,12 +276,13 @@ function renderPackageJson(
     typescript: thirdParty(TYPESCRIPT_VERSION),
     vite: thirdParty(VITE_VERSION),
   };
+  if (runtime !== "node") devDependencies["@types/bun"] = thirdParty(BUN_TYPES_VERSION);
   devDependencies["@types/react"] = thirdParty(REACT_TYPES_VERSION);
   devDependencies["@types/react-dom"] = thirdParty(REACT_DOM_TYPES_VERSION);
   devDependencies["@vitejs/plugin-react"] = thirdParty(VITE_REACT_VERSION);
 
   const scripts: Record<string, string> = {
-    ...VITE_SCRIPTS,
+    ...viteScripts(runtime),
     codegen: "vultro codegen",
     typecheck: "bun check",
   };
@@ -301,16 +301,18 @@ function renderPackageJson(
     devDependencies,
   };
   if (runtime === "node") {
-    packageJson.engines = { node: ">=22.5.0" };
+    packageJson.engines = { node: ">=22.18.0" };
   }
   return `${JSON.stringify(packageJson, null, 2)}\n`;
 }
 
-/** 安装依赖后首次启动也要先生成 API，Vite 扫描前端导入时文件才已存在。 */
-const VITE_SCRIPTS = {
-  dev: "bun run codegen --typecheck disable && bun --bun vite dev",
-  build: "bun run codegen --typecheck disable && bun --bun vite build",
-};
+/** 先生成前端依赖的 Convex API，再使用所选运行时执行 Vite。 */
+function viteScripts(runtime: ScaffoldRuntime): { dev: string; build: string } {
+  // vultro 与 vite 的可执行文件都声明了 Node shebang；Bun 目标才显式强制 Bun。
+  const vite = runtime === "node" ? "vite" : "bun --bun vite";
+  const codegen = "vultro codegen --typecheck disable";
+  return { dev: `${codegen} && ${vite} dev`, build: `${codegen} && ${vite} build` };
+}
 
 /** 渲染 `nitro.config.ts`：按 runtime 选择 preset，并挂载 `@vultro/nitro`。 */
 function renderNitroConfig(runtime: ScaffoldRuntime): string {
@@ -343,12 +345,11 @@ export default defineConfig({
 `;
 }
 
-/** 渲染 `tsconfig.json`，沿用 Nitro 的 tsconfig 并声明 Vite 类型。 */
-function renderTsconfig(): string {
+/** 渲染 `tsconfig.json`，只声明项目运行时所需的全局类型和 Vite 类型。 */
+function renderTsconfig(runtime: ScaffoldRuntime): string {
   const compilerOptions: Record<string, unknown> = {
     lib: ["ESNext", "DOM", "DOM.Iterable"],
-    // Nitro 配置会导入 CLI 的项目扫描逻辑，需要 Bun 类型声明。
-    types: ["bun", "vite/client"],
+    types: [runtime === "node" ? "node" : "bun", "vite/client"],
     jsx: "react-jsx",
   };
   const tsconfig = {
@@ -443,7 +444,7 @@ function createFileMap(
     "package.json": renderPackageJson(name, runtime, workspace),
     "vite.config.ts": renderViteConfig(),
     "nitro.config.ts": renderNitroConfig(runtime),
-    "tsconfig.json": renderTsconfig(),
+    "tsconfig.json": renderTsconfig(runtime),
     ".gitignore": renderGitignore(),
     "README.md": renderReadme(name, runtime, packageManager),
     "index.html": renderTodoIndexHtml(name),
@@ -770,24 +771,18 @@ function ensurePackageJson(
   changed =
     addDependency(packageJson, "devDependencies", "vite", thirdParty(VITE_VERSION)) ||
     changed;
+  // init 只补充目标运行时的类型依赖，保留项目已有的依赖配置。
+  const node = runtime === "node";
   changed =
     addDependency(
       packageJson,
       "devDependencies",
-      "@types/bun",
-      thirdParty(BUN_TYPES_VERSION),
+      node ? "@types/node" : "@types/bun",
+      thirdParty(node ? NODE_TYPES_VERSION : BUN_TYPES_VERSION),
     ) || changed;
-  if (runtime === "node") {
-    changed =
-      addDependency(
-        packageJson,
-        "devDependencies",
-        "@types/node",
-        thirdParty(NODE_TYPES_VERSION),
-      ) || changed;
-  }
-  changed = addScript(packageJson, result, "dev", VITE_SCRIPTS.dev) || changed;
-  changed = addScript(packageJson, result, "build", VITE_SCRIPTS.build) || changed;
+  const scripts = viteScripts(runtime);
+  changed = addScript(packageJson, result, "dev", scripts.dev) || changed;
+  changed = addScript(packageJson, result, "build", scripts.build) || changed;
   changed = addScript(packageJson, result, "codegen", "vultro codegen") || changed;
   changed = addScript(packageJson, result, "typecheck", "bun check") || changed;
 
@@ -850,7 +845,11 @@ function ensureConvexStarter(rootDir: string, result: ScaffoldResult): void {
 }
 
 /** 给已有项目补充 tsconfig.json；已有文件永不覆盖。 */
-function ensureTsconfig(rootDir: string, result: ScaffoldResult): void {
+function ensureTsconfig(
+  rootDir: string,
+  runtime: ScaffoldRuntime,
+  result: ScaffoldResult,
+): void {
   const filePath = join(rootDir, "tsconfig.json");
   if (existsSync(filePath)) {
     result.skipped.push("tsconfig.json");
@@ -862,7 +861,7 @@ function ensureTsconfig(rootDir: string, result: ScaffoldResult): void {
     );
     return;
   }
-  writeFile(rootDir, "tsconfig.json", renderTsconfig());
+  writeFile(rootDir, "tsconfig.json", renderTsconfig(runtime));
   result.files.push("tsconfig.json");
 }
 
@@ -898,7 +897,7 @@ export async function initProject(
     options.workspace !== false,
   );
   ensureConvexStarter(rootDir, result);
-  ensureTsconfig(rootDir, result);
+  ensureTsconfig(rootDir, runtime, result);
   ensureGitignore(rootDir, result);
 
   writeGeneratedFile(result, "vite.config.ts", renderViteConfig(), {

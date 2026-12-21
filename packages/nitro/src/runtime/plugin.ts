@@ -1,17 +1,15 @@
 /// <reference path="./convex-registry.d.ts" />
 
 /** Nitro 生命周期内只创建一个 Core 引擎，供 HTTP 和 WebSocket 共享。 */
-import { mkdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { Database } from "bun:sqlite";
+import { join, resolve } from "node:path";
 import { createHttpHandler, Engine, SyncEngine } from "@vultro/core";
 import { definePlugin } from "nitro";
 import registry from "#vultro/convex-registry";
 import { adaptConvexFunctions } from "./convex-functions";
 import { setConvexRuntime, useConvexRuntime } from "./state";
-import { createSqlDatabase } from "./sqlite";
+import { openDatabase } from "#vultro/sqlite";
 import { createStorageKv } from "./storage";
 
 export { useConvexRuntime } from "./state";
@@ -21,14 +19,11 @@ export default definePlugin(async (nitroApp) => {
     process.env.CONVEX_SQLITE_PATH || ".vultro/data/convex.sqlite";
   const path =
     configuredPath === ":memory:" ? configuredPath : resolve(configuredPath);
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
-  const db = new Database(path);
+  const { database, close } = openDatabase(path);
   let engine: Engine;
   let temporaryStorage: string | undefined;
   const adminToken = process.env.CONVEX_ADMIN_TOKEN || undefined;
   try {
-    db.run("PRAGMA busy_timeout = 5000");
-    db.run("PRAGMA journal_mode = WAL");
     const configuredStorage = process.env.CONVEX_STORAGE_DIR;
     // 内存数据库默认使用独立临时目录，避免不同实例混用没有对应元数据的文件。
     if (!configuredStorage && path === ":memory:") {
@@ -40,13 +35,13 @@ export default definePlugin(async (nitroApp) => {
     engine = await Engine.create({
       ...adaptConvexFunctions(registry),
       prefix: registry.prefix,
-      database: createSqlDatabase(db),
-      kv: await createStorageKv(db, storageDirectory),
+      database,
+      kv: await createStorageKv(database, storageDirectory),
       deploymentUrl: process.env.CONVEX_URL || undefined,
       adminToken,
     });
   } catch (error) {
-    db.close();
+    close();
     if (temporaryStorage) {
       await rm(temporaryStorage, { recursive: true, force: true }).catch(
         () => undefined,
@@ -60,7 +55,7 @@ export default definePlugin(async (nitroApp) => {
   nitroApp.hooks.hook("close", async () => {
     sync.close();
     engine.close();
-    db.close();
+    close();
     setConvexRuntime(undefined);
     if (temporaryStorage)
       await rm(temporaryStorage, { recursive: true, force: true });

@@ -12,6 +12,8 @@
     "./codegen": "./src/codegen.ts",
     "./project": "./src/project.ts",
     "./scaffold": "./src/scaffold.ts",
+    "./sqlite-bun": "./src/sqlite-bun.ts",
+    "./sqlite-node": "./src/sqlite-node.ts",
     "./version": "./src/version.ts"
   },
   "scripts": {

@@ -948,7 +948,7 @@ let nodeExtensionHooksRegistered = false;
  * 相对路径补常见扩展名，不改变 node_modules 的包解析行为。
  */
 function ensureNodeExtensionHooks(): void {
-  if (typeof Bun !== "undefined" || nodeExtensionHooksRegistered) return;
+  if (process.versions.bun || nodeExtensionHooksRegistered) return;
   const registerHooks = (nodeModule as unknown as NodeModuleHooksApi).registerHooks;
   if (typeof registerHooks !== "function") return;
   nodeExtensionHooksRegistered = true;

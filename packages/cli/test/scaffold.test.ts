@@ -73,8 +73,13 @@ describe("vultro create", () => {
 
     const pkg = readJson(join(root, "package.json"));
     expect(pkg.name).toBe("my-app");
-    expect(pkg.scripts.dev).toBe("bun run codegen --typecheck disable && bun --bun vite dev");
-    expect(pkg.scripts.build).toBe("bun run codegen --typecheck disable && bun --bun vite build");
+    expect(pkg.scripts.dev).toBe("vultro codegen --typecheck disable && vite dev");
+    expect(pkg.scripts.build).toBe("vultro codegen --typecheck disable && vite build");
+    expect(pkg.devDependencies["@types/bun"]).toBeUndefined();
+    expect(readJson(join(root, "tsconfig.json")).compilerOptions.types).toEqual([
+      "node",
+      "vite/client",
+    ]);
     expect(pkg.dependencies["@vultro/core"]).toBe("workspace:*");
     expect(pkg.dependencies.convex).toBe("catalog:");
     expect(pkg.dependencies.react).toBe("catalog:");
@@ -140,6 +145,12 @@ describe("vultro create", () => {
     });
 
     const pkg = readJson(join(root, "package.json"));
+    expect(pkg.scripts.dev).toBe(
+      "vultro codegen --typecheck disable && bun --bun vite dev",
+    );
+    expect(pkg.scripts.build).toBe(
+      "vultro codegen --typecheck disable && bun --bun vite build",
+    );
     expect(pkg.dependencies["@vultro/core"]).toMatch(/^\^/);
     expect(pkg.dependencies.convex).toMatch(/^\^/);
     expect(pkg.dependencies.react).toMatch(/^\^/);

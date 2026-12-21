@@ -1,4 +1,4 @@
-/** 注册 Convex 运行时及协议路由，并按 Nitro preset 选择 Bun 或 Cloudflare Worker 实现。 */
+/** 注册 Convex 运行时及协议路由，并按 Nitro preset 选择 Node、Bun 或 Cloudflare Worker 实现。 */
 import { mkdirSync, readFileSync, watch } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -128,6 +128,16 @@ export function vultroNitro({
       options.features.websocket = true;
       options.virtual["#vultro/convex-registry"] = () =>
         renderConvexRegistry(options.rootDir, pathPrefix);
+
+      if (!cloudflare) {
+        // 开发服务的运行时跟随 Vite 进程，生产产物则按选定的 Nitro preset 链接 SQLite。
+        const bun = options.dev
+          ? Boolean(process.versions.bun)
+          : options.preset === "bun";
+        options.alias["#vultro/sqlite"] = fileURLToPath(
+          import.meta.resolve(bun ? "@vultro/cli/sqlite-bun" : "@vultro/cli/sqlite-node"),
+        );
+      }
 
       // 依赖 Convex 的应用启动插件需在引擎初始化完成后运行。
       // Cloudflare 在 DO 初始化 hook 中懒创建引擎，避免 Worker isolate 直接访问 DO SQLite。

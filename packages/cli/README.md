@@ -10,6 +10,7 @@ bunx vultro create my-app --runtime cloudflare --no-install
 
 - 模板：只提供 `todo`（与 `plays/demo` 一致的 React 实时 Todo 界面，包含连接状态和待办统计）；
 - 运行时：`node`（默认，Nitro `node-server`）、`bun`（Nitro `bun`）、`cloudflare`（Nitro `cloudflare-module`）；
+- 选择 Node 时，`dev`、`build` 和 `start` 可用 `node --run <script>` 执行，后端使用 `node:sqlite`；
 - 生成 Vite + Nitro 项目结构：`nitro.config.ts` 挂载 `vultroNitro({ prefix: "/convex" })`，`vite.config.ts` 同时提供前端与 `/convex` 协议路由；
 - 在 TTY 下未指定的参数会进入交互式向导（`@clack/prompts`）：依次询问项目目录、运行时、包管理器、是否立即安装依赖，目标目录非空时再确认是否覆盖；
 - 非交互模式（非 TTY、`--json` 或 `--yes`）使用默认值：只写文件不安装依赖；`--install` 会按探测到的包管理器安装依赖并自动运行 codegen；
