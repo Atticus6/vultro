@@ -236,7 +236,10 @@ export async function createRuntimeComponents(
     const kv = await createStorageKv(database, storageDirectory);
     engine = await Engine.create({
       ...adaptConvexFunctions(registry),
-      convexAuth: convexAuthOptions(process.env.VULTRO_AUTH_PRIVATE_KEY, process.env.CONVEX_CLOUD_URL),
+      convexAuth: convexAuthOptions(
+        process.env.VULTRO_AUTH_PRIVATE_KEY,
+        process.env.CONVEX_CLOUD_URL,
+      ),
       prefix,
       database,
       kv,

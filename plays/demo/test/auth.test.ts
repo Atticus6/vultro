@@ -39,10 +39,15 @@ test("仅允许有效且未注册的用户名，正确密码登录到同一账�
   await using t = await authBackend();
   const account = credentials();
   expect(
-    await t.mutation(api.auth.signUpWithUsernamePassword, { ...account, username: "" }),
+    await t.mutation(api.auth.signUpWithUsernamePassword, {
+      ...account,
+      username: "",
+    }),
   ).toMatchObject({ status: "error" });
   const registered = await signUp(t, account);
-  expect(await t.mutation(api.auth.signUpWithUsernamePassword, account)).toMatchObject({
+  expect(
+    await t.mutation(api.auth.signUpWithUsernamePassword, account),
+  ).toMatchObject({
     status: "error",
     userError: { error: "USERNAME_TAKEN" },
   });
@@ -51,8 +56,13 @@ test("仅允许有效且未注册的用户名，正确密码登录到同一账�
       ...account,
       password: `${account.password}-wrong`,
     }),
-  ).toMatchObject({ status: "error", userError: { error: "INVALID_CREDENTIALS" } });
-  expect(await t.mutation(api.auth.signInWithUsernamePassword, account)).toMatchObject({
+  ).toMatchObject({
+    status: "error",
+    userError: { error: "INVALID_CREDENTIALS" },
+  });
+  expect(
+    await t.mutation(api.auth.signInWithUsernamePassword, account),
+  ).toMatchObject({
     status: "complete",
     tokens: { userId: registered.userId },
   });
@@ -63,10 +73,14 @@ test("刷新令牌旋转，退出后撤销会话且不能再次刷新", async ()
   const original = await signUp(t);
   expect(await t.query(api.auth.isAuthenticated)).toBe(false);
   expect(
-    await (await session(t, original.accessToken)).query(api.auth.isAuthenticated),
+    await (
+      await session(t, original.accessToken)
+    ).query(api.auth.isAuthenticated),
   ).toBe(true);
   expect(
-    await t.mutation(api.auth.refreshSession, { refreshToken: "unknown-token" }),
+    await t.mutation(api.auth.refreshSession, {
+      refreshToken: "unknown-token",
+    }),
   ).toEqual({ kind: "noSession" });
   const refreshed = await t.mutation<{ kind: string; tokens: Tokens }>(
     api.auth.refreshSession,
@@ -77,7 +91,9 @@ test("刷新令牌旋转，退出后撤销会话且不能再次刷新", async ()
   const current = await session(t, refreshed.tokens.accessToken);
   expect(await current.query(api.auth.isAuthenticated)).toBe(true);
   expect(
-    await t.mutation(api.auth.signOut, { refreshToken: refreshed.tokens.refreshToken }),
+    await t.mutation(api.auth.signOut, {
+      refreshToken: refreshed.tokens.refreshToken,
+    }),
   ).toBeNull();
   expect(await current.query(api.auth.isAuthenticated)).toBe(false);
   expect(
@@ -105,11 +121,16 @@ test("修改密码要求登录和正确旧密码，更改后仅新密码可登�
       ...args,
       currentPassword: `${account.password}-wrong`,
     }),
-  ).toMatchObject({ success: false, userError: { error: "INVALID_CREDENTIALS" } });
+  ).toMatchObject({
+    success: false,
+    userError: { error: "INVALID_CREDENTIALS" },
+  });
   expect(await current.mutation(api.auth.changePassword, args)).toMatchObject({
     success: true,
   });
-  expect(await t.mutation(api.auth.signInWithUsernamePassword, account)).toMatchObject({
+  expect(
+    await t.mutation(api.auth.signInWithUsernamePassword, account),
+  ).toMatchObject({
     status: "error",
   });
   expect(
@@ -124,7 +145,8 @@ test("HTTP 拒绝无效 token 与普通用户直接访问认证组件", async ()
   await using t = await authBackend();
   const tokens = await signUp(t);
   expect(
-    (await authenticatedRequest(t, "query", "users:me", "invalid-token")).status,
+    (await authenticatedRequest(t, "query", "users:me", "invalid-token"))
+      .status,
   ).toBe(401);
   expect(
     (

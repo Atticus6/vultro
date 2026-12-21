@@ -200,9 +200,7 @@ export function parseJsonDocuments(
   }
   for (const [index, document] of documents.entries()) {
     if (!document || typeof document !== "object" || Array.isArray(document)) {
-      throw new Error(
-        translate(locale, "parseJson.itemNotObject", { index: index + 1 }),
-      );
+      throw new Error(translate(locale, "parseJson.itemNotObject", { index: index + 1 }));
     }
   }
   return documents as Record<string, unknown>[];

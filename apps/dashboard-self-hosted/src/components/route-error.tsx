@@ -25,13 +25,13 @@ export function RouteError({
 
   return (
     <div className="flex min-h-64 flex-col items-center justify-center gap-4 p-8 text-center">
-      <AlertTriangle className="size-8 text-destructive" />
+      <AlertTriangle className="text-destructive size-8" />
       <div className="flex flex-col gap-1">
         <h2 className="text-base font-semibold">{t("error.title")}</h2>
-        <p className="max-w-lg text-sm text-muted-foreground">
+        <p className="text-muted-foreground max-w-lg text-sm">
           {authError ? t("error.authDescription") : t("error.genericDescription")}
         </p>
-        <code className="mt-2 max-h-48 overflow-auto rounded-md bg-muted p-2 text-left font-mono text-xs">
+        <code className="bg-muted mt-2 max-h-48 overflow-auto rounded-md p-2 text-left font-mono text-xs">
           {message}
         </code>
       </div>

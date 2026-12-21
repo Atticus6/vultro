@@ -12,23 +12,11 @@ export interface CodeEditorProps {
 }
 
 /** 只有打开编辑器时才加载 CodeMirror 和语法解析器。 */
-export function CodeEditor({
-  className,
-  height = "18rem",
-  ...props
-}: CodeEditorProps) {
+export function CodeEditor({ className, height = "18rem", ...props }: CodeEditorProps) {
   return (
-    <div
-      className={`border-border overflow-hidden rounded-lg border ${className ?? ""}`}
-    >
+    <div className={`border-border overflow-hidden rounded-lg border ${className ?? ""}`}>
       <Suspense
-        fallback={
-          <div
-            aria-busy="true"
-            className="bg-surface-soft"
-            style={{ height }}
-          />
-        }
+        fallback={<div aria-busy="true" className="bg-surface-soft" style={{ height }} />}
       >
         <CodeEditorImpl {...props} height={height} />
       </Suspense>

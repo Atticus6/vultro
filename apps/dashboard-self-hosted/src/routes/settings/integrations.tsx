@@ -517,7 +517,7 @@ function IntegrationsSettings() {
     <>
       <SettingsCard className="w-full max-w-[38rem]">
         <h3 className="text-section-title">{t("settings.integrations.title")}</h3>
-        <p className="mt-2 max-w-prose text-sm text-muted-foreground">
+        <p className="text-muted-foreground mt-2 max-w-prose text-sm">
           {t("settings.integrations.descriptionBefore")}{" "}
           <a
             className="text-primary underline-offset-4 hover:underline"
@@ -539,7 +539,7 @@ function IntegrationsSettings() {
             return (
               <div
                 key={integration.kind}
-                className="flex items-center gap-3 rounded-sm border border-border px-4 py-3"
+                className="border-border flex items-center gap-3 rounded-sm border px-4 py-3"
               >
                 {integration.kind === "webhook" ? (
                   <div className="flex size-10 shrink-0 items-center justify-center rounded-sm bg-zinc-900 text-white">
@@ -547,7 +547,7 @@ function IntegrationsSettings() {
                   </div>
                 ) : (
                   <div
-                    className={`size-10 shrink-0 overflow-hidden rounded-sm border border-border ${
+                    className={`border-border size-10 shrink-0 overflow-hidden rounded-sm border ${
                       integration.kind === "fivetran"
                         ? "bg-white dark:bg-black"
                         : "bg-background"
@@ -564,12 +564,12 @@ function IntegrationsSettings() {
                   <span className="truncate text-sm font-medium">{integration.name}</span>
                   <Badge
                     variant="outline"
-                    className="rounded-sm px-1.5 py-0 text-[11px] font-medium text-muted-foreground"
+                    className="text-muted-foreground rounded-sm px-1.5 py-0 text-[11px] font-medium"
                   >
                     {integration.category}
                   </Badge>
                   {isConfigured ? (
-                    <span className="flex flex-col items-end gap-0.5 text-[10px] text-muted-foreground">
+                    <span className="text-muted-foreground flex flex-col items-end gap-0.5 text-[10px]">
                       <span
                         aria-label={t("settings.integrations.active")}
                         title={t("settings.integrations.active")}
@@ -585,7 +585,7 @@ function IntegrationsSettings() {
                 </div>
                 {integration.kind === "fivetran" ? (
                   <a
-                    className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+                    className="text-muted-foreground hover:text-foreground flex items-center gap-2 text-sm"
                     href="https://fivetran.com/integrations/convex"
                     target="_blank"
                     rel="noreferrer"
@@ -595,7 +595,7 @@ function IntegrationsSettings() {
                   </a>
                 ) : integration.kind === "airbyte" ? (
                   <a
-                    className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+                    className="text-muted-foreground hover:text-foreground flex items-center gap-2 text-sm"
                     href="https://docs.airbyte.com/integrations/destinations/convex"
                     target="_blank"
                     rel="noreferrer"
@@ -623,10 +623,10 @@ function IntegrationsSettings() {
                       <MoreVertical />
                     </Button>
                     {menuKind === integration.kind ? (
-                      <div className="absolute top-full right-0 z-30 mt-1 flex w-40 flex-col rounded-lg border border-border bg-popover p-1 text-xs">
+                      <div className="border-border bg-popover absolute top-full right-0 z-30 mt-1 flex w-40 flex-col rounded-lg border p-1 text-xs">
                         <button
                           type="button"
-                          className="rounded px-2 py-1.5 text-left hover:bg-muted"
+                          className="hover:bg-muted rounded px-2 py-1.5 text-left"
                           onClick={() => {
                             openConfigure(integration);
                             setMenuKind(null);
@@ -636,7 +636,7 @@ function IntegrationsSettings() {
                         </button>
                         {providerUrl(existing) ? (
                           <a
-                            className="rounded px-2 py-1.5 text-left hover:bg-muted"
+                            className="hover:bg-muted rounded px-2 py-1.5 text-left"
                             href={providerUrl(existing)!}
                             target="_blank"
                             rel="noreferrer"
@@ -646,10 +646,10 @@ function IntegrationsSettings() {
                             })}
                           </a>
                         ) : null}
-                        <div className="my-1 h-px bg-border" />
+                        <div className="bg-border my-1 h-px" />
                         <button
                           type="button"
-                          className="rounded px-2 py-1.5 text-left text-destructive hover:bg-muted"
+                          className="text-destructive hover:bg-muted rounded px-2 py-1.5 text-left"
                           onClick={() => {
                             setDeleteKind(integration.kind);
                             setMenuKind(null);
@@ -690,17 +690,17 @@ function IntegrationsSettings() {
         <DialogContent
           className={
             selected?.hasCancel
-              ? "!top-0 !right-0 !bottom-0 !left-auto !h-dvh !max-h-none !w-full !max-w-[42.5rem] !translate-x-0 !translate-y-0 flex-col gap-0 !rounded-none border-l border-border p-0"
+              ? "border-border !top-0 !right-0 !bottom-0 !left-auto !h-dvh !max-h-none !w-full !max-w-[42.5rem] !translate-x-0 !translate-y-0 flex-col gap-0 !rounded-none border-l p-0"
               : "flex max-h-[min(42rem,calc(100vh-3rem))] w-[min(36rem,calc(100vw-2rem))] flex-col gap-0 p-0 sm:max-w-[36rem]"
           }
         >
-          <DialogHeader className="border-b border-border px-6 py-4">
+          <DialogHeader className="border-border border-b px-6 py-4">
             <DialogTitle>
               {t("settings.integrations.configureTitle", {
                 name: selected?.name ?? "",
               })}
             </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
+            <DialogDescription className="text-muted-foreground text-xs">
               {selected?.description}
             </DialogDescription>
           </DialogHeader>
@@ -711,7 +711,7 @@ function IntegrationsSettings() {
                   <>
                     <Label>{field.label}</Label>
                     {field.description ? (
-                      <p className="text-xs text-muted-foreground">{field.description}</p>
+                      <p className="text-muted-foreground text-xs">{field.description}</p>
                     ) : null}
                     <div className="flex flex-col gap-2">
                       {(() => {
@@ -799,7 +799,7 @@ function IntegrationsSettings() {
                   <>
                     <Label>{field.label}</Label>
                     {field.description ? (
-                      <p className="text-xs text-muted-foreground">{field.description}</p>
+                      <p className="text-muted-foreground text-xs">{field.description}</p>
                     ) : null}
                     <div className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
                       {LOG_TOPICS.map((topic) => {
@@ -807,7 +807,7 @@ function IntegrationsSettings() {
                         return (
                           <label
                             key={topic}
-                            className="flex cursor-pointer items-center gap-2 rounded-sm p-1 text-xs hover:bg-muted"
+                            className="hover:bg-muted flex cursor-pointer items-center gap-2 rounded-sm p-1 text-xs"
                           >
                             <Checkbox
                               checked={checked}
@@ -848,7 +848,7 @@ function IntegrationsSettings() {
                     {field.type === "select" ? (
                       <select
                         id={`integration-${field.key}`}
-                        className="h-9 rounded-sm border border-input bg-muted px-2 text-sm"
+                        className="border-input bg-muted h-9 rounded-sm border px-2 text-sm"
                         value={values[field.key] ?? ""}
                         onChange={(event) => updateValue(field.key, event.target.value)}
                       >
@@ -868,15 +868,15 @@ function IntegrationsSettings() {
                       />
                     )}
                     {field.description ? (
-                      <p className="text-xs text-muted-foreground">{field.description}</p>
+                      <p className="text-muted-foreground text-xs">{field.description}</p>
                     ) : null}
                   </>
                 )}
               </div>
             ))}
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            {error ? <p className="text-destructive text-sm">{error}</p> : null}
           </div>
-          <DialogFooter className="border-t border-border px-6 py-4">
+          <DialogFooter className="border-border border-t px-6 py-4">
             {selected?.hasCancel ? (
               <Button variant="outline" onClick={() => setSelected(null)}>
                 {t("common.cancel")}

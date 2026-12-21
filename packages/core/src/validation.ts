@@ -136,7 +136,8 @@ export function validateValue(
       }
       return;
     case "commitTs":
-      if (typeof value !== "bigint" && !(value instanceof CommitTsPlaceholder)) fail(path, "expected commit timestamp");
+      if (typeof value !== "bigint" && !(value instanceof CommitTsPlaceholder))
+        fail(path, "expected commit timestamp");
       return;
     case "id":
       if (typeof value !== "string") {

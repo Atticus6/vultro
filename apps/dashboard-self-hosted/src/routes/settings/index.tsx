@@ -64,10 +64,10 @@ function GeneralSettings() {
         </span>
         {t("settings.general.currentlyAfter")}
       </p>
-      <p className="mt-4 text-sm text-muted-foreground">
+      <p className="text-muted-foreground mt-4 text-sm">
         {t("settings.general.whenPaused")}
       </p>
-      <ul className="mt-1 list-disc pl-6 text-sm text-muted-foreground">
+      <ul className="text-muted-foreground mt-1 list-disc pl-6 text-sm">
         <li>{t("settings.general.effectCalls")}</li>
         <li>{t("settings.general.effectScheduled")}</li>
         <li>{t("settings.general.effectCrons")}</li>

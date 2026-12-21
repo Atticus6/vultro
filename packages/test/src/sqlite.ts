@@ -58,7 +58,10 @@ export class BunSqliteDatabase implements SqlDatabase {
   }
 
   /** 执行 SQLite 同步语句，支持查询结果和绑定参数。 */
-  execSync<T = Record<string, unknown>>(sql: string, ...params: unknown[]): T[] {
+  execSync<T = Record<string, unknown>>(
+    sql: string,
+    ...params: unknown[]
+  ): T[] {
     return this.db.query(sql).all(...(params as SqlBinding[])) as T[];
   }
 

@@ -16,15 +16,28 @@ const referencePrefix = "_reference/childComponent/";
 /** 解析 SDK 的相对组件引用；组件的模块路径可含子目录。 */
 export function resolveComponentReference(reference: string) {
   if (!reference.startsWith(referencePrefix)) return;
-  const [componentPath, ...segments] = reference.slice(referencePrefix.length).split("/");
+  const [componentPath, ...segments] = reference
+    .slice(referencePrefix.length)
+    .split("/");
   const name = segments.pop();
-  if (!componentPath || !name || !segments.length || segments.some((value) => !value)) return;
+  if (
+    !componentPath ||
+    !name ||
+    !segments.length ||
+    segments.some((value) => !value)
+  )
+    return;
   return { componentPath, path: `${segments.join("/")}:${name}` };
 }
 
 /** 句柄包含已经解析的绝对组件路径，可在重启后供 scheduler 和组件回调解析。 */
-export function stringifyFunctionHandle(path: string, componentPath: string): string {
-  return prefix + encodeURIComponent(componentPath) + "/" + encodeURIComponent(path);
+export function stringifyFunctionHandle(
+  path: string,
+  componentPath: string,
+): string {
+  return (
+    prefix + encodeURIComponent(componentPath) + "/" + encodeURIComponent(path)
+  );
 }
 
 /** 解析 Vultro 发出的句柄；根组件路径为空字符串，与相对根应用引用有区别。 */
@@ -32,14 +45,26 @@ export function parseFunctionHandle(reference: string) {
   if (!reference.startsWith(prefix)) return;
   const [component, fn, extra] = reference.slice(prefix.length).split("/");
   if (component === undefined || !fn || extra !== undefined) return;
-  return { path: decodeURIComponent(fn), componentPath: decodeURIComponent(component) };
+  return {
+    path: decodeURIComponent(fn),
+    componentPath: decodeURIComponent(component),
+  };
 }
 
 /** 将官方 Workflow 对全局对象的临时赋值限制在当前 UDF，而不是整个进程。 */
 function isolateWorkflowGlobals(): void {
   if (installedGlobals) return;
   installedGlobals = true;
-  for (const key of ["Date", "Math", "console", "process", "crypto", "Crypto", "CryptoKey", "SubtleCrypto"]) {
+  for (const key of [
+    "Date",
+    "Math",
+    "console",
+    "process",
+    "crypto",
+    "Crypto",
+    "CryptoKey",
+    "SubtleCrypto",
+  ]) {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
     if (descriptor && !descriptor.configurable) continue;
     let value = Reflect.get(globalThis, key);
@@ -85,12 +110,19 @@ export function withFunctionHandles<T>(
       if (operation !== "1.0/createFunctionHandle" || !create) {
         throw new Error(`Unsupported Convex syscall: ${operation}`);
       }
-      const address = JSON.parse(payload) as { name?: string; reference?: string; functionHandle?: string };
-      const reference = address.functionHandle ?? address.reference ?? address.name;
+      const address = JSON.parse(payload) as {
+        name?: string;
+        reference?: string;
+        functionHandle?: string;
+      };
+      const reference =
+        address.functionHandle ?? address.reference ?? address.name;
       if (!reference) throw new Error("Expected a Convex function reference");
       return JSON.stringify(create(reference));
     },
   };
-  const globals = isolateGlobals ? new Map<string, unknown>([["Date", scopedClock()]]) : undefined;
+  const globals = isolateGlobals
+    ? new Map<string, unknown>([["Date", scopedClock()]])
+    : undefined;
   return scope.run({ createHandle, globals }, run);
 }

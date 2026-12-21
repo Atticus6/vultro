@@ -154,11 +154,26 @@ describe("sync engine", () => {
         connection,
         JSON.stringify({ type: "Connect", sessionId: "component" }),
       );
-      await sync.receive(connection, JSON.stringify({
-        type: "Mutation", requestId: 0, udfPath: "counter:increment", componentPath: "counter", args: [{ by: 9 }],
-      }));
+      await sync.receive(
+        connection,
+        JSON.stringify({
+          type: "Mutation",
+          requestId: 0,
+          udfPath: "counter:increment",
+          componentPath: "counter",
+          args: [{ by: 9 }],
+        }),
+      );
       expect((await socket.waitFor("MutationResponse")).success).toBe(false);
-      await sync.receive(connection, JSON.stringify({ type: "Authenticate", tokenType: "Admin", value: "local", baseVersion: 0 }));
+      await sync.receive(
+        connection,
+        JSON.stringify({
+          type: "Authenticate",
+          tokenType: "Admin",
+          value: "local",
+          baseVersion: 0,
+        }),
+      );
       socket.messages.length = 0;
       await sync.receive(
         connection,

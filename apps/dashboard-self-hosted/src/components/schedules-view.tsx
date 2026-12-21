@@ -303,7 +303,7 @@ export function SchedulesView({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex gap-4 border-b border-border">
+      <div className="border-border flex gap-4 border-b">
         <TabButton active={tab === "scheduled"} onClick={() => selectTab("scheduled")}>
           {t("schedules.scheduledFunctions")}
         </TabButton>
@@ -313,7 +313,7 @@ export function SchedulesView({
       </div>
 
       {error ? (
-        <p className="text-sm text-destructive">
+        <p className="text-destructive text-sm">
           {t("schedules.actionFailed", { message: error })}
         </p>
       ) : null}
@@ -324,7 +324,7 @@ export function SchedulesView({
             <div className="flex flex-wrap items-center gap-2">
               <select
                 aria-label={t("schedules.filterAria")}
-                className="h-8 w-80 max-w-full rounded-sm border border-input bg-muted px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="border-input bg-muted focus-visible:border-ring focus-visible:ring-ring/50 h-8 w-80 max-w-full rounded-sm border px-2 text-sm outline-none focus-visible:ring-3"
                 value={filterPath}
                 onChange={(event) => {
                   setFilterPath(event.target.value);
@@ -353,20 +353,20 @@ export function SchedulesView({
               <TableSkeleton />
             ) : (
               <>
-                <div className="min-h-[41rem] overflow-hidden rounded-lg border border-border dark:border-white/20">
+                <div className="border-border min-h-[41rem] overflow-hidden rounded-lg border dark:border-white/20">
                   <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead className="w-32">
                           <span className="inline-flex items-center gap-1">
                             {t("schedules.id")}
-                            <Info className="size-3 text-muted-foreground" />
+                            <Info className="text-muted-foreground size-3" />
                           </span>
                         </TableHead>
                         <TableHead>
                           <button
                             type="button"
-                            className="inline-flex items-center gap-1 hover:text-foreground"
+                            className="hover:text-foreground inline-flex items-center gap-1"
                             onClick={() => setSortAsc((value) => !value)}
                           >
                             {t("schedules.scheduledTime")}
@@ -391,10 +391,10 @@ export function SchedulesView({
                               <Settings2 />
                             </Button>
                             {settingsOpen ? (
-                              <div className="absolute top-full right-0 z-30 mt-1 flex w-44 flex-col rounded-lg border border-border bg-popover p-1 text-xs">
+                              <div className="border-border bg-popover absolute top-full right-0 z-30 mt-1 flex w-44 flex-col rounded-lg border p-1 text-xs">
                                 <button
                                   type="button"
-                                  className="flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-muted"
+                                  className="hover:bg-muted flex items-center gap-2 rounded px-2 py-1.5 text-left"
                                   onClick={() => {
                                     setPaused((value) => !value);
                                     setSettingsOpen(false);
@@ -420,14 +420,14 @@ export function SchedulesView({
                         <TableRow>
                           <TableCell colSpan={5} className="p-0">
                             <div className="flex flex-col items-center gap-3 py-24 text-center">
-                              <div className="flex size-12 items-center justify-center rounded-lg bg-muted text-foreground">
+                              <div className="bg-muted text-foreground flex size-12 items-center justify-center rounded-lg">
                                 <Timer className="size-6" />
                               </div>
                               <div className="flex flex-col gap-1">
                                 <p className="text-base font-medium">
                                   {t("schedules.emptyScheduledTitle")}
                                 </p>
-                                <p className="text-sm text-muted-foreground">
+                                <p className="text-muted-foreground text-sm">
                                   {t("schedules.emptyScheduledDescription")}
                                 </p>
                               </div>
@@ -435,7 +435,7 @@ export function SchedulesView({
                                 href="https://docs.convex.dev/scheduling/scheduled-functions"
                                 target="_blank"
                                 rel="noreferrer"
-                                className="text-sm text-primary underline-offset-4 hover:underline"
+                                className="text-primary text-sm underline-offset-4 hover:underline"
                               >
                                 {t("schedules.learnScheduled")}
                               </a>
@@ -505,10 +505,10 @@ export function SchedulesView({
         <TableSkeleton />
       ) : (
         <div className="flex max-w-6xl flex-col gap-3">
-          <p className="text-sm text-muted-foreground">
+          <p className="text-muted-foreground text-sm">
             {t("schedules.totalCronJobs", { count: visibleCrons.length })}
           </p>
-          <div className="overflow-hidden rounded-lg border border-border dark:border-white/20">
+          <div className="border-border overflow-hidden rounded-lg border dark:border-white/20">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -525,13 +525,13 @@ export function SchedulesView({
                   <TableRow>
                     <TableCell colSpan={6} className="p-0">
                       <div className="flex flex-col items-center gap-3 py-20 text-center">
-                        <div className="flex size-12 items-center justify-center rounded-lg bg-muted text-foreground">
+                        <div className="bg-muted text-foreground flex size-12 items-center justify-center rounded-lg">
                           <Repeat className="size-6" />
                         </div>
                         <p className="text-base font-medium">
                           {t("schedules.emptyCronsTitle")}
                         </p>
-                        <p className="text-sm text-muted-foreground">
+                        <p className="text-muted-foreground text-sm">
                           {t("schedules.emptyCronsDescription")}
                         </p>
                       </div>
@@ -542,7 +542,7 @@ export function SchedulesView({
                     <Fragment key={cron._id}>
                       <TableRow>
                         <TableCell className="text-xs">{cron.name}</TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
+                        <TableCell className="text-muted-foreground text-xs">
                           {cronScheduleLabel(cron, locale)}
                         </TableCell>
                         <TableCell className="text-xs">
@@ -554,7 +554,7 @@ export function SchedulesView({
                             {cron.udfPath}
                           </Link>
                         </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
+                        <TableCell className="text-muted-foreground text-xs">
                           {nextRunLabel(cron, locale)}
                         </TableCell>
                         <TableCell>
@@ -611,7 +611,7 @@ export function SchedulesView({
                                 {cron.lastRun?.status?.type ?? t("schedules.never")}
                               </Badge>
                               {cron.lastRun?.status?.error ? (
-                                <span className="font-mono text-destructive">
+                                <span className="text-destructive font-mono">
                                   {cron.lastRun.status.error}
                                 </span>
                               ) : null}
@@ -651,7 +651,7 @@ export function SchedulesView({
         }}
       >
         <SheetContent className="w-full gap-0 p-0 data-[side=right]:sm:!max-w-[42.5rem]">
-          <SheetHeader className="border-b border-border px-6 py-4">
+          <SheetHeader className="border-border border-b px-6 py-4">
             <SheetTitle>{t("schedules.cronArguments")}</SheetTitle>
           </SheetHeader>
           <div className="min-h-0 flex-1 px-6 py-4">
@@ -685,8 +685,8 @@ function TabButton({
       onClick={onClick}
       className={`-mb-px border-b-2 px-1 pb-2 text-sm transition-colors ${
         active
-          ? "border-primary font-medium text-foreground"
-          : "border-transparent text-muted-foreground hover:text-foreground"
+          ? "border-primary text-foreground font-medium"
+          : "text-muted-foreground hover:text-foreground border-transparent"
       }`}
     >
       {children}

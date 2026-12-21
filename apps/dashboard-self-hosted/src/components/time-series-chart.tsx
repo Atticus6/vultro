@@ -119,7 +119,7 @@ export function TimeSeriesChart({
     return (
       <div className="relative" style={{ height }}>
         {showEmptyLabel ? (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-muted-foreground">
+          <div className="text-muted-foreground pointer-events-none absolute inset-0 flex items-center justify-center text-xs">
             {label}
           </div>
         ) : null}
@@ -130,7 +130,12 @@ export function TimeSeriesChart({
   return (
     <div className="flex flex-col">
       <div className="relative" style={{ height }}>
-        <ChartContainer config={config} className="aspect-auto w-full" style={{ height }} resizeDebounce={220}>
+        <ChartContainer
+          config={config}
+          className="aspect-auto w-full"
+          style={{ height }}
+          resizeDebounce={220}
+        >
           <LineChart data={data} margin={{ left: 4, right: 12, top: 8, bottom: 0 }}>
             <CartesianGrid vertical={false} />
             <XAxis
@@ -189,7 +194,7 @@ export function TimeSeriesChart({
                 type="button"
                 onClick={() => onToggleSeries(entry.name)}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded px-1 py-0.5 hover:bg-muted",
+                  "hover:bg-muted inline-flex items-center gap-1.5 rounded px-1 py-0.5",
                   hidden && "opacity-45",
                 )}
               >
@@ -272,11 +277,11 @@ function HoverLayer({
         <>
           <div
             aria-hidden
-            className="pointer-events-none absolute top-2 bottom-10 w-px bg-border"
+            className="bg-border pointer-events-none absolute top-2 bottom-10 w-px"
             style={{ left: hover.x }}
           />
           <div
-            className="pointer-events-none absolute z-20 grid min-w-36 gap-1.5 rounded-lg border border-border/60 bg-background px-2.5 py-1.5 text-xs"
+            className="border-border/60 bg-background pointer-events-none absolute z-20 grid min-w-36 gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs"
             style={{
               left: Math.min(hover.x + 14, Math.max(0, hover.width - 190)),
               top: Math.max(8, Math.min(hover.y - 40, height - 150)),

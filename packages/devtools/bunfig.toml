@@ -6,3 +6,33 @@
 # 90 columns, matching the other packages: the overlay is chained DOM code and
 # keeping the same width avoids reflowing snippets shared with the docs.
 printWidth = 90
+# 排除生成代码、构建结果和本地测试输出。
+ignorePatterns = [
+  "dist/",
+  "build/",
+  "out/",
+  "coverage/",
+  ".next/",
+  ".output/",
+  ".cloudflare/",
+  "public/assets/",
+  "vendor/",
+  "node_modules/",
+  "*.min.js",
+  "*.min.css",
+  "**/*.gen.ts",
+  "**/*_gen.go",
+  "**/worker-configuration.d.ts",
+  "src/routeTree.gen.ts",
+  "**/generated/",
+  "**/__generated__/",
+  "**/_generated/",
+  ".vultro/",
+  ".wrangler/",
+  ".nitro/",
+  ".tanstack/",
+  ".convex/",
+  "test-results/",
+  "playwright-report/",
+]
+sortTailwindcss = true

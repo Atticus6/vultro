@@ -17,7 +17,7 @@ function Unavailable() {
       <h3 className="text-section-title">
         {t("settings.unavailable.backupRestore.title")}
       </h3>
-      <p className="mt-2 text-sm text-muted-foreground">
+      <p className="text-muted-foreground mt-2 text-sm">
         {t("settings.unavailable.backupRestore.description")}
       </p>
     </SettingsCard>

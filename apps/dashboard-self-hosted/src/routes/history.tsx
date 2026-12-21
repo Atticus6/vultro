@@ -142,13 +142,13 @@ function HistoryPage() {
           </Button>
         </div>
 
-        <div className="max-h-[calc(100dvh-11rem)] max-w-6xl overflow-y-auto rounded-lg border border-border dark:border-white/20">
+        <div className="border-border max-h-[calc(100dvh-11rem)] max-w-6xl overflow-y-auto rounded-lg border dark:border-white/20">
           {rows.length === 0 ? (
-            <div className="p-10 text-center text-sm text-muted-foreground">
+            <div className="text-muted-foreground p-10 text-center text-sm">
               {t("history.empty")}
             </div>
           ) : (
-            <div className="flex flex-col divide-y divide-border">
+            <div className="divide-border flex flex-col divide-y">
               {rows.map((event) => {
                 const parts = eventPartKeys(event);
                 const table = parts.table || t("events.tableFallback");
@@ -156,7 +156,7 @@ function HistoryPage() {
                   <button
                     key={event._id}
                     type="button"
-                    className="flex items-center justify-between gap-4 px-5 py-3 text-left hover:bg-muted/50"
+                    className="hover:bg-muted/50 flex items-center justify-between gap-4 px-5 py-3 text-left"
                     onClick={() => setSelectedEvent(event)}
                   >
                     <span className="min-w-0 truncate text-sm">
@@ -166,7 +166,7 @@ function HistoryPage() {
                         return (
                           <>
                             {before}
-                            <span className="underline underline-offset-4 decoration-muted-foreground/50">
+                            <span className="decoration-muted-foreground/50 underline underline-offset-4">
                               {table}
                             </span>
                             {after}
@@ -178,7 +178,7 @@ function HistoryPage() {
                         : null}
                     </span>
                     <span
-                      className="shrink-0 text-xs text-muted-foreground"
+                      className="text-muted-foreground shrink-0 text-xs"
                       title={formatTimestamp(event._creationTime)}
                     >
                       {formatRelativeTime(event._creationTime, locale)}
@@ -222,7 +222,7 @@ function HistoryPage() {
             ))}
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
-            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            <label className="text-muted-foreground flex flex-col gap-1 text-xs">
               {t("history.from")}
               <Input
                 type="date"
@@ -230,7 +230,7 @@ function HistoryPage() {
                 onChange={(event) => setDraftFrom(event.target.value)}
               />
             </label>
-            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            <label className="text-muted-foreground flex flex-col gap-1 text-xs">
               {t("history.to")}
               <Input
                 type="date"
@@ -301,7 +301,7 @@ function HistoryPage() {
                 </span>
               </div>
               <div className="flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground">
+                <span className="text-muted-foreground text-xs">
                   {t("history.documentIds")}
                 </span>
                 <JsonBlock

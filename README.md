@@ -1,23 +1,23 @@
-# vultro
+# Vultro
 
-To install dependencies:
-
-```bash
-bun install
-```
-
-To run:
+安装依赖后，在仓库根目录运行完整质量检查：
 
 ```bash
-bun run index.ts
+bun install --frozen-lockfile
+cd plays/demo && bunx playwright install chromium && cd ../..
+bun run verify
 ```
 
-To type check:
+`verify` 按 **格式检查 → 类型检查 → Bun 测试 → Playwright E2E** 的顺序运行全仓检查；任一阶段失败就停止。Turborepo 会缓存可复用的检查结果，E2E 每次都启动真实运行时。
 
-```bash
-bun check
-```
+也可以单独运行某一阶段：
 
-Run `bun lint` to find problems in the code and `bun fmt` to format it.
+| 命令                   | 用途                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------- |
+| `bun run format`       | 用 `bun fmt` 修复格式；生成文件和构建产物会被排除                                     |
+| `bun run format:check` | 检查格式，不修改文件                                                                  |
+| `bun run check`        | 先检查工作区格式和依赖包类型，再检查本包类型；`typecheck` 仍是可用别名                |
+| `bun run test`         | 在类型检查及依赖包测试通过后，运行本包测试                                            |
+| `bun run e2e`          | 在 Demo 及其依赖通过测试后，运行 Bun、Node.js 和 Cloudflare Worker 的 Playwright 矩阵 |
 
-This project was created using `bun init` in bun v1.5.0. [Bun](https://bun.com) is a fast all-in-one JavaScript runtime.
+[Demo 和官方 Convex 组件示例](plays/demo/README.md)

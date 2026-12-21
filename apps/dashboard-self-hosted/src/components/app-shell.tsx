@@ -231,7 +231,7 @@ export function AppShell() {
                 <span>{t("nav.logOut")}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
-            <div className="my-1 h-px bg-sidebar-border" />
+            <div className="bg-sidebar-border my-1 h-px" />
             <SidebarMenuItem>
               <CollapseSidebarButton />
             </SidebarMenuItem>
@@ -241,12 +241,12 @@ export function AppShell() {
       </Sidebar>
 
       <SidebarInset className="h-dvh overflow-hidden">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4 md:hidden">
+        <header className="border-border flex h-14 shrink-0 items-center gap-2 border-b px-4 md:hidden">
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-1 h-4" />
           <h1 className="text-sm font-semibold">{t(activeItem.labelKey)}</h1>
           <div className="ml-auto flex min-w-0 items-center gap-2">
-            <span className="hidden truncate font-mono text-xs text-muted-foreground sm:inline">
+            <span className="text-muted-foreground hidden truncate font-mono text-xs sm:inline">
               {target ? hostOf(target.url) : ""}
             </span>
             {/*
@@ -331,27 +331,27 @@ function ConnectionIssue({
   const { t } = useI18n();
   if (!open) return null;
   return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-background/50 p-4 backdrop-blur-xs">
+    <div className="bg-background/50 absolute inset-0 z-40 flex items-center justify-center p-4 backdrop-blur-xs">
       <div
         role="status"
         aria-live="polite"
-        className="flex w-full max-w-md flex-col gap-2 rounded-lg border border-border bg-background p-4"
+        className="border-border bg-background flex w-full max-w-md flex-col gap-2 rounded-lg border p-4"
       >
         <h3 className="flex items-center gap-3 text-sm font-medium">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-warning/40 bg-warning/10 text-warning">
+          <span className="border-warning/40 bg-warning/10 text-warning flex size-10 shrink-0 items-center justify-center rounded-lg border">
             <Unplug className="size-5" />
           </span>
           {t("connection.title")}
         </h3>
-        <p className="text-xs leading-relaxed text-muted-foreground">
+        <p className="text-muted-foreground text-xs leading-relaxed">
           {t("connection.checkServerBefore")}{" "}
           <code className="text-foreground">{deploymentUrl}</code>
           {t("connection.checkServerAfter")}
         </p>
-        <p className="text-xs leading-relaxed text-muted-foreground">
+        <p className="text-muted-foreground text-xs leading-relaxed">
           {t("connection.restartHint")}
         </p>
-        <p className="text-[11px] text-muted-foreground">{t("connection.retrying")}</p>
+        <p className="text-muted-foreground text-[11px]">{t("connection.retrying")}</p>
       </div>
     </div>
   );

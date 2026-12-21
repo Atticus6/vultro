@@ -22,7 +22,7 @@ export function JsonBlock({
 }) {
   return (
     <pre
-      className={`thin-scrollbar overflow-auto rounded-sm border border-border bg-muted/40 p-3 font-mono text-xs leading-relaxed ${className}`}
+      className={`thin-scrollbar border-border bg-muted/40 overflow-auto rounded-sm border p-3 font-mono text-xs leading-relaxed ${className}`}
       style={{ maxHeight }}
     >
       {stringifyJson(value)}
@@ -41,10 +41,10 @@ export function StatCard({
   hint?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-1 border border-border bg-card p-4">
-      <span className="text-xs text-muted-foreground">{label}</span>
+    <div className="border-border bg-card flex flex-col gap-1 border p-4">
+      <span className="text-muted-foreground text-xs">{label}</span>
       <span className="text-2xl font-semibold tabular-nums">{value}</span>
-      {hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
+      {hint ? <span className="text-muted-foreground text-xs">{hint}</span> : null}
     </div>
   );
 }
@@ -67,7 +67,7 @@ export function Pagination({
 }) {
   const { t } = useI18n();
   return (
-    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+    <div className="text-muted-foreground flex items-center justify-between gap-2 text-xs">
       <span>
         {t("pagination.page", { page: page + 1 })}
         {typeof total === "number"

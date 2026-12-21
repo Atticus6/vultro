@@ -819,7 +819,8 @@ function ensurePackageJson(
       !runtime && typeof existingDev === "string" && existingDev !== "vultro dev"
         ? existingDev
         : `vultro dev --${runtime ?? "bun"}`;
-    changed = addScript(packageJson, result, "dev:vultro", dev, generatedDev) || changed;
+    changed =
+      addScript(packageJson, result, "dev:vultro", dev, generatedDev) || changed;
     const existingBuild = scripts?.["build:vultro"];
     const generatedBuild = /^vultro build(?: --runtime (?:bun|node|cloudflare))?$/;
     const devRuntime = /^vultro dev --(bun|node|cloudflare)$/.exec(dev)?.[1];
@@ -827,7 +828,8 @@ function ensurePackageJson(
       !runtime && typeof existingBuild === "string" && existingBuild !== "vultro build"
         ? existingBuild
         : `vultro build --runtime ${runtime ?? devRuntime ?? "bun"}`;
-    changed = addScript(packageJson, result, "build:vultro", build, generatedBuild) || changed;
+    changed =
+      addScript(packageJson, result, "build:vultro", build, generatedBuild) || changed;
   }
   changed = addScript(packageJson, result, "codegen", "vultro codegen") || changed;
 
@@ -1055,9 +1057,15 @@ function promptRuntime(
   return prompter.select<ScaffoldRuntime>(
     localize("Runtime", "运行时"),
     [
-      { value: "node", description: standalone ? "Node.js + node:sqlite" : "Nitro node-server" },
+      {
+        value: "node",
+        description: standalone ? "Node.js + node:sqlite" : "Nitro node-server",
+      },
       { value: "bun", description: standalone ? "Bun + bun:sqlite" : "Nitro bun" },
-      { value: "cloudflare", description: standalone ? "Miniflare" : "Nitro cloudflare-module" },
+      {
+        value: "cloudflare",
+        description: standalone ? "Miniflare" : "Nitro cloudflare-module",
+      },
     ],
     selected ?? (standalone ? "bun" : "node"),
   );
@@ -1193,7 +1201,9 @@ export async function runInitCommand(options: CliOptions): Promise<number> {
         const manifest = readPackageJson(rootDir);
         if (!usesNitro(manifest, findNitroConfig(rootDir))) {
           const scripts = manifest?.scripts as Record<string, unknown> | undefined;
-          runtime = await promptRuntime(prompter, { existingCommand: scripts?.["dev:vultro"] });
+          runtime = await promptRuntime(prompter, {
+            existingCommand: scripts?.["dev:vultro"],
+          });
         }
       }
       if (!packageManager) {

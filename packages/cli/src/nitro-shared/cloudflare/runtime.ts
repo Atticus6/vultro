@@ -29,8 +29,7 @@ export interface CloudflareDurableContext {
 }
 
 let durableContext: CloudflareDurableContext | undefined;
-let resolveDurableContext:
-  ((context: CloudflareDurableContext) => void) | undefined;
+let resolveDurableContext: ((context: CloudflareDurableContext) => void) | undefined;
 const contextReady = new Promise<CloudflareDurableContext>((resolve) => {
   resolveDurableContext = resolve;
 });
@@ -107,7 +106,10 @@ export async function createCloudflareRuntime(): Promise<ConvexRuntimeState> {
     prefix: registry.prefix,
     database,
     kv,
-    convexAuth: convexAuthOptions(readEnv(env, "VULTRO_AUTH_PRIVATE_KEY"), readEnv(env, "CONVEX_CLOUD_URL")),
+    convexAuth: convexAuthOptions(
+      readEnv(env, "VULTRO_AUTH_PRIVATE_KEY"),
+      readEnv(env, "CONVEX_CLOUD_URL"),
+    ),
     ...(adminToken ? { adminToken } : {}),
     ...(deploymentUrl ? { deploymentUrl } : {}),
     // DO alarm 驱动定时任务：进程被回收后 Cloudflare 仍会唤醒 DO。

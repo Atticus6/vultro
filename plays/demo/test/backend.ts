@@ -12,7 +12,10 @@ import * as http from "../convex/http";
 
 let registry:
   | Promise<
-      Pick<CreateTestBackendOptions, "schema" | "modules" | "components" | "crons">
+      Pick<
+        CreateTestBackendOptions,
+        "schema" | "modules" | "components" | "crons"
+      >
     >
   | undefined;
 
@@ -20,7 +23,9 @@ let registry:
 function registration(component: ProjectComponent): ComponentDefinitionInput {
   return {
     schema: component.rawSchema,
-    modules: Object.fromEntries(component.modules.map(({ name, raw }) => [name, raw])),
+    modules: Object.fromEntries(
+      component.modules.map(({ name, raw }) => [name, raw]),
+    ),
     components: Object.fromEntries(
       component.children.map((child) => [child.name, registration(child)]),
     ),
@@ -47,7 +52,9 @@ export async function demoBackend(
     }
     return adaptConvexFunctions({
       schema: project.rawSchema,
-      modules: Object.fromEntries(project.modules.map(({ name, raw }) => [name, raw])),
+      modules: Object.fromEntries(
+        project.modules.map(({ name, raw }) => [name, raw]),
+      ),
       components: Object.fromEntries(
         project.components.map((component) => [
           component.name,
@@ -90,5 +97,7 @@ export async function runScheduled<T>(
     if (done(last)) return last;
     await Bun.sleep(20);
   } while (Date.now() < deadline);
-  throw new Error(`Scheduler did not reach expected state: ${JSON.stringify(last)}`);
+  throw new Error(
+    `Scheduler did not reach expected state: ${JSON.stringify(last)}`,
+  );
 }

@@ -16,9 +16,9 @@
  */
 :root {
   --dashboard-mono:
-    "OpenMono", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas,
-    "Sarasa Mono SC", "Sarasa Term SC", "Noto Sans Mono CJK SC",
-    "Noto Sans Mono", "Liberation Mono", "Courier New", monospace;
+    "OpenMono", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Sarasa Mono SC",
+    "Sarasa Term SC", "Noto Sans Mono CJK SC", "Noto Sans Mono", "Liberation Mono",
+    "Courier New", monospace;
 }
 
 .font-mono {

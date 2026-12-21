@@ -9,16 +9,11 @@ function isLoopbackIP(address: string | undefined) {
 }
 
 function isLoopbackURL(url: URL | null) {
-  return Boolean(
-    url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname),
-  );
+  return Boolean(url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
 }
 
 /** 仅开发构建接纳回环连接。浏览器跨站请求必须来自本机或指定的 Dashboard。 */
-export function isLocalDevRequest(
-  request: Request,
-  address: string | undefined,
-) {
+export function isLocalDevRequest(request: Request, address: string | undefined) {
   if (!import.meta.dev || !isLoopbackIP(address)) return false;
   if (!isLoopbackURL(URL.parse(request.url))) return false;
 
@@ -28,7 +23,6 @@ export function isLocalDevRequest(
     return false;
 
   const origin = request.headers.get("origin");
-  if (origin)
-    return origin === devDashboardOrigin || isLoopbackURL(URL.parse(origin));
+  if (origin) return origin === devDashboardOrigin || isLoopbackURL(URL.parse(origin));
   return request.headers.get("sec-fetch-site") !== "cross-site";
 }

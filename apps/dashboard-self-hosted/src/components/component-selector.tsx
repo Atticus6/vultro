@@ -87,13 +87,13 @@ export function ComponentSelector({
             <span className="font-mono">{value || t("component.app")}</span>
           </span>
         </span>
-        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+        <ChevronDown className="text-muted-foreground size-3.5 shrink-0" />
       </Button>
 
       {open ? (
-        <div className="absolute top-full left-0 z-50 mt-1 flex w-64 flex-col gap-1 rounded-lg border border-border bg-popover p-2 text-popover-foreground">
+        <div className="border-border bg-popover text-popover-foreground absolute top-full left-0 z-50 mt-1 flex w-64 flex-col gap-1 rounded-lg border p-2">
           <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
             <Input
               autoFocus
               className="h-8 pl-7"
@@ -109,7 +109,7 @@ export function ComponentSelector({
                 type="button"
                 onClick={() => choose(option.id)}
                 className={cn(
-                  "flex items-center justify-between gap-2 rounded py-1.5 pr-2 text-left font-mono text-xs hover:bg-muted",
+                  "hover:bg-muted flex items-center justify-between gap-2 rounded py-1.5 pr-2 text-left font-mono text-xs",
                   option.id === value ? "bg-muted font-medium" : "",
                 )}
                 style={{
@@ -121,7 +121,7 @@ export function ComponentSelector({
               </button>
             ))}
             {options.length === 0 ? (
-              <p className="px-2 py-2 text-xs text-muted-foreground">
+              <p className="text-muted-foreground px-2 py-2 text-xs">
                 {t("component.noMatch")}
               </p>
             ) : null}

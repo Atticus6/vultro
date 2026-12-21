@@ -162,7 +162,9 @@ export class DocumentStore {
       )
       .bind(table)
       .all<{ data: string }>();
-    return rows.map((row) => jsonToConvex(JSON.parse(row.data)) as ConvexDocument);
+    return rows.map(
+      (row) => jsonToConvex(JSON.parse(row.data)) as ConvexDocument,
+    );
   }
 
   /** 读取单个文档。 */
@@ -194,7 +196,8 @@ export class DocumentStore {
   /** SQLite 同步查表供 SDK 的同步 normalizeId 使用。 */
   findTableSync(id: string): string | null {
     const rows = this.db.execSync?.<{ table_name: string }>(
-      `SELECT table_name FROM ${DOCUMENTS_TABLE} WHERE doc_id = ? LIMIT 1`, id,
+      `SELECT table_name FROM ${DOCUMENTS_TABLE} WHERE doc_id = ? LIMIT 1`,
+      id,
     );
     return rows?.[0]?.table_name ?? null;
   }
@@ -213,11 +216,19 @@ export class DocumentStore {
   ): Promise<void> {
     // 仅在提交边界替换 SDK 的时间戳占位，保留事务内的占位语义。
     const stamp = convexToJson(BigInt(version) * 1_000_000n);
-    const committed = (data: string): string => data.includes('"$commitTs"')
-      ? JSON.stringify(JSON.parse(data, (_key, value) =>
-          value && typeof value === "object" && Object.keys(value).length === 1 && value.$commitTs === null ? stamp : value,
-        ))
-      : data;
+    const committed = (data: string): string =>
+      data.includes('"$commitTs"')
+        ? JSON.stringify(
+            JSON.parse(data, (_key, value) =>
+              value &&
+              typeof value === "object" &&
+              Object.keys(value).length === 1 &&
+              value.$commitTs === null
+                ? stamp
+                : value,
+            ),
+          )
+        : data;
     // Durable Object：SQLite 是同步 API，用 transactionSync 包住整笔提交，
     // 避免语句之间的 `await` 让其它请求看到中间状态。
     if (this.db.execSync && this.db.transactionSync) {

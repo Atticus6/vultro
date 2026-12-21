@@ -18,22 +18,8 @@ import {
   TableHeader,
   TableRow,
 } from "@vultro/ui/components/table";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@vultro/ui/components/tabs";
-import {
-  ArrowUp,
-  Check,
-  ChevronDown,
-  Info,
-  Pause,
-  Play,
-  Search,
-  X,
-} from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@vultro/ui/components/tabs";
+import { ArrowUp, Check, ChevronDown, Info, Pause, Play, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { PageBody, PageHeader } from "@/components/app-shell";
@@ -51,10 +37,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { type Locale, translate } from "@/lib/i18n/messages";
 import { parseComponentModules } from "@/lib/system-types";
-import type {
-  DeploymentEvent,
-  PaginatedDeploymentEvents,
-} from "@/lib/system-types";
+import type { DeploymentEvent, PaginatedDeploymentEvents } from "@/lib/system-types";
 import { useAsyncResource } from "@/lib/use-async";
 
 /**
@@ -109,8 +92,7 @@ function eventSentence(event: DeploymentEvent, locale: Locale): string {
       : event.action === "delete_documents"
         ? "events.deleted"
         : "events.updated";
-  const table =
-    event.metadata.table ?? translate(locale, "events.tableFallback");
+  const table = event.metadata.table ?? translate(locale, "events.tableFallback");
   const sentence = translate(locale, key, { table });
   return event.metadata.component
     ? sentence +
@@ -156,10 +138,7 @@ function LogsPage() {
   useEffect(() => {
     if (!typesOpen) return;
     const close = (event: PointerEvent) => {
-      if (
-        typesRef.current &&
-        !typesRef.current.contains(event.target as Node)
-      ) {
+      if (typesRef.current && !typesRef.current.contains(event.target as Node)) {
         setTypesOpen(false);
       }
     };
@@ -168,20 +147,15 @@ function LogsPage() {
   }, [typesOpen]);
 
   const functionOptions = useMemo(() => {
-    const result: Array<{ value: string; label: string; component: string }> =
-      [];
+    const result: Array<{ value: string; label: string; component: string }> = [];
     for (const component of parseComponentModules(moduleTree)) {
       for (const module of component.modules) {
         const moduleName = module.fileName.replace(/\.js$/, "");
         for (const fn of module.module.functions) {
           const path = `${moduleName}:${fn.name}`;
           result.push({
-            value: component.component
-              ? `${component.component}/${path}`
-              : path,
-            label: component.component
-              ? `${component.component}/${path}`
-              : path,
+            value: component.component ? `${component.component}/${path}` : path,
+            label: component.component ? `${component.component}/${path}` : path,
             component: component.component ?? "",
           });
         }
@@ -195,10 +169,7 @@ function LogsPage() {
     for (const event of events?.page ?? []) {
       if (event._creationTime <= clearedAt) continue;
       if (functionFilter) continue;
-      if (
-        componentFilter &&
-        (event.metadata.component ?? "") !== componentFilter
-      ) {
+      if (componentFilter && (event.metadata.component ?? "") !== componentFilter) {
         continue;
       }
       if (!types.has("log/info")) continue;
@@ -310,9 +281,7 @@ function LogsPage() {
             >
               <option value="">{t("logs.allFunctions")}</option>
               {functionOptions
-                .filter(
-                  (fn) => !componentFilter || fn.component === componentFilter,
-                )
+                .filter((fn) => !componentFilter || fn.component === componentFilter)
                 .map((fn) => (
                   <option key={fn.value} value={fn.value}>
                     {fn.label}
@@ -348,9 +317,7 @@ function LogsPage() {
                       }
                     >
                       {type.label}
-                      {types.has(type.value) ? (
-                        <Check className="size-3.5" />
-                      ) : null}
+                      {types.has(type.value) ? <Check className="size-3.5" /> : null}
                     </button>
                   ))}
                 </div>
@@ -381,11 +348,7 @@ function LogsPage() {
               </button>
             ) : null}
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setClearedAt(Date.now())}
-          >
+          <Button variant="outline" size="sm" onClick={() => setClearedAt(Date.now())}>
             {t("logs.clearLogs")}
           </Button>
         </div>
@@ -446,11 +409,7 @@ function LogsPage() {
                       {row.kind === "function" ? (
                         <span className="inline-flex items-center gap-2">
                           <Badge
-                            variant={
-                              row.type === "failure"
-                                ? "destructive"
-                                : "secondary"
-                            }
+                            variant={row.type === "failure" ? "destructive" : "secondary"}
                           >
                             {row.type === "failure"
                               ? t("logs.failure")
@@ -511,11 +470,7 @@ function LogsPage() {
                       : "text-[11px] font-normal text-emerald-600"
                   }
                 >
-                  {t(
-                    selected.type === "failure"
-                      ? "logs.failure"
-                      : "logs.success",
-                  )}
+                  {t(selected.type === "failure" ? "logs.failure" : "logs.success")}
                 </span>
               ) : null}
             </DialogTitle>
@@ -603,9 +558,7 @@ function FunctionLogTabs({ log, at }: { log: FunctionLogEntry; at: number }) {
           <LogField label={t("logs.identity")}>
             {identityLabel(log.identityType, t)}
           </LogField>
-          <LogField label={t("logs.caller")}>
-            {callerLabel(log.caller, t)}
-          </LogField>
+          <LogField label={t("logs.caller")}>{callerLabel(log.caller, t)}</LogField>
           <LogField label={t("logs.environment")}>{t("logs.convex")}</LogField>
           {log.parentExecutionId ? (
             <LogField label={t("logs.parentExecution")} mono>
@@ -617,9 +570,7 @@ function FunctionLogTabs({ log, at }: { log: FunctionLogEntry; at: number }) {
       </TabsContent>
 
       <TabsContent value="functions" className="flex flex-col gap-2">
-        <p className="text-muted-foreground text-sm">
-          {t("logs.functionsOutline")}
-        </p>
+        <p className="text-muted-foreground text-sm">{t("logs.functionsOutline")}</p>
         <div className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs">
           <Check className="size-3.5 shrink-0 text-emerald-600" />
           <span className="font-mono">{log.identifier}</span>
@@ -650,9 +601,7 @@ function LogField({
   return (
     <div className="border-border flex items-start gap-3 border-b px-3 py-1.5 text-xs last:border-b-0">
       <span className="text-muted-foreground w-40 shrink-0">{label}</span>
-      <span className={mono ? "min-w-0 font-mono break-all" : "min-w-0"}>
-        {children}
-      </span>
+      <span className={mono ? "min-w-0 font-mono break-all" : "min-w-0"}>{children}</span>
     </div>
   );
 }
@@ -660,13 +609,9 @@ function LogField({
 function Resources({ log }: { log: FunctionLogEntry }) {
   const { t } = useI18n();
   const memoryMb = numberStat(log.usageStats, "memoryMb") || 64;
-  const returnBytes =
-    log.returnBytes || numberStat(log.usageStats, "returnBytes");
+  const returnBytes = log.returnBytes || numberStat(log.usageStats, "returnBytes");
   return (
-    <details
-      open
-      className="group border-border overflow-hidden rounded-md border"
-    >
+    <details open className="group border-border overflow-hidden rounded-md border">
       <summary className="border-border bg-surface-soft flex cursor-pointer list-none items-center gap-1.5 border-b px-3 py-1.5 text-xs font-medium">
         <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" />
         {t("logs.resourcesUsed")}
@@ -721,19 +666,13 @@ function formatGbHours(memoryMb: number, durationSeconds: number): string {
   return gbHours.toFixed(7) + " GB-hr";
 }
 
-function identityLabel(
-  identity: string,
-  t: ReturnType<typeof useI18n>["t"],
-): string {
+function identityLabel(identity: string, t: ReturnType<typeof useI18n>["t"]): string {
   if (identity === "system") return t("logs.system");
   if (identity === "user") return t("logs.user");
   return t("logs.anonymous");
 }
 
-function callerLabel(
-  caller: string,
-  t: ReturnType<typeof useI18n>["t"],
-): string {
+function callerLabel(caller: string, t: ReturnType<typeof useI18n>["t"]): string {
   if (caller === "cron") return t("logs.cronJob");
   if (caller === "scheduler") return t("logs.scheduler");
   if (caller === "http") return t("logs.http");

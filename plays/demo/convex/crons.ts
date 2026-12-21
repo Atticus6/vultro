@@ -3,5 +3,9 @@ import { cronJobs } from "convex/server";
 import { internal } from "./_generated/api";
 
 const crons = cronJobs();
-crons.hourly("summarize-todos", { minuteUTC: 0 }, internal.workflow.startScheduled);
+crons.hourly(
+  "summarize-todos",
+  { minuteUTC: 0 },
+  internal.workflow.startScheduled,
+);
 export default crons;

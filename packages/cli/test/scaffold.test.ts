@@ -61,7 +61,7 @@ describe("vultro create", () => {
     const app = readFileSync(join(root, "src/App.tsx"), "utf8");
     expect(app).toContain('autoComplete="nickname"');
     expect(app).toContain('type="file"');
-    expect(app).toContain('useQuery(api.messages.list)');
+    expect(app).toContain("useQuery(api.messages.list)");
     expect(existsSync(join(root, "convex/http.ts"))).toBe(true);
     expect(existsSync(join(root, "convex/todos.ts"))).toBe(false);
     expect(existsSync(join(root, "index.html"))).toBe(true);
@@ -200,29 +200,43 @@ describe("vultro init", () => {
   test("重新 init 会升级旧版后端脚本，并保留自定义命令", async () => {
     const root = createTempDir();
     const packagePath = join(root, "package.json");
-    writeFileSync(packagePath, JSON.stringify({ scripts: {
-      "dev:vultro": "vultro dev",
-      "build:vultro": "vultro build --out-dir backend",
-    } }));
+    writeFileSync(
+      packagePath,
+      JSON.stringify({
+        scripts: {
+          "dev:vultro": "vultro dev",
+          "build:vultro": "vultro build --out-dir backend",
+        },
+      }),
+    );
     const options = { dir: root, install: false, codegen: false } as const;
     await initProject(options);
     expect(readJson(packagePath).scripts["dev:vultro"]).toBe("vultro dev --bun");
     await initProject({ ...options, runtime: "cloudflare" });
     expect(readJson(packagePath).scripts["dev:vultro"]).toBe("vultro dev --cloudflare");
     expect((await initProject(options)).files).toEqual([]);
-    expect(readJson(packagePath).scripts["build:vultro"]).toBe("vultro build --out-dir backend");
+    expect(readJson(packagePath).scripts["build:vultro"]).toBe(
+      "vultro build --out-dir backend",
+    );
   });
 
   test("重新选择运行时会同步更新脚手架生成的 dev 和 build 命令", async () => {
     const root = createTempDir();
     const packagePath = join(root, "package.json");
-    writeFileSync(packagePath, JSON.stringify({ scripts: {
-      "dev:vultro": "vultro dev --bun",
-      "build:vultro": "vultro build",
-    } }));
+    writeFileSync(
+      packagePath,
+      JSON.stringify({
+        scripts: {
+          "dev:vultro": "vultro dev --bun",
+          "build:vultro": "vultro build",
+        },
+      }),
+    );
     const options = { dir: root, install: false, codegen: false } as const;
     await initProject(options);
-    expect(readJson(packagePath).scripts["build:vultro"]).toBe("vultro build --runtime bun");
+    expect(readJson(packagePath).scripts["build:vultro"]).toBe(
+      "vultro build --runtime bun",
+    );
     await initProject({ ...options, runtime: "cloudflare" });
     const { scripts } = readJson(packagePath);
     expect(scripts["dev:vultro"]).toBe("vultro dev --cloudflare");
