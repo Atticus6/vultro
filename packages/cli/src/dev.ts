@@ -79,7 +79,8 @@ export async function runDev(options: CliOptions): Promise<number> {
   process.once("SIGTERM", stop);
   try {
     await prepare(nitro);
-    const server = devServer.listen({ hostname: host, port });
+    // 后端就绪后由 CLI 输出包含挂载前缀的地址，避免重复打印原始监听地址。
+    const server = devServer.listen({ hostname: host, port, silent: true });
     await server.ready();
     // Nitro 会监听已导入的文件；新增或删除模块要触发完整重扫，更新静态注册表。
     watcher = watch(join(rootDir, "convex"), { recursive: true }, (event, filename) => {
