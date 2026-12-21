@@ -1,19 +1,19 @@
 /**
  * `vultro create` 生成项目的文件模板。
  *
- * 只保留 todo 模板：与 plays/demo 一致的 Vite + React 界面，以及 Convex 后端函数。
+ * 聊天室模板：Vite + React 前端，以及 Convex 消息与图片上传。
  * 所有函数都是纯字符串渲染，方便测试直接断言生成内容。
  */
 import { localize } from "./i18n.ts";
 
-/** 渲染 todo 模板的 index.html。 */
-export function renderTodoIndexHtml(name: string): string {
+/** 渲染 聊天室模板的 index.html。 */
+export function renderChatIndexHtml(name: string): string {
   return `<!doctype html>
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>${name} · Vultro Todo</title>
+    <title>${name} · Vultro Chat</title>
   </head>
   <body>
     <div id="root"></div>
@@ -23,8 +23,8 @@ export function renderTodoIndexHtml(name: string): string {
 `;
 }
 
-/** 渲染 todo 模板的 React 入口：连接当前站点的 /convex 后端。 */
-export function renderTodoMain(): string {
+/** 渲染 聊天室模板的 React 入口：连接当前站点的 /convex 后端。 */
+export function renderChatMain(): string {
   return `import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ConvexProvider, ConvexReactClient } from "convex/react";
@@ -66,491 +66,641 @@ createRoot(root).render(
 `;
 }
 
-/** 渲染与 plays/demo 一致的 Todo 页面；新项目保留独立的连接入口。 */
-export function renderTodoApp(): string {
-  return `import { useState, type FormEvent } from "react";
-import { useConvexConnectionState, useMutation, useQuery } from "convex/react";
+/** 渲染实时聊天室页面。 */
+export function renderChatApp(): string {
+  return `/** 输入昵称后进入实时聊天室，文字与图片消息共用同一条消息流。 */
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useConvex,
+  useConvexConnectionState,
+  useMutation,
+  useQuery,
+} from "convex/react";
 import { api } from "../convex/_generated/api";
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-/** 连接状态标签文案。 */
-function connectionLabel(connected: boolean, everConnected: boolean): string {
-  if (connected) return "实时连接";
-  return everConnected ? "重连中…" : "连接中…";
-}
+const imageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
 export default function App() {
-  const todos = useQuery(api.todos.list);
-  const addTodo = useMutation(api.todos.add);
-  const toggleTodo = useMutation(api.todos.toggle);
-  const removeTodo = useMutation(api.todos.remove);
-  const connection = useConvexConnectionState();
+  const [name, setName] = useState("");
+  const [username, setUsername] = useState("");
+  return (
+    <main className="room" aria-labelledby="room-title">
+      <header className="room-header">
+        <div>
+          <p className="eyebrow">VULTRO · REALTIME</p>
+          <h1 id="room-title">聊天室</h1>
+        </div>
+        {username ? <span className="identity">{username}</span> : null}
+      </header>
+      {username ? (
+        <Chat username={username} />
+      ) : (
+        <div className="welcome">
+          <form
+            className="join"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setUsername(name.trim());
+            }}
+          >
+            <h2>欢迎加入</h2>
+            <p>输入昵称，即可聊天和分享图片。</p>
+            <label htmlFor="username">昵称</label>
+            <input
+              id="username"
+              autoComplete="nickname"
+              value={name}
+              maxLength={32}
+              onChange={(event) => setName(event.target.value)}
+              required
+            />
+            <button className="primary" disabled={!name.trim()}>
+              进入聊天室
+            </button>
+          </form>
+        </div>
+      )}
+    </main>
+  );
+}
 
+/** 发送文字走 mutation，图片和附言通过同一个 HTTP 请求发表。 */
+function Chat({ username }: { username: string }) {
+  const client = useConvex();
+  const { isWebSocketConnected: online } = useConvexConnectionState();
+  const messages = useQuery(api.messages.list);
+  const send = useMutation(api.messages.send);
   const [text, setText] = useState("");
+  const [image, setImage] = useState<File>();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+  const feed = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
 
-  /** 统一捕获 mutation 错误，展示在表单下方。 */
-  async function run(action: () => Promise<unknown>) {
-    setError(null);
-    try {
-      await action();
-    } catch (cause) {
-      setError(messageOf(cause));
+  function followMessages() {
+    if (pinned.current && feed.current)
+      feed.current.scrollTop = feed.current.scrollHeight;
+  }
+  useEffect(followMessages, [messages]);
+
+  function chooseImage(file: File | undefined) {
+    if (!file) return;
+    if (!imageTypes.includes(file.type) || !file.size || file.size > 5 * 1024 * 1024) {
+      setError("请选择不超过 5 MB 的 PNG、JPEG、GIF 或 WebP 图片。");
+      return;
     }
+    setError("");
+    setImage(file);
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const value = text.trim();
-    if (!value || pending) return;
+    const message = text.trim();
+    if ((!message && !image) || pending || !online) return;
     setPending(true);
-    setError(null);
+    setError("");
     try {
-      await addTodo({ text: value });
+      if (image) {
+        const form = new FormData();
+        form.set("username", username);
+        form.set("text", message);
+        form.set("image", image);
+        // 拼接到后端基址，保留 /convex 等挂载前缀。
+        const response = await fetch(
+          client.url.replace(/\\/+$/, "") + "/_http/chat/image",
+          {
+            method: "POST",
+            body: form,
+          },
+        );
+        if (!response.ok) {
+          const failure = await response.json().catch(() => null);
+          throw new Error(failure?.error ?? "图片发送失败，请重试。");
+        }
+      } else {
+        await send({ username, text: message });
+      }
       setText("");
+      setImage(undefined);
+      pinned.current = true;
+      followMessages();
     } catch (cause) {
-      setError(messageOf(cause));
+      setError(cause instanceof Error ? cause.message : "发送失败，请重试。");
     } finally {
       setPending(false);
     }
   }
 
-  const remaining = todos?.filter((todo) => !todo.completed).length ?? 0;
-  const completed = (todos?.length ?? 0) - remaining;
-
   return (
-    <main className="page">
-      <section className="card">
-        <header className="card-header">
-          <div>
-            <p className="eyebrow">Vultro · Nitro demo</p>
-            <h1>Todo list</h1>
-            <p className="subtitle">
-              React + <code>convex/react</code> hooks：<code>useQuery</code>{" "}
-              实时订阅，<code>useMutation</code> 写入。
-            </p>
+    <>
+      <div className="status" role="status" data-online={online}>
+        {online ? "已连接" : "正在连接…"}
+      </div>
+      <div
+        ref={feed}
+        className="feed"
+        role="log"
+        aria-label="聊天消息"
+        tabIndex={0}
+        onScroll={({ currentTarget: pane }) => {
+          // 用户翻阅历史时不强制跳回底部。
+          pinned.current = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 48;
+        }}
+      >
+        {!messages?.length ? (
+          <p className="empty">
+            {messages ? "还没有消息，打个招呼吧。" : "正在加载消息…"}
+          </p>
+        ) : (
+          messages.map((message) => (
+            <article className="message" key={message._id}>
+              <span className="avatar" aria-hidden="true">
+                {Array.from(message.username)[0]}
+              </span>
+              <div className="content">
+                <header>
+                  <strong>{message.username}</strong>{" "}
+                  <time dateTime={new Date(message._creationTime).toISOString()}>
+                    {time.format(message._creationTime)}
+                  </time>
+                </header>
+                {message.text ? <p>{message.text}</p> : null}
+                {message.image ? (
+                  <img
+                    loading="lazy"
+                    src={new URL(message.image.url, client.url).href}
+                    alt={message.image.name}
+                    onLoad={followMessages}
+                  />
+                ) : null}
+              </div>
+            </article>
+          ))
+        )}
+      </div>
+      <form className="composer" onSubmit={submit} aria-label="发送消息">
+        {image ? (
+          <div className="attachment">
+            <span>待发送：{image.name}</span>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => setImage(undefined)}
+            >
+              移除图片
+            </button>
           </div>
-          <span
-            className={
-              connection.isWebSocketConnected
-                ? "status status-online"
-                : "status"
-            }
-          >
-            <span className="status-dot" />
-            {connectionLabel(
-              connection.isWebSocketConnected,
-              connection.hasEverConnected,
-            )}
-          </span>
-        </header>
-
-        <form className="add-form" onSubmit={handleSubmit}>
-          <input
-            aria-label="新的待办"
-            autoComplete="off"
-            disabled={pending}
-            maxLength={500}
-            onChange={(event) => setText(event.target.value)}
-            placeholder="添加一条待办…"
-            value={text}
-          />
-          <button disabled={pending || text.trim().length === 0} type="submit">
-            {pending ? "添加中…" : "添加"}
-          </button>
-        </form>
-
+        ) : null}
         {error ? (
           <p className="error" role="alert">
             {error}
           </p>
         ) : null}
-
-        {todos === undefined ? (
-          <div className="placeholder">
-            <span className="spinner" />
-            正在加载待办…
-          </div>
-        ) : todos.length === 0 ? (
-          <div className="placeholder">
-            <strong>还没有待办</strong>
-            <span>在上面的输入框里添加第一条。</span>
-          </div>
-        ) : (
-          <ul className="todo-list">
-            {todos.map((todo) => (
-              <li
-                className={todo.completed ? "todo-item completed" : "todo-item"}
-                key={todo._id}
-              >
-                <label>
-                  <input
-                    aria-label={\`切换 \${todo.text}\`}
-                    checked={todo.completed}
-                    disabled={pending}
-                    onChange={() =>
-                      void run(() => toggleTodo({ id: todo._id }))
-                    }
-                    type="checkbox"
-                  />
-                  <span>{todo.text}</span>
-                </label>
-                <button
-                  aria-label={\`删除 \${todo.text}\`}
-                  className="remove"
-                  onClick={() => void run(() => removeTodo({ id: todo._id }))}
-                  type="button"
-                >
-                  删除
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <footer className="card-footer">
-          <span>剩余 {remaining} 项</span>
-          <span>已完成 {completed} 项</span>
-        </footer>
-      </section>
-    </main>
+        <label htmlFor="message">消息</label>
+        <textarea
+          id="message"
+          rows={2}
+          maxLength={2000}
+          value={text}
+          disabled={pending}
+          onChange={(event) => setText(event.target.value)}
+          placeholder="输入消息…"
+        />
+        <div className="actions">
+          <input
+            type="file"
+            ref={fileInput}
+            hidden
+            accept={imageTypes.join(",")}
+            onChange={(event) => {
+              chooseImage(event.currentTarget.files?.[0]);
+              event.currentTarget.value = "";
+            }}
+          />
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => fileInput.current?.click()}
+          >
+            添加图片
+          </button>
+          <button
+            className="primary"
+            disabled={pending || !online || (!text.trim() && !image)}
+          >
+            {pending ? "正在发送…" : "发送"}
+          </button>
+        </div>
+      </form>
+    </>
   );
 }
 `;
 }
 
-/** 渲染 plays/demo 的 Todo 样式，保持模板与演示页面的视觉一致。 */
-export function renderTodoStyles(): string {
-  return `/* 演示页样式：轻量卡片布局，避免额外引入样式依赖。 */
+/** 渲染聊天室响应式样式。 */
+export function renderChatStyles(): string {
+  return `/* 独立滚动的消息区和固定在房间底部的输入区。 */
 :root {
-  color-scheme: light dark;
-  --bg: #f5f5f4;
-  --card: #ffffff;
-  --fg: #1c1917;
-  --muted: #78716c;
-  --line: #e7e5e4;
-  --accent: #18181b;
-  --accent-fg: #fafaf9;
-  --danger: #b91c1c;
-  --ok: #15803d;
+  color-scheme: light;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+  color: #153733;
+  background: #eff8f6;
+  --muted: #4b6561;
+  --border: #d6e5e2;
+  --accent: #08685d;
 }
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #09090b;
-    --card: #18181b;
-    --fg: #fafafa;
-    --muted: #a1a1aa;
-    --line: #27272a;
-    --accent: #fafafa;
-    --accent-fg: #18181b;
-    --danger: #f87171;
-    --ok: #4ade80;
-  }
-}
-
 * {
   box-sizing: border-box;
 }
-
 body {
   margin: 0;
-  min-height: 100vh;
-  background: var(--bg);
-  color: var(--fg);
-  font-family:
-    Inter,
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    sans-serif;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
 }
-
+#root {
+  width: min(100%, 760px);
+}
 button,
-input {
+input,
+textarea {
   font: inherit;
 }
-
-.page {
-  min-height: 100vh;
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.room {
+  height: min(800px, calc(100dvh - 40px));
+  min-height: 410px;
   display: grid;
-  place-items: start center;
-  padding: 56px 16px;
-}
-
-.card {
-  width: min(100%, 560px);
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 28px;
-  box-shadow: 0 18px 40px rgb(0 0 0 / 8%);
-}
-
-.card-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.eyebrow {
-  margin: 0 0 6px;
-  color: var(--muted);
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-h1 {
-  margin: 0;
-  font-size: 26px;
-  letter-spacing: -0.02em;
-}
-
-.subtitle {
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.92em;
-}
-
-.status {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 4px 10px;
-  color: var(--muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: currentcolor;
-}
-
-.status-online {
-  color: var(--ok);
-}
-
-.add-form {
-  display: flex;
-  gap: 8px;
-  margin-top: 24px;
-}
-
-.add-form input {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 10px 12px;
-  background: transparent;
-  color: var(--fg);
-  outline: none;
-}
-
-.add-form input:focus {
-  border-color: var(--accent);
-}
-
-button {
-  border: 0;
-  border-radius: 10px;
-  padding: 10px 16px;
-  background: var(--accent);
-  color: var(--accent-fg);
-  cursor: pointer;
-}
-
-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-.error {
-  margin: 12px 0 0;
-  color: var(--danger);
-  font-size: 13px;
-}
-
-.placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 36px 0;
-  color: var(--muted);
-  font-size: 13px;
-  text-align: center;
-}
-
-.spinner {
-  width: 18px;
-  height: 18px;
-  border: 2px solid var(--line);
-  border-top-color: var(--muted);
-  border-radius: 999px;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.todo-list {
-  list-style: none;
-  margin: 20px 0 0;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 20px;
   overflow: hidden;
 }
-
-.todo-item {
+.room-header {
   display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 11px 12px;
-}
-
-.todo-item + .todo-item {
-  border-top: 1px solid var(--line);
-}
-
-.todo-item label {
-  display: flex;
   align-items: center;
-  gap: 10px;
-  flex: 1;
-  min-width: 0;
+  gap: 12px;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--border);
+}
+.eyebrow {
+  margin: 0 0 4px;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 750;
+  letter-spacing: 0.14em;
+}
+h1,
+h2 {
+  line-height: 1.2;
+  margin: 0;
+}
+h1 {
+  font-size: 1.7rem;
+}
+.identity {
+  max-width: 45%;
+  overflow-wrap: anywhere;
+  color: var(--accent);
+  background: #e7f6f1;
+  padding: 5px 12px;
+  border-radius: 999px;
+}
+.welcome {
+  grid-row: 2 / -1;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.join {
+  width: min(100%, 360px);
+  display: grid;
+  gap: 12px;
+}
+.join p {
+  margin: 0;
+  color: var(--muted);
+}
+label {
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+input:not([type="file"]),
+textarea {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid #8fa9a5;
+  border-radius: 10px;
+  color: inherit;
+  background: #f9fcfb;
+}
+textarea {
+  resize: vertical;
+  min-height: 48px;
+  max-height: 25vh;
+}
+button {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 10px;
+  font-weight: 650;
+  background: #ecf6f3;
+  color: #164f48;
   cursor: pointer;
 }
-
-.todo-item input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent);
+button:disabled {
+  cursor: default;
+  opacity: 0.56;
 }
-
-.todo-item span {
-  overflow-wrap: anywhere;
-  font-size: 14px;
+.primary {
+  background: var(--accent);
+  color: white;
 }
-
-.todo-item.completed span {
+.status {
+  padding: 7px 24px;
   color: var(--muted);
-  text-decoration: line-through;
+  font-size: 0.875rem;
+  background: #f7fbfa;
 }
-
-.remove {
-  flex: none;
-  padding: 5px 9px;
-  border: 1px solid transparent;
-  background: transparent;
+.status::before {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #925213;
+  content: "";
+  margin-inline-end: 8px;
+}
+.status[data-online="true"]::before {
+  background: #14836f;
+}
+.feed {
+  overflow-y: auto;
+  padding: 12px 24px;
+}
+.empty {
   color: var(--muted);
-  font-size: 12px;
+  text-align: center;
+  margin: 36px 0;
 }
-
-.remove:hover {
-  border-color: var(--line);
-  color: var(--danger);
-}
-
-.card-footer {
+.message {
   display: flex;
-  justify-content: space-between;
-  margin-top: 18px;
+  gap: 10px;
+  padding: 9px 0;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  height: 36px;
+  background: #dff2ed;
+  color: #17594e;
+  border-radius: 12px;
+  font-weight: 700;
+}
+.content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.content time {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.8rem;
+  margin-inline-start: 6px;
+}
+.content p {
+  margin: 4px 0;
+  white-space: pre-wrap;
+}
+.content img {
+  display: block;
+  width: auto;
+  max-width: min(100%, 360px);
+  max-height: 280px;
+  margin-top: 6px;
+  border-radius: 10px;
+  object-fit: contain;
+}
+.composer {
+  display: grid;
+  gap: 6px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border);
+}
+.actions,
+.attachment {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.attachment {
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.attachment button {
+  flex: none;
+}
+.error {
+  margin: 0;
+  color: #a32121;
+  font-size: 0.875rem;
+}
+@media (max-width: 560px) {
+  body {
+    padding: 0;
+  }
+  .room {
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+  .room-header,
+  .status,
+  .feed,
+  .composer {
+    padding-inline: 14px;
+  }
 }
 `;
 }
 
-/** 渲染 todo 模板的 schema。 */
-export function renderTodosSchema(): string {
-  return `import { defineSchema, defineTable } from "convex/server";
+/** 渲染消息表定义。 */
+export function renderChatSchema(): string {
+  return `/** 单房间消息表：保存文字及可选的图片引用。 */
+import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
 export default defineSchema({
-  todos: defineTable({
+  messages: defineTable({
+    username: v.string(),
     text: v.string(),
-    completed: v.boolean(),
-    createdAt: v.number(),
-  }).index("by_createdAt", ["createdAt"]),
+    image: v.optional(v.object({ storageId: v.id("_storage"), name: v.string() })),
+  }),
 });
 `;
 }
 
-/** 渲染 todo 模板的 Convex 函数（list / add / toggle / remove）。 */
-export function renderTodosFunctions(): string {
-  return `import { mutation, query } from "./_generated/server";
+/** 渲染聊天函数。 */
+export function renderChatMessages(): string {
+  return `/** 聊天室消息订阅与写入。 */
+import { internalMutation, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 
-/** ${localize(
-    "List todos by creation time, newest first.",
-    "按创建时间倒序列出待办。",
-  )} */
+/** 两个发表入口共用昵称和正文的长度限制。 */
+export function messageFields(username: string, text: string) {
+  const name = username.trim();
+  const message = text.trim();
+  if (!name || name.length > 32 || message.length > 2000) return null;
+  return { username: name, text: message };
+}
+
+/** 订阅最近 100 条消息，从旧到新排列。 */
 export const list = query({
   args: {},
   handler: async (ctx) => {
-    return ctx.db
-      .query("todos")
-      .withIndex("by_createdAt")
-      .order("desc")
-      .take(100);
+    const messages = await ctx.db.query("messages").order("desc").take(100);
+    return Promise.all(
+      messages.reverse().map(async ({ image, ...message }) => {
+        const url = image ? await ctx.storage.getUrl(image.storageId) : null;
+        return { ...message, image: image && url ? { url, name: image.name } : null };
+      }),
+    );
   },
 });
 
-/** ${localize("Add a todo.", "新增待办。")} */
-export const add = mutation({
-  args: { text: v.string() },
-  handler: async (ctx, args) => {
-    const text = args.text.trim();
-    if (!text) throw new Error("Todo text is required");
-    return ctx.db.insert("todos", {
+/** 发布文本；昵称只是房间中的显示名称。 */
+export const send = mutation({
+  args: { username: v.string(), text: v.string() },
+  handler: async (ctx, { username, text }) => {
+    const fields = messageFields(username, text);
+    if (!fields?.text) throw new Error("请输入有效昵称和消息（最多 2000 字）。");
+    return await ctx.db.insert("messages", fields);
+  },
+});
+
+/** 仅供已校验并保存图片的 HTTP action 调用。 */
+export const sendImage = internalMutation({
+  args: {
+    username: v.string(),
+    text: v.string(),
+    storageId: v.id("_storage"),
+    name: v.string(),
+  },
+  handler: async (ctx, { username, text, storageId, name }) => {
+    return await ctx.db.insert("messages", {
+      username,
       text,
-      completed: false,
-      createdAt: Date.now(),
+      image: { storageId, name },
     });
   },
 });
+`;
+}
 
-/** ${localize("Toggle the stored state or explicitly set the target state.", "按当前记录切换完成状态，也允许显式指定目标状态。")} */
-export const toggle = mutation({
-  args: { id: v.id("todos"), completed: v.optional(v.boolean()) },
-  handler: async (ctx, args) => {
-    const todo = await ctx.db.get(args.id);
-    if (!todo) throw new Error("Todo not found");
-    await ctx.db.patch(args.id, { completed: args.completed ?? !todo.completed });
-  },
+/** 渲染图片上传路由。 */
+export function renderChatHttp(): string {
+  return `/** 限制请求体大小，识别实际图片格式后才写入公开文件存储。 */
+import { httpRouter } from "convex/server";
+import { internal } from "./_generated/api";
+import { httpAction } from "./_generated/server";
+import { messageFields } from "./messages";
+
+const maxImageSize = 5 * 1024 * 1024;
+const maxRequestSize = maxImageSize + 32 * 1024;
+
+/** 流式限制 multipart 总长度，不能依赖客户端的 Content-Length。 */
+async function readForm(request: Request): Promise<FormData | null> {
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxRequestSize) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(new Uint8Array(value));
+    }
+    return await new Response(new Blob(chunks), {
+      headers: request.headers,
+    }).formData();
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/** 按文件签名确定下载 MIME 类型，不信任扩展名或提交时声明的类型。 */
+async function imageType(file: Blob): Promise<string | undefined> {
+  const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const starts = (signature: number[]) =>
+    signature.every((byte, index) => bytes[index] === byte);
+  if (starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
+  if (starts([0xff, 0xd8, 0xff])) return "image/jpeg";
+  const header = new TextDecoder().decode(bytes);
+  if (header.startsWith("GIF87a") || header.startsWith("GIF89a")) return "image/gif";
+  if (header.startsWith("RIFF") && header.slice(8) === "WEBP") return "image/webp";
+  return undefined;
+}
+
+const http = httpRouter();
+http.route({
+  path: "/chat/image",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const form = await readForm(request).catch(() => null);
+    if (!form)
+      return Response.json({ error: "上传请求无效或超过大小限制。" }, { status: 400 });
+    const username = form.get("username");
+    const text = form.get("text");
+    const image = form.get("image");
+    const fields =
+      typeof username === "string" && typeof text === "string"
+        ? messageFields(username, text)
+        : null;
+    if (!fields)
+      return Response.json({ error: "昵称或消息长度无效。" }, { status: 400 });
+    if (!(image instanceof File) || !image.size || image.size > maxImageSize) {
+      return Response.json({ error: "请选择不超过 5 MB 的图片。" }, { status: 400 });
+    }
+    const type = await imageType(image);
+    if (!type)
+      return Response.json(
+        { error: "只支持 PNG、JPEG、GIF 和 WebP 图片。" },
+        { status: 415 },
+      );
+    const storageId = await ctx.storage.store(new Blob([image], { type }));
+    try {
+      await ctx.runMutation(internal.messages.sendImage, {
+        ...fields,
+        storageId,
+        name: image.name.trim().slice(0, 160) || "聊天图片",
+      });
+    } catch (error) {
+      // 消息未发表时清理无引用的存储对象，保留原始错误。
+      await ctx.storage.delete(storageId).catch(() => undefined);
+      throw error;
+    }
+    return Response.json({ ok: true }, { status: 201 });
+  }),
 });
 
-/** ${localize("Delete a todo.", "删除待办。")} */
-export const remove = mutation({
-  args: { id: v.id("todos") },
-  handler: async (ctx, args) => {
-    await ctx.db.delete(args.id);
-  },
-});
+export default http;
 `;
 }

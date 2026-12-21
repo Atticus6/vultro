@@ -100,7 +100,8 @@ function renderEntry(project: ConvexProject, entryDir: string, prefix: string): 
     /^http\.[^.]+$/.test(file.slice(project.convexDir.length + 1)),
   );
   const httpRouter = httpPath
-    ? `[${importOf(builder, httpPath)}.default ?? ${importOf(builder, httpPath)}.httpRouter].filter(Boolean)`
+    // 两种导出形式只需一种；动态读取回退值，避免 bundler 对可选导出发出警告。
+    ? `[Reflect.get(${importOf(builder, httpPath)}, "default") ?? Reflect.get(${importOf(builder, httpPath)}, "httpRouter")].filter(Boolean)`
     : "[]";
 
   return [

@@ -8,7 +8,7 @@ import { localize, resolveLocale, setLocale, type Locale } from "./i18n.ts";
  * - 参数错误可以输出自己的中英文提示，而不是框架默认文案。
  *
  * 支持的形式：
- * - `vultro create my-app --template todo --runtime bun`
+ * - `vultro create my-app --template chat --runtime bun`
  * - `vultro codegen --static-api --static-data-model`
  * - `vultro codegen --dir apps/play --typecheck=enable`
  * - `vultro dev --port 3100 --host 127.0.0.1`
@@ -27,8 +27,8 @@ export type Command =
   | "help"
   | "version";
 
-/** `create` 支持的模板；目前只提供 todo 模板。 */
-export type ScaffoldTemplate = "todo";
+/** `create` 的模板，目前只提供聊天室。 */
+export type ScaffoldTemplate = "chat";
 
 /** 脚手架支持的 Nitro 运行时。 */
 export type ScaffoldRuntime = "node" | "bun" | "cloudflare";
@@ -87,7 +87,7 @@ export interface CliOptions {
   mcpAllowInternal?: boolean;
   /** mcp 函数路径白名单（前缀 / 通配符）。 */
   mcpAllow?: string[];
-  /** create / init 的模板；目前只有 todo。 */
+  /** create / init 的模板；目前只有 chat。 */
   template?: ScaffoldTemplate;
   /**
    * create / init 是否安装依赖。
@@ -236,15 +236,16 @@ export function parseArgs(argv: string[]): CliOptions {
       }
       case "--template": {
         const value = inlineValue ?? argv[++index];
-        if (value !== "todo") {
+        // 旧脚本传入 todo 时迁移到默认聊天室模板。
+        if (value !== "chat" && value !== "todo") {
           throw new UsageError(
             localize(
-              `--template must be todo (got "${value ?? ""}")`,
-              `--template 只能是 todo（收到 "${value ?? ""}"）`,
+              `--template must be chat (got "${value ?? ""}")`,
+              `--template 只能是 chat（收到 "${value ?? ""}"）`,
             ),
           );
         }
-        options.template = value;
+        options.template = "chat";
         break;
       }
       case "--runtime": {

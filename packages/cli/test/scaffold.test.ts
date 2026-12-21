@@ -42,7 +42,7 @@ function readJson(path: string): Record<string, any> {
 }
 
 describe("vultro create", () => {
-  test("只保留 todo 模板，生成可运行的 Vite + Nitro 项目", async () => {
+  test("聊天室模板，生成可运行的 Vite + Nitro 项目", async () => {
     const root = join(createTempDir(), "my-app");
     const result = await createProject({
       dir: root,
@@ -57,23 +57,13 @@ describe("vultro create", () => {
     expect(result.files).toContain(".agents/skills/vultro-dev/SKILL.md");
     expect(result.files).toContain(".agents/skills/vultro-functions/SKILL.md");
     expect(existsSync(join(root, "convex/schema.ts"))).toBe(true);
-    expect(existsSync(join(root, "convex/todos.ts"))).toBe(true);
-    // 生成项目有自己的连接入口，页面和样式要与仓库的 Todo 演示保持一致。
-    const demoDir = join(import.meta.dir, "../../../plays/demo/app");
-    const demoMain = readFileSync(join(demoDir, "main.tsx"), "utf8");
-    const demoPage = demoMain
-      .slice(
-        demoMain.indexOf("function messageOf("),
-        demoMain.indexOf("const container ="),
-      )
-      .trim()
-      .replace("function App()", "export default function App()");
-    expect(readFileSync(join(root, "src/App.tsx"), "utf8")).toContain(demoPage);
-    expect(readFileSync(join(root, "src/styles.css"), "utf8")).toBe(
-      readFileSync(join(demoDir, "styles.css"), "utf8"),
-    );
-    expect(existsSync(join(root, "vultro.config.ts"))).toBe(false);
-    expect(existsSync(join(root, "convex/messages.ts"))).toBe(false);
+    expect(existsSync(join(root, "convex/messages.ts"))).toBe(true);
+    const app = readFileSync(join(root, "src/App.tsx"), "utf8");
+    expect(app).toContain('autoComplete="nickname"');
+    expect(app).toContain('type="file"');
+    expect(app).toContain('useQuery(api.messages.list)');
+    expect(existsSync(join(root, "convex/http.ts"))).toBe(true);
+    expect(existsSync(join(root, "convex/todos.ts"))).toBe(false);
     expect(existsSync(join(root, "index.html"))).toBe(true);
     expect(existsSync(join(root, "nitro.config.ts"))).toBe(true);
 
@@ -153,7 +143,7 @@ describe("vultro create", () => {
     await createProject({
       dir: root,
       runtime: "bun",
-      template: "todo",
+      template: "chat",
       packageManager: "bun",
       install: false,
       codegen: false,
@@ -275,7 +265,7 @@ describe("vultro init", () => {
     expect(existsSync(join(root, "nitro.config.ts"))).toBe(false);
     expect(existsSync(join(root, "tsconfig.json"))).toBe(false);
     expect(readFileSync(join(root, "convex/custom.ts"), "utf8")).toContain("value = 1");
-    expect(existsSync(join(root, "convex/todos.ts"))).toBe(false);
+    expect(existsSync(join(root, "convex/messages.ts"))).toBe(false);
 
     const pkg = readJson(join(root, "package.json"));
     expect(pkg.scripts.dev).toBe("next dev");
@@ -290,7 +280,7 @@ describe("vultro init", () => {
     expect(pkg.devDependencies["@vultro/nitro"]).toBeUndefined();
   });
 
-  test("空目录 init 会生成 todo starter", async () => {
+  test("空目录 init 会生成聊天室后端", async () => {
     const root = createTempDir();
     const result = await initProject({
       dir: root,
@@ -301,12 +291,24 @@ describe("vultro init", () => {
     });
 
     expect(existsSync(join(root, "convex/schema.ts"))).toBe(true);
-    expect(existsSync(join(root, "convex/todos.ts"))).toBe(true);
+    expect(existsSync(join(root, "convex/messages.ts"))).toBe(true);
     expect(result.integration).toBe("standalone");
     expect(readJson(join(root, "package.json")).scripts["dev:vultro"]).toBe(
       "vultro dev --bun",
     );
     expect(result.files).toContain("convex/schema.ts");
+    expect(result.files).toContain("convex/http.ts");
+  });
+
+  test("只有既有 schema 的项目也不会混入聊天室表和路由", async () => {
+    const root = createTempDir();
+    const schema = 'export default { tables: "existing" };\n';
+    mkdirSync(join(root, "convex"));
+    writeFileSync(join(root, "convex/schema.ts"), schema);
+    await initProject({ dir: root, install: false, codegen: false });
+    expect(readFileSync(join(root, "convex/schema.ts"), "utf8")).toBe(schema);
+    expect(existsSync(join(root, "convex/messages.ts"))).toBe(false);
+    expect(existsSync(join(root, "convex/http.ts"))).toBe(false);
   });
 
   test("合并已有 Nitro 模块，不覆盖 preset、开发脚本和 Vite 配置，重复 init 幂等", async () => {
