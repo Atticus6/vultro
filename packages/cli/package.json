@@ -2,7 +2,7 @@
   "name": "@vultro/cli",
   "version": "0.0.4",
   "type": "module",
-  "description": "Vultro CLI: scaffold, codegen, dev, build and MCP server for @vultro/core apps",
+  "description": "Vultro CLI: scaffold, codegen, dev, build, start and MCP server for @vultro/core apps",
   "bin": {
     "vultro": "./src/index.ts"
   },
@@ -26,10 +26,13 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@vultro/core": "workspace:*",
     "convex": "catalog:",
+    "rolldown": "^1.5.1",
+    "ws": "^8.23.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
+    "@types/ws": "^8.18.2",
     "typescript": "catalog:"
   },
   "files": [
@@ -37,6 +40,9 @@
     "src",
     "README.md"
   ],
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "publishConfig": {
     "access": "public"
   }

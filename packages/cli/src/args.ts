@@ -16,7 +16,15 @@ import { localize, resolveLocale, setLocale, type Locale } from "./i18n.ts";
 
 /** 当前实际实现的命令集合。 */
 export type Command =
-  "create" | "init" | "codegen" | "dev" | "build" | "mcp" | "help" | "version";
+  | "create"
+  | "init"
+  | "codegen"
+  | "dev"
+  | "build"
+  | "start"
+  | "mcp"
+  | "help"
+  | "version";
 
 /** `create` 支持的模板；目前只提供 todo 模板。 */
 export type ScaffoldTemplate = "todo";
@@ -48,15 +56,15 @@ export interface CliOptions {
   verbose: boolean;
   /** 输出 JSON 格式的结构化结果。 */
   json: boolean;
-  /** create / init 选择的 Nitro 运行时（build 也用它校验只支持 bun）。 */
+  /** create / init 选择的 Nitro 运行时；build / start 也用它选择 bun 或 node 目标。 */
   runtime?: ScaffoldRuntime;
   /** dev / build 是否在构建前自动 codegen；默认 true。 */
   codegen: boolean;
   /** 非交互确认；`create` 等交互命令跳过提问并使用默认值。 */
   yes: boolean;
-  /** dev 监听端口，默认 3100。 */
+  /** dev / start 监听端口；dev 默认 3100，start 未指定时使用产物环境默认值。 */
   devPort?: number;
-  /** dev 监听地址，默认 127.0.0.1。 */
+  /** dev / start 监听地址；dev 默认 127.0.0.1。 */
   devHost?: string;
   /** dev 是否把数据持久化到本地 SQLite；false 时使用内存库。 */
   persist: boolean;
@@ -114,8 +122,6 @@ export function defaultOptions(): CliOptions {
     json: false,
     codegen: true,
     yes: false,
-    devPort: 3100,
-    devHost: "127.0.0.1",
     persist: true,
     outDir: ".vultro/build",
     minify: true,
@@ -271,6 +277,12 @@ export function parseArgs(argv: string[]): CliOptions {
         options.packageManager = value;
         break;
       }
+      case "--bun":
+        options.runtime = "bun";
+        break;
+      case "--node":
+        options.runtime = "node";
+        break;
       case "--writes":
         options.mcpWrites = parseBoolean(name, inlineValue, true);
         break;
@@ -304,7 +316,7 @@ export function parseArgs(argv: string[]): CliOptions {
             ),
           );
         }
-        if (options.command === "dev") {
+        if (options.command === "dev" || options.command === "start") {
           options.devPort = parsed;
           break;
         }
@@ -437,6 +449,7 @@ function parseCommand(value: string): Command {
     value === "codegen" ||
     value === "dev" ||
     value === "build" ||
+    value === "start" ||
     value === "mcp" ||
     value === "help" ||
     value === "version"
@@ -445,8 +458,8 @@ function parseCommand(value: string): Command {
   }
   throw new UsageError(
     localize(
-      `Unknown command: ${value} (available: create, init, codegen, dev, build, mcp, help, version)`,
-      `未知命令：${value}（可用命令：create、init、codegen、dev、build、mcp、help、version）`,
+      `Unknown command: ${value} (available: create, init, codegen, dev, build, start, mcp, help, version)`,
+      `未知命令：${value}（可用命令：create、init、codegen、dev、build、start、mcp、help、version）`,
     ),
   );
 }

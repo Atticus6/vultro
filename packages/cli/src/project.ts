@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import * as nodeModule from "node:module";
 import { createRequire } from "node:module";
 import { localize } from "./i18n.ts";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
@@ -922,6 +923,67 @@ function findCronsFile(sourceFiles: string[]): string | undefined {
   );
 }
 
+/** Node 的同步模块钩子类型（仅 Node >=22.15 提供 registerHooks）。 */
+interface NodeResolveContext {
+  parentURL?: string;
+  conditions?: string[];
+}
+interface NodeModuleHooksApi {
+  registerHooks?: (hooks: {
+    resolve: (
+      specifier: string,
+      context: NodeResolveContext,
+      nextResolve: (specifier: string, context: NodeResolveContext) => unknown,
+    ) => unknown;
+  }) => unknown;
+}
+
+let nodeExtensionHooksRegistered = false;
+
+/**
+ * 在纯 Node 环境下注册无扩展名导入的后备解析。
+ *
+ * Convex 用户模块习惯写 `import { query } from "./_generated/server"`，
+ * Node ESM 不会自动补 `.js`/`.ts`；Bun 的 import() 则能解析。这里只给项目
+ * 相对路径补常见扩展名，不改变 node_modules 的包解析行为。
+ */
+function ensureNodeExtensionHooks(): void {
+  if (typeof Bun !== "undefined" || nodeExtensionHooksRegistered) return;
+  const registerHooks = (nodeModule as unknown as NodeModuleHooksApi).registerHooks;
+  if (typeof registerHooks !== "function") return;
+  nodeExtensionHooksRegistered = true;
+  registerHooks({
+    resolve(specifier, context, nextResolve) {
+      try {
+        return nextResolve(specifier, context);
+      } catch (error) {
+        const isRelative =
+          specifier.startsWith("./") ||
+          specifier.startsWith("../") ||
+          specifier.startsWith("/");
+        const hasExtension = /\.[a-zA-Z0-9]+$/.test(specifier);
+        if (!isRelative || hasExtension) throw error;
+        for (const extension of [
+          ".js",
+          ".mjs",
+          ".cjs",
+          ".ts",
+          ".tsx",
+          ".mts",
+          ".cts",
+        ]) {
+          try {
+            return nextResolve(`${specifier}${extension}`, context);
+          } catch {
+            // 继续尝试下一个扩展名
+          }
+        }
+        throw error;
+      }
+    },
+  });
+}
+
 /** Dynamically imports a source file, wrapping load errors into readable messages. */
 async function importModule(
   filePath: string,
@@ -930,6 +992,7 @@ async function importModule(
 ): Promise<Record<string, unknown>> {
   const displayPath = relative(rootDir, filePath).split(sep).join("/");
   try {
+    ensureNodeExtensionHooks();
     // A file URL handles spaces, non-ASCII paths and Windows drive letters.
     const href = pathToFileURL(filePath).href;
     const target =

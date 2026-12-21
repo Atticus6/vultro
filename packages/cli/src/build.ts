@@ -1,25 +1,29 @@
 /**
- * vultro build：构建可独立运行的后端 target JS（Bun 目标）。
+ * vultro build：用 Rolldown 构建可独立运行的后端 target JS。
  *
- * 流程与 dev 共用 target.ts，但不监听文件、不启动子进程：
+ * 支持 bun / node 两种目标运行时：
  * 1. 按需 codegen；
  * 2. 生成 .vultro/build/entry.ts；
- * 3. 用 Bun.build 打包成 index.js（默认压缩并生成外置 sourcemap）；
- * 4. 打印产物大小与运行命令，产物由 `bun <out-dir>/index.js` 直接执行。
+ * 3. 用 Rolldown 打包成 index.js（bun）或 index.mjs（node），默认压缩并生成外置 sourcemap；
+ * 4. 写入 .vultro/build/meta.json，之后可直接 `vultro start` 启动。
+ *
+ * 构建命令本身不依赖 Bun 运行时：在纯 Node 环境下也可以执行，默认根据当前
+ * 进程决定目标（Bun 下默认 bun，Node 下默认 node），也可用 --runtime 显式覆盖。
  */
 import { readFileSync, statSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import type { CliOptions } from "./args.ts";
+import {
+  BUILD_WORK_DIR,
+  DEFAULT_BUILD_OUT_DIR,
+  defaultBuildRuntime,
+  writeBuildMeta,
+} from "./build-meta.ts";
 import { localize } from "./i18n.ts";
 import { findProjectDir } from "./project.ts";
-import { buildTarget, resolveCliPrefix } from "./target.ts";
-
-/** 默认输出目录，与 args.ts 的 outDir 默认值一致。 */
-const DEFAULT_OUT_DIR = ".vultro/build";
-/** 生成入口 TS 的固定工作目录；自定义 --out-dir 时仍把中间文件留在这里。 */
-const BUILD_WORK_DIR = ".vultro/build";
+import { buildTarget, resolveCliPrefix, type TargetRuntime } from "./target.ts";
 
 /** 把未知错误转成可打印文本。 */
 function errorMessage(error: unknown): string {
@@ -29,23 +33,28 @@ function errorMessage(error: unknown): string {
 /** 执行 vultro build，成功返回 0，失败打印错误并返回 1。 */
 export async function runBuild(options: CliOptions): Promise<number> {
   try {
-    // 当前独立构建产物基于 bun:sqlite + Bun.serve，只支持 Bun 目标；
-    // Cloudflare Worker 等平台由 @vultro/nitro 的 Vite/Nitro 流程负责。
-    if (options.runtime && options.runtime !== "bun") {
+    if (options.runtime === "cloudflare") {
       throw new Error(
         localize(
-          `vultro build currently only supports the Bun runtime (got "${options.runtime}"); use @vultro/nitro for Cloudflare Workers.`,
-          `vultro build 当前仅支持 Bun 运行时（收到 "${options.runtime}"）；Cloudflare Worker 请使用 @vultro/nitro。`,
+          'vultro build only supports the "bun" and "node" runtimes; use @vultro/nitro for Cloudflare Workers.',
+          "vultro build 只支持 bun 和 node 运行时；Cloudflare Worker 请使用 @vultro/nitro。",
         ),
       );
     }
 
+    const runtime: TargetRuntime =
+      options.runtime === "bun" || options.runtime === "node"
+        ? options.runtime
+        : defaultBuildRuntime();
     const rootDir = findProjectDir(options.dir);
-    const outDir = resolve(rootDir, options.outDir ?? DEFAULT_OUT_DIR);
+    const outDir = resolve(rootDir, options.outDir ?? DEFAULT_BUILD_OUT_DIR);
     const entryDir = resolve(rootDir, BUILD_WORK_DIR);
     const prefix = resolveCliPrefix();
     const runtimeFile = fileURLToPath(
-      new URL("./build-runtime.ts", import.meta.url),
+      new URL(
+        runtime === "node" ? "./build-runtime-node.ts" : "./build-runtime.ts",
+        import.meta.url,
+      ),
     );
 
     const result = await buildTarget({
@@ -53,6 +62,7 @@ export async function runBuild(options: CliOptions): Promise<number> {
       outDir,
       entryDir,
       prefix,
+      target: runtime,
       runtime: {
         file: runtimeFile,
         exportName: "startBuildServer",
@@ -62,11 +72,17 @@ export async function runBuild(options: CliOptions): Promise<number> {
       minify: options.minify ?? true,
       sourcemap: (options.sourcemap ?? true) ? "linked" : "none",
     });
+    writeBuildMeta(outDir, {
+      version: 1,
+      runtime,
+      target: relative(outDir, result.targetFile) || result.targetFile,
+      entry: relative(rootDir, result.entryFile) || result.entryFile,
+      builtAt: new Date().toISOString(),
+    });
 
     const bytes = statSync(result.targetFile).size;
     const gzipBytes = gzipSync(readFileSync(result.targetFile)).byteLength;
-    const targetLabel =
-      relative(rootDir, result.targetFile) || result.targetFile;
+    const targetLabel = relative(rootDir, result.targetFile) || result.targetFile;
     const entryLabel = relative(rootDir, result.entryFile) || result.entryFile;
     const sourcemapLabel = result.sourcemapFile
       ? relative(rootDir, result.sourcemapFile) || result.sourcemapFile
@@ -77,6 +93,7 @@ export async function runBuild(options: CliOptions): Promise<number> {
         JSON.stringify(
           {
             ok: true,
+            runtime,
             rootDir,
             outDir: relative(rootDir, outDir) || ".",
             entry: entryLabel,
@@ -100,22 +117,21 @@ export async function runBuild(options: CliOptions): Promise<number> {
       );
       if (sourcemapLabel) {
         console.log(
-          localize(
-            `  Sourcemap: ${sourcemapLabel}`,
-            `  Sourcemap：${sourcemapLabel}`,
-          ),
+          localize(`  Sourcemap: ${sourcemapLabel}`, `  Sourcemap：${sourcemapLabel}`),
         );
       }
+      const directRun = `${runtime === "node" ? "node" : "bun"} ${targetLabel}`;
       console.log(
-        localize(`  Run: bun ${targetLabel}`, `  运行：bun ${targetLabel}`),
+        localize(
+          `  Run: vultro start  (or ${directRun})`,
+          `  运行：vultro start（或 ${directRun}）`,
+        ),
       );
     }
     return 0;
   } catch (error) {
     if (options.json) {
-      console.log(
-        JSON.stringify({ ok: false, error: errorMessage(error) }, null, 2),
-      );
+      console.log(JSON.stringify({ ok: false, error: errorMessage(error) }, null, 2));
     } else {
       console.error(
         localize(

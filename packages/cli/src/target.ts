@@ -4,25 +4,30 @@
  * 流程：
  * 1. 按需执行 codegen，并沿用项目上次选择的静态 API / 静态数据模型模式；
  * 2. 扫描 convex/，生成入口 TS（导入用户模块、组件、schema、crons 与 http router）；
- * 3. 用 Bun.build（target: bun）打包成独立 ESM 文件 index.js。
+ * 3. 用 Rolldown 打包成独立 ESM 文件：Bun 产物 index.js，Node 产物 index.mjs。
  *
  * 入口与产物路径分开传入：dev 两者相同（.vultro/dev），build 默认也相同
  * （.vultro/build），但自定义 --out-dir 时入口仍留在 .vultro/build，避免把
  * 中间 TS 文件写进部署目录。
  */
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
+import { build as rolldownBuild } from "rolldown";
 import { defaultOptions } from "./args.ts";
 import { detectCodegenMode, generate } from "./codegen.ts";
 import { localize } from "./i18n.ts";
-import {
-  loadProject,
-  type ConvexProject,
-  type ProjectComponent,
-} from "./project.ts";
+import { loadProject, type ConvexProject, type ProjectComponent } from "./project.ts";
 
-/** 生成的 target JS 文件名。 */
+/** 默认（Bun）target JS 文件名。 */
 export const TARGET_FILE_NAME = "index.js";
+
+/** 构建目标运行时。 */
+export type TargetRuntime = "bun" | "node";
+
+/** 返回指定运行时的产物文件名：Bun 用 .js，Node 用 .mjs 保证 ESM 解析。 */
+export function targetFileName(target: TargetRuntime): string {
+  return target === "node" ? "index.mjs" : "index.js";
+}
 
 /** 生成的入口 TS 文件名。 */
 export const ENTRY_FILE_NAME = "entry.ts";
@@ -49,6 +54,8 @@ export interface TargetBuildOptions {
   prefix: string;
   /** 运行时入口信息。 */
   runtime: TargetRuntimeSpec;
+  /** 目标运行时；默认 bun。 */
+  target?: TargetRuntime;
   /** 打包前是否执行 codegen；默认 true。 */
   codegen?: boolean;
   /** 是否压缩产物；默认 false（dev 需要可读性，build 在调用方传 true）。 */
@@ -61,6 +68,8 @@ export interface TargetBuildOptions {
 
 /** buildTarget() 的结果。 */
 export interface TargetBuildResult {
+  /** 目标运行时。 */
+  target: TargetRuntime;
   /** 生成的入口 TS 路径。 */
   entryFile: string;
   /** 打包后的 target JS 路径。 */
@@ -199,20 +208,19 @@ export function resolveCliPrefix(): string {
 }
 
 /**
- * 执行 codegen、生成入口 TS 并用 Bun.build 打包为 target JS。
+ * 执行 codegen、生成入口 TS 并用 Rolldown 打包为 target JS。
  *
- * 会在 entryDir 写 entry.ts，在 outDir 写 index.js，并在 sourcemap 为
- * "linked" 时额外写 index.js.map。旧的 index.js.map 在不需要时会被删除，
- * 避免从 --sourcemap 切到 --no-sourcemap 后残留过期映射。
+ * 会在 entryDir 写 entry.ts，在 outDir 写对应运行时的产物（index.js / index.mjs），
+ * 并在 sourcemap 为 "linked" 时额外写同名 .map。旧产物文件会被清理，避免切换
+ * runtime 或 sourcemap 选项后残留过期文件。
  */
 export async function buildTarget(
   options: TargetBuildOptions,
 ): Promise<TargetBuildResult> {
   const rootDir = resolve(options.rootDir);
   const outDir = resolve(rootDir, options.outDir);
-  const entryDir = options.entryDir
-    ? resolve(rootDir, options.entryDir)
-    : outDir;
+  const entryDir = options.entryDir ? resolve(rootDir, options.entryDir) : outDir;
+  const target = options.target ?? "bun";
   const version = options.version ?? Date.now();
   const convexDir = join(rootDir, "convex");
 
@@ -258,46 +266,51 @@ export async function buildTarget(
     "utf8",
   );
 
+  const fileName = targetFileName(target);
+  const targetFile = join(outDir, fileName);
+  const mapFile = `${targetFile}.map`;
   const sourcemap = options.sourcemap ?? "inline";
-  // 直接把 outdir 交给 Bun.build：它会按 outdir 计算 sourcemap 的 sources
-  // 相对路径；若在内存构建后再手动搬到别的目录，map 里的路径会指错位置。
-  const result = await Bun.build({
-    entrypoints: [entryFile],
-    target: "bun",
-    format: "esm",
-    minify: options.minify ?? false,
-    sourcemap,
-    naming: TARGET_FILE_NAME,
-    outdir: outDir,
-  });
-  if (!result.success) {
+  // 清理所有已知的旧产物（包含切换 runtime 后另一个运行时的产物）。
+  for (const leftover of ["index.js", "index.js.map", "index.mjs", "index.mjs.map"]) {
+    if (leftover !== fileName && leftover !== `${fileName}.map`) {
+      rmSync(join(outDir, leftover), { force: true });
+    }
+  }
+  if (sourcemap !== "linked") rmSync(mapFile, { force: true });
+
+  const sourcemapOption =
+    sourcemap === "none" ? false : sourcemap === "linked" ? true : "inline";
+  try {
+    await rolldownBuild({
+      input: entryFile,
+      platform: "node",
+      external: [/^bun:/],
+      output: {
+        dir: outDir,
+        format: "esm",
+        entryFileNames: fileName,
+        minify: options.minify ?? false,
+        sourcemap: sourcemapOption,
+        ...(sourcemapOption === true ? { sourcemapFileNames: `${fileName}.map` } : {}),
+      },
+    });
+  } catch (error) {
     throw new Error(
       [
         localize("Target build failed:", "target 构建失败："),
-        ...result.logs.map((log) => `  - ${log.message}`),
+        `  - ${error instanceof Error ? error.message : String(error)}`,
       ].join("\n"),
     );
   }
-
-  const artifact =
-    result.outputs.find((output) => output.kind === "entry-point") ??
-    result.outputs[0];
-  if (!artifact) throw new Error("Bun.build did not produce any output");
-
-  const targetFile = join(outDir, TARGET_FILE_NAME);
-  const mapFile = `${targetFile}.map`;
-  const mapArtifact =
-    result.outputs.find((output) => output.kind === "sourcemap") ??
-    result.outputs.find((output) => output.path.endsWith(".map"));
-  // 不生成外置 map 时清掉旧文件，产物目录保持与本次选项一致。
-  if (!(sourcemap === "linked" && mapArtifact)) {
-    rmSync(mapFile, { force: true });
+  if (!existsSync(targetFile)) {
+    throw new Error(`Rolldown did not produce ${fileName}`);
   }
 
   return {
+    target,
     entryFile,
     targetFile,
-    ...(sourcemap === "linked" && mapArtifact
+    ...(sourcemap === "linked" && existsSync(mapFile)
       ? { sourcemapFile: mapFile }
       : {}),
     version,

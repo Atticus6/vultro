@@ -40,18 +40,28 @@ bunx vultro dev
 - 写入 `.vultro/agent/status.json` 供 `vultro mcp` 自动发现后端；
 - 支持 `VULTRO_PREFIX`（或 `CONVEX_PREFIX`）挂载前缀、`CONVEX_ADMIN_TOKEN` / `VULTRO_ADMIN_TOKEN`、`CONVEX_URL`。
 
-## `vultro build`
+## `vultro build` / `vultro start`
 
 ```bash
 cd <project>
-bunx vultro build
-# 生成 .vultro/build/index.js（可独立运行的后端 target JS）
-bun .vultro/build/index.js
+# 纯 Node 环境或目标为 Node
+vultro build --runtime node
+vultro start
+
+# 目标为 Bun
+vultro build --runtime bun
+vultro start --runtime bun
 ```
 
-- 构建流程：codegen 并生成 `.vultro/build/entry.ts`，用 `Bun.build`（`target: bun`）打包为 `.vultro/build/index.js`，并默认生成外置 sourcemap `.vultro/build/index.js.map`；
-- 支持 `--out-dir <dir>`（默认 `.vultro/build`）、`--minify` / `--no-minify`（默认压缩）、`--sourcemap` / `--no-sourcemap`（默认生成 linked map）、`--no-codegen`、`--json`；
-- 当前只支持 Bun 运行时；Cloudflare Worker 等平台请使用 `@vultro/nitro` 的 Vite/Nitro 构建；
+- **Rolldown 打包**：`vultro build` 使用 Rolldown 而不是 Bun.build，构建命令本身可以在只有 Node（>=22.18）的环境执行，不依赖 Bun 运行时；
+- 支持 `--runtime bun|node`，也支持 `--bun` / `--node` 简写；未指定时在 Bun 下默认 `bun`，在纯 Node 下默认 `node`；
+- 产物写入 `.vultro/build/`：
+  - Bun：`index.js`（使用 `bun:sqlite` + `Bun.serve`）；
+  - Node：`index.mjs`（使用 `node:sqlite` + `node:http` + `ws`，需要 Node >=22.5）；
+  - 同时写入 `.vultro/build/meta.json` 记录运行时和入口，供 `vultro start` 自动识别；
+- `vultro start [directory]` 读取 `meta.json` 自动选择对应运行时启动产物，也支持 `--runtime bun|node` 显式校验，`--port <n>` / `--host <addr>` 会传给产物（映射为 `VULTRO_PORT` / `VULTRO_HOST`）；
+- `vultro build` 支持 `--out-dir <dir>`（默认 `.vultro/build`）、`--minify` / `--no-minify`（默认压缩）、`--sourcemap` / `--no-sourcemap`（默认生成 linked map）、`--no-codegen`、`--json`；
+- `vultro dev` 仍需本机安装 Bun 来执行开发产物；`build` / `start` 的 Node 目标不需要 Bun；
 - 运行产物时可配置的环境变量：
   - `VULTRO_HOST` / `HOST`：监听地址，默认 `127.0.0.1`；
   - `VULTRO_PORT` / `PORT`：监听端口，默认 `3100`；

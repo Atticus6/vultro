@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { parseArgs, UsageError, type CliOptions } from "./args.ts";
@@ -6,6 +6,7 @@ import { localize } from "./i18n.ts";
 import { mcpOptionsFromCli, runMcp } from "./mcp.ts";
 import { runBuild } from "./build.ts";
 import { runDev } from "./dev.ts";
+import { runStartCommand } from "./start.ts";
 import { runCreateCommand, runInitCommand } from "./scaffold.ts";
 import {
   componentsManifestPath,
@@ -346,7 +347,8 @@ function helpText(): string {
       "  create <directory> [--runtime node|bun|cloudflare] [--no-workspace] 创建新项目",
       "  init [directory] [--runtime node|bun|cloudflare] 为已有项目添加 Vultro",
       "  dev [directory] [--port 3100] [--host 127.0.0.1]   独立 Bun dev 服务（不使用 Nitro）",
-      "  build [directory] [--out-dir .vultro/build] [--no-minify] 构建可独立运行的后端 target JS",
+      "  build [directory] [--runtime bun|node] [--out-dir .vultro/build] 构建可独立运行的后端 target JS",
+      "  start [directory] [--runtime bun|node] [--port 3100] 启动 build 产物",
       "  codegen [directory] [--typecheck enable|try|disable] 生成 convex/_generated",
       "  mcp [--writes] [--allow-internal] [--allow <patterns>] 启动 MCP stdio server",
       "  version",
@@ -359,7 +361,8 @@ function helpText(): string {
       "  create <目录> [--runtime node|bun|cloudflare] [--no-workspace] 创建新项目",
       "  init [目录] [--runtime node|bun|cloudflare] 为已有项目添加 Vultro",
       "  dev [目录] [--port 3100] [--host 127.0.0.1]   独立 Bun 开发服务（不使用 Nitro）",
-      "  build [目录] [--out-dir .vultro/build] [--no-minify] 构建可独立运行的后端 target JS",
+      "  build [目录] [--runtime bun|node] [--out-dir .vultro/build] 构建可独立运行的后端 target JS",
+      "  start [目录] [--runtime bun|node] [--port 3100] 启动 build 产物",
       "  codegen [目录] [--typecheck enable|try|disable] 生成 convex/_generated",
       "  mcp [--writes] [--allow-internal] [--allow <模式>] 启动 MCP stdio server",
       "  version",
@@ -397,6 +400,9 @@ export async function main(argv: string[]): Promise<number> {
   }
   if (options.command === "build") {
     return runBuild(options);
+  }
+  if (options.command === "start") {
+    return runStartCommand(options);
   }
   if (options.command === "dev") {
     try {

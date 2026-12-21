@@ -3,10 +3,12 @@
  *
  * 流程：
  * 1. 通过 target.ts 执行 codegen 并生成 .vultro/dev/entry.ts；
- * 2. 用 Bun.build（target: bun）打包成 .vultro/dev/index.js；
- * 3. 用独立 Bun 子进程执行该 target JS 文件；
+ * 2. 用 Rolldown 打包成 .vultro/dev/index.js；
+ * 3. 用 Bun 子进程执行该 target JS 文件（CLI 本身可在 Node 下运行，但 dev
+ *    产物依赖 Bun 运行时）；
  * 4. 监听 convex/ 变化，重新构建 target 并重启子进程。
  */
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, watch, type FSWatcher } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,11 +16,7 @@ import type { CliOptions } from "./args.ts";
 import { readAgentStatus, writeAgentStatus } from "./agent-status.ts";
 import { localize } from "./i18n.ts";
 import { findProjectDir } from "./project.ts";
-import {
-  buildTarget,
-  resolveCliPrefix,
-  type TargetBuildResult,
-} from "./target.ts";
+import { buildTarget, resolveCliPrefix, type TargetBuildResult } from "./target.ts";
 
 /** 默认开发端口；独立于 Nitro。 */
 export const DEFAULT_DEV_PORT = 3100;
@@ -43,9 +41,7 @@ function buildDevTarget(
   options: CliOptions,
   prefix: string,
 ): Promise<TargetBuildResult> {
-  const runtimeFile = fileURLToPath(
-    new URL("./dev-runtime.ts", import.meta.url),
-  );
+  const runtimeFile = fileURLToPath(new URL("./dev-runtime.ts", import.meta.url));
   return buildTarget({
     rootDir,
     outDir: DEV_DIR,
@@ -94,11 +90,8 @@ export async function runDev(options: CliOptions): Promise<number> {
   const port = options.devPort ?? DEFAULT_DEV_PORT;
   const normalizedPrefix = resolveCliPrefix();
   const adminToken =
-    process.env.CONVEX_ADMIN_TOKEN ??
-    process.env.VULTRO_ADMIN_TOKEN ??
-    undefined;
-  const deploymentUrl =
-    process.env.CONVEX_URL || process.env.VULTRO_URL || undefined;
+    process.env.CONVEX_ADMIN_TOKEN ?? process.env.VULTRO_ADMIN_TOKEN ?? undefined;
+  const deploymentUrl = process.env.CONVEX_URL || process.env.VULTRO_URL || undefined;
   const persisted = options.persist !== false;
   const dbPathConfig =
     process.env.CONVEX_SQLITE_PATH ||
@@ -115,10 +108,7 @@ export async function runDev(options: CliOptions): Promise<number> {
     dashboardUrl: options.dashboardUrl,
   };
   const backendUrl =
-    `http://${normalizedHost(host)}:${port}${normalizedPrefix}`.replace(
-      /\/+$/,
-      "",
-    );
+    `http://${normalizedHost(host)}:${port}${normalizedPrefix}`.replace(/\/+$/, "");
 
   const childEnv: Record<string, string> = {
     ...(process.env as Record<string, string>),
@@ -127,16 +117,15 @@ export async function runDev(options: CliOptions): Promise<number> {
     VULTRO_DEV_PREFIX: env.prefix,
     VULTRO_DEV_DB_PATH: env.dbPathConfig,
     ...(env.adminToken ? { VULTRO_DEV_ADMIN_TOKEN: env.adminToken } : {}),
-    ...(env.deploymentUrl
-      ? { VULTRO_DEV_DEPLOYMENT_URL: env.deploymentUrl }
-      : {}),
+    ...(env.deploymentUrl ? { VULTRO_DEV_DEPLOYMENT_URL: env.deploymentUrl } : {}),
   };
 
   let watcher: FSWatcher | undefined;
   let reloadTimer: ReturnType<typeof setTimeout> | undefined;
-  let currentChild: Bun.Subprocess | undefined;
+  let currentChild: ChildProcess | undefined;
   let lastChildPid: number | undefined;
   const stopping = new WeakSet<object>();
+  const childExits = new WeakMap<ChildProcess, Promise<number>>();
   let closing = false;
   let reloading = false;
   let reloadAgain = false;
@@ -167,8 +156,9 @@ export async function runDev(options: CliOptions): Promise<number> {
     } catch {
       // 进程可能已退出
     }
+    const exitPromise = childExits.get(child) ?? Promise.resolve(0);
     const exited = await Promise.race([
-      child.exited.then(() => true),
+      exitPromise.then(() => true),
       new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2500)),
     ]);
     if (!exited) {
@@ -177,21 +167,34 @@ export async function runDev(options: CliOptions): Promise<number> {
       } catch {
         // 已退出
       }
-      await child.exited.catch(() => undefined);
+      await exitPromise.catch(() => undefined);
     }
     markStoppedIfOurs();
   };
 
-  const spawnChild = (targetFile: string): Bun.Subprocess => {
-    const child = Bun.spawn([process.execPath, targetFile], {
+  const spawnChild = (targetFile: string): ChildProcess => {
+    // CLI 跑在 Bun 下时直接用当前 bun 可执行文件；跑在 Node 下时从 PATH 找 bun。
+    const bunCommand = process.versions.bun ? process.execPath : "bun";
+    const child = spawn(bunCommand, [targetFile], {
       cwd: rootDir,
       env: childEnv,
-      stdin: "inherit",
-      stdout: "inherit",
-      stderr: "inherit",
+      stdio: "inherit",
     });
+    const exited = new Promise<number>((resolveExit) => {
+      child.once("exit", (code) => resolveExit(code ?? 1));
+      child.once("error", (error) => {
+        console.error(
+          localize(
+            `✖ Failed to start Bun dev process: ${errorMessage(error)}`,
+            `✖ 启动 Bun 开发进程失败：${errorMessage(error)}`,
+          ),
+        );
+        resolveExit(1);
+      });
+    });
+    childExits.set(child, exited);
     lastChildPid = child.pid;
-    child.exited.then((code) => {
+    void exited.then((code) => {
       if (stopping.has(child)) return;
       if (currentChild !== child) return;
       currentChild = undefined;
@@ -240,11 +243,7 @@ export async function runDev(options: CliOptions): Promise<number> {
     }
     reloading = true;
     try {
-      const { targetFile } = await buildDevTarget(
-        rootDir,
-        options,
-        normalizedPrefix,
-      );
+      const { targetFile } = await buildDevTarget(rootDir, options, normalizedPrefix);
       if (closing) return;
       await stopChild();
       if (closing) return;
@@ -267,11 +266,7 @@ export async function runDev(options: CliOptions): Promise<number> {
   };
 
   try {
-    const { targetFile } = await buildDevTarget(
-      rootDir,
-      options,
-      normalizedPrefix,
-    );
+    const { targetFile } = await buildDevTarget(rootDir, options, normalizedPrefix);
     currentChild = spawnChild(targetFile);
 
     console.log(localize(`➜ Backend: ${backendUrl}`, `➜ 后端: ${backendUrl}`));
@@ -281,14 +276,10 @@ export async function runDev(options: CliOptions): Promise<number> {
         `➜ 目标文件: ${relative(rootDir, targetFile)}`,
       ),
     );
-    console.log(
-      localize(`➜ Data: ${dbPathDisplay}`, `➜ 数据: ${dbPathDisplay}`),
-    );
+    console.log(localize(`➜ Data: ${dbPathDisplay}`, `➜ 数据: ${dbPathDisplay}`));
     const dashboard = dashboardLink(options, backendUrl, adminToken);
     if (dashboard) {
-      console.log(
-        localize(`➜ Dashboard: ${dashboard}`, `➜ 控制台: ${dashboard}`),
-      );
+      console.log(localize(`➜ Dashboard: ${dashboard}`, `➜ 控制台: ${dashboard}`));
     }
 
     const convexDir = join(rootDir, "convex");
