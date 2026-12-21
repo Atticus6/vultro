@@ -282,8 +282,7 @@ function renderPackageJson(
   devDependencies["@vitejs/plugin-react"] = thirdParty(VITE_REACT_VERSION);
 
   const scripts: Record<string, string> = {
-    dev: "bun --bun vite dev",
-    build: "bun --bun vite build",
+    ...VITE_SCRIPTS,
     codegen: "vultro codegen",
     typecheck: "bun check",
   };
@@ -306,6 +305,12 @@ function renderPackageJson(
   }
   return `${JSON.stringify(packageJson, null, 2)}\n`;
 }
+
+/** 安装依赖后首次启动也要先生成 API，Vite 扫描前端导入时文件才已存在。 */
+const VITE_SCRIPTS = {
+  dev: "bun run codegen --typecheck disable && bun --bun vite dev",
+  build: "bun run codegen --typecheck disable && bun --bun vite build",
+};
 
 /** 渲染 `nitro.config.ts`：按 runtime 选择 preset，并挂载 `@vultro/nitro`。 */
 function renderNitroConfig(runtime: ScaffoldRuntime): string {
@@ -342,7 +347,8 @@ export default defineConfig({
 function renderTsconfig(): string {
   const compilerOptions: Record<string, unknown> = {
     lib: ["ESNext", "DOM", "DOM.Iterable"],
-    types: ["vite/client"],
+    // Nitro 配置会导入 CLI 的项目扫描逻辑，需要 Bun 类型声明。
+    types: ["bun", "vite/client"],
     jsx: "react-jsx",
   };
   const tsconfig = {
@@ -780,8 +786,8 @@ function ensurePackageJson(
         thirdParty(NODE_TYPES_VERSION),
       ) || changed;
   }
-  changed = addScript(packageJson, result, "dev", "bun --bun vite dev") || changed;
-  changed = addScript(packageJson, result, "build", "bun --bun vite build") || changed;
+  changed = addScript(packageJson, result, "dev", VITE_SCRIPTS.dev) || changed;
+  changed = addScript(packageJson, result, "build", VITE_SCRIPTS.build) || changed;
   changed = addScript(packageJson, result, "codegen", "vultro codegen") || changed;
   changed = addScript(packageJson, result, "typecheck", "bun check") || changed;
 

@@ -55,8 +55,17 @@ describe("vultro create", () => {
     expect(result.files).toContain("package.json");
     expect(existsSync(join(root, "convex/schema.ts"))).toBe(true);
     expect(existsSync(join(root, "convex/todos.ts"))).toBe(true);
-    expect(existsSync(join(root, "src/App.tsx"))).toBe(true);
-    expect(existsSync(join(root, "src/styles.css"))).toBe(true);
+    // 生成项目有自己的连接入口，页面和样式要与仓库的 Todo 演示保持一致。
+    const demoDir = join(import.meta.dir, "../../../plays/demo/app");
+    const demoMain = readFileSync(join(demoDir, "main.tsx"), "utf8");
+    const demoPage = demoMain
+      .slice(demoMain.indexOf("function messageOf("), demoMain.indexOf("const container ="))
+      .trim()
+      .replace("function App()", "export default function App()");
+    expect(readFileSync(join(root, "src/App.tsx"), "utf8")).toContain(demoPage);
+    expect(readFileSync(join(root, "src/styles.css"), "utf8")).toBe(
+      readFileSync(join(demoDir, "styles.css"), "utf8"),
+    );
     expect(existsSync(join(root, "vultro.config.ts"))).toBe(false);
     expect(existsSync(join(root, "convex/messages.ts"))).toBe(false);
     expect(existsSync(join(root, "index.html"))).toBe(true);
@@ -64,7 +73,8 @@ describe("vultro create", () => {
 
     const pkg = readJson(join(root, "package.json"));
     expect(pkg.name).toBe("my-app");
-    expect(pkg.scripts.dev).toBe("bun --bun vite dev");
+    expect(pkg.scripts.dev).toBe("bun run codegen --typecheck disable && bun --bun vite dev");
+    expect(pkg.scripts.build).toBe("bun run codegen --typecheck disable && bun --bun vite build");
     expect(pkg.dependencies["@vultro/core"]).toBe("workspace:*");
     expect(pkg.dependencies.convex).toBe("catalog:");
     expect(pkg.dependencies.react).toBe("catalog:");

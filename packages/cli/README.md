@@ -8,7 +8,7 @@ bunx vultro create my-app --runtime bun --install
 bunx vultro create my-app --runtime cloudflare --no-install
 ```
 
-- 模板：只提供 `todo`（React 实时 Todo 示例，包含现代化界面、筛选、进度条与清除已完成）；
+- 模板：只提供 `todo`（与 `plays/demo` 一致的 React 实时 Todo 界面，包含连接状态和待办统计）；
 - 运行时：`node`（默认，Nitro `node-server`）、`bun`（Nitro `bun`）、`cloudflare`（Nitro `cloudflare-module`）；
 - 生成 Vite + Nitro 项目结构：`nitro.config.ts` 挂载 `vultroNitro({ prefix: "/convex" })`，`vite.config.ts` 同时提供前端与 `/convex` 协议路由；
 - 在 TTY 下未指定的参数会进入交互式向导（`@clack/prompts`）：依次询问项目目录、运行时、包管理器、是否立即安装依赖，目标目录非空时再确认是否覆盖；
@@ -31,11 +31,11 @@ bunx vultro init --runtime bun --no-install
 ```bash
 cd <project>
 bunx vultro dev
-# 默认监听 http://127.0.0.1:3100，独立 Bun 服务，不使用 Nitro
+# 默认监听 http://127.0.0.1:3100
 ```
 
 - 默认端口 `3100`，可用 `--port <n>`、`--host <addr>` 覆盖；
-- 启动流程：codegen 并生成 `.vultro/dev/entry.ts`，用 `Bun.build`（`target: bun`）编译为 `.vultro/dev/index.js`，再由 Bun 子进程执行该 target 文件；修改 `convex/` 后会重新构建 target 并重启子进程（热重载）；`--no-codegen` 可关闭自动 codegen；
+- 通过 Nitro 的编程式 API 启动独立后端。Nitro 负责监听 HTTP、WebSocket 和热重载；CLI 会在构建时生成 Convex 注册表，`--no-codegen` 可关闭自动 codegen；
 - 直接使用 `@vultro/core` + `bun:sqlite` + `.vultro/data/convex.sqlite`（文件目录 `.vultro/data/convex.sqlite.files`）；
 - 写入 `.vultro/agent/status.json` 供 `vultro mcp` 自动发现后端；
 - 支持 `VULTRO_PREFIX`（或 `CONVEX_PREFIX`）挂载前缀、`CONVEX_ADMIN_TOKEN` / `VULTRO_ADMIN_TOKEN`、`CONVEX_URL`。
@@ -53,11 +53,11 @@ vultro build --runtime bun
 vultro start --runtime bun
 ```
 
-- **Rolldown 打包**：`vultro build` 使用 Rolldown 而不是 Bun.build，构建命令本身可以在只有 Node（>=22.18）的环境执行，不依赖 Bun 运行时；
+- `vultro build` 通过 Nitro 的编程式 API 构建独立后端，Bun 对应 `bun` preset，Node 对应 `node-server` preset。构建命令可以在仅有 Node（>=22.18）的环境执行；
 - 支持 `--runtime bun|node`，也支持 `--bun` / `--node` 简写；未指定时在 Bun 下默认 `bun`，在纯 Node 下默认 `node`；
 - 产物写入 `.vultro/build/`：
-  - Bun：`index.js`（使用 `bun:sqlite` + `Bun.serve`）；
-  - Node：`index.mjs`（使用 `node:sqlite` + `node:http` + `ws`，需要 Node >=22.5）；
+  - Bun：`index.js`（使用 `bun:sqlite` + Nitro 的 Bun 服务）；
+  - Node：`index.mjs`（使用 `node:sqlite` + Nitro 的 Node 服务，需要 Node >=22.5）；
   - 同时写入 `.vultro/build/meta.json` 记录运行时和入口，供 `vultro start` 自动识别；
 - `vultro start [directory]` 读取 `meta.json` 自动选择对应运行时启动产物，也支持 `--runtime bun|node` 显式校验，`--port <n>` / `--host <addr>` 会传给产物（映射为 `VULTRO_PORT` / `VULTRO_HOST`）；
 - `vultro build` 支持 `--out-dir <dir>`（默认 `.vultro/build`）、`--minify` / `--no-minify`（默认压缩）、`--sourcemap` / `--no-sourcemap`（默认生成 linked map）、`--no-codegen`、`--json`；

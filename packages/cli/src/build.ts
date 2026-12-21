@@ -1,29 +1,21 @@
-/**
- * vultro build：用 Rolldown 构建可独立运行的后端 target JS。
- *
- * 支持 bun / node 两种目标运行时：
- * 1. 按需 codegen；
- * 2. 生成 .vultro/build/entry.ts；
- * 3. 用 Rolldown 打包成 index.js（bun）或 index.mjs（node），默认压缩并生成外置 sourcemap；
- * 4. 写入 .vultro/build/meta.json，之后可直接 `vultro start` 启动。
- *
- * 构建命令本身不依赖 Bun 运行时：在纯 Node 环境下也可以执行，默认根据当前
- * 进程决定目标（Bun 下默认 bun，Node 下默认 node），也可用 --runtime 显式覆盖。
- */
-import { readFileSync, statSync } from "node:fs";
-import { relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+/** vultro build：通过 Nitro 生成可由 vultro start 启动的后端产物。 */
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
+import { build } from "nitro/builder";
 import type { CliOptions } from "./args.ts";
 import {
   BUILD_WORK_DIR,
   DEFAULT_BUILD_OUT_DIR,
   defaultBuildRuntime,
+  targetFileForRuntime,
   writeBuildMeta,
+  type BuildRuntime,
 } from "./build-meta.ts";
 import { localize } from "./i18n.ts";
 import { findProjectDir } from "./project.ts";
-import { buildTarget, resolveCliPrefix, type TargetRuntime } from "./target.ts";
+import { createBackendNitro } from "./nitro-backend.ts";
+import { resolveCliPrefix, writeRegistry } from "./registry.ts";
 
 /** 把未知错误转成可打印文本。 */
 function errorMessage(error: unknown): string {
@@ -42,7 +34,7 @@ export async function runBuild(options: CliOptions): Promise<number> {
       );
     }
 
-    const runtime: TargetRuntime =
+    const runtime: BuildRuntime =
       options.runtime === "bun" || options.runtime === "node"
         ? options.runtime
         : defaultBuildRuntime();
@@ -50,43 +42,49 @@ export async function runBuild(options: CliOptions): Promise<number> {
     const outDir = resolve(rootDir, options.outDir ?? DEFAULT_BUILD_OUT_DIR);
     const entryDir = resolve(rootDir, BUILD_WORK_DIR);
     const prefix = resolveCliPrefix();
-    const runtimeFile = fileURLToPath(
-      new URL(
-        runtime === "node" ? "./build-runtime-node.ts" : "./build-runtime.ts",
-        import.meta.url,
-      ),
-    );
-
-    const result = await buildTarget({
-      rootDir,
-      outDir,
-      entryDir,
-      prefix,
-      target: runtime,
-      runtime: {
-        file: runtimeFile,
-        exportName: "startBuildServer",
-        source: "build",
-      },
-      codegen: options.codegen !== false,
-      minify: options.minify ?? true,
-      sourcemap: (options.sourcemap ?? true) ? "linked" : "none",
+    const entryFile = await writeRegistry(rootDir, entryDir, prefix, options.codegen);
+    const targetName = targetFileForRuntime(runtime);
+    const nitro = await createBackendNitro(rootDir, runtime, entryFile, {
+      // 保持原有的单文件入口。自定义 outDir 可能含用户文件，不能用 prepare() 清空。
+      output: { dir: outDir, serverDir: outDir },
+      inlineDynamicImports: true,
+      rolldownConfig: { output: { entryFileNames: targetName } },
+      minify: options.minify,
+      sourcemap: options.sourcemap,
+      ...(options.json ? { logLevel: 0 } : {}),
     });
+    try {
+      await build(nitro);
+    } finally {
+      await nitro.close();
+    }
+    const targetFile = join(outDir, targetName);
+    const contents = readFileSync(targetFile);
+    const bytes = contents.byteLength;
+    const gzipBytes = gzipSync(contents).byteLength;
+    const mapFile = `${targetFile}.map`;
+    const oldFile = join(
+      outDir,
+      targetFileForRuntime(runtime === "bun" ? "node" : "bun"),
+    );
     writeBuildMeta(outDir, {
       version: 1,
       runtime,
-      target: relative(outDir, result.targetFile) || result.targetFile,
-      entry: relative(rootDir, result.entryFile) || result.entryFile,
+      target: targetName,
+      entry: relative(rootDir, entryFile) || entryFile,
       builtAt: new Date().toISOString(),
     });
+    // 成功构建并更新元信息后，才清理另一平台的旧产物和已禁用的 sourcemap。
+    rmSync(oldFile, { force: true });
+    rmSync(`${oldFile}.map`, { force: true });
+    if (!options.sourcemap) rmSync(mapFile, { force: true });
 
-    const bytes = statSync(result.targetFile).size;
-    const gzipBytes = gzipSync(readFileSync(result.targetFile)).byteLength;
-    const targetLabel = relative(rootDir, result.targetFile) || result.targetFile;
-    const entryLabel = relative(rootDir, result.entryFile) || result.entryFile;
-    const sourcemapLabel = result.sourcemapFile
-      ? relative(rootDir, result.sourcemapFile) || result.sourcemapFile
-      : undefined;
+    const targetLabel = relative(rootDir, targetFile) || targetFile;
+    const entryLabel = relative(rootDir, entryFile) || entryFile;
+    const sourcemapLabel =
+      options.sourcemap && existsSync(mapFile)
+        ? relative(rootDir, mapFile) || mapFile
+        : undefined;
 
     if (options.json) {
       console.log(

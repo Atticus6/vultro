@@ -1,0 +1,48 @@
+/** 为 CLI 的独立 Convex 后端配置 Nitro，集中声明构建、注册表和运行时入口。 */
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createNitro } from "nitro/builder";
+import type { NitroConfig } from "nitro/types";
+import type { BuildRuntime } from "./build-meta.ts";
+
+/** 按平台配置 Nitro；独立后端使用 CLI 自己的配置文件名，以免与全栈项目重复挂载路由。 */
+export function createBackendNitro(
+  rootDir: string,
+  runtime: BuildRuntime,
+  entryFile: string,
+  config: NitroConfig,
+) {
+  const runtimeFile = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+  return createNitro(
+    {
+      rootDir,
+      preset: config.dev ? "nitro-dev" : runtime === "bun" ? "bun" : "node-server",
+      builder: "rolldown",
+      deps: { paths: { rolldown: import.meta.resolve("rolldown") } },
+      buildDir: join(rootDir, ".vultro", config.dev ? "dev" : "build", ".nitro"),
+      serverDir: false,
+      noPublicDir: true,
+      serverEntry: config.dev ? false : runtimeFile("./nitro-listen.ts"),
+      features: { websocket: true },
+      plugins: [runtimeFile("./nitro-runtime.ts")],
+      handlers: [{ route: "/**", handler: runtimeFile("./nitro-handler.ts") }],
+      alias: {
+        "#vultro-cli/registry": entryFile,
+        "#vultro-cli/sqlite": runtimeFile(
+          runtime === "bun" ? "./sqlite-bun.ts" : "./sqlite-node.ts",
+        ),
+      },
+      ...config,
+      rolldownConfig: {
+        ...config.rolldownConfig,
+        // 开发使用 nitro-dev preset，从 Node 构建时也要把 Bun 内置模块留给 worker。
+        ...(runtime === "bun" ? { external: ["bun:sqlite"] } : {}),
+      },
+      virtual: { "#vultro-cli/settings": "export default {};", ...config.virtual },
+    },
+    {
+      dotenv: false,
+      c12: { configFile: "vultro.backend.config", rcFile: false, packageJson: false },
+    },
+  );
+}

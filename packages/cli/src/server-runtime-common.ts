@@ -1,11 +1,10 @@
 /**
  * 独立后端运行的公共装配逻辑（Bun / Node 共用）。
  *
- * 平台适配器（server-runtime.ts / server-runtime-node.ts）负责打开 SQLite、
- * 监听 HTTP 端口和接管 WebSocket；这里负责：
+ * 平台适配器负责打开 SQLite，Nitro 管理 HTTP 和 WebSocket；这里负责：
  * - 基于 Core 的 SqlDatabase 装配 Engine / SyncEngine / HTTP handler；
  * - 把本地文件存储元数据写入 SQLite、文件内容写入 `<dbPath>.files`；
- * - 统一的本地来源判断、错误响应和启动参数类型。
+ * - 统一的本地来源判断、错误响应和运行时配置。
  */
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -29,14 +28,10 @@ export interface RuntimeRegistry {
   prefix?: string;
 }
 
-/** 启动独立后端服务的配置。 */
-export interface RuntimeServerOptions {
+/** 创建独立 Convex 运行时的配置。 */
+export interface RuntimeOptions {
   /** 项目注册表（模块、schema、组件、crons、httpRouters）。 */
   registry: RuntimeRegistry;
-  /** 监听地址，例如 `127.0.0.1` 或 `0.0.0.0`。 */
-  host: string;
-  /** 监听端口；传 0 时由系统分配，onListening 返回实际端口。 */
-  port: number;
   /** 挂载前缀，需已规范化为 `/xxx` 或空字符串。 */
   prefix: string;
   /** 管理 token；配置后管理接口和内部调用需要 Authorization。 */
@@ -47,15 +42,6 @@ export interface RuntimeServerOptions {
   dbPath: string;
   /** 文件存储目录绝对路径；省略且使用内存库时会创建临时目录并在关闭时清理。 */
   storageDirectory?: string;
-  /**
-   * 是否开发模式：为 true 时按请求来源计算 `local`（仅本机 / 托管 Dashboard
-   * 或同源页面可免 token 访问管理接口）；生产构建传 false。
-   */
-  dev: boolean;
-  /** 服务已开始监听后回调；dev 用来写 .vultro/agent/status.json。 */
-  onListening?: (info: { url: string; host: string; port: number }) => void;
-  /** 开始关闭或启动失败时回调；dev 用来说明状态变为 stopped。 */
-  onStopping?: () => void;
 }
 
 /** 装配完成的后端核心组件。 */
@@ -230,7 +216,7 @@ async function createStorageKv(
  * 的适配器负责关闭。
  */
 export async function createRuntimeComponents(
-  options: RuntimeServerOptions,
+  options: RuntimeOptions,
   database: SqlDatabase,
 ): Promise<RuntimeComponents> {
   const { registry, prefix, adminToken, deploymentUrl, dbPath } = options;
