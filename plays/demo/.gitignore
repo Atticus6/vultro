@@ -7,3 +7,5 @@ dist
 .env
 .env.local
 .convex/
+test-results/
+playwright-report/

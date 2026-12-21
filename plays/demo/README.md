@@ -11,6 +11,17 @@ bun run test
 
 测试使用 `@vultro/test` 的隔离内存后端，执行官方组件的工作流、认证和会话逻辑。使用 `bun run dev:components` 可启动 Vultro 独立后端，默认监听 `http://127.0.0.1:3100`。如需启用登录，在启动前设置 `CONVEX_CLOUD_URL=http://127.0.0.1:3100`（有挂载前缀时要包含前缀），并通过环境变量 `VULTRO_AUTH_PRIVATE_KEY` 提供 P-256 PKCS#8 私钥。
 
+## Playwright 运行时矩阵
+
+```bash
+cd plays/demo
+bunx playwright install chromium
+bun run test:playwright
+# 只跑一个运行时：bun run test:playwright --project=node
+```
+
+测试用真实的 `vultro dev` 分别启动 Bun、Node.js 和本地 Cloudflare Worker（Miniflare），再加载同一个 Demo 前端。用例验证两个浏览器会话之间实时同步待办变更，以及官方 Workflow 完成后可通过 HTTP action 读到汇总。运行时数据和构建缓存放在临时目录，测试结束后清理。
+
 ## 使用官方 Convex 比对行为
 
 ```bash

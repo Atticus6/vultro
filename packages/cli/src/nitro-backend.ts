@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createNitro } from "nitro/builder";
 import type { NitroConfig } from "nitro/types";
 import type { ScaffoldRuntime } from "./args.ts";
+import { convexWasmPlugin } from "./convex-wasm.ts";
 import { registerCloudflareBackend } from "./nitro-shared/cloudflare-config.ts";
 
 /** 按平台配置 Nitro；独立后端使用 CLI 自己的配置文件名，以免与全栈项目重复挂载路由。 */
@@ -55,8 +56,16 @@ export function createBackendNitro(
             },
           }),
       ...config,
+      // 不外置 Auth 的 WASM 胶水及其入口，否则 Node runner 会用原生 loader 解析 wbg。
+      ...(runtime === "node"
+        ? { noExternals: ["@convex-dev/auth", "password-hash-wasm"] }
+        : {}),
       rolldownConfig: {
         ...config.rolldownConfig,
+        // Node 的 native loader 会尝试链接 WASM imports；保留模块给 SDK 胶水代码实例化。
+        ...(runtime === "node"
+          ? { plugins: [convexWasmPlugin(), config.rolldownConfig?.plugins] }
+          : {}),
         // 开发使用 nitro-dev preset，从 Node 构建时也要把 Bun 内置模块留给 worker。
         ...(runtime === "bun" ? { external: ["bun:sqlite"] } : {}),
       },

@@ -10,6 +10,7 @@
     "dev:single": "vultro dev & bun index.html",
     "dev:components": "vultro dev --bun",
     "test": "bun test test",
+    "test:playwright": "playwright test",
     "test:components": "bun run test",
     "dev:convex": "convex dev",
     "codegen": "vultro codegen --typecheck disable",
@@ -30,6 +31,7 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
