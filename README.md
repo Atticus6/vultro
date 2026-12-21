@@ -10,6 +10,8 @@ cd plays/demo && bunx playwright install chromium && cd ../..
 bun run verify
 ```
 
+Turborepo Remote Cache 链接到 Vercel 的 `atticus6s-projects` 团队。新的本地环境运行 `bunx turbo login` 后即可使用；GitHub Actions 通过 OIDC 获取短期令牌，不需要保存 Vercel Token。
+
 `verify` 按 **格式检查 → 类型检查 → Bun 测试 → Playwright E2E** 的顺序运行全仓检查；任一阶段失败就停止。Turborepo 会缓存可复用的检查结果，E2E 每次都启动真实运行时。
 
 也可以单独运行某一阶段：

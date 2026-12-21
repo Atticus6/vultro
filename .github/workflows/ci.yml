@@ -18,6 +18,9 @@ jobs:
     name: Format, typecheck, test and E2E
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
     env:
       CI: 'true'
     steps:
@@ -36,6 +39,11 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Set up Turborepo Remote Cache
+        uses: vercel/setup-turborepo-remote-cache-action@v1.1.0
+        with:
+          team: ${{ vars.TURBO_TEAM }}
 
       - name: Install Playwright Chromium
         working-directory: plays/demo
