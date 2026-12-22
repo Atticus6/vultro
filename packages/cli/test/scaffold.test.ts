@@ -50,6 +50,7 @@ describe("vultro create", () => {
       packageManager: "bun",
       install: false,
       codegen: false,
+      workspace: true,
     });
 
     expect(result.files).toContain("package.json");
@@ -110,7 +111,7 @@ describe("vultro create", () => {
     expect(pkg.scripts.build).toBe("vultro codegen --typecheck disable && vite build");
     expect(pkg.scripts.typecheck).toBe("tsc --noEmit");
     expect(pkg.devDependencies["@types/bun"]).toBeUndefined();
-    expect(pkg.devDependencies.miniflare).toBe("catalog:");
+    expect(pkg.devDependencies.miniflare).toMatch(/^^/);
     expect(readJson(join(root, "tsconfig.json")).compilerOptions.types).toEqual([
       "node",
       "vite/client",
@@ -141,7 +142,7 @@ describe("vultro create", () => {
     expect(result.files).toContain("package.json");
   });
 
-  test("workspace: false 时写入已发版版本号而不是 workspace 协议", async () => {
+  test("默认写入依赖版本范围，供独立项目安装", async () => {
     const root = join(createTempDir(), "published-app");
     await createProject({
       dir: root,
@@ -150,7 +151,6 @@ describe("vultro create", () => {
       packageManager: "bun",
       install: false,
       codegen: false,
-      workspace: false,
     });
 
     const pkg = readJson(join(root, "package.json"));
@@ -288,7 +288,8 @@ describe("vultro init", () => {
     expect(pkg.scripts.dev).toBe("next dev");
     expect(pkg.scripts.build).toBe("next build");
     expect(pkg.scripts.codegen).toBe("vultro codegen");
-    expect(pkg.dependencies["@vultro/core"]).toBeTruthy();
+    expect(pkg.dependencies["@vultro/core"]).toMatch(/^^/);
+    expect(pkg.devDependencies.vultro).toMatch(/^^/);
     expect(result.integration).toBe("standalone");
     expect(pkg.scripts["dev:vultro"]).toBe("vultro dev --node");
     expect(pkg.scripts["build:vultro"]).toBe("vultro build --runtime node");
@@ -358,6 +359,7 @@ export default defineConfig({
       install: false,
       codegen: false,
       force: true,
+      workspace: true,
     } as const;
     const result = await initProject(options);
     const config = readFileSync(configPath, "utf8");

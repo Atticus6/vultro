@@ -100,7 +100,7 @@ export interface CliOptions {
   /**
    * create / init 是否用 workspace:* / catalog: 引用依赖。
    *
-   * 默认 true，适配尚未发版的仓库 workspace；`--no-workspace` 改为写入版本号。
+   * 默认 false，写入版本号；在本仓库生成项目时可用 `--workspace` 引用工作区依赖。
    */
   workspace: boolean;
   /** create / init 选择的包管理器；省略时自动探测。 */
@@ -128,7 +128,7 @@ export function defaultOptions(): CliOptions {
     minify: true,
     sourcemap: true,
     force: false,
-    workspace: true,
+    workspace: false,
   };
 }
 

@@ -1,4 +1,6 @@
-# dashboard-self-hosted
+# Vultro Self-hosted Dashboard
+
+[简体中文](README.zh-CN.md)
 
 The Vultro self-hosted dashboard: connect to any Vultro / Convex-compatible deployment to
 browse data, run functions and inspect logs and schema.
@@ -16,34 +18,22 @@ but implemented with:
 
 ## Quick start
 
+From the repository root, start the Demo backend in one terminal:
+
 ```bash
-# First start a Vultro deployment in another terminal
-cd plays/play-cloudflare
-cp .dev.vars.example .dev.vars       # needed for local token-free login (gitignored)
-bun run dev                          # http://localhost:8787/v1
+(cd plays/demo && bun run dev)
+```
 
-# Then start the dashboard
+In another terminal at the repository root, start the Dashboard:
+
+```bash
 cd apps/dashboard-self-hosted
-bun run dev                          # http://localhost:6790
+bun run dev
 ```
 
-Login details:
+Open <http://localhost:6790> and enter `http://localhost:4000/convex` as the **Deployment URL**. Leave **Admin Key** blank for a local dev backend without `CONVEX_ADMIN_TOKEN`; if configured, enter the matching key. The development backend also prints a link to the hosted Dashboard that includes the deployment URL. See the [Nitro integration](../../packages/nitro/README.md) for mount and admin settings.
 
-| Field          | Local example                                                            |
-| -------------- | ------------------------------------------------------------------------ |
-| Deployment URL | `http://localhost:8787/v1`                                               |
-| Admin Key      | Any value locally (system endpoints allow connections from this machine) |
-
-Automatic login via URL params is also supported (the params are removed from the address
-bar after being read):
-
-```text
-http://localhost:6790/?deploymentUrl=http://localhost:8787/v1&adminKey=dev-key
-```
-
-`vultro dev` prints exactly this kind of link (pointing at the hosted build, with
-`key=local`) once the dev server is listening, so the usual development flow needs no
-manual login: see [the vite plugin README](../../packages/vite-plugin/README.md#dashboard-link).
+You can prefill the URL locally with `http://localhost:6790/?deploymentUrl=http://localhost:4000/convex`. The optional `adminKey` query parameter is removed after being read; use the sign-in form for actual deployment keys.
 
 ## Deployment (Cloudflare Workers)
 
@@ -52,8 +42,7 @@ Live at: <https://dashboard-embedded.vultro.app>
 - Config: [`nitro.config.ts`](./nitro.config.ts), preset `cloudflare-module`, Worker name
   `vultro-dashboard-self-hosted`; Vite builds the SPA and Nitro writes static assets +
   Worker entry to `.output/`;
-- The account is provided through the `CLOUDFLARE_ACCOUNT_ID` environment variable (never
-  commit it), for example `CLOUDFLARE_ACCOUNT_ID=<account-id> bun run deploy`;
+- Select the target account with `CLOUDFLARE_ACCOUNT_ID`, for example `CLOUDFLARE_ACCOUNT_ID=<account-id> bun run deploy`;
 - Deploy command: `bun run deploy` (`vite build` → `.output/` + `wrangler deploy`); run
   `bun run deploy:dry` first to verify the output;
 - Domain and fast-IP preference:
@@ -70,16 +59,17 @@ Live at: <https://dashboard-embedded.vultro.app>
 
 ## Pages
 
-| Route        | Contents                                                                                                 |
-| ------------ | -------------------------------------------------------------------------------------------------------- |
-| `/`          | Deployment health, table / function / document / file counts, recent call statistics                     |
-| `/data`      | Table selection, paginated browsing, field filters, JSON editing, bulk delete, clear and create tables   |
-| `/functions` | Browse functions by component / module, inspect the arg validator and run them; scheduled jobs and crons |
-| `/files`     | `ctx.storage` file metadata and downloads                                                                |
-| `/logs`      | Polls `/api/app_metrics/stream_function_logs`, with search / pause / detail expansion                    |
-| `/history`   | Document write history and date filtering                                                                |
-| `/schema`    | Tables, fields, indexes and `/api/json_schemas`                                                          |
-| `/settings`  | General / Environment Variables / Components / Authentication / Integrations / Usage Limits              |
+| Route                                      | Contents                                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `/`                                        | Deployment health, table / function / document / file counts, recent call statistics                   |
+| `/data`                                    | Table selection, paginated browsing, field filters, JSON editing, bulk delete, clear and create tables |
+| `/functions`                               | Browse functions by component or module, inspect argument validators, and run functions                |
+| `/schedules/functions`, `/schedules/crons` | Inspect scheduled jobs and cron definitions                                                            |
+| `/files`                                   | `ctx.storage` file metadata and downloads                                                              |
+| `/logs`                                    | Polls `/api/app_metrics/stream_function_logs`, with search / pause / detail expansion                  |
+| `/history`                                 | Document write history and date filtering                                                              |
+| `/schema`                                  | Tables, fields, indexes and `/api/json_schemas`                                                        |
+| `/settings`                                | General / Environment Variables / Components / Authentication / Integrations / Usage Limits            |
 
 The "New limit" action on the settings page writes directly to the deployment's
 `_vultro_usage_limits` table; Custom Domains / Project Settings / Project Usage read
@@ -94,14 +84,14 @@ File upload and scheduling depend on system UDFs added to the core:
 
 ## Environment variables
 
-Optional at build / runtime:
+Optional Vite build-time variables:
 
-| Variable                          | Purpose                                                     |
-| --------------------------------- | ----------------------------------------------------------- |
-| `VITE_DEPLOYMENT_URL`             | Default deployment address                                  |
-| `VITE_ADMIN_KEY`                  | Default admin key (written to sessionStorage only)          |
-| `VITE_DEPLOYMENT_NAME`            | Name shown in the sidebar                                   |
-| `VITE_USE_CURRENT_DEPLOYMENT_API` | When `"true"`, try `/api/current_deployment` for auto-login |
+| Variable                          | Purpose                                                                            |
+| --------------------------------- | ---------------------------------------------------------------------------------- |
+| `VITE_DEPLOYMENT_URL`             | Default deployment address                                                         |
+| `VITE_ADMIN_KEY`                  | Default admin key; embedded in the client build, so use only for local development |
+| `VITE_DEPLOYMENT_NAME`            | Name shown in the sidebar                                                          |
+| `VITE_USE_CURRENT_DEPLOYMENT_API` | When `"true"`, try `/api/current_deployment` for auto-login                        |
 
 Iframe embedding is also supported: the dashboard sends
 `{ type: "dashboard-credentials-request" }` to the parent window, which replies with
@@ -174,7 +164,7 @@ column); `aria-label` gives icon buttons and repeated row actions unique names.
 ## Tests
 
 ```bash
-bun test             # pure functions: URL / schema parsing / formatting
+bun run test         # URL / schema parsing / formatting
 bun run typecheck
 ```
 
