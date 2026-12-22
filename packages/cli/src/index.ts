@@ -311,7 +311,7 @@ function helpText(): string {
     "vultro <command> [options]",
     "",
     "Commands:",
-    "  create <directory> [--runtime node|bun|cloudflare] [--workspace]  Create a new project",
+    "  create <directory> [--runtime node|bun|cloudflare] [--workspace] [--template todo]  Create a new project (default: todo)",
     "  init [directory] [--runtime node|bun|cloudflare] [--workspace]  Add Vultro to an existing project",
     "  dev [directory] [--bun|--node|--cloudflare] [--port 3100] [--host 127.0.0.1]  Run a standalone development backend",
     "  build [directory] [--runtime bun|node|cloudflare] [--out-dir .vultro/build]  Build a standalone backend",

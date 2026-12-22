@@ -42,7 +42,7 @@ function readJson(path: string): Record<string, any> {
 }
 
 describe("vultro create", () => {
-  test("聊天室模板，生成可运行的 Vite + Nitro 项目", async () => {
+  test("Todo 模板，生成可运行的 Vite + Nitro 项目", async () => {
     const root = join(createTempDir(), "my-app");
     const result = await createProject({
       dir: root,
@@ -58,13 +58,12 @@ describe("vultro create", () => {
     expect(result.files).toContain(".agents/skills/vultro-dev/SKILL.md");
     expect(result.files).toContain(".agents/skills/vultro-functions/SKILL.md");
     expect(existsSync(join(root, "convex/schema.ts"))).toBe(true);
-    expect(existsSync(join(root, "convex/messages.ts"))).toBe(true);
+    expect(existsSync(join(root, "convex/todos.ts"))).toBe(true);
     const app = readFileSync(join(root, "src/App.tsx"), "utf8");
-    expect(app).toContain('autoComplete="nickname"');
-    expect(app).toContain('type="file"');
-    expect(app).toContain("useQuery(api.messages.list)");
-    expect(existsSync(join(root, "convex/http.ts"))).toBe(true);
-    expect(existsSync(join(root, "convex/todos.ts"))).toBe(false);
+    expect(app).toContain("useQuery(api.todos.list)");
+    expect(app).toContain("Todo list");
+    expect(existsSync(join(root, "src/AddTodo.tsx"))).toBe(true);
+    expect(existsSync(join(root, "convex/messages.ts"))).toBe(false);
     expect(existsSync(join(root, "index.html"))).toBe(true);
     expect(existsSync(join(root, "nitro.config.ts"))).toBe(true);
 
@@ -147,7 +146,7 @@ describe("vultro create", () => {
     await createProject({
       dir: root,
       runtime: "bun",
-      template: "chat",
+      template: "todo",
       packageManager: "bun",
       install: false,
       codegen: false,
@@ -298,7 +297,7 @@ describe("vultro init", () => {
     expect(pkg.devDependencies["@vultro/nitro"]).toBeUndefined();
   });
 
-  test("空目录 init 会生成聊天室后端", async () => {
+  test("空目录 init 会生成Todo 后端", async () => {
     const root = createTempDir();
     const result = await initProject({
       dir: root,
@@ -309,16 +308,16 @@ describe("vultro init", () => {
     });
 
     expect(existsSync(join(root, "convex/schema.ts"))).toBe(true);
-    expect(existsSync(join(root, "convex/messages.ts"))).toBe(true);
+    expect(existsSync(join(root, "convex/todos.ts"))).toBe(true);
     expect(result.integration).toBe("standalone");
     expect(readJson(join(root, "package.json")).scripts["dev:vultro"]).toBe(
       "vultro dev --bun",
     );
     expect(result.files).toContain("convex/schema.ts");
-    expect(result.files).toContain("convex/http.ts");
+    expect(result.files).toContain("convex/todos.ts");
   });
 
-  test("只有既有 schema 的项目也不会混入聊天室表和路由", async () => {
+  test("只有既有 schema 的项目也不会混入Todo 表或路由", async () => {
     const root = createTempDir();
     const schema = 'export default { tables: "existing" };\n';
     mkdirSync(join(root, "convex"));

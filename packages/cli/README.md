@@ -15,7 +15,7 @@ cd plays/my-app
 bun run dev
 ```
 
-`create` generates a Vite + Nitro chat app with realtime text and image messages (PNG, JPEG, GIF, and WebP, up to 5 MB each). The app mounts its backend at `/convex`. Target `node` (default), `bun`, or `cloudflare`; the last option uses Miniflare locally.
+`create` generates a Vite + Nitro Todo app with realtime updates and dashboard styling. The app mounts its backend at `/convex`. Target `node` (default), `bun`, or `cloudflare`; the last option uses Miniflare locally.
 
 In a terminal, missing options are prompted interactively. Non-interactive runs use defaults and skip installation unless you pass `--install`, which also runs codegen. `--force` allows generated files to be overwritten in a nonempty directory. The CLI writes version ranges by default. Pass `--workspace` to use `workspace:*` and `catalog:` within this repository. Use `--json` for structured output.
 

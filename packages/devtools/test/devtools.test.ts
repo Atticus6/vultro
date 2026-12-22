@@ -909,19 +909,19 @@ describe("time travel snapshots", () => {
     });
   });
 
-  test("clear immediately overwrites persisted history", () => {
+  test("removes old activity storage and keeps new activity in memory", () => {
     withStorage(() => {
+      const key = "vultro-devtools:events";
+      window.localStorage.setItem(key, '{"version":1,"events":[{"id":1}]}');
       const { store } = storeWithClock();
+      store.loadSettings();
+      expect(window.localStorage.getItem(key)).toBeNull();
+      expect(store.activity()).toEqual([]);
       store.recordClientFrame(
         frame({ type: "Mutation", requestId: 1, udfPath: "todos:add", args: [] }),
       );
-      store.persistEvents();
-      store.clear();
-
-      // 模拟在防抖定时器触发前刷新页面：旧记录不能从 localStorage 回来。
-      const reloaded = new DevToolsStore();
-      reloaded.restoreEvents();
-      expect(reloaded.activity()).toEqual([]);
+      expect(store.activity()).toHaveLength(1);
+      expect(window.localStorage.getItem(key)).toBeNull();
     });
   });
 });

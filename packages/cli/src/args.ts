@@ -6,7 +6,7 @@
  * - 参数错误可以输出自己的中英文提示，而不是框架默认文案。
  *
  * 支持的形式：
- * - `vultro create my-app --template chat --runtime bun`
+ * - `vultro create my-app --template todo --runtime bun`
  * - `vultro codegen --static-api --static-data-model`
  * - `vultro codegen --dir apps/play --typecheck=enable`
  * - `vultro dev --port 3100 --host 127.0.0.1`
@@ -25,8 +25,8 @@ export type Command =
   | "help"
   | "version";
 
-/** `create` 的模板，目前只提供聊天室。 */
-export type ScaffoldTemplate = "chat";
+/** `create` 的模板，目前只提供 Todo List。 */
+export type ScaffoldTemplate = "todo";
 
 /** 脚手架支持的 Nitro 运行时。 */
 export type ScaffoldRuntime = "node" | "bun" | "cloudflare";
@@ -85,7 +85,7 @@ export interface CliOptions {
   mcpAllowInternal?: boolean;
   /** mcp 函数路径白名单（前缀 / 通配符）。 */
   mcpAllow?: string[];
-  /** create / init 的模板；目前只有 chat。 */
+  /** create 的模板；目前只支持 todo。 */
   template?: ScaffoldTemplate;
   /**
    * create / init 是否安装依赖。
@@ -199,11 +199,10 @@ export function parseArgs(argv: string[]): CliOptions {
         break;
       case "--template": {
         const value = inlineValue ?? argv[++index];
-        // 旧脚本传入 todo 时迁移到默认聊天室模板。
-        if (value !== "chat" && value !== "todo") {
-          throw new UsageError(`--template must be chat (got "${value ?? ""}")`);
+        if (value !== "todo") {
+          throw new UsageError(`--template must be todo (got "${value ?? ""}")`);
         }
-        options.template = "chat";
+        options.template = value;
         break;
       }
       case "--runtime": {

@@ -28,6 +28,11 @@ describe("CLI 参数解析", () => {
     }
   });
 
+  test("create 只接受 Todo 模板", () => {
+    expect(parseArgs(["create", "--template", "todo"]).template).toBe("todo");
+    expect(() => parseArgs(["create", "--template", "chat"])).toThrow("must be todo");
+  });
+
   test("start 支持指定 runtime、端口和 host", () => {
     const options = parseArgs([
       "start",

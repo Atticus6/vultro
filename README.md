@@ -22,7 +22,7 @@ cd my-app
 bun run dev
 ```
 
-Open the URL printed by Vite (usually <http://localhost:3000>). The CLI creates a chat app with realtime text and image messages and a backend mounted at `/convex`.
+Open the URL printed by Vite (usually <http://localhost:3000>). The CLI creates a Todo list with realtime updates and a backend mounted at `/convex`.
 
 ### Add Vultro to an existing project with `vultro init`
 

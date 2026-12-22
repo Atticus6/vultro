@@ -25,9 +25,9 @@ The plugin injects the entry only for Vite `serve` in `development` mode. `enabl
 - **Activity:** query, mutation, action, and connection events with arguments, results, errors, and timings. Live-query pushes appear as updates.
 - **Subscriptions:** active subscriptions with arguments, current values, update counts, and byte sizes.
 - **Performance and Logs:** latency percentiles, slow calls, per-function metrics, and captured log lines linked to their calls.
-- **Settings:** recording and persistence, log capture, history size, simulated latency and jitter, session import/export, and language selection.
+- **Settings:** recording controls, log capture, history size, simulated latency and jitter, session import/export, and language selection.
 
-Open the panel with the floating button or **Ctrl/Cmd+Shift+D**. Drag the button or panel header to reposition it; **Ctrl/Cmd+K** focuses search, and **Esc** closes details or the panel. History can persist in `localStorage` (1,000 rows by default).
+Open the panel with the floating button or **Ctrl/Cmd+Shift+D**. Drag the button or panel header to reposition it; **Ctrl/Cmd+K** focuses search, and **Esc** closes details or the panel. Activity and logs stay in memory for the current page (1,000 rows by default). Export a session to keep a copy.
 
 ## Manual integration
 

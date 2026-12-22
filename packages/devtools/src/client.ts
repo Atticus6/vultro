@@ -302,9 +302,7 @@ export function parseLogLine(line: string): { level: LogLevel; message: string }
 export interface DevToolsSettings {
   /** Drop incoming frames instead of recording them (a "freeze" for reading). */
   paused: boolean;
-  /** Keep history in localStorage, so a reload does not start from zero. */
-  persistEvents: boolean;
-  /** Rows kept in memory (and persisted). */
+  /** Rows kept in memory for the current page. */
   maxEvents: number;
   /** Record the log lines functions print. */
   captureLogs: boolean;
@@ -319,7 +317,6 @@ export interface DevToolsSettings {
 /** Initial settings; the overlay treats this as "record everything, no simulation". */
 export const DEFAULT_SETTINGS: DevToolsSettings = {
   paused: false,
-  persistEvents: true,
   maxEvents: 1000,
   captureLogs: true,
   autoPauseOnError: false,
@@ -329,18 +326,13 @@ export const DEFAULT_SETTINGS: DevToolsSettings = {
 
 /** localStorage keys; prefixed so they cannot collide with the host app's data. */
 const SETTINGS_STORAGE_KEY = "vultro-devtools:settings";
-const EVENTS_STORAGE_KEY = "vultro-devtools:events";
+const LEGACY_EVENTS_STORAGE_KEY = "vultro-devtools:events";
 /** 独立持久化界面语言，导入调试会话时不会覆盖本机偏好。 */
 const LOCALE_STORAGE_KEY = "vultro-devtools:locale";
 /** Saved time-travel snapshots (newest first, at most ten). */
 const SNAPSHOTS_STORAGE_KEY = "vultro-devtools:snapshots";
-/**
- * Version of the persisted history format.
- *
- * The timestamps changed from page-relative to epoch milliseconds once; bumping this
- * discards old entries instead of rendering them at a nonsense clock.
- */
-const EVENTS_STORAGE_VERSION = 1;
+/** 手动保存的快照仍沿用原格式，兼容已有快照。 */
+const SNAPSHOTS_STORAGE_VERSION = 1;
 
 /** Read one localStorage key, tolerating private mode and corrupt JSON. */
 function readStorage(key: string): string | null {
@@ -487,15 +479,11 @@ export class DevToolsStore {
    * overrides individual settings (tests and the overlay both use this).
    */
   constructor(config: number | Partial<DevToolsSettings> = {}) {
-    this.settings =
-      typeof config === "number"
-        ? { ...DEFAULT_SETTINGS, maxEvents: config }
-        : { ...DEFAULT_SETTINGS, ...config };
+    this.settings = { ...DEFAULT_SETTINGS };
+    this.applySettings(typeof config === "number" ? { maxEvents: config } : config);
   }
 
   private settings: DevToolsSettings;
-  /** Debounce handle of the localStorage write. */
-  private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private events: ActivityEvent[] = [];
   private logLines: LogLine[] = [];
   /** Pending "subscribed" rows, reconciled by the first result of each query id. */
@@ -526,25 +514,39 @@ export class DevToolsStore {
    * developer's choices.
    */
   updateSettings(patch: Partial<DevToolsSettings>): void {
-    this.settings = { ...this.settings, ...patch };
+    this.applySettings(patch);
     // Guard against a zero/negative cap typed into the settings field.
     this.settings.maxEvents = Math.max(50, Math.round(this.settings.maxEvents));
     this.settings.latencyMs = Math.max(0, Math.round(this.settings.latencyMs));
     this.settings.jitterMs = Math.max(0, Math.round(this.settings.jitterMs));
     this.trim();
     writeStorage(SETTINGS_STORAGE_KEY, JSON.stringify(this.settings));
-    if (!this.settings.persistEvents) this.clearPersisted();
   }
 
-  /** Load settings from localStorage over the defaults. */
+  /** 读取偏好，清除旧版自动保存的活动记录。 */
   loadSettings(): void {
+    try {
+      if (typeof window !== "undefined") {
+        window.localStorage.removeItem(LEGACY_EVENTS_STORAGE_KEY);
+      }
+    } catch {
+      // 浏览器禁止访问本地存储时，内存记录仍可正常工作。
+    }
     const raw = readStorage(SETTINGS_STORAGE_KEY);
     if (!raw) return;
     try {
       const parsed = JSON.parse(raw) as Partial<DevToolsSettings>;
-      this.settings = { ...this.settings, ...parsed };
+      this.applySettings(parsed);
     } catch {
       // A corrupt entry only means "start from the defaults".
+    }
+  }
+
+  /** 只合并当前支持的字段，避免从旧偏好或导入文件恢复废弃的持久化选项。 */
+  private applySettings(patch: Partial<DevToolsSettings>): void {
+    for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof DevToolsSettings)[]) {
+      const value = patch[key];
+      if (value !== undefined) Object.assign(this.settings, { [key]: value });
     }
   }
 
@@ -554,84 +556,6 @@ export class DevToolsStore {
     if (latencyMs <= 0) return 0;
     const jitter = jitterMs > 0 ? (Math.random() * 2 - 1) * jitterMs : 0;
     return Math.max(0, Math.round(latencyMs + jitter));
-  }
-
-  /**
-   * Restore the persisted history.
-   *
-   * Only the display rows and log lines are restored; live-subscription state is
-   * rebuilt by the client's own handshake, so replaying it would be wrong.
-   */
-  restoreEvents(): void {
-    if (!this.settings.persistEvents) return;
-    const raw = readStorage(EVENTS_STORAGE_KEY);
-    if (!raw) return;
-    try {
-      const parsed = JSON.parse(raw) as {
-        version?: number;
-        events?: ActivityEvent[];
-        logs?: LogLine[];
-      };
-      if (parsed.version !== EVENTS_STORAGE_VERSION) {
-        this.clearPersisted();
-        return;
-      }
-      /*
-       * `startedAt` / `at` are `performance.now()` values, whose origin is the page
-       * load: a value stored by an earlier page would render as a nonsense clock once
-       * loaded again. They are stored as epoch milliseconds and converted back here,
-       * so restored rows keep their real timestamps and line up with live ones.
-       */
-      const origin = typeof performance === "undefined" ? 0 : performance.timeOrigin;
-      const fromEpoch = (value: number) => value - origin;
-      this.events = Array.isArray(parsed.events)
-        ? parsed.events
-            .slice(-this.limit)
-            .map((event) => ({ ...event, startedAt: fromEpoch(event.startedAt) }))
-        : [];
-      this.logLines = Array.isArray(parsed.logs)
-        ? parsed.logs
-            .slice(-this.limit)
-            .map((line) => ({ ...line, at: fromEpoch(line.at) }))
-        : [];
-      this.sequence = this.events.reduce((max, event) => Math.max(max, event.id), 0);
-    } catch {
-      // Ignore a corrupt history.
-    }
-  }
-
-  /** Write the history to localStorage (debounced by {@link schedulePersist}). */
-  persistEvents(): void {
-    if (!this.settings.persistEvents) return;
-    // Store absolute times (see `restoreEvents`), never page-relative ones.
-    const origin = typeof performance === "undefined" ? 0 : performance.timeOrigin;
-    const toEpoch = (value: number) => value + origin;
-    writeStorage(
-      EVENTS_STORAGE_KEY,
-      JSON.stringify({
-        version: EVENTS_STORAGE_VERSION,
-        events: this.events.map((event) => ({
-          ...event,
-          startedAt: toEpoch(event.startedAt),
-        })),
-        logs: this.logLines.map((line) => ({ ...line, at: toEpoch(line.at) })),
-      }),
-    );
-  }
-  private clearPersisted(): void {
-    writeStorage(EVENTS_STORAGE_KEY, "[]");
-  }
-
-  /**
-   * Debounce persistence: frames arrive in bursts, and serialising the whole
-   * history on every frame would cost more than the overlay is worth.
-   */
-  private schedulePersist(): void {
-    if (!this.settings.persistEvents || this.persistTimer !== null) return;
-    this.persistTimer = setTimeout(() => {
-      this.persistTimer = null;
-      this.persistEvents();
-    }, 500);
   }
 
   /** Rows kept, from the settings. */
@@ -728,7 +652,6 @@ export class DevToolsStore {
           trigger: "request",
           bytes: text.length,
         });
-        this.schedulePersist();
       }
     }
   }
@@ -873,7 +796,6 @@ export class DevToolsStore {
       this.settings.paused = true;
       writeStorage(SETTINGS_STORAGE_KEY, JSON.stringify(this.settings));
     }
-    this.schedulePersist();
   }
 
   private trim(): void {
@@ -1017,7 +939,7 @@ export class DevToolsStore {
     writeStorage(
       SNAPSHOTS_STORAGE_KEY,
       JSON.stringify({
-        version: EVENTS_STORAGE_VERSION,
+        version: SNAPSHOTS_STORAGE_VERSION,
         snapshots: [snapshot, ...snapshots].slice(0, 10),
       }),
     );
@@ -1030,7 +952,7 @@ export class DevToolsStore {
     if (!raw) return [];
     try {
       const parsed = JSON.parse(raw) as { version?: number; snapshots?: Snapshot[] };
-      if (parsed.version !== EVENTS_STORAGE_VERSION) return [];
+      if (parsed.version !== SNAPSHOTS_STORAGE_VERSION) return [];
       return Array.isArray(parsed.snapshots) ? parsed.snapshots : [];
     } catch {
       return [];
@@ -1050,7 +972,7 @@ export class DevToolsStore {
     const remaining = this.snapshots().filter((entry) => entry.id !== id);
     writeStorage(
       SNAPSHOTS_STORAGE_KEY,
-      JSON.stringify({ version: EVENTS_STORAGE_VERSION, snapshots: remaining }),
+      JSON.stringify({ version: SNAPSHOTS_STORAGE_VERSION, snapshots: remaining }),
     );
   }
 
@@ -1077,8 +999,8 @@ export class DevToolsStore {
   /**
    * Session snapshot with absolute timestamps, for `Export`.
    *
-   * Same conversion as persistence: `performance.now()` values are meaningless in
-   * another page, so exported files carry epoch milliseconds.
+   * `performance.now()` values are relative to the current page, so exported
+   * files carry epoch milliseconds.
    */
   exportSession(): {
     settings: DevToolsSettings;
@@ -1135,7 +1057,6 @@ export class DevToolsStore {
     this.pendingQueries.clear();
     this.lastUpdateAt.clear();
     this.sequence = this.events.reduce((max, event) => Math.max(max, event.id), 0);
-    this.schedulePersist();
   }
 
   /** Drop all history; live subscriptions stay because the client still holds them. */
@@ -1145,8 +1066,6 @@ export class DevToolsStore {
     this.pendingRequests.clear();
     this.pendingQueries.clear();
     this.lastUpdateAt.clear();
-    // 立即覆盖持久化历史，避免刷新页面或下一次防抖写入前又恢复旧记录。
-    this.persistEvents();
   }
 
   /**
@@ -2002,7 +1921,7 @@ export function initDevTools(
   // Settings and history are per browser, like the official overlay: a reload or a
   // dev-server restart keeps the events you were looking at.
   store.loadSettings();
-  store.restoreEvents();
+
   const unsubscribe = observeWebSockets(
     (direction, text, connectionId) => {
       if (direction === "out") store.recordClientFrame(text, connectionId);
@@ -3260,7 +3179,6 @@ export function initDevTools(
     };
 
     checkbox(text.pause, text.pauseHint, "paused");
-    checkbox(text.persist, text.persistHint, "persistEvents");
     checkbox(text.captureLogs, text.captureLogsHint, "captureLogs");
     checkbox(text.autoPause, text.autoPauseHint, "autoPauseOnError");
     number(text.maxEvents, text.maxEventsHint, "maxEvents", 50, 50);

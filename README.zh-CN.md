@@ -22,7 +22,7 @@ cd my-app
 bun run dev
 ```
 
-打开 Vite 打印的地址（通常为 <http://localhost:3000>）。CLI 会生成支持实时文字和图片消息的聊天室，后端挂在 `/convex`。
+打开 Vite 打印的地址（通常为 <http://localhost:3000>）。CLI 会生成支持实时同步的 Todo 列表，后端挂在 `/convex`。
 
 ### 现有项目：`vultro init`
 

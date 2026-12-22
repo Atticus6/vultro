@@ -15,7 +15,7 @@ cd plays/my-app
 bun run dev
 ```
 
-- 模板：默认生成 `chat` 聊天室。输入昵称后可实时发送文字或图片（PNG、JPEG、GIF、WebP，每张最多 5 MB）；
+- 模板：生成 `todo` 模板。沿用 Dashboard 的视觉风格，待办新增、完成和删除会实时同步；
 - 运行时：`node`（默认，Nitro `node-server`）、`bun`（Nitro `bun`）、`cloudflare`（Nitro `cloudflare-module`）；
 - 选择 Node 时，`dev`、`build` 和 `start` 可用 `node --run <script>` 执行，后端使用 `node:sqlite`；
 - 选择 Cloudflare 时，`dev`、`build` 和 `typecheck` 可用 `node --run <script>` 执行，本地 Worker 由 Miniflare 运行；
@@ -36,7 +36,7 @@ bunx --package @vultro/cli vultro init
 默认写入依赖版本范围；在本仓库内可加 `--workspace` 使用工作区依赖。
 
 - 已使用 Nitro：在现有 Nitro 配置的 `modules` 中注册 `vultroNitro({ prefix: "/convex" })`，保留原有 preset、其他模块和开发命令。配置较复杂时，CLI 会提示手动合并。
-- 未使用 Nitro：添加 `dev:vultro` 和 `build:vultro`；没有 Convex 源码的项目会生成聊天室后端。`bun run dev:vultro` 独立启动后端（默认 `http://127.0.0.1:3100`）；`bun run build:vultro` 构建后端到 `.vultro/build/`，可用 `vultro start` 启动产物。前端继续使用原有的开发和构建命令。
+- 未使用 Nitro：添加 `dev:vultro` 和 `build:vultro`；没有 Convex 源码的项目会生成 Todo 后端。`bun run dev:vultro` 独立启动后端（默认 `http://127.0.0.1:3100`）；`bun run build:vultro` 构建后端到 `.vultro/build/`，可用 `vultro start` 启动产物。前端继续使用原有的开发和构建命令。
 - 在终端交互运行 `vultro init` 时，独立后端可选择 Bun、Node 或 Cloudflare；已有 Nitro 的项目沿用原预设。
 - 重新执行 `vultro init --runtime node`（也可用 `--bun` 或 `--cloudflare`）会同步更新脚手架生成的 `dev:vultro` 和 `build:vultro`，并保留自定义脚本。
 - `init` 也会配置 `AGENTS.md` 和 Vultro 技能，已有项目规则会保留。
