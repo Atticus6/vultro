@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-此包实现 `vultro` 命令，提供脚手架、Convex 绑定生成、独立后端和 MCP。以下示例用 `bunx vultro` 调用本地已安装的命令。若项目位于工作区之外，先在 Vultro 仓库安装依赖，再将示例中的 `bunx vultro` 替换为 `bun /path/to/vultro/packages/vultro/src/index.ts`。使用 Node.js 时，当前 Nitro 依赖要求 22.22.0 或更新版本。
+此包实现 `vultro` 命令，提供脚手架、Convex 绑定生成、独立后端和 MCP。使用 `bunx --package @vultro/cli vultro` 调用已发布的 CLI。使用 Node.js 时，当前 Nitro 依赖要求 22.22.0 或更新版本。
 
 ## `vultro create`
 
@@ -24,14 +24,13 @@ bun run dev
 - 非交互模式（非 TTY、`--json` 或 `--yes`）使用默认值：只写文件不安装依赖；`--install` 会按探测到的包管理器安装依赖并自动运行 codegen；
 - 非空目录默认拒绝，`--force` 可覆盖生成文件；
 - 默认写入依赖版本范围；在本仓库内可加 `--workspace` 使用 `workspace:*` / `catalog:`；
-- 支持 `--json` 输出结构化结果，`--lang en|zh` 切换输出语言。
+- 支持 `--json` 输出结构化结果。
 - 生成项目级 `AGENTS.md` 和 `.agents/skills/` 下的 Vultro 开发技能。
 
 ## `vultro init`
 
 ```bash
-bunx vultro init
-bunx vultro init --no-install
+bunx --package @vultro/cli vultro init
 ```
 
 默认写入依赖版本范围；在本仓库内可加 `--workspace` 使用工作区依赖。
@@ -44,19 +43,19 @@ bunx vultro init --no-install
 
 ## `vultro rules`
 
-运行 `vultro rules [目录]` 可单独生成或刷新 `AGENTS.md` 中的 Vultro 区块，以及 `.agents/skills/` 下的 `vultro-dev`、`vultro-functions`。不会修改项目脚本或安装依赖。自动化可用 `--json` 查看写入的文件和需要手动合并的提示。
+运行 `vultro rules [directory]` 可单独生成或刷新 `AGENTS.md` 中的 Vultro 区块，以及 `.agents/skills/` 下的 `vultro-dev`、`vultro-functions`。不会修改项目脚本或安装依赖。自动化可用 `--json` 查看写入的文件和需要手动合并的提示。
 
 ## `vultro codegen`
 
-`bunx vultro codegen [目录]` 生成 `convex/_generated/`。schema、函数或组件配置变更后执行。`--typecheck try`（默认）报告错误但不阻断生成，`enable` 在类型检查失败时返回非零状态，`disable` 跳过类型检查。
+`bunx --package @vultro/cli vultro codegen [directory]` 生成 `convex/_generated/`。schema、函数或组件配置变更后执行。`--typecheck try`（默认）报告错误但不阻断生成，`enable` 在类型检查失败时返回非零状态，`disable` 跳过类型检查。
 
 ## `vultro dev`
 
 ```bash
 cd <project>
-vultro dev --bun          # 默认运行时
+vultro dev --bun          # Default runtime
 vultro dev --node
-vultro dev --cloudflare   # 使用 Miniflare 在本地运行 Worker
+vultro dev --cloudflare   # Run the Worker locally with Miniflare
 ```
 
 - 默认端口 `3100`，可用 `--port <n>`、`--host <addr>` 覆盖；
@@ -70,15 +69,15 @@ vultro dev --cloudflare   # 使用 Miniflare 在本地运行 Worker
 
 ```bash
 cd <project>
-# 纯 Node 环境或目标为 Node
+# Node.js target
 vultro build --runtime node
 vultro start
 
-# 目标为 Bun
+# Bun target
 vultro build --runtime bun
 vultro start --runtime bun
 
-# 构建 Cloudflare Worker
+# Build a Cloudflare Worker
 vultro build --cloudflare
 ```
 
@@ -112,7 +111,7 @@ vultro build --cloudflare
 
    ```bash
    bun dev
-   # 或 Cloudflare Worker 运行时
+   # Or run the Cloudflare Worker
    bun run dev:worker
    ```
 
@@ -127,7 +126,7 @@ vultro build --cloudflare
 3. 启动 MCP server：
 
    ```bash
-   bunx vultro mcp
+   bunx --package @vultro/cli vultro mcp
    ```
 
 ## 客户端配置
@@ -139,7 +138,7 @@ vultro build --cloudflare
   "mcpServers": {
     "vultro": {
       "command": "bunx",
-      "args": ["vultro", "mcp"]
+      "args": ["--package", "@vultro/cli", "vultro", "mcp"]
     }
   }
 }
@@ -152,7 +151,7 @@ vultro build --cloudflare
   "mcpServers": {
     "vultro": {
       "command": "bunx",
-      "args": ["vultro", "mcp", "--writes"]
+      "args": ["--package", "@vultro/cli", "vultro", "mcp", "--writes"]
     }
   }
 }
@@ -217,7 +216,7 @@ vultro build --cloudflare
 3. 开启写工具后写入/修改：
 
    ```bash
-   bunx vultro mcp --writes --allow "todos:*"
+   bunx --package @vultro/cli vultro mcp --writes --allow "todos:*"
    ```
 
    ```text

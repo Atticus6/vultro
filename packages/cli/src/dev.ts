@@ -5,7 +5,6 @@ import { build, createDevServer, prepare } from "nitro/builder";
 import { getRequestIP } from "nitro/h3";
 import { readAgentStatus, writeAgentStatus } from "./agent-status.ts";
 import type { CliOptions } from "./args.ts";
-import { localize } from "./i18n.ts";
 import { createBackendNitro } from "./nitro-backend.ts";
 import { findProjectDir } from "./project.ts";
 import { displayHost } from "./server-runtime-common.ts";
@@ -36,12 +35,7 @@ export async function runDev(options: CliOptions): Promise<number> {
   const runtime = options.runtime ?? "bun";
   // Nitro 的 Miniflare runner 固定持久化 DO 和 R2。避免接受 --no-persist 却仍写入磁盘。
   if (runtime === "cloudflare" && !options.persist) {
-    throw new Error(
-      localize(
-        "Cloudflare dev does not support --no-persist",
-        "Cloudflare 开发模式不支持 --no-persist",
-      ),
-    );
+    throw new Error("Cloudflare dev does not support --no-persist");
   }
   const rootDir = findProjectDir(options.dir);
   const host = options.devHost || "127.0.0.1";
@@ -148,8 +142,7 @@ export async function runDev(options: CliOptions): Promise<number> {
     ]);
     if (!ready) return 0;
     await ready.body?.cancel();
-    if (!ready.ok)
-      throw new Error(localize("Nitro backend failed to start", "Nitro 后端启动失败"));
+    if (!ready.ok) throw new Error("Nitro backend failed to start");
     writeAgentStatus(rootDir, {
       pid: process.pid,
       startedAt,
@@ -158,7 +151,7 @@ export async function runDev(options: CliOptions): Promise<number> {
       ready: true,
       stopped: false,
     });
-    console.log(localize(`➜ Backend: ${backendUrl}`, `➜ 后端: ${backendUrl}`));
+    console.log(`➜ Backend: ${backendUrl}`);
     const configuredDb =
       process.env.CONVEX_SQLITE_PATH ||
       (options.persist ? ".vultro/data/convex.sqlite" : ":memory:");
@@ -168,10 +161,9 @@ export async function runDev(options: CliOptions): Promise<number> {
         : configuredDb === ":memory:"
           ? configuredDb
           : resolve(rootDir, configuredDb);
-    console.log(localize(`➜ Data: ${dataPath}`, `➜ 数据: ${dataPath}`));
+    console.log(`➜ Data: ${dataPath}`);
     const dashboard = dashboardLink(options, backendUrl, adminToken);
-    if (dashboard)
-      console.log(localize(`➜ Dashboard: ${dashboard}`, `➜ 控制台: ${dashboard}`));
+    if (dashboard) console.log(`➜ Dashboard: ${dashboard}`);
     await stopped;
     return 0;
   } finally {

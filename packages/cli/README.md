@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-The `vultro` command scaffolds apps, generates Convex bindings, runs and builds standalone backends, and connects a development backend to MCP. Commands below use `bunx vultro` where the executable is available locally. From a project outside the workspace, you can replace `bunx vultro` with `bun /path/to/vultro/packages/vultro/src/index.ts` after installing the checkout’s dependencies. Use Node.js 22.22.0 or later for Node.js workflows with the current Nitro dependency.
+The `vultro` command scaffolds apps, generates Convex bindings, runs and builds standalone backends, and connects a development backend to MCP. Invoke the published CLI with `bunx --package @vultro/cli vultro`. Use Node.js 22.22.0 or later for Node.js workflows with the current Nitro dependency.
 
 ## Create or integrate an app
 
@@ -17,21 +17,21 @@ bun run dev
 
 `create` generates a Vite + Nitro chat app with realtime text and image messages (PNG, JPEG, GIF, and WebP, up to 5 MB each). The app mounts its backend at `/convex`. Target `node` (default), `bun`, or `cloudflare`; the last option uses Miniflare locally.
 
-In a terminal, missing options are prompted interactively. Non-interactive runs use defaults and skip installation unless you pass `--install`, which also runs codegen. `--force` allows generated files to be overwritten in a nonempty directory. The CLI writes version ranges by default. Pass `--workspace` to use `workspace:*` and `catalog:` within this repository. Use `--json` for structured output and `--lang en|zh` to select the language.
+In a terminal, missing options are prompted interactively. Non-interactive runs use defaults and skip installation unless you pass `--install`, which also runs codegen. `--force` allows generated files to be overwritten in a nonempty directory. The CLI writes version ranges by default. Pass `--workspace` to use `workspace:*` and `catalog:` within this repository. Use `--json` for structured output.
 
-For an existing project, run `bunx vultro init` (use `--workspace` within this repository, or `--no-install` to skip installation). It registers the module in an existing Nitro configuration, or adds `dev:vultro` and `build:vultro` scripts for a standalone backend. `init --runtime bun|node|cloudflare` selects the standalone target. Run `bunx vultro rules [directory]` to update just the Vultro section of `AGENTS.md` and the `vultro-dev` and `vultro-functions` skills.
+For an existing project, follow the [quick start](../../README.md#add-vultro-to-an-existing-project-with-vultro-init) to run `init` and install the published CLI. Use `--workspace` when working inside this repository. It registers the module in an existing Nitro configuration, or adds `dev:vultro` and `build:vultro` scripts for a standalone backend. `init --runtime bun|node|cloudflare` selects the standalone target. Run `bunx --package @vultro/cli vultro rules [directory]` to update just the Vultro section of `AGENTS.md` and the `vultro-dev` and `vultro-functions` skills.
 
 ## Generate bindings
 
-Run `bunx vultro codegen [directory]` to generate `convex/_generated/` after changes to schemas, functions, or component configuration. `--typecheck try` (default) reports type errors without blocking generation, `enable` fails on errors, and `disable` skips the check.
+Run `bunx --package @vultro/cli vultro codegen [directory]` to generate `convex/_generated/` after changes to schemas, functions, or component configuration. `--typecheck try` (default) reports type errors without blocking generation, `enable` fails on errors, and `disable` skips the check.
 
 ## Run a standalone backend
 
 ```bash
-bunx vultro dev --bun
+bunx --package @vultro/cli vultro dev --bun
 # Other targets:
-bunx vultro dev --node
-bunx vultro dev --cloudflare
+bunx --package @vultro/cli vultro dev --node
+bunx --package @vultro/cli vultro dev --cloudflare
 ```
 
 The default address is `http://127.0.0.1:3100`; use `--host` and `--port` to change it. Bun and Node.js use `.vultro/data/convex.sqlite` by default and support `--no-persist` to use memory instead. Cloudflare runs locally through Miniflare with Durable Object SQLite and R2 state under `.wrangler/state/v3`. Use `--no-codegen` to skip automatic generation. The standalone backend mounts at `/` unless `VULTRO_PREFIX` or `CONVEX_PREFIX` is set. To embed it in an existing server, see the [Nitro guide](../nitro/README.md).
@@ -39,8 +39,8 @@ The default address is `http://127.0.0.1:3100`; use `--host` and `--port` to cha
 ## Build and start
 
 ```bash
-bunx vultro build --runtime node
-bunx vultro start --port 3100
+bunx --package @vultro/cli vultro build --runtime node
+bunx --package @vultro/cli vultro start --port 3100
 ```
 
 | Target       | Output in `.vultro/build/`                 | Launch                                          |
@@ -64,14 +64,14 @@ For production management requests, configure an admin key and send `Authorizati
 
 ## MCP
 
-Start `vultro dev` or a Nitro app using the Vultro module. Then configure your MCP client to launch `bunx vultro mcp` from the project directory. The MCP server speaks stdio and forwards calls to the backend over HTTP.
+Start `vultro dev` or a Nitro app using the Vultro module. Then configure your MCP client to launch `bunx --package @vultro/cli vultro mcp` from the project directory. The MCP server speaks stdio and forwards calls to the backend over HTTP.
 
 ```json
 {
   "mcpServers": {
     "vultro": {
       "command": "bunx",
-      "args": ["vultro", "mcp"]
+      "args": ["--package", "@vultro/cli", "vultro", "mcp"]
     }
   }
 }
@@ -90,4 +90,4 @@ The address is selected from `--url` (include the mount prefix), `--port` (local
 
 Internal functions require `--allow-internal`. Use a comma-separated `--allow` list to restrict callable functions, for example `--allow "todos:*,messages:list"`. Tools return JSON text with `ok`; errors also set `isError`. When connecting fails, use `status` to confirm the target URL. Use `function_spec` to confirm names before calling functions.
 
-Run `bunx vultro help` for command names and `bunx vultro version` for the installed CLI version.
+Run `bunx --package @vultro/cli vultro help` for command names and `bunx --package @vultro/cli vultro version` for the installed CLI version.

@@ -38,8 +38,3 @@ ignorePatterns = [
   "playwright-report/",
 ]
 sortTailwindcss = true
-
-[test]
-# Keep the test language consistent; the English-default behavior is covered
-# separately in cli.test.ts.
-preload = ["./test/setup.ts"]

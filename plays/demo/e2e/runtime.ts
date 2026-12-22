@@ -80,8 +80,6 @@ export const test = base.extend<{}, { deployment: Deployment }>({
             String(port),
             "--no-codegen",
             "--no-dashboard",
-            "--lang",
-            "en",
           ],
           {
             cwd: directory,

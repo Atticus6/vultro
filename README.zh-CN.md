@@ -17,7 +17,7 @@ Vultro 是一个 **Convex 兼容的自托管后端**。使用 Convex SDK 定义 
 ### 新项目：`vultro create`
 
 ```bash
-bunx vultro create my-app --runtime node --package-manager bun --install
+bunx --package @vultro/cli vultro create my-app --runtime node --package-manager bun --install
 cd my-app
 bun run dev
 ```
@@ -29,9 +29,7 @@ bun run dev
 在项目根目录执行：
 
 ```bash
-bunx vultro init --runtime node
+bunx --package @vultro/cli vultro init --runtime node --package-manager bun --install
 ```
 
 已有 Nitro 的项目继续用原来的开发命令。其他项目执行 `bun run dev:vultro` 启动独立后端，再将前端的 Convex 客户端指向 `http://127.0.0.1:3100`。如果项目还没有 `convex/`，`init` 会添加示例函数。
-
-> 以上命令需要能从包注册表安装 CLI 及其依赖。

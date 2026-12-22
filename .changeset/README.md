@@ -20,7 +20,7 @@
 
 ## 说明
 
-- `vultro`、`@vultro/cli`、`@vultro/core`、`@vultro/nitro`、`@vultro/test` 使用 `fixed` 分组，版本号始终统一；
+- `@vultro/cli`、`@vultro/core`、`@vultro/nitro`、`@vultro/test` 使用 `fixed` 分组，版本号始终统一；
 - 私有包不会参与版本号和 tag 发布；
 - 包之间使用 `workspace:*` 引用，Changesets 在版本计算时识别 workspace 协议并联动升级依赖方，发布 tarball 时由 Bun 替换为实际版本号；
 - 若只想升级特定包或独立发布，不要放进 `fixed` 分组，并在 changeset 中只选择对应包。

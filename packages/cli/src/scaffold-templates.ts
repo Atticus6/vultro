@@ -4,12 +4,11 @@
  * 聊天室模板：Vite + React 前端，以及 Convex 消息与图片上传。
  * 所有函数都是纯字符串渲染，方便测试直接断言生成内容。
  */
-import { localize } from "./i18n.ts";
 
 /** 渲染 聊天室模板的 index.html。 */
 export function renderChatIndexHtml(name: string): string {
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -32,10 +31,7 @@ import App from "./App";
 import "./styles.css";
 
 /**
- * ${localize(
-   "The page and backend are served by the same Vite dev server / Nitro app, so the client connects to the current origin's /convex prefix. Use VITE_CONVEX_URL when they are deployed separately.",
-   "页面与后端由同一个 Vite dev server / Nitro 应用提供，因此客户端直接连接当前 origin 的 /convex 前缀；前后端分开部署时设置 VITE_CONVEX_URL。",
- )}
+ * ${"The page and backend are served by the same Vite dev server / Nitro app, so the client connects to the current origin's /convex prefix. Use VITE_CONVEX_URL when they are deployed separately."}
  */
 function resolveConvexUrl(): string {
   const injected = (
@@ -68,7 +64,7 @@ createRoot(root).render(
 
 /** 渲染实时聊天室页面。 */
 export function renderChatApp(): string {
-  return `/** 输入昵称后进入实时聊天室，文字与图片消息共用同一条消息流。 */
+  return `/** Join the realtime chat with a nickname. Text and images share the same message feed. */
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   useConvex,
@@ -89,7 +85,7 @@ export default function App() {
       <header className="room-header">
         <div>
           <p className="eyebrow">VULTRO · REALTIME</p>
-          <h1 id="room-title">聊天室</h1>
+          <h1 id="room-title">Chat room</h1>
         </div>
         {username ? <span className="identity">{username}</span> : null}
       </header>
@@ -104,9 +100,9 @@ export default function App() {
               setUsername(name.trim());
             }}
           >
-            <h2>欢迎加入</h2>
-            <p>输入昵称，即可聊天和分享图片。</p>
-            <label htmlFor="username">昵称</label>
+            <h2>Welcome</h2>
+            <p>Enter a nickname to chat and share images.</p>
+            <label htmlFor="username">Nickname</label>
             <input
               id="username"
               autoComplete="nickname"
@@ -116,7 +112,7 @@ export default function App() {
               required
             />
             <button className="primary" disabled={!name.trim()}>
-              进入聊天室
+              Join chat
             </button>
           </form>
         </div>
@@ -125,7 +121,7 @@ export default function App() {
   );
 }
 
-/** 发送文字走 mutation，图片和附言通过同一个 HTTP 请求发表。 */
+/** Send text through a mutation, or send an image and its caption in one HTTP request. */
 function Chat({ username }: { username: string }) {
   const client = useConvex();
   const { isWebSocketConnected: online } = useConvexConnectionState();
@@ -148,7 +144,7 @@ function Chat({ username }: { username: string }) {
   function chooseImage(file: File | undefined) {
     if (!file) return;
     if (!imageTypes.includes(file.type) || !file.size || file.size > 5 * 1024 * 1024) {
-      setError("请选择不超过 5 MB 的 PNG、JPEG、GIF 或 WebP 图片。");
+      setError("Choose a PNG, JPEG, GIF, or WebP image up to 5 MB.");
       return;
     }
     setError("");
@@ -167,7 +163,7 @@ function Chat({ username }: { username: string }) {
         form.set("username", username);
         form.set("text", message);
         form.set("image", image);
-        // 拼接到后端基址，保留 /convex 等挂载前缀。
+        // Append to the backend URL to preserve its mount prefix, such as /convex.
         const response = await fetch(
           client.url.replace(/\\/+$/, "") + "/_http/chat/image",
           {
@@ -177,7 +173,7 @@ function Chat({ username }: { username: string }) {
         );
         if (!response.ok) {
           const failure = await response.json().catch(() => null);
-          throw new Error(failure?.error ?? "图片发送失败，请重试。");
+          throw new Error(failure?.error ?? "Could not send the image. Please try again.");
         }
       } else {
         await send({ username, text: message });
@@ -187,7 +183,7 @@ function Chat({ username }: { username: string }) {
       pinned.current = true;
       followMessages();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "发送失败，请重试。");
+      setError(cause instanceof Error ? cause.message : "Could not send the message. Please try again.");
     } finally {
       setPending(false);
     }
@@ -196,22 +192,22 @@ function Chat({ username }: { username: string }) {
   return (
     <>
       <div className="status" role="status" data-online={online}>
-        {online ? "已连接" : "正在连接…"}
+        {online ? "Connected" : "Connecting…"}
       </div>
       <div
         ref={feed}
         className="feed"
         role="log"
-        aria-label="聊天消息"
+        aria-label="Chat messages"
         tabIndex={0}
         onScroll={({ currentTarget: pane }) => {
-          // 用户翻阅历史时不强制跳回底部。
+          // Do not jump to the bottom while the user is reading older messages.
           pinned.current = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 48;
         }}
       >
         {!messages?.length ? (
           <p className="empty">
-            {messages ? "还没有消息，打个招呼吧。" : "正在加载消息…"}
+            {messages ? "No messages yet. Say hello!" : "Loading messages…"}
           </p>
         ) : (
           messages.map((message) => (
@@ -240,16 +236,16 @@ function Chat({ username }: { username: string }) {
           ))
         )}
       </div>
-      <form className="composer" onSubmit={submit} aria-label="发送消息">
+      <form className="composer" onSubmit={submit} aria-label="Send a message">
         {image ? (
           <div className="attachment">
-            <span>待发送：{image.name}</span>
+            <span>Attached: {image.name}</span>
             <button
               type="button"
               disabled={pending}
               onClick={() => setImage(undefined)}
             >
-              移除图片
+              Remove image
             </button>
           </div>
         ) : null}
@@ -258,7 +254,7 @@ function Chat({ username }: { username: string }) {
             {error}
           </p>
         ) : null}
-        <label htmlFor="message">消息</label>
+        <label htmlFor="message">Message</label>
         <textarea
           id="message"
           rows={2}
@@ -266,7 +262,7 @@ function Chat({ username }: { username: string }) {
           value={text}
           disabled={pending}
           onChange={(event) => setText(event.target.value)}
-          placeholder="输入消息…"
+          placeholder="Type a message…"
         />
         <div className="actions">
           <input
@@ -284,13 +280,13 @@ function Chat({ username }: { username: string }) {
             disabled={pending}
             onClick={() => fileInput.current?.click()}
           >
-            添加图片
+            Attach image
           </button>
           <button
             className="primary"
             disabled={pending || !online || (!text.trim() && !image)}
           >
-            {pending ? "正在发送…" : "发送"}
+            {pending ? "Sending…" : "Send"}
           </button>
         </div>
       </form>
@@ -302,7 +298,7 @@ function Chat({ username }: { username: string }) {
 
 /** 渲染聊天室响应式样式。 */
 export function renderChatStyles(): string {
-  return `/* 独立滚动的消息区和固定在房间底部的输入区。 */
+  return `/* The message feed scrolls independently of the composer. */
 :root {
   color-scheme: light;
   font:
@@ -539,7 +535,7 @@ button:disabled {
 
 /** 渲染消息表定义。 */
 export function renderChatSchema(): string {
-  return `/** 单房间消息表：保存文字及可选的图片引用。 */
+  return `/** Messages for a single room, with text and an optional image reference. */
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
@@ -555,11 +551,11 @@ export default defineSchema({
 
 /** 渲染聊天函数。 */
 export function renderChatMessages(): string {
-  return `/** 聊天室消息订阅与写入。 */
+  return `/** Chat message subscriptions and writes. */
 import { internalMutation, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 
-/** 两个发表入口共用昵称和正文的长度限制。 */
+/** Both send paths use the same nickname and message length limits. */
 export function messageFields(username: string, text: string) {
   const name = username.trim();
   const message = text.trim();
@@ -567,7 +563,7 @@ export function messageFields(username: string, text: string) {
   return { username: name, text: message };
 }
 
-/** 订阅最近 100 条消息，从旧到新排列。 */
+/** Subscribe to the latest 100 messages in chronological order. */
 export const list = query({
   args: {},
   handler: async (ctx) => {
@@ -581,17 +577,17 @@ export const list = query({
   },
 });
 
-/** 发布文本；昵称只是房间中的显示名称。 */
+/** Send a text message. The nickname is only a display name. */
 export const send = mutation({
   args: { username: v.string(), text: v.string() },
   handler: async (ctx, { username, text }) => {
     const fields = messageFields(username, text);
-    if (!fields?.text) throw new Error("请输入有效昵称和消息（最多 2000 字）。");
+    if (!fields?.text) throw new Error("Enter a valid nickname and a message of up to 2,000 characters.");
     return await ctx.db.insert("messages", fields);
   },
 });
 
-/** 仅供已校验并保存图片的 HTTP action 调用。 */
+/** Called only after the HTTP action validates and stores the image. */
 export const sendImage = internalMutation({
   args: {
     username: v.string(),
@@ -612,7 +608,7 @@ export const sendImage = internalMutation({
 
 /** 渲染图片上传路由。 */
 export function renderChatHttp(): string {
-  return `/** 限制请求体大小，识别实际图片格式后才写入公开文件存储。 */
+  return `/** Limit the request size and verify the image format before storing the file. */
 import { httpRouter } from "convex/server";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
@@ -621,7 +617,7 @@ import { messageFields } from "./messages";
 const maxImageSize = 5 * 1024 * 1024;
 const maxRequestSize = maxImageSize + 32 * 1024;
 
-/** 流式限制 multipart 总长度，不能依赖客户端的 Content-Length。 */
+/** Enforce the multipart size limit while streaming; do not trust Content-Length. */
 async function readForm(request: Request): Promise<FormData | null> {
   if (!request.body) return null;
   const reader = request.body.getReader();
@@ -646,7 +642,7 @@ async function readForm(request: Request): Promise<FormData | null> {
   }
 }
 
-/** 按文件签名确定下载 MIME 类型，不信任扩展名或提交时声明的类型。 */
+/** Detect the MIME type from the file signature rather than the extension or declared type. */
 async function imageType(file: Blob): Promise<string | undefined> {
   const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
   const starts = (signature: number[]) =>
@@ -666,7 +662,7 @@ http.route({
   handler: httpAction(async (ctx, request) => {
     const form = await readForm(request).catch(() => null);
     if (!form)
-      return Response.json({ error: "上传请求无效或超过大小限制。" }, { status: 400 });
+      return Response.json({ error: "The upload is invalid or exceeds the size limit." }, { status: 400 });
     const username = form.get("username");
     const text = form.get("text");
     const image = form.get("image");
@@ -675,14 +671,14 @@ http.route({
         ? messageFields(username, text)
         : null;
     if (!fields)
-      return Response.json({ error: "昵称或消息长度无效。" }, { status: 400 });
+      return Response.json({ error: "The nickname or message length is invalid." }, { status: 400 });
     if (!(image instanceof File) || !image.size || image.size > maxImageSize) {
-      return Response.json({ error: "请选择不超过 5 MB 的图片。" }, { status: 400 });
+      return Response.json({ error: "Choose an image up to 5 MB." }, { status: 400 });
     }
     const type = await imageType(image);
     if (!type)
       return Response.json(
-        { error: "只支持 PNG、JPEG、GIF 和 WebP 图片。" },
+        { error: "Only PNG, JPEG, GIF, and WebP images are supported." },
         { status: 415 },
       );
     const storageId = await ctx.storage.store(new Blob([image], { type }));
@@ -690,10 +686,10 @@ http.route({
       await ctx.runMutation(internal.messages.sendImage, {
         ...fields,
         storageId,
-        name: image.name.trim().slice(0, 160) || "聊天图片",
+        name: image.name.trim().slice(0, 160) || "Chat image",
       });
     } catch (error) {
-      // 消息未发表时清理无引用的存储对象，保留原始错误。
+      // Remove the unreferenced file if sending fails, then preserve the original error.
       await ctx.storage.delete(storageId).catch(() => undefined);
       throw error;
     }

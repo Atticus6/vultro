@@ -89,7 +89,7 @@ function resolveR2(env: CloudflareEnvLike) {
     if (looksLikeR2Bucket(value)) return value;
   }
   throw new Error(
-    "未找到 R2 binding：请在 wrangler 配置中提供 VULTRO_R2（或任意 R2 bucket 绑定）",
+    "Missing R2 binding. Configure VULTRO_R2 or another R2 bucket binding in Wrangler.",
   );
 }
 

@@ -38,7 +38,7 @@ export default defineSchema({
 export const TODO_FUNCTIONS_SOURCE = `import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 
-/** 列出全部待办，最新的在前。 */
+/** List all todos, newest first. */
 export const list = query({
   args: {},
   handler: async (ctx) => {
@@ -46,7 +46,7 @@ export const list = query({
   },
 });
 
-/** 新增一条待办。 */
+/** Add a todo. */
 export const add = mutation({
   args: { text: v.string() },
   handler: async (ctx, args) => {
@@ -56,7 +56,7 @@ export const add = mutation({
   },
 });
 
-/** 切换一条待办的完成状态。 */
+/** Toggle whether a todo is complete. */
 export const toggle = mutation({
   args: { id: v.id("todos") },
   handler: async (ctx, args) => {
@@ -66,7 +66,7 @@ export const toggle = mutation({
   },
 });
 
-/** 删除一条待办。 */
+/** Delete a todo. */
 export const remove = mutation({
   args: { id: v.id("todos") },
   handler: async (ctx, args) => {

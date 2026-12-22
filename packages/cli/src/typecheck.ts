@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { localize } from "./i18n.ts";
 
 /**
  * Runs typechecking with the project's own TypeScript compiler.
@@ -93,10 +92,7 @@ export function runTypecheck(projectDir: string): TypecheckResult {
     return {
       ok: true,
       skipped: true,
-      detail: localize(
-        "No tsconfig.json in the project root; skipping typecheck",
-        "项目根目录没有 tsconfig.json，跳过类型检查",
-      ),
+      detail: "No tsconfig.json in the project root; skipping typecheck",
       diagnostics: [],
     };
   }
@@ -112,10 +108,7 @@ export function runTypecheck(projectDir: string): TypecheckResult {
     return {
       ok: false,
       skipped: false,
-      detail: localize(
-        `Failed to start typecheck (${label}): ${result.error.message}`,
-        `无法启动类型检查（${label}）：${result.error.message}`,
-      ),
+      detail: `Failed to start typecheck (${label}): ${result.error.message}`,
       diagnostics: [],
     };
   }
@@ -130,17 +123,14 @@ export function runTypecheck(projectDir: string): TypecheckResult {
     // tsc usually prints nothing on success; bun check prints "No type errors".
     const summary =
       diagnostics.find((line) => line.includes("No type errors")) ??
-      localize(`Typecheck passed (${label})`, `类型检查通过（${label}）`);
+      `Typecheck passed (${label})`;
     return { ok: true, skipped: false, detail: summary, diagnostics: [] };
   }
 
   return {
     ok: false,
     skipped: false,
-    detail: localize(
-      `Typecheck failed (${label}, exit code ${result.status ?? "unknown"})`,
-      `类型检查失败（${label}，退出码 ${result.status ?? "unknown"}）`,
-    ),
+    detail: `Typecheck failed (${label}, exit code ${result.status ?? "unknown"})`,
     // Keep only the first 40 lines so one error cannot flood CI logs; users can
     // run the compiler themselves for the full output.
     diagnostics: diagnostics.slice(0, 40),

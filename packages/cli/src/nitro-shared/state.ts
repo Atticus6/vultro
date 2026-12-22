@@ -34,14 +34,14 @@ export function setConvexRuntimeLoader(
 
 /** 获取已经初始化好的运行时；尚未启动时抛错。 */
 export function useConvexRuntime(): ConvexRuntimeState {
-  if (!runtime) throw new Error("Convex 运行时尚未启动");
+  if (!runtime) throw new Error("The Convex runtime has not started");
   return runtime;
 }
 
 /** 等待运行时可用；支持同步已就绪的 Bun 与异步懒初始化的 Cloudflare DO。 */
 export async function waitForConvexRuntime(): Promise<ConvexRuntimeState> {
   if (runtime) return runtime;
-  if (!loader) throw new Error("Convex 运行时尚未启动");
+  if (!loader) throw new Error("The Convex runtime has not started");
   loading ??= loader().then(
     (value) => {
       runtime = value;

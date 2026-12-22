@@ -17,7 +17,7 @@ The commands below use Bun as the package manager. Choose `--runtime node`, `--r
 ### Create a new project with `vultro create`
 
 ```bash
-bunx vultro create my-app --runtime node --package-manager bun --install
+bunx --package @vultro/cli vultro create my-app --runtime node --package-manager bun --install
 cd my-app
 bun run dev
 ```
@@ -29,9 +29,7 @@ Open the URL printed by Vite (usually <http://localhost:3000>). The CLI creates 
 From the project's root:
 
 ```bash
-bunx vultro init --runtime node
+bunx --package @vultro/cli vultro init --runtime node --package-manager bun --install
 ```
 
 If the project already uses Nitro, keep running its usual dev command. Otherwise, start the standalone backend with `bun run dev:vultro` and point your frontend's Convex client at `http://127.0.0.1:3100`. If the project lacks a `convex/` directory, `init` adds starter functions.
-
-> These commands require access to the CLI and its dependencies in your package registry.

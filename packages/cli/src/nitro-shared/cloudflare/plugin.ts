@@ -14,7 +14,10 @@ export default definePlugin((nitroApp) => {
     const stateLike = context.state as DurableObjectStateLike;
     stateLike.waitUntil?.(
       waitForConvexRuntime().catch((error) => {
-        console.error("[vultro] Cloudflare Convex 运行时初始化失败", error);
+        console.error(
+          "[vultro] Failed to initialize the Cloudflare Convex runtime",
+          error,
+        );
       }),
     );
   });
@@ -24,7 +27,7 @@ export default definePlugin((nitroApp) => {
     void waitForConvexRuntime()
       .then((runtime) => runtime.engine.runDueJobs())
       .catch((error) => {
-        console.error("[vultro] Cloudflare Durable Object alarm 执行失败", error);
+        console.error("[vultro] Cloudflare Durable Object alarm failed", error);
       });
   });
 });

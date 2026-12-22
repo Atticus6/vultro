@@ -3,7 +3,7 @@
  * 轻量交互式命令行提示。
  *
  * 基于 `@clack/prompts` 提供方向键选择的终端 UI：
- * - 文案跟随 CLI 当前语言（`localize`）；
+ * - 统一展示调用方提供的英文提示；
  * - 用户取消（Ctrl+C / Esc）统一转成 `PromptAbortedError`，由命令入口返回 130；
  * - `parseSelectInput` / `parseConfirmInput` 保留为纯函数，便于单元测试与脚本环境复用。
  */
