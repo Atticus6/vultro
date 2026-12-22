@@ -158,7 +158,7 @@ async function createStorageKv(
 
   async function writeObject(key: string, value: Uint8Array): Promise<void> {
     const path = objectPath(key);
-    if (!path) throw new Error(`无效的 Convex 文件键：${key}`);
+    if (!path) throw new Error(`Invalid Convex file key: ${key}`);
     const temporaryPath = `${path}.${crypto.randomUUID()}.tmp`;
     try {
       // 使用 FileHandle.sync() 落盘，兼容不同运行时对 writeFile flush 选项的差异。

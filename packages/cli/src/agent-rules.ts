@@ -2,7 +2,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { CliOptions } from "./args.ts";
-import { localize } from "./i18n.ts";
 import { findProjectDir } from "./project.ts";
 
 const start = "<!-- vultro:agents:start -->";
@@ -11,49 +10,49 @@ const skillMarker = "<!-- vultro:generated-skill -->";
 
 const projectRules = [
   start,
-  "## Vultro 后端",
+  "## Vultro backend",
   "",
-  "- Convex schema、函数与组件位于 `convex/`。修改后运行 `vultro codegen`，不要手改 `convex/_generated/`。",
-  "- 先查看 `package.json` 和 `nitro.config.*`。已有 Nitro 模块的项目使用原有开发和构建命令；独立后端使用 `dev:vultro`、`build:vultro` 脚本（如已配置）。",
-  "- 从 `.vultro/agent/status.json` 获取已就绪后端的 `backendUrl`，保留路径前缀。修改后验证 `/health`，再验证实际受影响的读写或页面流程。",
-  "- `vultro mcp` 默认只读；需要测试写操作时使用隔离的本地数据，并显式启用写工具。不要提交管理 token 或本地数据库。",
+  "- Convex schemas, functions, and components live in `convex/`. Run `vultro codegen` after changing them. Do not edit `convex/_generated/` by hand.",
+  "- Check `package.json` and `nitro.config.*` first. For a Nitro app, use its existing development and build commands. For a standalone backend, use `dev:vultro` and `build:vultro` if configured.",
+  "- Read the ready backend's `backendUrl` from `.vultro/agent/status.json` and keep its path prefix. After a change, check `/health`, then verify the affected reads, writes, or UI flow.",
+  "- `vultro mcp` is read-only by default. Test writes with isolated local data and explicitly enable write tools. Do not commit admin tokens or local databases.",
   "",
-  "### 项目技能",
+  "### Project skills",
   "",
-  "- [vultro-dev](.agents/skills/vultro-dev/SKILL.md)：启动和验证本地后端、读取服务状态、连接 MCP。",
-  "- [vultro-functions](.agents/skills/vultro-functions/SKILL.md)：修改 Convex 函数、schema 和生成类型。",
+  "- [vultro-dev](.agents/skills/vultro-dev/SKILL.md): Start and verify the local backend, check service status, and connect to MCP.",
+  "- [vultro-functions](.agents/skills/vultro-functions/SKILL.md): Update Convex functions, schemas, and generated types.",
   end,
 ].join("\n");
 
 const skills = {
   "vultro-dev": `---
 name: vultro-dev
-description: 启动和验证 Vultro 本地后端、排查 Nitro 或独立服务、连接 Vultro MCP 时使用。
+description: Start and verify a local Vultro backend, troubleshoot Nitro or standalone deployments, and connect to Vultro MCP.
 ---
 
 ${skillMarker}
 
-# Vultro 本地开发
+# Local Vultro development
 
-1. 查看 \`package.json\`。有 \`dev:vultro\` 时先运行该脚本，前端仍用项目自己的命令；有 Nitro 模块时使用项目原有开发命令。
-2. 独立启动时可用 \`vultro dev --bun\`、\`vultro dev --node\` 或 \`vultro dev --cloudflare\`，与目标项目选择一致。Cloudflare 在 Miniflare 中运行，使用单独的 DO 和 R2 数据。
-3. 读取 \`.vultro/agent/status.json\`，确认 \`ready: true\`、\`stopped: false\`，并使用其中的 \`backendUrl\`。它可能包含 \`/convex\` 前缀；不要重复拼接。用 \`<backendUrl>/health\` 验证服务。
-4. 使用 \`vultro mcp\` 自动发现本地服务，先查 \`status\`，再按需用 \`function_spec\`、\`run_query\` 或 \`logs\` 定位问题。必要时通过 \`--url\` 指定后端完整地址。有意验证本地写操作时才启用 \`--writes\`。
-5. 若改动影响构建，运行项目已有的构建脚本。独立后端优先使用 \`build:vultro\`；Bun 和 Node 产物可用 \`vultro start\`，Cloudflare 构建生成 Worker 和 Wrangler 配置。
+1. Check \`package.json\`. If it has a \`dev:vultro\` script, run it and use the frontend's own development command separately. For an app with the Nitro module, use its existing development command.
+2. For a standalone backend, use \`vultro dev --bun\`, \`vultro dev --node\`, or \`vultro dev --cloudflare\` to match the project. The Cloudflare target uses Miniflare with separate Durable Object and R2 data.
+3. Read \`.vultro/agent/status.json\`. Check for \`ready: true\` and \`stopped: false\`, then use its \`backendUrl\` without adding a second mount prefix. Check \`<backendUrl>/health\` before testing changes.
+4. Run \`vultro mcp\` to discover the backend. Start with \`status\`, then use \`function_spec\`, \`run_query\`, or \`logs\` as needed. Pass the full backend URL via \`--url\` if discovery fails. Enable \`--writes\` only when intentionally testing local writes.
+5. If the change affects the build, run the project's build script. For a standalone backend, prefer \`build:vultro\`. Run Bun or Node builds with \`vultro start\`; the Cloudflare build produces a Worker and Wrangler configuration.
 `,
   "vultro-functions": `---
 name: vultro-functions
-description: 修改 Vultro 项目的 Convex query、mutation、action、schema 或组件，重新生成并验证 API 时使用。
+description: Update Convex queries, mutations, actions, schemas, or components and regenerate and verify the API in a Vultro project.
 ---
 
 ${skillMarker}
 
-# Convex 函数与 schema
+# Convex functions and schemas
 
-1. 查看 \`convex/schema.ts\`、对应函数模块和邻近测试，沿用现有的函数构建器、参数校验和可见性约定。
-2. 确认前端调用与函数声明匹配；修改 schema 或必填参数时，考虑已有文档和调用方。不要用类型断言掩盖运行时校验错误。
-3. 运行项目的 \`codegen\` 脚本，或在项目根目录运行 \`vultro codegen\`。\`convex/_generated/\` 由 CLI 写入，不要手工修改。
-4. 运行项目已有的类型检查和相关测试，再用本地后端验证实际调用。只读问题可使用 MCP 的 \`function_spec\`、\`schema\` 和 \`run_query\`。
+1. Read \`convex/schema.ts\`, the relevant function modules, and nearby tests. Follow the existing function builders, validators, and visibility conventions.
+2. Make sure frontend calls match the function declarations. When changing schemas or required arguments, account for existing documents and callers. Do not hide runtime validation errors with type assertions.
+3. Run the project's \`codegen\` script, or run \`vultro codegen\` from the project root. The CLI writes \`convex/_generated/\`; do not edit it by hand.
+4. Run the project's type checks and relevant tests, then verify the affected calls against the local backend. For read-only debugging, use MCP's \`function_spec\`, \`schema\`, and \`run_query\`.
 `,
 };
 
@@ -75,10 +74,7 @@ export function writeAgentRules(rootDir: string): AgentRulesResult {
   };
   const preserve = (file: string) =>
     result.warnings.push(
-      localize(
-        `Keeping existing ${file}; merge the Vultro rules manually if needed.`,
-        `保留现有 ${file}，如有需要请手动合并 Vultro 规则。`,
-      ),
+      `Keeping existing ${file}; merge the Vultro rules manually if needed.`,
     );
 
   const agents = readExisting(rootDir, "AGENTS.md");
@@ -138,9 +134,7 @@ export function runRulesCommand(options: CliOptions): number {
       for (const file of result.files) console.log(`✓ ${file}`);
       for (const warning of result.warnings) console.warn(`! ${warning}`);
       if (result.files.length === 0 && result.warnings.length === 0) {
-        console.log(
-          localize("Vultro agent rules are up to date.", "Vultro Agent 规则已是最新。"),
-        );
+        console.log("Vultro agent rules are up to date.");
       }
     }
     return 0;

@@ -11,7 +11,6 @@ import {
   targetFileForRuntime,
   writeBuildMeta,
 } from "./build-meta.ts";
-import { localize } from "./i18n.ts";
 import { findProjectDir } from "./project.ts";
 import { createBackendNitro } from "./nitro-backend.ts";
 import { resolveCliPrefix, writeRegistry } from "./registry.ts";
@@ -115,29 +114,17 @@ export async function runBuild(options: CliOptions): Promise<number> {
       const projectPath = relative(process.cwd(), rootDir) || ".";
       console.log(`vultro build  ${projectPath}`);
       console.log(
-        localize(
-          `✓ Built backend: ${targetLabel} (${(bytes / 1024).toFixed(1)} KB, gzip ${(gzipBytes / 1024).toFixed(1)} KB)`,
-          `✓ 后端构建完成：${targetLabel}（${(bytes / 1024).toFixed(1)} KB，gzip ${(gzipBytes / 1024).toFixed(1)} KB）`,
-        ),
+        `✓ Built backend: ${targetLabel} (${(bytes / 1024).toFixed(1)} KB, gzip ${(gzipBytes / 1024).toFixed(1)} KB)`,
       );
       if (sourcemapLabel) {
-        console.log(
-          localize(`  Sourcemap: ${sourcemapLabel}`, `  Sourcemap：${sourcemapLabel}`),
-        );
+        console.log(`  Sourcemap: ${sourcemapLabel}`);
       }
       if (runtime === "cloudflare") {
         const config = relative(rootDir, join(outDir, "server", "wrangler.json"));
-        console.log(
-          localize(`  Worker configuration: ${config}`, `  Worker 配置：${config}`),
-        );
+        console.log(`  Worker configuration: ${config}`);
       } else {
         const directRun = `${runtime} ${targetLabel}`;
-        console.log(
-          localize(
-            `  Run: vultro start  (or ${directRun})`,
-            `  运行：vultro start（或 ${directRun}）`,
-          ),
-        );
+        console.log(`  Run: vultro start  (or ${directRun})`);
       }
     }
     return 0;
@@ -145,12 +132,7 @@ export async function runBuild(options: CliOptions): Promise<number> {
     if (options.json) {
       console.log(JSON.stringify({ ok: false, error: errorMessage(error) }, null, 2));
     } else {
-      console.error(
-        localize(
-          `✗ build failed: ${errorMessage(error)}`,
-          `✗ build 失败：${errorMessage(error)}`,
-        ),
-      );
+      console.error(`✗ build failed: ${errorMessage(error)}`);
     }
     return 1;
   }

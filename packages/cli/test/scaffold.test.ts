@@ -80,7 +80,7 @@ describe("vultro create", () => {
     expect(pkg.dependencies["@vultro/core"]).toBe("workspace:*");
     expect(pkg.dependencies.convex).toBe("catalog:");
     expect(pkg.dependencies.react).toBe("catalog:");
-    expect(pkg.devDependencies.vultro).toBe("workspace:*");
+    expect(pkg.devDependencies["@vultro/cli"]).toBe("workspace:*");
     expect(pkg.devDependencies["@vultro/nitro"]).toBe("workspace:*");
     expect(pkg.devDependencies["@vultro/test"]).toBeUndefined();
 
@@ -111,7 +111,7 @@ describe("vultro create", () => {
     expect(pkg.scripts.build).toBe("vultro codegen --typecheck disable && vite build");
     expect(pkg.scripts.typecheck).toBe("tsc --noEmit");
     expect(pkg.devDependencies["@types/bun"]).toBeUndefined();
-    expect(pkg.devDependencies.miniflare).toMatch(/^^/);
+    expect(pkg.devDependencies.miniflare).toMatch(/^\^/);
     expect(readJson(join(root, "tsconfig.json")).compilerOptions.types).toEqual([
       "node",
       "vite/client",
@@ -129,7 +129,7 @@ describe("vultro create", () => {
         install: false,
         codegen: false,
       }),
-    ).rejects.toThrow(/不是空目录/);
+    ).rejects.toThrow(/is not empty/);
 
     const result = await createProject({
       dir: root,
@@ -163,7 +163,7 @@ describe("vultro create", () => {
     expect(pkg.dependencies["@vultro/core"]).toMatch(/^\^/);
     expect(pkg.dependencies.convex).toMatch(/^\^/);
     expect(pkg.dependencies.react).toMatch(/^\^/);
-    expect(pkg.devDependencies.vultro).toMatch(/^\^/);
+    expect(pkg.devDependencies["@vultro/cli"]).toMatch(/^\^/);
     expect(pkg.devDependencies.vite).toMatch(/^\^/);
   });
 
@@ -288,8 +288,8 @@ describe("vultro init", () => {
     expect(pkg.scripts.dev).toBe("next dev");
     expect(pkg.scripts.build).toBe("next build");
     expect(pkg.scripts.codegen).toBe("vultro codegen");
-    expect(pkg.dependencies["@vultro/core"]).toMatch(/^^/);
-    expect(pkg.devDependencies.vultro).toMatch(/^^/);
+    expect(pkg.dependencies["@vultro/core"]).toMatch(/^\^/);
+    expect(pkg.devDependencies["@vultro/cli"]).toMatch(/^\^/);
     expect(result.integration).toBe("standalone");
     expect(pkg.scripts["dev:vultro"]).toBe("vultro dev --node");
     expect(pkg.scripts["build:vultro"]).toBe("vultro build --runtime node");

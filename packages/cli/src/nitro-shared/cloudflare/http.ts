@@ -12,7 +12,7 @@ import {
 export default defineHandler(async (event) => {
   const info = cloudflareRequestInfo(event.req);
   if (!info?.env) {
-    throw new Error("当前请求不在 Cloudflare Workers 运行时中");
+    throw new Error("This request is not running in Cloudflare Workers");
   }
 
   // 已进入 DO：直接交给同一实例内的 Core HTTP 处理器。
@@ -27,7 +27,7 @@ export default defineHandler(async (event) => {
   const binding = info.env.$DurableObject;
   if (!binding) {
     throw new Error(
-      "未找到 $DurableObject binding：请确认 Nitro 的 Cloudflare preset 已生成 durable_objects 配置",
+      "Missing $DurableObject binding. Check that the Nitro Cloudflare preset generated the durable_objects configuration.",
     );
   }
   const stub = binding.get(binding.idFromName(CLOUDFLARE_DO_INSTANCE));

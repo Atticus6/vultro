@@ -1,5 +1,4 @@
 import { existsSync, readFileSync } from "node:fs";
-import { localize } from "./i18n.ts";
 import { dirname, join, resolve } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -251,16 +250,10 @@ export async function resolveFunction(
       .map((fn) => fn.path);
     const hint =
       suggestions.length > 0
-        ? localize(
-            ` Available ${kind} functions: ${suggestions.join(", ")}.`,
-            ` 可用的 ${kind} 函数：${suggestions.join(", ")}。`,
-          )
+        ? ` Available ${kind} functions: ${suggestions.join(", ")}.`
         : "";
     throw new McpPolicyError(
-      localize(
-        `Unknown function "${name}". Use the function_spec tool to list callable functions.${hint}`,
-        `未知函数 "${name}"。先用 function_spec 工具列出可调用函数。${hint}`,
-      ),
+      `Unknown function "${name}". Use the function_spec tool to list callable functions.${hint}`,
     );
   }
   if (spec.type !== kind) {
@@ -268,28 +261,19 @@ export async function resolveFunction(
       query: "run_query",
       mutation: "run_mutation",
       action: "run_action",
-      httpaction: localize("HTTP request", "HTTP 请求"),
+      httpaction: "HTTP request",
     };
     const writeNote =
       (spec.type === "mutation" || spec.type === "action") && !state.options.writes
-        ? localize(
-            ` Write tools are disabled; restart with \`vultro mcp --writes\` to use ${toolFor[spec.type]}.`,
-            ` 写工具未开启；用 \`vultro mcp --writes\` 重启以获得 ${toolFor[spec.type]}。`,
-          )
+        ? ` Write tools are disabled; restart with \`vultro mcp --writes\` to use ${toolFor[spec.type]}.`
         : "";
     throw new McpPolicyError(
-      localize(
-        `"${name}" is a ${spec.type}, not a ${kind}. Use ${toolFor[spec.type]} instead.${writeNote}`,
-        `"${name}" 是 ${spec.type}，不是 ${kind}。请改用 ${toolFor[spec.type]}。${writeNote}`,
-      ),
+      `"${name}" is a ${spec.type}, not a ${kind}. Use ${toolFor[spec.type]} instead.${writeNote}`,
     );
   }
   if (spec.visibility === "internal" && !state.options.allowInternal) {
     throw new McpPolicyError(
-      localize(
-        `"${name}" is an internal function and is hidden by default. Restart with \`vultro mcp --allow-internal\` to expose it.`,
-        `"${name}" 是 internal 函数，MCP 默认不暴露。用 \`vultro mcp --allow-internal\` 重启以放开。`,
-      ),
+      `"${name}" is an internal function and is hidden by default. Restart with \`vultro mcp --allow-internal\` to expose it.`,
     );
   }
   if (
@@ -297,10 +281,7 @@ export async function resolveFunction(
     !matchesAllowlist(spec.path, state.options.allow)
   ) {
     throw new McpPolicyError(
-      localize(
-        `"${name}" is not in the MCP allowlist (${state.options.allow.join(", ")}).`,
-        `"${name}" 不在 MCP 白名单内（${state.options.allow.join(", ")}）。`,
-      ),
+      `"${name}" is not in the MCP allowlist (${state.options.allow.join(", ")}).`,
     );
   }
   return spec;
@@ -346,11 +327,7 @@ export async function executeFunction(
     { status?: string; value?: unknown; errorMessage?: string } | undefined;
   if (!response.ok || payload?.status === "error") {
     throw new Error(
-      payload?.errorMessage ??
-        localize(
-          `Backend returned ${response.status} (${kind} ${path})`,
-          `后端返回 ${response.status}（${kind} ${path}）`,
-        ),
+      payload?.errorMessage ?? `Backend returned ${response.status} (${kind} ${path})`,
     );
   }
   return payload?.value;
@@ -371,11 +348,7 @@ export async function postQuery(
     { status?: string; value?: unknown; errorMessage?: string } | undefined;
   if (!response.ok || payload?.status === "error") {
     throw new Error(
-      payload?.errorMessage ??
-        localize(
-          `Backend returned ${response.status} (${path})`,
-          `后端返回 ${response.status}（${path}）`,
-        ),
+      payload?.errorMessage ?? `Backend returned ${response.status} (${path})`,
     );
   }
   return payload?.value;
@@ -391,12 +364,7 @@ async function fetchLogs(
     { headers: authHeaders() },
   );
   if (!response.ok) {
-    throw new Error(
-      localize(
-        `Backend returned ${response.status} (stream_function_logs)`,
-        `后端返回 ${response.status}（stream_function_logs）`,
-      ),
-    );
+    throw new Error(`Backend returned ${response.status} (stream_function_logs)`);
   }
   const payload = (await response.json()) as {
     entries?: Array<Record<string, unknown>>;
@@ -444,10 +412,7 @@ export function createMcpServer(state: McpState, version: string): McpServer {
     const resolution = resolveBackendUrl(options);
     if (!resolution) {
       throw new McpPolicyError(
-        localize(
-          "No running Vultro dev server found. Start one with `vultro dev` (the status file .vultro/agent/status.json must have ready:true), or pass --url / --port.",
-          "没有发现运行中的 Vultro dev server。请先 `vultro dev` 启动（状态文件 .vultro/agent/status.json 需要 ready:true），或用 --url / --port 指定后端。",
-        ),
+        "No running Vultro dev server found. Start one with `vultro dev` (the status file .vultro/agent/status.json must have ready:true), or pass --url / --port.",
       );
     }
     return resolution.url;
@@ -456,10 +421,8 @@ export function createMcpServer(state: McpState, version: string): McpServer {
   server.registerTool(
     "status",
     {
-      description: localize(
+      description:
         "Check whether the Vultro backend is reachable and report its URL. Call this first when another tool reports a connection error; start the backend with `vultro dev` if it is not running.",
-        "检查 Vultro 后端是否可达并报告地址。其他工具报连接错误时先调用它；后端没起就先 `vultro dev`。",
-      ),
     },
     async () => {
       try {
@@ -477,10 +440,7 @@ export function createMcpServer(state: McpState, version: string): McpServer {
             ok: false,
             reachable: false,
             error: error.message,
-            hint: localize(
-              "Start the backend with `vultro dev`, or pass --url / --port to `vultro mcp`.",
-              "先用 `vultro dev` 启动后端，或给 `vultro mcp` 传 --url / --port。",
-            ),
+            hint: "Start the backend with `vultro dev`, or pass --url / --port to `vultro mcp`.",
           },
           true,
         );
@@ -491,43 +451,19 @@ export function createMcpServer(state: McpState, version: string): McpServer {
   server.registerTool(
     "run_query",
     {
-      description: localize(
-        `Run a Convex query (read-only) on the dev deployment and return the result. Use module:export paths such as \`messages:list\`. ${
-          options.writes
-            ? "Use run_mutation/run_action for mutations and actions."
-            : "Write tools are disabled (enable with vultro mcp --writes)."
-        }`,
-        `在 dev 部署上执行 Convex query（只读）并返回结果。函数名用 module:export 形式，例如 \`messages:list\`。${
-          options.writes
-            ? "mutation/action 用 run_mutation/run_action。"
-            : "写工具未开启（用 vultro mcp --writes 开启）。"
-        }`,
-      ),
+      description: `Run a Convex query (read-only) on the dev deployment and return the result. Use module:export paths such as \`messages:list\`. ${
+        options.writes
+          ? "Use run_mutation/run_action for mutations and actions."
+          : "Write tools are disabled (enable with vultro mcp --writes)."
+      }`,
       inputSchema: {
-        name: z
-          .string()
-          .describe(
-            localize(
-              "Function path, e.g. messages:list",
-              "函数路径，例如 messages:list",
-            ),
-          ),
+        name: z.string().describe("Function path, e.g. messages:list"),
         args: z
           .optional(z.record(z.string(), z.unknown()))
-          .describe(
-            localize(
-              "Function arguments (JSON object, default {})",
-              "函数参数（JSON 对象，默认 {}）",
-            ),
-          ),
+          .describe("Function arguments (JSON object, default {})"),
         componentPath: z
           .optional(z.string())
-          .describe(
-            localize(
-              "Component path for component functions (optional)",
-              "组件函数的组件路径（可选）",
-            ),
-          ),
+          .describe("Component path for component functions (optional)"),
       },
     },
     async ({ name, args, componentPath }) => {
@@ -558,37 +494,15 @@ export function createMcpServer(state: McpState, version: string): McpServer {
       server.registerTool(
         toolName,
         {
-          description: localize(
-            `Run a Convex ${kind} (${kind === "action" ? "may write data or call external services" : "writes data"}) on the dev deployment. Only available when write tools are enabled (vultro mcp --writes).`,
-            `在 dev 部署上执行 Convex ${kind}（${
-              kind === "action" ? "可能写数据或调用外部服务" : "写数据"
-            }）并返回结果。仅在开启写工具时可用（vultro mcp --writes）。`,
-          ),
+          description: `Run a Convex ${kind} (${kind === "action" ? "may write data or call external services" : "writes data"}) on the dev deployment. Only available when write tools are enabled (vultro mcp --writes).`,
           inputSchema: {
-            name: z
-              .string()
-              .describe(
-                localize(
-                  "Function path, e.g. messages:send",
-                  "函数路径，例如 messages:send",
-                ),
-              ),
+            name: z.string().describe("Function path, e.g. messages:send"),
             args: z
               .optional(z.record(z.string(), z.unknown()))
-              .describe(
-                localize(
-                  "Function arguments (JSON object, default {})",
-                  "函数参数（JSON 对象，默认 {}）",
-                ),
-              ),
+              .describe("Function arguments (JSON object, default {})"),
             componentPath: z
               .optional(z.string())
-              .describe(
-                localize(
-                  "Component path for component functions (optional)",
-                  "组件函数的组件路径（可选）",
-                ),
-              ),
+              .describe("Component path for component functions (optional)"),
           },
         },
         async ({ name, args, componentPath }) => {
@@ -614,10 +528,8 @@ export function createMcpServer(state: McpState, version: string): McpServer {
   server.registerTool(
     "list_tables",
     {
-      description: localize(
+      description:
         "List all tables in the dev deployment database (schema table names).",
-        "列出 dev 部署数据库中的所有表（schema 内的表名）。",
-      ),
     },
     async () => {
       try {
@@ -638,28 +550,15 @@ export function createMcpServer(state: McpState, version: string): McpServer {
   server.registerTool(
     "table_data",
     {
-      description: localize(
-        "Read documents from a table with pagination.",
-        "分页读取一张表的文档。",
-      ),
+      description: "Read documents from a table with pagination.",
       inputSchema: {
-        table: z.string().describe(localize("Table name", "表名")),
+        table: z.string().describe("Table name"),
         limit: z
           .optional(z.number().int().min(1).max(200))
-          .describe(
-            localize(
-              "Documents per page (default 10, max 200)",
-              "每页文档数（默认 10，最大 200）",
-            ),
-          ),
+          .describe("Documents per page (default 10, max 200)"),
         cursor: z
           .optional(z.string())
-          .describe(
-            localize(
-              "continueCursor from the previous page; omit for the first page",
-              "上一页响应里的 continueCursor；首页省略",
-            ),
-          ),
+          .describe("continueCursor from the previous page; omit for the first page"),
       },
     },
     async ({ table, limit, cursor }) => {
@@ -693,10 +592,8 @@ export function createMcpServer(state: McpState, version: string): McpServer {
   server.registerTool(
     "function_spec",
     {
-      description: localize(
+      description:
         "List the deployment function API: path and visibility of every query/mutation/action. Use it to discover callable functions.",
-        "列出部署的函数 API：每个 query/mutation/action 的路径与可见性。用于发现可调用函数。",
-      ),
     },
     async () => {
       try {
@@ -720,10 +617,8 @@ export function createMcpServer(state: McpState, version: string): McpServer {
   server.registerTool(
     "schema",
     {
-      description: localize(
+      description:
         "Return the schema declared by the dev deployment: fields, indexes, searchIndex and vectorIndex for each table.",
-        "返回 dev 部署声明的 schema：每张表的字段、索引、searchIndex 与 vectorIndex。",
-      ),
     },
     async () => {
       try {
@@ -749,19 +644,12 @@ export function createMcpServer(state: McpState, version: string): McpServer {
   server.registerTool(
     "logs",
     {
-      description: localize(
+      description:
         "Fetch recent function execution logs (newest first): function name, type, duration, console output and errors. Useful for debugging failed functions.",
-        "拉取最近的函数执行日志（最新在前）：函数名、类型、耗时、console 输出与错误。用于调试失败的函数。",
-      ),
       inputSchema: {
         limit: z
           .optional(z.number().int().min(1).max(500))
-          .describe(
-            localize(
-              "Maximum number of entries (default 50)",
-              "最多返回条数（默认 50）",
-            ),
-          ),
+          .describe("Maximum number of entries (default 50)"),
       },
     },
     async ({ limit }) => {
@@ -773,12 +661,7 @@ export function createMcpServer(state: McpState, version: string): McpServer {
           { headers: authHeaders() },
         );
         if (!response.ok) {
-          throw new Error(
-            localize(
-              `Backend returned ${response.status} (stream_function_logs)`,
-              `后端返回 ${response.status}（stream_function_logs）`,
-            ),
-          );
+          throw new Error(`Backend returned ${response.status} (stream_function_logs)`);
         }
         const payload = (await response.json()) as {
           entries?: Array<Record<string, unknown>>;
@@ -796,10 +679,8 @@ export function createMcpServer(state: McpState, version: string): McpServer {
   server.registerTool(
     "scheduled_functions",
     {
-      description: localize(
+      description:
         "List scheduled jobs and cron jobs: status, scheduled time and latest run result.",
-        "列出定时任务（scheduled jobs）与 cron：状态、计划时间、最近一次运行结果。",
-      ),
     },
     async () => {
       try {
@@ -830,25 +711,14 @@ export async function runMcp(options: McpOptions, version: string): Promise<numb
   const server = createMcpServer(state, version);
   const resolution = resolveBackendUrl(options);
   const backend = resolution
-    ? localize(
-        `${resolution.url} (from ${resolution.source})`,
-        `${resolution.url}（来自 ${resolution.source}）`,
-      )
-    : localize(
-        "no running dev server found (start `vultro dev` or pass --url / --port)",
-        "未发现运行中的 dev server（启动 `vultro dev` 或传 --url / --port）",
-      );
+    ? `${resolution.url} (from ${resolution.source})`
+    : "no running dev server found (start `vultro dev` or pass --url / --port)";
   process.stderr.write(
-    localize(
-      `vultro mcp: serving Vultro backend tools over stdio (backend: ${backend}, ${
-        options.writes
-          ? "write tools enabled"
-          : "read-only (--writes enables mutation/action)"
-      })\n`,
-      `vultro mcp: 通过 stdio 提供 Vultro 后端工具（后端: ${backend}，${
-        options.writes ? "已开启写工具" : "只读（--writes 开启 mutation/action）"
-      }）\n`,
-    ),
+    `vultro mcp: serving Vultro backend tools over stdio (backend: ${backend}, ${
+      options.writes
+        ? "write tools enabled"
+        : "read-only (--writes enables mutation/action)"
+    })\n`,
   );
 
   const transport = new StdioServerTransport();

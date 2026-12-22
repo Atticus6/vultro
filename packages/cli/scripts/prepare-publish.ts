@@ -3,7 +3,7 @@ import { access } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseSync } from "rolldown/utils";
 
-const packageNames = ["cli", "core", "devtools", "nitro", "test", "vultro"];
+const packageNames = ["cli", "core", "devtools", "nitro", "test"];
 const sourceFiles = new Bun.Glob("src/**/*.ts");
 const transpiler = new Bun.Transpiler({ loader: "ts", target: "bun" });
 

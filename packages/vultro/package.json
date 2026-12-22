@@ -1,6 +1,7 @@
 {
   "name": "vultro",
   "version": "0.1.0",
+  "private": true,
   "description": "Vultro 无作用域 CLI 入口，转发全部命令到 @vultro/cli",
   "type": "module",
   "bin": {

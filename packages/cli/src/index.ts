@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { runRulesCommand } from "./agent-rules.ts";
 import { parseArgs, UsageError, type CliOptions } from "./args.ts";
-import { localize } from "./i18n.ts";
 import { mcpOptionsFromCli, runMcp } from "./mcp.ts";
 import { runBuild } from "./build.ts";
 import { runDev } from "./dev.ts";
@@ -73,10 +72,7 @@ export async function generate(
   if (project.moduleErrors.length > 0) {
     throw new ProjectError(
       [
-        localize(
-          "The following modules failed to load; cannot generate a complete api:",
-          "以下模块加载失败，无法生成完整的 api：",
-        ),
+        "The following modules failed to load; cannot generate a complete api:",
         ...project.moduleErrors.map(
           (error) => `  - ${error.relativePath}: ${error.message}`,
         ),
@@ -86,19 +82,13 @@ export async function generate(
 
   if (!project.schemaPath) {
     throw new ProjectError(
-      localize(
-        "convex/schema.ts was not found. The Vultro runtime needs a schema to assign table numbers and indexes.",
-        "没有找到 convex/schema.ts。Vultro 运行时需要 schema 才能分配表号和索引。",
-      ),
+      "convex/schema.ts was not found. The Vultro runtime needs a schema to assign table numbers and indexes.",
     );
   }
 
   if (project.schema.tables.size === 0) {
     throw new ProjectError(
-      localize(
-        "convex/schema.ts does not define any tables. Declare tables with defineSchema({ ... }).",
-        "convex/schema.ts 没有定义任何表。请先使用 defineSchema({ ... }) 声明表。",
-      ),
+      "convex/schema.ts does not define any tables. Declare tables with defineSchema({ ... }).",
     );
   }
 
@@ -106,10 +96,7 @@ export async function generate(
   if (conflicts.length > 0) {
     throw new ProjectError(
       [
-        localize(
-          "Module path conflicts prevent api generation:",
-          "模块路径冲突，无法生成 api：",
-        ),
+        "Module path conflicts prevent api generation:",
         ...conflicts.map((line) => `  - ${line}`),
       ].join("\n"),
     );
@@ -215,10 +202,7 @@ export async function runCodegen(options: CliOptions): Promise<number> {
       );
     } else {
       console.error(
-        localize(
-          `✗ codegen failed: ${error instanceof Error ? error.message : String(error)}`,
-          `✗ codegen 失败：${error instanceof Error ? error.message : String(error)}`,
-        ),
+        `✗ codegen failed: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
     return 1;
@@ -262,17 +246,12 @@ export async function runCodegen(options: CliOptions): Promise<number> {
     }
 
     if (changed.length === 0) {
-      console.log(localize("✓ Generated files are up to date", "✓ 生成文件已是最新"));
+      console.log("✓ Generated files are up to date");
     } else {
       console.log(
-        localize(
-          `✓ Generated ${result.files.length} files (${created} created, ${updated} updated, ${
-            result.files.length - created - updated
-          } unchanged)`,
-          `✓ 生成完成：${result.files.length} 个文件（${created} 新建，${updated} 更新，${
-            result.files.length - created - updated
-          } 未变）`,
-        ),
+        `✓ Generated ${result.files.length} files (${created} created, ${updated} updated, ${
+          result.files.length - created - updated
+        } unchanged)`,
       );
     }
 
@@ -292,36 +271,24 @@ export function printTypecheck(
   mode: "enable" | "try" | "disable",
 ): void {
   if (result.skipped) {
-    console.log(
-      localize(`- Typecheck: ${result.detail}`, `- 类型检查：${result.detail}`),
-    );
+    console.log(`- Typecheck: ${result.detail}`);
     return;
   }
 
   if (result.ok) {
-    console.log(
-      localize(`✓ Typecheck: ${result.detail}`, `✓ 类型检查：${result.detail}`),
-    );
+    console.log(`✓ Typecheck: ${result.detail}`);
     return;
   }
 
   const prefix = mode === "enable" ? "✗" : "!";
-  const suffix =
-    mode === "enable"
-      ? ""
-      : localize(" (try mode does not block)", "（try 模式不阻断）");
-  console.log(
-    localize(`${prefix} Typecheck failed${suffix}`, `${prefix} 类型检查失败${suffix}`),
-  );
+  const suffix = mode === "enable" ? "" : " (try mode does not block)";
+  console.log(`${prefix} Typecheck failed${suffix}`);
   for (const line of result.diagnostics.slice(0, 12)) {
     console.log(`  ${line}`);
   }
   if (result.diagnostics.length > 12) {
     console.log(
-      localize(
-        `  ... ${result.diagnostics.length - 12} more lines; run the project typecheck directly (tsc / bun check)`,
-        `  ... 还有 ${result.diagnostics.length - 12} 行，请直接运行项目类型检查（tsc / bun check）`,
-      ),
+      `  ... ${result.diagnostics.length - 12} more lines; run the project typecheck directly (tsc / bun check)`,
     );
   }
 }
@@ -340,38 +307,21 @@ function readCliVersion(): string {
 
 /** 简单帮助文本（详细子命令帮助后续再补）。 */
 function helpText(): string {
-  return localize(
-    [
-      "vultro <command> [options]",
-      "",
-      "Commands:",
-      "  create <directory> [--runtime node|bun|cloudflare] [--workspace] 创建新项目",
-      "  init [directory] [--runtime node|bun|cloudflare] [--workspace] 为已有项目接入 Nitro 模块或独立后端",
-      "  dev [directory] [--bun|--node|--cloudflare] [--port 3100] [--host 127.0.0.1]   独立 Convex 开发服务（不改动前端配置）",
-      "  build [directory] [--runtime bun|node|cloudflare] [--out-dir .vultro/build] 构建可独立运行的后端 target JS",
-      "  start [directory] [--runtime bun|node] [--port 3100] 启动 build 产物",
-      "  rules [directory] [--json] 生成或刷新 AGENTS.md 和 Vultro 技能",
-      "  codegen [directory] [--typecheck enable|try|disable] 生成 convex/_generated",
-      "  mcp [--writes] [--allow-internal] [--allow <patterns>] 启动 MCP stdio server",
-      "  version",
-      "  help",
-    ].join("\n"),
-    [
-      "vultro <命令> [选项]",
-      "",
-      "可用命令：",
-      "  create <目录> [--runtime node|bun|cloudflare] [--workspace] 创建新项目",
-      "  init [目录] [--runtime node|bun|cloudflare] [--workspace] 为已有项目接入 Nitro 模块或独立后端",
-      "  dev [目录] [--bun|--node|--cloudflare] [--port 3100] [--host 127.0.0.1]   独立 Convex 开发服务（不改动前端配置）",
-      "  build [目录] [--runtime bun|node|cloudflare] [--out-dir .vultro/build] 构建可独立运行的后端 target JS",
-      "  start [目录] [--runtime bun|node] [--port 3100] 启动 build 产物",
-      "  rules [目录] [--json] 生成或刷新 AGENTS.md 和 Vultro 技能",
-      "  codegen [目录] [--typecheck enable|try|disable] 生成 convex/_generated",
-      "  mcp [--writes] [--allow-internal] [--allow <模式>] 启动 MCP stdio server",
-      "  version",
-      "  help",
-    ].join("\n"),
-  );
+  return [
+    "vultro <command> [options]",
+    "",
+    "Commands:",
+    "  create <directory> [--runtime node|bun|cloudflare] [--workspace]  Create a new project",
+    "  init [directory] [--runtime node|bun|cloudflare] [--workspace]  Add Vultro to an existing project",
+    "  dev [directory] [--bun|--node|--cloudflare] [--port 3100] [--host 127.0.0.1]  Run a standalone development backend",
+    "  build [directory] [--runtime bun|node|cloudflare] [--out-dir .vultro/build]  Build a standalone backend",
+    "  start [directory] [--runtime bun|node] [--port 3100]  Start a built backend",
+    "  rules [directory] [--json]  Generate or update AGENTS.md and Vultro skills",
+    "  codegen [directory] [--typecheck enable|try|disable]  Generate convex/_generated",
+    "  mcp [--writes] [--allow-internal] [--allow <patterns>]  Start the MCP stdio server",
+    "  version",
+    "  help",
+  ].join("\n");
 }
 
 /** CLI 主入口：解析参数并分发命令。 */
@@ -413,10 +363,7 @@ export async function main(argv: string[]): Promise<number> {
       return await runDev(options);
     } catch (error) {
       console.error(
-        localize(
-          `✗ dev failed: ${error instanceof Error ? error.message : String(error)}`,
-          `✗ dev 失败：${error instanceof Error ? error.message : String(error)}`,
-        ),
+        `✗ dev failed: ${error instanceof Error ? error.message : String(error)}`,
       );
       return 1;
     }

@@ -1,5 +1,3 @@
-import { localize, resolveLocale, setLocale, type Locale } from "./i18n.ts";
-
 /**
  * 轻量 CLI 参数解析。
  *
@@ -105,11 +103,9 @@ export interface CliOptions {
   workspace: boolean;
   /** create / init 选择的包管理器；省略时自动探测。 */
   packageManager?: PackageManager;
-  /** 界面语言；优先于 VULTRO_LANG，默认英文。 */
-  lang?: Locale;
 }
 
-/** 参数错误；入口会打印本地化消息并返回退出码 2。 */
+/** 参数错误；入口会打印错误消息并返回退出码 2。 */
 export class UsageError extends Error {}
 
 /** 返回所有选项的默认值。 */
@@ -144,24 +140,6 @@ export function parseArgs(argv: string[]): CliOptions {
   const options = defaultOptions();
   let hasCommand = false;
 
-  // 先扫描 --lang，保证 `vultro --help --lang zh` 无论参数顺序都能输出中文帮助。
-  for (let index = 0; index < argv.length; index++) {
-    const token = argv[index]!;
-    const inline = token.startsWith("--lang=")
-      ? token.slice("--lang=".length)
-      : token === "--lang"
-        ? argv[index + 1]
-        : undefined;
-    if (inline !== undefined) {
-      const locale = resolveLocale(inline);
-      if (locale) {
-        setLocale(locale);
-        options.lang = locale;
-      }
-      break;
-    }
-  }
-
   for (let index = 0; index < argv.length; index++) {
     const token = argv[index]!;
 
@@ -183,9 +161,7 @@ export function parseArgs(argv: string[]): CliOptions {
       } else if (options.dir === undefined) {
         options.dir = token;
       } else {
-        throw new UsageError(
-          localize(`Unexpected argument: ${token}`, `多余的位置参数：${token}`),
-        );
+        throw new UsageError(`Unexpected argument: ${token}`);
       }
       continue;
     }
@@ -221,29 +197,11 @@ export function parseArgs(argv: string[]): CliOptions {
       case "--no-install":
         options.install = !parseBoolean(name, inlineValue, true);
         break;
-      case "--lang": {
-        const value = inlineValue ?? argv[++index];
-        const locale = resolveLocale(value);
-        if (!locale) {
-          throw new UsageError(
-            localize("--lang must be en or zh", "--lang 只能是 en 或 zh"),
-          );
-        }
-        options.lang = locale;
-        // 立即生效，让后续参数错误也使用选定语言。
-        setLocale(locale);
-        break;
-      }
       case "--template": {
         const value = inlineValue ?? argv[++index];
         // 旧脚本传入 todo 时迁移到默认聊天室模板。
         if (value !== "chat" && value !== "todo") {
-          throw new UsageError(
-            localize(
-              `--template must be chat (got "${value ?? ""}")`,
-              `--template 只能是 chat（收到 "${value ?? ""}"）`,
-            ),
-          );
+          throw new UsageError(`--template must be chat (got "${value ?? ""}")`);
         }
         options.template = "chat";
         break;
@@ -251,12 +209,7 @@ export function parseArgs(argv: string[]): CliOptions {
       case "--runtime": {
         const value = inlineValue ?? argv[++index];
         if (value !== "node" && value !== "bun" && value !== "cloudflare") {
-          throw new UsageError(
-            localize(
-              "--runtime must be node, bun or cloudflare",
-              "--runtime 只能是 node、bun 或 cloudflare",
-            ),
-          );
+          throw new UsageError("--runtime must be node, bun or cloudflare");
         }
         options.runtime = value;
         break;
@@ -269,12 +222,7 @@ export function parseArgs(argv: string[]): CliOptions {
           value !== "pnpm" &&
           value !== "yarn"
         ) {
-          throw new UsageError(
-            localize(
-              "--package-manager must be bun, npm, pnpm or yarn",
-              "--package-manager 只能是 bun、npm、pnpm 或 yarn",
-            ),
-          );
+          throw new UsageError("--package-manager must be bun, npm, pnpm or yarn");
         }
         options.packageManager = value;
         break;
@@ -297,12 +245,7 @@ export function parseArgs(argv: string[]): CliOptions {
       case "--allow": {
         const value = inlineValue ?? argv[++index];
         if (!value) {
-          throw new UsageError(
-            localize(
-              "--allow requires a comma-separated pattern list",
-              "--allow 需要一个模式参数（逗号分隔的函数路径）",
-            ),
-          );
+          throw new UsageError("--allow requires a comma-separated pattern list");
         }
         options.mcpAllow = value
           .split(",")
@@ -314,36 +257,25 @@ export function parseArgs(argv: string[]): CliOptions {
         const value = inlineValue ?? argv[++index];
         const parsed = Number(value);
         if (!value || !Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
-          throw new UsageError(
-            localize(
-              "--port must be an integer between 1 and 65535",
-              "--port 需要 1-65535 之间的整数",
-            ),
-          );
+          throw new UsageError("--port must be an integer between 1 and 65535");
         }
         if (options.command === "dev" || options.command === "start") {
           options.devPort = parsed;
           break;
         }
         if (options.command !== "mcp") {
-          throw new UsageError(
-            localize(`Unknown option: ${name}`, `未知选项：${name}`),
-          );
+          throw new UsageError(`Unknown option: ${name}`);
         }
         options.mcpPort = parsed;
         break;
       }
       case "--url": {
         if (options.command !== "mcp") {
-          throw new UsageError(
-            localize(`Unknown option: ${name}`, `未知选项：${name}`),
-          );
+          throw new UsageError(`Unknown option: ${name}`);
         }
         const value = inlineValue ?? argv[++index];
         if (!value || value.startsWith("-")) {
-          throw new UsageError(
-            localize("--url requires an address", "--url 需要一个地址参数"),
-          );
+          throw new UsageError("--url requires an address");
         }
         options.mcpUrl = value;
         break;
@@ -351,9 +283,7 @@ export function parseArgs(argv: string[]): CliOptions {
       case "--host": {
         const value = inlineValue ?? argv[++index];
         if (!value || value.startsWith("-")) {
-          throw new UsageError(
-            localize("--host requires an address", "--host 需要一个地址参数"),
-          );
+          throw new UsageError("--host requires an address");
         }
         options.devHost = value;
         break;
@@ -377,9 +307,7 @@ export function parseArgs(argv: string[]): CliOptions {
       case "--out-dir": {
         const value = inlineValue ?? argv[++index];
         if (!value || value.startsWith("-")) {
-          throw new UsageError(
-            localize("--out-dir requires a path", "--out-dir 需要一个目录参数"),
-          );
+          throw new UsageError("--out-dir requires a path");
         }
         options.outDir = value;
         break;
@@ -399,9 +327,7 @@ export function parseArgs(argv: string[]): CliOptions {
       case "--dashboard-url": {
         const value = inlineValue ?? argv[++index];
         if (!value || value.startsWith("-")) {
-          throw new UsageError(
-            localize("--dashboard-url requires a URL", "--dashboard-url 需要一个地址"),
-          );
+          throw new UsageError("--dashboard-url requires a URL");
         }
         options.dashboardUrl = value;
         break;
@@ -418,9 +344,7 @@ export function parseArgs(argv: string[]): CliOptions {
       case "--dir": {
         const value = inlineValue ?? argv[++index];
         if (!value || value.startsWith("-")) {
-          throw new UsageError(
-            localize("--dir requires a path", "--dir 需要一个目录参数"),
-          );
+          throw new UsageError("--dir requires a path");
         }
         options.dir = value;
         break;
@@ -428,18 +352,13 @@ export function parseArgs(argv: string[]): CliOptions {
       case "--typecheck": {
         const value = inlineValue ?? argv[++index];
         if (value !== "enable" && value !== "try" && value !== "disable") {
-          throw new UsageError(
-            localize(
-              "--typecheck must be enable, try or disable",
-              "--typecheck 只能是 enable、try 或 disable",
-            ),
-          );
+          throw new UsageError("--typecheck must be enable, try or disable");
         }
         options.typecheck = value;
         break;
       }
       default:
-        throw new UsageError(localize(`Unknown option: ${name}`, `未知选项：${name}`));
+        throw new UsageError(`Unknown option: ${name}`);
     }
   }
 
@@ -463,10 +382,7 @@ function parseCommand(value: string): Command {
     return value;
   }
   throw new UsageError(
-    localize(
-      `Unknown command: ${value} (available: create, init, rules, codegen, dev, build, start, mcp, help, version)`,
-      `未知命令：${value}（可用命令：create、init、rules、codegen、dev、build、start、mcp、help、version）`,
-    ),
+    `Unknown command: ${value} (available: create, init, rules, codegen, dev, build, start, mcp, help, version)`,
   );
 }
 
@@ -486,7 +402,5 @@ function parseBoolean(
   if (value === undefined) return defaultValue;
   if (value === "true" || value === "1") return true;
   if (value === "false" || value === "0") return false;
-  throw new UsageError(
-    localize(`${name} accepts only true/false`, `${name} 只接受 true/false`),
-  );
+  throw new UsageError(`${name} accepts only true/false`);
 }

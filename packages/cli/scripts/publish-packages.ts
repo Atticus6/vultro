@@ -1,7 +1,7 @@
 /** 在 Release Action 中按依赖顺序发布，处理 npm 首次创建包时的短暂冲突。 */
 import { resolve } from "node:path";
 
-const packages = ["core", "cli", "nitro", "test", "devtools", "vultro"];
+const packages = ["core", "cli", "nitro", "test", "devtools"];
 const retryDelays = [5_000, 10_000, 20_000, 40_000, 60_000, 0];
 
 /** 用精确版本判断是否已发布；首次创建时出现的 0.0.0-stage 占位版本不算成功。 */

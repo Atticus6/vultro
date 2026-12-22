@@ -16,7 +16,6 @@ import {
   targetFileForRuntime,
   type BuildRuntime,
 } from "./build-meta.ts";
-import { localize } from "./i18n.ts";
 import { findProjectDir } from "./project.ts";
 
 /** 把未知错误转成可打印文本。 */
@@ -51,10 +50,7 @@ function ensureRuntimeAvailable(
   if (probe.error || probe.status !== 0) {
     return {
       ok: false,
-      message: localize(
-        `✗ ${runtime} executable not found (${executable}). Install ${runtime} or rebuild with the other runtime.`,
-        `✗ 找不到 ${runtime} 可执行文件（${executable}）。请安装 ${runtime}，或改用另一个运行时重新构建。`,
-      ),
+      message: `✗ ${runtime} executable not found (${executable}). Install ${runtime} or rebuild with the other runtime.`,
     };
   }
   if (runtime === "node") {
@@ -62,10 +58,7 @@ function ensureRuntimeAvailable(
     if (!version || version.major < 22 || (version.major === 22 && version.minor < 5)) {
       return {
         ok: false,
-        message: localize(
-          `✗ Node.js >= 22.5.0 is required to start a node build (found ${(probe.stdout ?? "").trim() || "unknown"}).`,
-          `✗ 启动 node 产物需要 Node.js >= 22.5.0（当前 ${(probe.stdout ?? "").trim() || "unknown"}）。`,
-        ),
+        message: `✗ Node.js >= 22.5.0 is required to start a node build (found ${(probe.stdout ?? "").trim() || "unknown"}).`,
       };
     }
   }
@@ -113,10 +106,7 @@ export async function runStartCommand(options: CliOptions): Promise<number> {
   try {
     if (options.runtime === "cloudflare") {
       throw new Error(
-        localize(
-          'vultro start only supports the "bun" and "node" runtimes; use vultro dev --cloudflare for local development.',
-          "vultro start 只支持 bun 和 node 运行时；Cloudflare 本地开发请使用 vultro dev --cloudflare。",
-        ),
+        'vultro start only supports the "bun" and "node" runtimes; use vultro dev --cloudflare for local development.',
       );
     }
 
@@ -125,10 +115,7 @@ export async function runStartCommand(options: CliOptions): Promise<number> {
     const meta = readBuildMeta(outDir);
     if (meta?.runtime === "cloudflare") {
       throw new Error(
-        localize(
-          "This build targets Cloudflare Workers. Use vultro dev --cloudflare for local development.",
-          "此产物面向 Cloudflare Workers，本地开发请使用 vultro dev --cloudflare。",
-        ),
+        "This build targets Cloudflare Workers. Use vultro dev --cloudflare for local development.",
       );
     }
     const explicitRuntime =
@@ -140,10 +127,7 @@ export async function runStartCommand(options: CliOptions): Promise<number> {
 
     if (explicitRuntime && meta && meta.runtime !== explicitRuntime) {
       throw new Error(
-        localize(
-          `Build in ${relative(rootDir, outDir) || "."} targets ${meta.runtime}, not ${explicitRuntime}. Run vultro build --runtime ${explicitRuntime} first.`,
-          `${relative(rootDir, outDir) || "."} 中的产物是 ${meta.runtime} 运行时构建的，不是 ${explicitRuntime}。请先运行 vultro build --runtime ${explicitRuntime}。`,
-        ),
+        `Build in ${relative(rootDir, outDir) || "."} targets ${meta.runtime}, not ${explicitRuntime}. Run vultro build --runtime ${explicitRuntime} first.`,
       );
     }
 
@@ -152,10 +136,7 @@ export async function runStartCommand(options: CliOptions): Promise<number> {
     if (!existsSync(targetPath)) {
       const label = relative(rootDir, targetPath) || targetPath;
       throw new Error(
-        localize(
-          `No ${runtime} build found at ${label}. Run vultro build --runtime ${runtime} first.`,
-          `没有找到 ${runtime} 构建产物：${label}。请先运行 vultro build --runtime ${runtime}。`,
-        ),
+        `No ${runtime} build found at ${label}. Run vultro build --runtime ${runtime} first.`,
       );
     }
 
@@ -174,24 +155,14 @@ export async function runStartCommand(options: CliOptions): Promise<number> {
 
     if (!options.json) {
       const label = relative(rootDir, targetPath) || targetPath;
-      console.log(
-        localize(
-          `➜ Starting ${runtime} server: ${label}`,
-          `➜ 正在启动 ${runtime} 服务：${label}`,
-        ),
-      );
+      console.log(`➜ Starting ${runtime} server: ${label}`);
     }
     return await runChildProcess(executable, args, { cwd: rootDir, env });
   } catch (error) {
     if (options.json) {
       console.log(JSON.stringify({ ok: false, error: errorMessage(error) }, null, 2));
     } else {
-      console.error(
-        localize(
-          `✗ start failed: ${errorMessage(error)}`,
-          `✗ start 失败：${errorMessage(error)}`,
-        ),
-      );
+      console.error(`✗ start failed: ${errorMessage(error)}`);
     }
     return 1;
   }
