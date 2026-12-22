@@ -14,7 +14,7 @@
 
 2. 准备发版时，开一个 `dev → main` 的 PR。合并后，`main` 的 Release 工作流会先验证代码，再运行 Changesets；有待发布的 changeset 时会创建目标为 `main` 的 Version PR，更新版本号、内部依赖范围和 `CHANGELOG.md`。推送 `dev` 不会触发发布。
 
-3. 合并 Version PR 后，工作流执行 `bun run release`，按依赖顺序运行 `bun publish --recursive --access public` 发布尚未发布的版本；Changesets 随后生成 Git 标签，Release 工作流将标签和 GitHub Releases 发布到远端。
+3. 合并 Version PR 后，工作流执行 `bun run release`，按依赖顺序逐个运行 `bun publish --access public`，跳过已发布版本并重试首次创建包时的 npm 409 冲突；Changesets 随后生成 Git 标签，Release 工作流将标签和 GitHub Releases 发布到远端。
 
 4. 发布完成后，通过 `main → dev` 的 PR 把版本和 changelog 更新同步回开发分支。
 
