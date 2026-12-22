@@ -1,6 +1,6 @@
 {
   "name": "@vultro/cli",
-  "version": "0.0.4",
+  "version": "0.1.0",
   "type": "module",
   "description": "Vultro CLI: scaffold, codegen, dev, build, start and MCP server for @vultro/core apps",
   "bin": {
