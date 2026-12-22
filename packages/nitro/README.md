@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-Run a project's `convex/` directory inside Nitro on Bun, Node.js, or Cloudflare Workers. The module discovers functions, schema, component declarations, cron definitions, and HTTP actions and includes them in the Nitro server build. This is a private workspace package; declare `"@vultro/nitro": "workspace:*"` in your app.
+Run a project's `convex/` directory inside Nitro on Bun, Node.js, or Cloudflare Workers. The module discovers functions, schema, component declarations, cron definitions, and HTTP actions and includes them in the Nitro server build. Install `@vultro/nitro` in your app, or declare `"@vultro/nitro": "workspace:*"` when developing in this repository.
 
 ## Nitro and Vite
 

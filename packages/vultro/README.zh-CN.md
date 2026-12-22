@@ -24,6 +24,6 @@ bun run dev
 
 给现有项目接入 Vultro 时，在项目根目录运行 `bunx vultro init`。
 
-`create` 生成的项目会引用目前为私有工作区包的 `@vultro/nitro`。独立项目要能够解析生成的依赖。
+`create` 生成的项目使用 `@vultro/nitro` 一起运行前端和后端。
 
 完整参数见 [CLI README](https://github.com/Atticus6/vultro/blob/dev/packages/cli/README.zh-CN.md)，仓库开发入口见 [Vultro 项目](https://github.com/Atticus6/vultro)。

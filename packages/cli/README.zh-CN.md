@@ -23,7 +23,7 @@ bun run dev
 - 在 TTY 下未指定的参数会进入交互式向导（`@clack/prompts`）：依次询问项目目录、运行时、包管理器、是否立即安装依赖，目标目录非空时再确认是否覆盖；
 - 非交互模式（非 TTY、`--json` 或 `--yes`）使用默认值：只写文件不安装依赖；`--install` 会按探测到的包管理器安装依赖并自动运行 codegen；
 - 非空目录默认拒绝，`--force` 可覆盖生成文件；
-- 默认写入依赖版本范围；在本仓库内可加 `--workspace` 使用 `workspace:*` / `catalog:`。独立项目仍需要能解析当前为私有包的 `@vultro/nitro`；
+- 默认写入依赖版本范围；在本仓库内可加 `--workspace` 使用 `workspace:*` / `catalog:`；
 - 支持 `--json` 输出结构化结果，`--lang en|zh` 切换输出语言。
 - 生成项目级 `AGENTS.md` 和 `.agents/skills/` 下的 Vultro 开发技能。
 

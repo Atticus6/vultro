@@ -17,7 +17,7 @@ bun run dev
 
 `create` generates a Vite + Nitro chat app with realtime text and image messages (PNG, JPEG, GIF, and WebP, up to 5 MB each). The app mounts its backend at `/convex`. Target `node` (default), `bun`, or `cloudflare`; the last option uses Miniflare locally.
 
-In a terminal, missing options are prompted interactively. Non-interactive runs use defaults and skip installation unless you pass `--install`, which also runs codegen. `--force` allows generated files to be overwritten in a nonempty directory. The CLI writes version ranges by default. Pass `--workspace` to use `workspace:*` and `catalog:` within this repository. A standalone scaffold needs access to the currently private `@vultro/nitro` package. Use `--json` for structured output and `--lang en|zh` to select the language.
+In a terminal, missing options are prompted interactively. Non-interactive runs use defaults and skip installation unless you pass `--install`, which also runs codegen. `--force` allows generated files to be overwritten in a nonempty directory. The CLI writes version ranges by default. Pass `--workspace` to use `workspace:*` and `catalog:` within this repository. Use `--json` for structured output and `--lang en|zh` to select the language.
 
 For an existing project, run `bunx vultro init` (use `--workspace` within this repository, or `--no-install` to skip installation). It registers the module in an existing Nitro configuration, or adds `dev:vultro` and `build:vultro` scripts for a standalone backend. `init --runtime bun|node|cloudflare` selects the standalone target. Run `bunx vultro rules [directory]` to update just the Vultro section of `AGENTS.md` and the `vultro-dev` and `vultro-functions` skills.
 

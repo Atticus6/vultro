@@ -1,7 +1,6 @@
 {
   "name": "@vultro/nitro",
   "version": "0.0.1",
-  "private": true,
   "description": "在 Node、Bun 与 Cloudflare Workers（DO SQLite + R2）上运行 Convex 兼容后端的 Nitro 插件",
   "type": "module",
   "scripts": {
@@ -9,6 +8,14 @@
     "typecheck": "bun check",
     "format": "bun fmt",
     "format:check": "bun fmt --check"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "README.zh-CN.md"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "exports": {
     ".": "./src/index.ts",

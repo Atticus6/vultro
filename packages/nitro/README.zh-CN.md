@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-在 Nitro 中运行项目的 `convex/`，支持 Bun、Node.js 和 Cloudflare Workers。模块发现函数、schema、组件配置、cron 定义和 HTTP actions，并将它们打包进 Nitro 服务端产物。此包为私有工作区包，应用中声明 `"@vultro/nitro": "workspace:*"`。
+在 Nitro 中运行项目的 `convex/`，支持 Bun、Node.js 和 Cloudflare Workers。模块发现函数、schema、组件配置、cron 定义和 HTTP actions，并将它们打包进 Nitro 服务端产物。应用可安装 `@vultro/nitro`；在本仓库开发时可声明 `"@vultro/nitro": "workspace:*"`。
 
 ## Nitro 和 Vite 接入
 
