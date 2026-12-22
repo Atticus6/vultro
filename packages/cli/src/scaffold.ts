@@ -788,8 +788,7 @@ function ensurePackageJson(
   changed =
     addDependency(packageJson, "dependencies", "convex", thirdParty(CONVEX_VERSION)) ||
     changed;
-  changed =
-    addDependency(packageJson, "devDependencies", "vultro", vultro) || changed;
+  changed = addDependency(packageJson, "devDependencies", "vultro", vultro) || changed;
   if (result.integration === "nitro") {
     changed =
       addDependency(packageJson, "devDependencies", "@vultro/nitro", vultro) || changed;

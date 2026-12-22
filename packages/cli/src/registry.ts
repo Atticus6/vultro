@@ -1,5 +1,11 @@
 /** 扫描 Convex 项目并生成 Nitro 打包用的静态注册表。 */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { join, relative, sep } from "node:path";
 import { defaultOptions } from "./args.ts";
 import { detectCodegenMode, generate } from "./codegen.ts";
@@ -13,9 +19,22 @@ interface EntryBuilder {
   counter: number;
 }
 
+/** 解析真实路径；路径不存在时退回原值。 */
+function safeRealpath(file: string): string {
+  try {
+    return realpathSync(file);
+  } catch {
+    return file;
+  }
+}
+
 /** 把绝对路径转成相对 entryDir 的模块说明符（统一使用 `/`）。 */
 function relativeImport(entryDir: string, file: string): string {
-  const path = relative(entryDir, file).split(sep).join("/");
+  // 两侧都先解符号链接：macOS 的 /tmp、/var 指向 /private，混合真实路径会让
+  // 相对层级错位（例如临时目录中的 entry 少一级 ".." 导致模块解析失败）。
+  const path = relative(safeRealpath(entryDir), safeRealpath(file))
+    .split(sep)
+    .join("/");
   return path.startsWith(".") ? path : `./${path}`;
 }
 

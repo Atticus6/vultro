@@ -6,14 +6,7 @@
  * - 把本地文件存储元数据写入 SQLite、文件内容写入 `<dbPath>.files`；
  * - 统一的本地来源判断、错误响应和运行时配置。
  */
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  rename,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -73,9 +66,7 @@ export function isLoopbackIP(address: string | undefined): boolean {
 
 /** 判断 URL 是否指向本机。 */
 export function isLoopbackURL(url: URL | null): boolean {
-  return Boolean(
-    url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname),
-  );
+  return Boolean(url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
 }
 
 /**
@@ -91,10 +82,7 @@ export function isLocalDevRequest(
   if (!isLoopbackIP(address)) return false;
   if (!isLoopbackURL(URL.parse(request.url))) return false;
   const forwarded = request.headers.get("x-forwarded-for");
-  if (
-    forwarded &&
-    !forwarded.split(",").every((ip) => isLoopbackIP(ip.trim()))
-  ) {
+  if (forwarded && !forwarded.split(",").every((ip) => isLoopbackIP(ip.trim()))) {
     return false;
   }
   const origin = request.headers.get("origin");
@@ -148,10 +136,7 @@ async function createStorageKv(
   }
 
   async function removeRow(key: string): Promise<void> {
-    await database
-      .prepare("DELETE FROM _vultro_kv WHERE key = ?")
-      .bind(key)
-      .run();
+    await database.prepare("DELETE FROM _vultro_kv WHERE key = ?").bind(key).run();
   }
 
   async function listKeys(prefix: string): Promise<string[]> {
@@ -176,7 +161,14 @@ async function createStorageKv(
     if (!path) throw new Error(`无效的 Convex 文件键：${key}`);
     const temporaryPath = `${path}.${crypto.randomUUID()}.tmp`;
     try {
-      await writeFile(temporaryPath, value, { flush: true });
+      // 使用 FileHandle.sync() 落盘，兼容不同运行时对 writeFile flush 选项的差异。
+      const handle = await open(temporaryPath, "w");
+      try {
+        await handle.writeFile(value);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
       await rename(temporaryPath, path);
     } catch (error) {
       await rm(temporaryPath, { force: true }).catch(() => undefined);
@@ -193,9 +185,7 @@ async function createStorageKv(
     .all<{ key: string; value: string | Uint8Array }>();
   for (const row of legacyRows) {
     const bytes =
-      typeof row.value === "string"
-        ? new TextEncoder().encode(row.value)
-        : row.value;
+      typeof row.value === "string" ? new TextEncoder().encode(row.value) : row.value;
     await writeObject(row.key, bytes);
     await removeRow(row.key);
   }
@@ -220,7 +210,7 @@ async function createStorageKv(
       const path = objectPath(key);
       if (!path) return null;
       try {
-        return await readFile(path);
+        return new Uint8Array(await readFile(path));
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
         throw error;

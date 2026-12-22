@@ -44,7 +44,19 @@ export function enableConvexWasmImports(): void {
     return;
   }
   // Node 的 ESM load hook 仅处理已经确定的本地 .wasm 模块，其它请求原样交给原 loader。
-  nodeModule.registerHooks?.({
+  // 不同工作区的 @types/node 可能还没有声明 registerHooks，这里用最小结构收窄。
+  const registerHooks = (
+    nodeModule as unknown as {
+      registerHooks?: (hooks: {
+        load(
+          url: string,
+          context: unknown,
+          nextLoad: (url: string, context: unknown) => unknown,
+        ): unknown;
+      }) => void;
+    }
+  ).registerHooks;
+  registerHooks?.({
     load(url, context, nextLoad) {
       if (url.startsWith("file:") && new URL(url).pathname.endsWith(".wasm")) {
         return {

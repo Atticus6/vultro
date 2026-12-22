@@ -63,7 +63,8 @@ export async function runBuild(options: CliOptions): Promise<number> {
       await nitro.close();
     }
     const targetFile = join(outDir, targetName);
-    const contents = readFileSync(targetFile);
+    // 统一转成 Uint8Array，避免跨工作区 Buffer 类型不兼容。
+    const contents = new Uint8Array(readFileSync(targetFile));
     const bytes = contents.byteLength;
     const gzipBytes = gzipSync(contents).byteLength;
     const mapFile = `${targetFile}.map`;
