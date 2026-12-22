@@ -1,6 +1,6 @@
 {
   "name": "@vultro/nitro",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "在 Node、Bun 与 Cloudflare Workers（DO SQLite + R2）上运行 Convex 兼容后端的 Nitro 插件",
   "type": "module",
   "scripts": {
