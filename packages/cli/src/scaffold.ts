@@ -278,7 +278,7 @@ function renderPackageJson(
 
   const devDependencies: Record<string, string> = {
     "@types/node": thirdParty(NODE_TYPES_VERSION),
-    "@vultro/cli": vultro,
+    vultro,
     "@vultro/nitro": vultro,
     nitro: thirdParty(NITRO_VERSION),
     typescript: thirdParty(TYPESCRIPT_VERSION),
@@ -789,7 +789,7 @@ function ensurePackageJson(
     addDependency(packageJson, "dependencies", "convex", thirdParty(CONVEX_VERSION)) ||
     changed;
   changed =
-    addDependency(packageJson, "devDependencies", "@vultro/cli", vultro) || changed;
+    addDependency(packageJson, "devDependencies", "vultro", vultro) || changed;
   if (result.integration === "nitro") {
     changed =
       addDependency(packageJson, "devDependencies", "@vultro/nitro", vultro) || changed;

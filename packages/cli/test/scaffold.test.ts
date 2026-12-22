@@ -79,7 +79,7 @@ describe("vultro create", () => {
     expect(pkg.dependencies["@vultro/core"]).toBe("workspace:*");
     expect(pkg.dependencies.convex).toBe("catalog:");
     expect(pkg.dependencies.react).toBe("catalog:");
-    expect(pkg.devDependencies["@vultro/cli"]).toBe("workspace:*");
+    expect(pkg.devDependencies.vultro).toBe("workspace:*");
     expect(pkg.devDependencies["@vultro/nitro"]).toBe("workspace:*");
     expect(pkg.devDependencies["@vultro/test"]).toBeUndefined();
 
@@ -163,7 +163,7 @@ describe("vultro create", () => {
     expect(pkg.dependencies["@vultro/core"]).toMatch(/^\^/);
     expect(pkg.dependencies.convex).toMatch(/^\^/);
     expect(pkg.dependencies.react).toMatch(/^\^/);
-    expect(pkg.devDependencies["@vultro/cli"]).toMatch(/^\^/);
+    expect(pkg.devDependencies.vultro).toMatch(/^\^/);
     expect(pkg.devDependencies.vite).toMatch(/^\^/);
   });
 

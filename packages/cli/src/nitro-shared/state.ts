@@ -19,6 +19,11 @@ export function setConvexRuntime(next: ConvexRuntimeState | undefined): void {
   runtime = next;
 }
 
+/** 仅当当前运行时仍属于指定实例时清除，避免旧实例关闭时清掉新实例。 */
+export function clearConvexRuntime(expected: ConvexRuntimeState): void {
+  if (runtime === expected) runtime = undefined;
+}
+
 /** 设置按需初始化器（Cloudflare Durable Object 第一次访问时初始化）。 */
 export function setConvexRuntimeLoader(
   next: (() => Promise<ConvexRuntimeState>) | undefined,

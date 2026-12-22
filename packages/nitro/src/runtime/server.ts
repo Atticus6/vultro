@@ -13,7 +13,7 @@ export async function runQuery<Ref extends FunctionReference<"query">>(
   ...[args]: OptionalRestArgs<Ref>
 ): Promise<FunctionReturnType<Ref>> {
   const { engine } = await waitForConvexRuntime();
-  const value = await engine.runQuery(getFunctionName(reference), args);
+  const value = await engine.runQuery(getFunctionName(reference), args ?? {});
   return (value ?? null) as FunctionReturnType<Ref>;
 }
 
@@ -23,7 +23,10 @@ export async function runMutation<Ref extends FunctionReference<"mutation">>(
   ...[args]: OptionalRestArgs<Ref>
 ): Promise<FunctionReturnType<Ref>> {
   const { engine } = await waitForConvexRuntime();
-  const { value } = await engine.runMutation(getFunctionName(reference), args);
+  const { value } = await engine.runMutation(
+    getFunctionName(reference),
+    args ?? {},
+  );
   return (value ?? null) as FunctionReturnType<Ref>;
 }
 
@@ -33,7 +36,7 @@ export async function runAction<Ref extends FunctionReference<"action">>(
   ...[args]: OptionalRestArgs<Ref>
 ): Promise<FunctionReturnType<Ref>> {
   const { engine } = await waitForConvexRuntime();
-  const value = await engine.runAction(getFunctionName(reference), args);
+  const value = await engine.runAction(getFunctionName(reference), args ?? {});
   return (value ?? null) as FunctionReturnType<Ref>;
 }
 
@@ -45,9 +48,13 @@ export async function runInternalMutation<
   ...[args]: OptionalRestArgs<Ref>
 ): Promise<FunctionReturnType<Ref>> {
   const { engine } = await waitForConvexRuntime();
-  const { value } = await engine.runMutation(getFunctionName(reference), args, {
-    allowInternal: true,
-  });
+  const { value } = await engine.runMutation(
+    getFunctionName(reference),
+    args ?? {},
+    {
+      allowInternal: true,
+    },
+  );
   return (value ?? null) as FunctionReturnType<Ref>;
 }
 
@@ -59,7 +66,7 @@ export async function runInternalQuery<
   ...[args]: OptionalRestArgs<Ref>
 ): Promise<FunctionReturnType<Ref>> {
   const { engine } = await waitForConvexRuntime();
-  const value = await engine.runQuery(getFunctionName(reference), args, {
+  const value = await engine.runQuery(getFunctionName(reference), args ?? {}, {
     allowInternal: true,
   });
   return (value ?? null) as FunctionReturnType<Ref>;
