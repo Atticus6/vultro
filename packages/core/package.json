@@ -1,6 +1,6 @@
 {
   "name": "@vultro/core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Convex 兼容的后端内核（平台无关）",
   "type": "module",
   "exports": {
