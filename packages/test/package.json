@@ -1,6 +1,6 @@
 {
   "name": "@vultro/test",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "In-memory bun:test harness for @vultro/core",
   "type": "module",
   "exports": {
