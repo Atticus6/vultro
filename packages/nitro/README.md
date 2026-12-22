@@ -17,6 +17,7 @@ export default defineConfig({
 开发环境默认会向 HTML 注入托管的外部脚本 `https://dashboard-embedded.vultro.app/devtools.js`（在页面 origin 下执行）；传入 `vultroNitro({ prefix: "/convex", devtools: false })` 可关闭注入。
 
 模块会把解析后的挂载前缀注入 Vite 客户端环境变量 `VITE_CONVEX_URL`，前端通过 `import.meta.env.VITE_CONVEX_URL` 获取地址；该值可能是 `/convex` 等相对路径，传给 Convex 客户端前需用 `new URL(value, window.location.origin).href.replace(/\/+$/, "")` 转成无末尾斜杠的绝对 URL。不要在业务代码里硬编码 `/convex`；外部显式设置 `VITE_CONVEX_URL` 时优先使用外部值。
+静态 cron 与官方 Convex 一致：只读取根目录 `convex/crons.ts`，目标必须是根应用注册的 mutation / action；挂载组件不支持自己的 `crons.ts`。需要周期执行的组件函数时，在根 `crons.ts` 调度一个根应用 wrapper，再由 wrapper 通过 `ctx.scheduler` 调用 `components.*` 函数（或使用 `@convex-dev/crons` 动态注册）。
 开发模式启动后会写入 `.vultro/agent/status.json`（含 pid、backendUrl、ready 等），供 `vultro mcp` 自动发现后端；退出时更新为 `stopped: true`。
 项目根目录没有 `convex/` 时，首次 `dev` 或 `build` 会自动创建 `convex/schema.ts`（`todos` 表）与 `convex/todos.ts`（`list` / `add` / `toggle` / `remove`），并生成 `convex/_generated/`。
 开发与构建按运行时选择 SQLite 适配器：开发时检测 `process.versions.bun`，Bun 使用 `bun:sqlite`，Node（需 ≥ 22.22.0，提供 `node:sqlite`）使用 `node:sqlite`；构建产物在 `preset: "bun"` 时使用 Bun，其余 preset 使用 Node。使用 Vite + Nitro 时推荐写成 `bun --bun vite dev` / `bun --bun vite build`，在纯 Node 环境下也可直接用 Node 运行。新增 Convex 模块或修改组件挂载配置后，重启开发服务以重新扫描。

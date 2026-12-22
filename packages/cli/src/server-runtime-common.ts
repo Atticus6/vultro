@@ -6,7 +6,14 @@
  * - 把本地文件存储元数据写入 SQLite、文件内容写入 `<dbPath>.files`；
  * - 统一的本地来源判断、错误响应和运行时配置。
  */
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -66,10 +73,17 @@ export function isLoopbackIP(address: string | undefined): boolean {
 
 /** 判断 URL 是否指向本机。 */
 export function isLoopbackURL(url: URL | null): boolean {
-  return Boolean(url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
+  return Boolean(
+    url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname),
+  );
 }
 
-/** 仅开发模式接纳本机 / 托管 Dashboard 来源，避免外部网页随意调用本地接口。 */
+/**
+ * 仅开发模式接纳本机 / 托管 Dashboard 来源，避免外部网页随意调用本地接口。
+ *
+ * 反向代理可能让后端看到回环 peer 地址；`x-forwarded-for` 只用于收紧
+ * 判断（转发链必须全是回环地址），不能作为可信来源授予本地权限。
+ */
 export function isLocalDevRequest(
   request: Request,
   address: string | undefined,
@@ -77,7 +91,10 @@ export function isLocalDevRequest(
   if (!isLoopbackIP(address)) return false;
   if (!isLoopbackURL(URL.parse(request.url))) return false;
   const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded && !forwarded.split(",").every((ip) => isLoopbackIP(ip.trim()))) {
+  if (
+    forwarded &&
+    !forwarded.split(",").every((ip) => isLoopbackIP(ip.trim()))
+  ) {
     return false;
   }
   const origin = request.headers.get("origin");
@@ -131,7 +148,10 @@ async function createStorageKv(
   }
 
   async function removeRow(key: string): Promise<void> {
-    await database.prepare("DELETE FROM _vultro_kv WHERE key = ?").bind(key).run();
+    await database
+      .prepare("DELETE FROM _vultro_kv WHERE key = ?")
+      .bind(key)
+      .run();
   }
 
   async function listKeys(prefix: string): Promise<string[]> {
@@ -173,7 +193,9 @@ async function createStorageKv(
     .all<{ key: string; value: string | Uint8Array }>();
   for (const row of legacyRows) {
     const bytes =
-      typeof row.value === "string" ? new TextEncoder().encode(row.value) : row.value;
+      typeof row.value === "string"
+        ? new TextEncoder().encode(row.value)
+        : row.value;
     await writeObject(row.key, bytes);
     await removeRow(row.key);
   }

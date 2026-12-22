@@ -29,6 +29,22 @@ export declare const internal: FilterApi<
 >;
 
 export declare const components: {
+  "counter": {
+    "counter": {
+      "add": FunctionReference<"mutation", "internal", any, any>;
+      "clear": FunctionReference<"mutation", "internal", any, any>;
+      "list": FunctionReference<"query", "internal", any, any>;
+      "saveFile": FunctionReference<"mutation", "internal", any, any>;
+      "schedule": FunctionReference<"mutation", "internal", any, any>;
+    };
+    "notes": {
+      "notes": {
+        "add": FunctionReference<"mutation", "internal", any, any>;
+        "clear": FunctionReference<"mutation", "internal", any, any>;
+        "list": FunctionReference<"query", "internal", any, any>;
+      };
+    };
+  };
   "workflow": {
     "event": {
       "create": FunctionReference<"mutation", "internal", any, any>;

@@ -822,7 +822,13 @@ export class Engine {
     }));
   }
 
-  /** 注册提交监听器，返回取消函数。 */
+  /**
+   * 注册提交监听器，返回取消函数。
+   *
+   * 每次写入事务成功提交、版本推进后同步通知；校验失败 / handler 抛错导致
+   * 回滚时不会通知。SyncEngine 依赖它把非 WebSocket 来源（HTTP、直接
+   * Engine 调用、定时任务）的提交也实时推送给已订阅的连接。
+   */
   onCommit(listener: (version: number) => void): () => void {
     this.commitListeners.add(listener);
     return () => this.commitListeners.delete(listener);
@@ -1373,7 +1379,11 @@ export class Engine {
     }
   }
 
-  /** 关闭引擎（清理定时器；持久化任务保留在数据库里，下次启动会恢复）。 */
+  /**
+   * 关闭引擎（清理定时器；持久化任务保留在数据库里，下次启动会恢复）。
+   *
+   * 同时清空提交监听器，避免重建 Engine / SyncEngine 时旧订阅残留。
+   */
   close(): void {
     this.closed = true;
     this.clearJobTimer();
@@ -1869,7 +1879,11 @@ export class Engine {
   }
 
   /**
-   * 把 `convex/crons.ts` 的声明同步进数据库。
+   * 把根应用 `convex/crons.ts` 的声明同步进数据库。
+   *
+   * 对齐官方 Convex：只有根目录 `convex/crons.ts` 是静态 cron 来源，挂载
+   * 组件不支持组件内的 `crons.ts`。因此这里只在根应用注册表里解析目标；
+   * 组件函数需要通过根应用 wrapper + `ctx.scheduler` 调度。
    *
    * 同名任务的函数 / 参数 / 表达式没变时保留原来的 `next_run`（避免每次
    * 重建都重置计时）；删掉的声明会从表里移除，避免旧任务继续跑。

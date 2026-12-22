@@ -11,7 +11,7 @@ import type { ServerMessage } from "../src/protocol.ts";
 import { defineSchema, defineTable } from "../src/schema.ts";
 import { SyncEngine } from "../src/sync.ts";
 import { convexToJson } from "../src/values.ts";
-import { createTestEngine } from "./helpers.ts";
+import { createTestEngine, testModules } from "./helpers.ts";
 
 /** 收集服务端消息的假 socket。 */
 class FakeSocket {
@@ -102,6 +102,181 @@ describe("sync engine", () => {
       if (modification?.type === "QueryUpdated") {
         expect(JSON.stringify(modification.value)).toContain("live");
       }
+    } finally {
+      sync.close();
+      close();
+    }
+  });
+
+  test("同一连接的消息按到达顺序串行处理", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const { engine, close } = await createTestEngine({
+      modules: {
+        ...testModules(),
+        slow: {
+          send: mutation({
+            args: { body: v.string() },
+            handler: async (ctx: any, args: { body: string }) => {
+              markStarted();
+              await gate;
+              return ctx.db.insert("messages", {
+                room: "serial",
+                author: "a",
+                body: args.body,
+                at: Date.now(),
+              });
+            },
+          }),
+        },
+      },
+    });
+    const sync = new SyncEngine({ engine });
+    try {
+      const socket = new FakeSocket();
+      const connection = sync.attach(socket);
+      await sync.receive(
+        connection,
+        JSON.stringify({ type: "Connect", sessionId: "serial" }),
+      );
+
+      // 第一条 mutation 阻塞期间立刻发送第二条订阅消息；未串行时它会提前
+      // 查询旧数据并抢在 MutationResponse 前发出 Transition。
+      const first = sync.receive(
+        connection,
+        JSON.stringify({
+          type: "Mutation",
+          requestId: 1,
+          udfPath: "slow:send",
+          args: [convexToJson({ body: "after-gate" })],
+        }),
+      );
+      await started;
+      const second = sync.receive(
+        connection,
+        JSON.stringify({
+          type: "ModifyQuerySet",
+          baseVersion: 0,
+          newVersion: 1,
+          modifications: [
+            {
+              type: "Add",
+              queryId: 1,
+              udfPath: "messages:list",
+              args: [convexToJson({ room: "serial" })],
+            },
+          ],
+        }),
+      );
+
+      await Bun.sleep(20);
+      expect(
+        socket.messages.filter(
+          (message) =>
+            message.type === "Transition" ||
+            message.type === "MutationResponse",
+        ),
+      ).toHaveLength(0);
+
+      release();
+      await Promise.all([first, second]);
+      expect((await socket.waitFor("MutationResponse")).success).toBe(true);
+
+      const deadline = Date.now() + 2000;
+      let latest: unknown;
+      while (Date.now() < deadline) {
+        for (const message of socket.messages) {
+          if (message.type !== "Transition") continue;
+          for (const modification of message.modifications) {
+            if (
+              modification.type === "QueryUpdated" &&
+              JSON.stringify(modification.value).includes("after-gate")
+            ) {
+              latest = modification.value;
+            }
+          }
+        }
+        if (latest !== undefined) break;
+        await Bun.sleep(5);
+      }
+      expect(JSON.stringify(latest)).toContain("after-gate");
+    } finally {
+      release();
+      sync.close();
+      close();
+    }
+  });
+
+  test("直接 engine.runMutation 也会广播给订阅连接，close 后停止通知", async () => {
+    const { engine, close } = await createTestEngine();
+    const sync = new SyncEngine({ engine });
+    try {
+      const socket = new FakeSocket();
+      const connection = sync.attach(socket);
+      await sync.receive(
+        connection,
+        JSON.stringify({ type: "Connect", sessionId: "direct" }),
+      );
+      await sync.receive(
+        connection,
+        JSON.stringify({
+          type: "ModifyQuerySet",
+          baseVersion: 0,
+          newVersion: 1,
+          modifications: [
+            {
+              type: "Add",
+              queryId: 1,
+              udfPath: "messages:list",
+              args: [convexToJson({ room: "direct" })],
+            },
+          ],
+        }),
+      );
+      await socket.waitFor("Transition");
+
+      // 模拟 HTTP action / 定时任务等非 WebSocket 来源的提交。
+      await engine.runMutation("messages:send", {
+        room: "direct",
+        author: "system",
+        body: "pushed-by-engine",
+      });
+
+      const deadline = Date.now() + 2000;
+      let pushed = false;
+      while (Date.now() < deadline) {
+        for (const message of socket.messages) {
+          if (message.type !== "Transition") continue;
+          for (const modification of message.modifications) {
+            if (
+              modification.type === "QueryUpdated" &&
+              JSON.stringify(modification.value).includes("pushed-by-engine")
+            ) {
+              pushed = true;
+            }
+          }
+        }
+        if (pushed) break;
+        await Bun.sleep(5);
+      }
+      expect(pushed).toBe(true);
+
+      sync.close();
+      expect(sync.connectionCount).toBe(0);
+      const before = socket.messages.length;
+      await engine.runMutation("messages:send", {
+        room: "direct",
+        author: "system",
+        body: "after-close",
+      });
+      await Bun.sleep(20);
+      expect(socket.messages.length).toBe(before);
     } finally {
       sync.close();
       close();

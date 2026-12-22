@@ -20,6 +20,14 @@
  * `spec.schedule` 是下面 `CronSchedule` 的形状。这里直接读取它，
  * 不依赖 `convex` 包的内部实现，也不解析源码。
  *
+ * 对齐官方 Convex 的静态 cron 约束：
+ * - 只读取根应用的 `convex/crons.ts`；组件没有组件级 `crons.ts`，
+ *   组件里的周期任务通过 `ctx.scheduler` 或运行时 `@convex-dev/crons` 注册；
+ * - 静态 cron 的目标只能是根应用注册表里的 mutation / action；
+ *   要调度组件函数时，先指向根应用的 wrapper，再在 wrapper 里通过
+ *   `ctx.scheduler` 传入组件函数引用（`components.foo...` 引用本身不会被
+ *   `cronJobs()` 接受，读取阶段也只接受根应用函数路径字符串）。
+ *
  * 时间一律按 UTC 计算（与 Convex 文档一致）。
  */
 
