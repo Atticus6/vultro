@@ -182,7 +182,8 @@ function vultroRuntimeDirs(): string[] {
 export function nitro(pluginConfig?: NitroPluginConfig): NitroVitePlugin[] {
   const fsAllow: NitroVitePlugin = {
     name: "vultro:nitro-fs-allow",
-    config(config) {
+    // 只约束钩子实际读取的字段，避免 Nitro 和应用解析到不同 Vite 实例时类型冲突。
+    config(config: { root?: string; server?: { fs?: { allow?: string[] } } }) {
       // 先转为绝对路径，保证 searchForWorkspaceRoot 的返回结果不受应用 root 影响。
       const root = resolve(config.root || process.cwd());
       // 用户显式配置 allow 时保留其值；否则沿用 Vite 默认的工作区根目录。
@@ -205,13 +206,13 @@ export function nitro(pluginConfig?: NitroPluginConfig): NitroVitePlugin[] {
         },
       };
     },
-    configResolved(config) {
+    configResolved(config: { env: Record<string, unknown> }) {
       // Nitro 在 `nitro:init` 的 config 钩子中执行模块 setup；Vite 会在所有
       // config 钩子完成后才调用 configResolved，因此此时默认值已经写入环境变量。
       const fallback = process.env.VULTRO_CONVEX_URL_DEFAULT;
       if (!fallback) return;
       // config.env 已合并 .env 文件与进程环境，仅在用户未显式配置时补默认值。
-      const env = config.env as Record<string, string | undefined>;
+      const env = config.env;
       if (!env.VITE_CONVEX_URL) env.VITE_CONVEX_URL = fallback;
     },
   };
