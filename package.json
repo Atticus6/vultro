@@ -5,7 +5,7 @@
   "scripts": {
     "changeset": "changeset",
     "version-packages": "changeset version && bun install",
-    "release": "bun run --filter @vultro/cli build && bun packages/cli/scripts/prepare-publish.ts && node packages/vultro/src/index.js version && bun publish --recursive --access public && bunx --no-install changeset git-tag",
+    "release": "bun run --filter @vultro/cli build && bun packages/cli/scripts/prepare-publish.ts && node packages/vultro/src/index.js version && bun packages/cli/scripts/publish-packages.ts && bunx --no-install changeset git-tag",
     "test": "turbo run test",
     "e2e": "turbo run e2e",
     "verify": "bun run format:check && bun run check && bun run test && bun run e2e",
