@@ -6,7 +6,7 @@
  * - 把本地文件存储元数据写入 SQLite、文件内容写入 `<dbPath>.files`；
  * - 统一的本地来源判断、错误响应和运行时配置。
  */
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -69,7 +69,12 @@ export function isLoopbackURL(url: URL | null): boolean {
   return Boolean(url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
 }
 
-/** 仅开发模式接纳本机 / 托管 Dashboard 来源，避免外部网页随意调用本地接口。 */
+/**
+ * 仅开发模式接纳本机 / 托管 Dashboard 来源，避免外部网页随意调用本地接口。
+ *
+ * 反向代理可能让后端看到回环 peer 地址；`x-forwarded-for` 只用于收紧
+ * 判断（转发链必须全是回环地址），不能作为可信来源授予本地权限。
+ */
 export function isLocalDevRequest(
   request: Request,
   address: string | undefined,
@@ -156,7 +161,14 @@ async function createStorageKv(
     if (!path) throw new Error(`无效的 Convex 文件键：${key}`);
     const temporaryPath = `${path}.${crypto.randomUUID()}.tmp`;
     try {
-      await writeFile(temporaryPath, value, { flush: true });
+      // 使用 FileHandle.sync() 落盘，兼容不同运行时对 writeFile flush 选项的差异。
+      const handle = await open(temporaryPath, "w");
+      try {
+        await handle.writeFile(value);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
       await rename(temporaryPath, path);
     } catch (error) {
       await rm(temporaryPath, { force: true }).catch(() => undefined);
@@ -198,7 +210,7 @@ async function createStorageKv(
       const path = objectPath(key);
       if (!path) return null;
       try {
-        return await readFile(path);
+        return new Uint8Array(await readFile(path));
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
         throw error;

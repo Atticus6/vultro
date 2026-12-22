@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { defaultOptions } from "@vultro/cli/args";
 import { generate } from "@vultro/cli/codegen";
@@ -68,23 +75,61 @@ export const remove = mutation({
 });
 `;
 
+/** 完整 codegen 应产出的文件；仅存在 bootstrap server.js 不算生成完成。 */
+const REQUIRED_GENERATED_FILES = [
+  "api.d.ts",
+  "api.js",
+  "dataModel.d.ts",
+  "server.d.ts",
+  "server.js",
+] as const;
+
+/** 判断 convex/_generated 是否已包含完整 codegen 产物。 */
+function hasCompleteGeneratedFiles(convexDir: string): boolean {
+  const generatedDir = join(convexDir, "_generated");
+  return REQUIRED_GENERATED_FILES.every((file) =>
+    existsSync(join(generatedDir, file)),
+  );
+}
+
 /**
- * 检查 rootDir 是否存在 convex/，不存在时创建 todo-list 示例并生成
- * convex/_generated/。已存在时不做任何修改，返回 null。
+ * 检查 rootDir 是否存在完整的 convex/ 与 _generated/：
+ * - 不存在 convex/ 时创建 todo-list 示例并执行 codegen；
+ * - convex/ 已存在但上次 codegen 未产出完整文件时补做一次 codegen；
+ * - 已完成时不做任何修改，返回 null。
  */
 export async function ensureConvexScaffold(
   rootDir: string,
 ): Promise<ConvexScaffoldResult | null> {
   const convexDir = join(rootDir, "convex");
-  if (existsSync(convexDir)) return null;
+  const created = !existsSync(convexDir);
+  if (!created && hasCompleteGeneratedFiles(convexDir)) return null;
 
-  mkdirSync(convexDir, { recursive: true });
   const files = [
     { name: "schema.ts", content: TODO_SCHEMA_SOURCE },
     { name: "todos.ts", content: TODO_FUNCTIONS_SOURCE },
   ] as const;
-  for (const file of files) {
-    writeFileSync(join(convexDir, file.name), file.content, "utf8");
+  let createdScaffold = false;
+  if (created) {
+    // 先在暂存目录写完全部示例文件，再原子发布为 convex/，避免写入中断留下残缺目录。
+    const stagingDir = `${convexDir}.staging-${process.pid}-${randomUUID()}`;
+    try {
+      mkdirSync(stagingDir, { recursive: true });
+      for (const file of files) {
+        writeFileSync(join(stagingDir, file.name), file.content, "utf8");
+      }
+      if (!existsSync(convexDir)) {
+        try {
+          renameSync(stagingDir, convexDir);
+          createdScaffold = true;
+        } catch (error) {
+          // 并发启动可能已经发布了 convex/；只有目标确实不存在时才视为错误。
+          if (!existsSync(convexDir)) throw error;
+        }
+      }
+    } finally {
+      rmSync(stagingDir, { recursive: true, force: true });
+    }
   }
 
   // 复用 CLI 的 codegen，保证首次创建的 _generated 与服务端类型、api 引用一致。
@@ -97,8 +142,10 @@ export async function ensureConvexScaffold(
     { refreshModules: false },
   );
 
-  return {
-    convexDir,
-    files: files.map((file) => `convex/${file.name}`),
-  };
+  return createdScaffold
+    ? {
+        convexDir,
+        files: files.map((file) => `convex/${file.name}`),
+      }
+    : null;
 }

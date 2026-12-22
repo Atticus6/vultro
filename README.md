@@ -1,23 +1,37 @@
 # Vultro
 
-安装依赖后，在仓库根目录运行完整质量检查：
+[简体中文](README.zh-CN.md)
+
+Vultro is a **self-hosted, Convex-compatible backend**. Use the Convex SDK to define schemas and functions, and build reactive apps that update when your data changes.
+
+## Why Vultro?
+
+- **Realtime with the Convex SDK.** Write queries, mutations, actions, and HTTP actions, and subscribe to live data with `ConvexReactClient`.
+- **Run it where your app runs.** Use Bun or Node.js with local SQLite and file storage, or Cloudflare Workers with Durable Object SQLite and R2. Embed the backend in a Nitro app or run it as a standalone service.
+- **Inspect and test locally.** Browse data and run functions in the self-hosted Dashboard, inspect live traffic with the in-page DevTools, or test functions against an isolated in-memory backend.
+
+## Quick start
+
+The commands below use Bun as the package manager. Choose `--runtime node`, `--runtime bun`, or `--runtime cloudflare` to tell Vultro where the backend will run. Node.js and Cloudflare Workers deployments do not require Bun on the host.
+
+### Create a new project with `vultro create`
 
 ```bash
-bun install --frozen-lockfile
-cd plays/demo && bunx playwright install chromium && cd ../..
-bun run verify
+bunx vultro create my-app --runtime node --package-manager bun --install
+cd my-app
+bun run dev
 ```
 
-`verify` 按 **格式检查 → 类型检查 → Bun 测试 → Playwright E2E** 的顺序运行全仓检查；任一阶段失败就停止。Turborepo 会缓存可复用的检查结果，E2E 每次都启动真实运行时。
+Open the URL printed by Vite (usually <http://localhost:3000>). The CLI creates a chat app with realtime text and image messages and a backend mounted at `/convex`.
 
-也可以单独运行某一阶段：
+### Add Vultro to an existing project with `vultro init`
 
-| 命令                   | 用途                                                                                  |
-| ---------------------- | ------------------------------------------------------------------------------------- |
-| `bun run format`       | 用 `bun fmt` 修复格式；生成文件和构建产物会被排除                                     |
-| `bun run format:check` | 检查格式，不修改文件                                                                  |
-| `bun run check`        | 先检查工作区格式和依赖包类型，再检查本包类型；`typecheck` 仍是可用别名                |
-| `bun run test`         | 在类型检查及依赖包测试通过后，运行本包测试                                            |
-| `bun run e2e`          | 在 Demo 及其依赖通过测试后，运行 Bun、Node.js 和 Cloudflare Worker 的 Playwright 矩阵 |
+From the project's root:
 
-[Demo 和官方 Convex 组件示例](plays/demo/README.md)
+```bash
+bunx vultro init --runtime node
+```
+
+If the project already uses Nitro, keep running its usual dev command. Otherwise, start the standalone backend with `bun run dev:vultro` and point your frontend's Convex client at `http://127.0.0.1:3100`. If the project lacks a `convex/` directory, `init` adds starter functions.
+
+> These commands require access to the CLI and its dependencies in your package registry.

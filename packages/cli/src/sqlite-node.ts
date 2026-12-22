@@ -1,8 +1,25 @@
 /** 将 node:sqlite 连接适配为 Core 共用的 SQLite 接口。 */
 import { mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import type { SqlDatabase, SqlStatement } from "@vultro/core";
+
+/** node:sqlite 的最小结构；部分工作区的 @types/node 尚未声明该模块。 */
+interface NodeSqliteStatement {
+  all(...params: unknown[]): unknown[];
+  get(...params: unknown[]): unknown;
+  run(...params: unknown[]): unknown;
+}
+
+interface NodeDatabaseSync {
+  exec(sql: string): void;
+  prepare(sql: string): NodeSqliteStatement;
+  close(): void;
+}
+
+const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as {
+  DatabaseSync: new (path: string) => NodeDatabaseSync;
+};
 
 /** Node sqlite 只接受原始 SQL 值，这里把 boolean/undefined 规整一下。 */
 function normalizeSqlParam(
@@ -14,7 +31,7 @@ function normalizeSqlParam(
 }
 
 /** 把 Node 的 DatabaseSync 适配成 Core 的 SqlDatabase。 */
-function createNodeSqlDatabase(db: DatabaseSync): SqlDatabase {
+function createNodeSqlDatabase(db: NodeDatabaseSync): SqlDatabase {
   return {
     dialect: "sqlite",
     prepare(sql): SqlStatement {

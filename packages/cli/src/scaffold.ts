@@ -53,10 +53,8 @@ import {
 } from "./scaffold-templates.ts";
 
 /**
- * 当前仓库的 @vultro/* 包尚未发版：
- * - 默认使用 workspace:* 引用 @vultro 包、catalog: 引用第三方依赖，
- *   生成到仓库 plays/* 下可直接被 Bun workspace 链接并运行；
- * - 传入 --no-workspace 时改用下面的发版版本号，供发布后独立项目使用。
+ * 独立项目默认写入版本范围。使用 --workspace 时，@vultro 包改用
+ * workspace:*，第三方依赖改用 catalog:，便于在本仓库内直接联调。
  */
 const CONVEX_VERSION = "^1.51.2";
 /** Cloudflare 开发时由 Nitro 使用 Miniflare 启动本地 Worker。 */
@@ -95,7 +93,7 @@ export interface CreateProjectOptions {
   install?: boolean;
   /** 是否允许非空目录并覆盖已有文件。 */
   force?: boolean;
-  /** 是否使用 workspace:* / catalog: 依赖；默认 true。 */
+  /** 是否使用 workspace:* / catalog: 依赖；默认 false。 */
   workspace?: boolean;
   /** 测试注入：安装依赖。 */
   runInstall?: (rootDir: string, packageManager: PackageManager) => void;
@@ -117,7 +115,7 @@ export interface InitProjectOptions {
   install?: boolean;
   /** 保留旧版调用参数；init 始终只合并可安全编辑的配置。 */
   force?: boolean;
-  /** 是否使用 workspace:* / catalog: 依赖；默认 true。 */
+  /** 是否使用 workspace:* / catalog: 依赖；默认 false。 */
   workspace?: boolean;
   /** 测试注入：安装依赖。 */
   runInstall?: (rootDir: string, packageManager: PackageManager) => void;
@@ -259,8 +257,8 @@ function nitroPreset(runtime: ScaffoldRuntime): string {
 /**
  * 渲染新项目的 package.json。
  *
- * workspace 为 true（默认）时 @vultro 包写 workspace:*、第三方依赖写 catalog:；
- * 为 false（--no-workspace）时写入已发版版本号。
+ * workspace 为 true 时 @vultro 包写 workspace:*、第三方依赖写 catalog:；
+ * 默认写入版本范围，供独立项目安装。
  */
 function renderPackageJson(
   name: string,
@@ -278,7 +276,7 @@ function renderPackageJson(
 
   const devDependencies: Record<string, string> = {
     "@types/node": thirdParty(NODE_TYPES_VERSION),
-    "@vultro/cli": vultro,
+    vultro,
     "@vultro/nitro": vultro,
     nitro: thirdParty(NITRO_VERSION),
     typescript: thirdParty(TYPESCRIPT_VERSION),
@@ -347,7 +345,7 @@ function renderViteConfig(): string {
   const imports = [
     'import react from "@vitejs/plugin-react";',
     'import { defineConfig } from "vite";',
-    'import { nitro } from "nitro/vite";',
+    'import { nitro } from "@vultro/nitro/vite";',
   ];
   const plugins = ["react()", "nitro()"];
   return `${GENERATED_MARKER}
@@ -641,7 +639,7 @@ export async function createProject(
     generated: false,
   };
 
-  const workspace = options.workspace !== false;
+  const workspace = options.workspace ?? false;
   for (const [relativePath, content] of Object.entries(
     createFileMap(name, runtime, packageManager, workspace),
   )) {
@@ -788,8 +786,7 @@ function ensurePackageJson(
   changed =
     addDependency(packageJson, "dependencies", "convex", thirdParty(CONVEX_VERSION)) ||
     changed;
-  changed =
-    addDependency(packageJson, "devDependencies", "@vultro/cli", vultro) || changed;
+  changed = addDependency(packageJson, "devDependencies", "vultro", vultro) || changed;
   if (result.integration === "nitro") {
     changed =
       addDependency(packageJson, "devDependencies", "@vultro/nitro", vultro) || changed;
@@ -902,7 +899,7 @@ export async function initProject(
     rootDir,
     options.runtime,
     result,
-    options.workspace !== false,
+    options.workspace ?? false,
     existing,
   );
   ensureConvexStarter(rootDir, result);
@@ -1143,7 +1140,7 @@ export async function runCreateCommand(options: CliOptions): Promise<number> {
       packageManager: resolvedPackageManager,
       install,
       force,
-      workspace: options.workspace !== false,
+      workspace: options.workspace,
     });
     if (options.json) {
       console.log(
@@ -1225,7 +1222,7 @@ export async function runInitCommand(options: CliOptions): Promise<number> {
       packageManager: resolvedPackageManager,
       install,
       force: options.force,
-      workspace: options.workspace !== false,
+      workspace: options.workspace,
     });
     if (options.json) {
       console.log(

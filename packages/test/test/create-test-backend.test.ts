@@ -214,6 +214,25 @@ describe("@flat/test createTestBackend", () => {
     await expect(a.query("messages:list")).rejects.toThrow(/closed/);
   });
 
+  test("重复 close 返回同一个清理 Promise，并等待数据库释放", async () => {
+    const t = create();
+    const first = t.close();
+    const second = t.close();
+    expect(second).toBe(first);
+    await Promise.all([first, second]);
+    expect(() => t.db.execSync("SELECT 1")).toThrow();
+  });
+
+  test("lazy schema 在创建数据库前同步拒绝", () => {
+    expect(() =>
+      createTestBackend({
+        modules: {
+          "schema.ts": () => schema,
+        },
+      }),
+    ).toThrow("Schema module is a lazy loader");
+  });
+
   test("onCommit 版本号与 createTestRuntime / createTestFlat 别名", async () => {
     const versions: number[] = [];
     const t = createTestRuntime({

@@ -11,8 +11,8 @@
       "devDependencies": {
         "@changesets/cli": "^3.2.0",
         "@types/bun": "latest",
-        "@vultro/cli": "workspace:*",
         "turbo": "^2.11.17",
+        "vultro": "workspace:*",
       },
       "peerDependencies": {
         "typescript": "^7",
@@ -48,6 +48,7 @@
         "@types/react-dom": "catalog:",
         "@vitejs/plugin-react": "catalog:",
         "@vultro/devtools": "workspace:*",
+        "@vultro/nitro": "workspace:*",
         "miniflare": "catalog:",
         "vite": "catalog:",
       },
@@ -122,10 +123,16 @@
       },
       "devDependencies": {
         "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "vite": "catalog:",
       },
       "peerDependencies": {
         "nitro": "^3.0.261211-rc",
+        "vite": "^8",
       },
+      "optionalPeers": [
+        "vite",
+      ],
     },
     "packages/shared": {
       "name": "@vultro/shared",
@@ -167,6 +174,19 @@
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
         "tailwindcss": "catalog:",
+      },
+    },
+    "packages/vultro": {
+      "name": "vultro",
+      "version": "0.0.4",
+      "bin": {
+        "vultro": "./src/index.ts",
+      },
+      "dependencies": {
+        "@vultro/cli": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
       },
     },
     "plays/demo": {
@@ -1477,6 +1497,8 @@
     "victory-vendor": ["victory-vendor@38.2.1", "https://registry.npmmirror.com/victory-vendor/-/victory-vendor-38.2.1.tgz", { "dependencies": { "@types/d3-array": "^3.0.3", "@types/d3-ease": "^3.0.0", "@types/d3-interpolate": "^3.0.1", "@types/d3-scale": "^4.0.2", "@types/d3-shape": "^3.1.0", "@types/d3-time": "^3.0.0", "@types/d3-timer": "^3.0.0", "d3-array": "^3.1.6", "d3-ease": "^3.0.1", "d3-interpolate": "^3.0.1", "d3-scale": "^4.0.2", "d3-shape": "^3.1.0", "d3-time": "^3.0.0", "d3-timer": "^3.0.1" } }, "sha512-AMD64YCnyRqgt5h8eGSgUgUcixKyS2mwb2cTbcrUvyuyn3I+tBloZIOtTN+yc2T4jLfy+GwydNGcRkGMOTeBpQ=="],
 
     "vite": ["vite@8.4.4", "https://registry.npmmirror.com/vite/-/vite-8.4.4.tgz", { "dependencies": { "lightningcss": "^1.33.0", "picomatch": "^4.0.7", "postcss": "^8.5.35", "rolldown": "~1.5.0", "tinyglobby": "^0.2.17" }, "optionalDependencies": { "fsevents": "~2.3.3", "napi-windows-process-start-time": "^0.1.0" }, "peerDependencies": { "@types/node": "^20.19.0 || >=22.12.0", "@vitejs/devtools": "^0.7.1 || ^0.8.0 || ^0.9.0", "esbuild": "^0.27.0 || ^0.28.0", "jiti": ">=1.21.0", "less": "^4.0.0", "sass": "^1.70.0", "sass-embedded": "^1.70.0", "stylus": ">=0.54.8", "sugarss": "^5.0.0", "terser": "^5.16.0", "tsx": "^4.8.1", "yaml": "^2.4.2" }, "optionalPeers": ["@types/node", "@vitejs/devtools", "esbuild", "jiti", "less", "sass", "sass-embedded", "stylus", "sugarss", "terser", "tsx", "yaml"], "bin": { "vite": "bin/vite.js" } }, "sha512-UTXAyqEBRcwJNo562rfFirbxBDHRJg7RbYGBdSDsBp+UyZQqc3aOX39Mi0ga4gPT8T0/9w8lMTaDC/RTaJO+RQ=="],
+
+    "vultro": ["vultro@workspace:packages/vultro"],
 
     "w3c-keyname": ["w3c-keyname@2.2.8", "https://registry.npmmirror.com/w3c-keyname/-/w3c-keyname-2.2.8.tgz", {}, "sha512-dpojBhNsCNN7T82Tm7k26A6G9ML3NkhDsnw9n/eoxSRlVBB4CEtIQ/KTCLI2Fwf3ataSXRhYFkQi3SlnFwPvPQ=="],
 

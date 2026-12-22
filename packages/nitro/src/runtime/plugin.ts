@@ -15,6 +15,7 @@ import { definePlugin } from "nitro";
 import registry from "#vultro/convex-registry";
 import { adaptConvexFunctions } from "@vultro/cli/nitro-shared/convex-functions";
 import {
+  clearConvexRuntime,
   setConvexRuntime,
   useConvexRuntime,
 } from "@vultro/cli/nitro-shared/state";
@@ -64,12 +65,14 @@ export default definePlugin(async (nitroApp) => {
   }
 
   const sync = new SyncEngine({ engine, adminToken });
-  setConvexRuntime({ engine, http: createHttpHandler(engine), sync });
+  const runtime = { engine, http: createHttpHandler(engine), sync };
+  setConvexRuntime(runtime);
   nitroApp.hooks.hook("close", async () => {
     sync.close();
     engine.close();
     close();
-    setConvexRuntime(undefined);
+    // 只清理本实例注册的运行时，避免重载时旧实例关闭误清新实例。
+    clearConvexRuntime(runtime);
     if (temporaryStorage)
       await rm(temporaryStorage, { recursive: true, force: true });
   });

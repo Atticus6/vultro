@@ -1,6 +1,7 @@
 /** 为每个 Playwright worker 启动独立的 Vultro 后端和 Demo 前端。 */
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { cp, mkdtemp, rm, symlink } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -50,6 +51,14 @@ export const test = base.extend<{}, { deployment: Deployment }>({
           cp(join(root, "convex"), join(directory, "convex"), {
             recursive: true,
           }),
+          // convex.config.ts 以相对路径挂载 ../components；临时项目也要带上该目录。
+          ...(existsSync(join(root, "components"))
+            ? [
+                cp(join(root, "components"), join(directory, "components"), {
+                  recursive: true,
+                }),
+              ]
+            : []),
           cp(join(root, "package.json"), join(directory, "package.json")),
           symlink(
             join(root, "node_modules"),

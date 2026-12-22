@@ -1,40 +1,32 @@
-# @flat/core
+# @vultro/core
 
-Convex 兼容的后端内核，平台无关。依赖注入的三个接口：
+[简体中文](README.zh-CN.md)
 
-- `SqlDatabase`：异步 SQL（只要求 SQLite 方言），例如 Nitro 的 `useDatabase()`；
-- `KeyValueStore`：文件字节与 token，例如 `useKV()`；
-- `SyncSocket`：WebSocket 连接只需要 `send` / `close`。
+Convex-compatible backend engine. It runs registered functions, stores documents in SQLite, and exposes the HTTP and WebSocket sync protocols. Most projects use it through the [CLI](../cli/README.md), [Nitro module](../nitro/README.md), or [test harness](../test/README.md).
 
-## 目录
+## Integration
 
-| 文件                      | 职责                                                              |
-| ------------------------- | ----------------------------------------------------------------- |
-| `schema.ts`               | `defineSchema` / `defineTable`，兼容官方 `convex/server` 返回结构 |
-| `functions.ts`            | `query` / `mutation` / `action` 与 internal 变体                  |
-| `store.ts`                | 文档存储（SQL，`_convex_documents` / `_convex_meta`）             |
-| `database.ts`             | `ctx.db`：查询构建器、索引、过滤器、写入器                        |
-| `context.ts`              | `ctx` 组装、KV 文件存储、scheduler 接口                           |
-| `engine.ts`               | 函数注册表、执行、版本、提交广播                                  |
-| `http.ts`                 | Convex HTTP API（`/api/*`、`/_storage/*`、`/health`）             |
-| `sync.ts` / `protocol.ts` | WebSocket 同步协议                                                |
-| `values.ts`               | 复用官方 `convex/values` 的线格式 / 错误序列化                    |
-
-## 用法
+A custom host provides a `SqlDatabase` adapter for SQLite and a `KeyValueStore` for storage data. It also adapts each WebSocket connection to the `SyncSocket` interface (`send` and `close`). The host wires the returned HTTP handler and sync engine into its own server lifecycle.
 
 ```ts
-import { createHttpHandler, Engine, SyncEngine } from "@flat/core";
+import { createHttpHandler, Engine, SyncEngine } from "@vultro/core";
 
 const engine = await Engine.create({ database, kv, schema, modules });
 const http = createHttpHandler(engine);
 const sync = new SyncEngine({ engine });
 ```
 
-## 事务与版本
+Here `schema` is your Convex schema, `modules` is the function-module registry, and `database` and `kv` are host adapters. HTTP routes include `/api/*`, `/_http/*`, `/_storage/*`, and `/health`; sync is at `/api/:version/sync`. The configured prefix applies to both transports. For optional Convex Auth integration, see the [Demo configuration](../../plays/demo/README.md).
 
-- 每次 mutation 串行执行，读取「存储 + 本次未提交写入」的合并视图；
-- 提交时写入文档并把 `version` 递增为 `max(Date.now(), version + 1)`；
-- 提交成功后触发 `onCommit`，同步引擎据此重算所有订阅。
+| Export                  | Purpose                                                               |
+| ----------------------- | --------------------------------------------------------------------- |
+| `@vultro/core`          | Engine, platform adapters, schema and function helpers, HTTP and sync |
+| `@vultro/core/config`   | Build-time configuration and dependency/version detection             |
+| `@vultro/core/server`   | Server-side function and schema helpers                               |
+| `@vultro/core/protocol` | Sync protocol types and frames                                        |
 
-SQLite 支持交互事务时使用 `BEGIN IMMEDIATE / COMMIT / ROLLBACK`；D1 等不支持
-交互事务的驱动退化为顺序写入（由单写者队列保证实例内不并发）。
+## Persistence
+
+Mutations are serialized within an engine and can read their own pending writes. The store commits document writes and the version together on transactional SQLite adapters. After a successful commit, WebSocket sync re-evaluates subscriptions affected by the changed data. Use one running instance per local SQLite file.
+
+Run `bun run --filter @vultro/core test` from the repository root.

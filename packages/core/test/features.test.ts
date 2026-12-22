@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { httpRouter } from "convex/server";
+import { anyApi, componentsGeneric, cronJobs, httpRouter } from "convex/server";
 import { v } from "convex/values";
 
 import { computeNextRun, parseCron, readCronSpecs } from "../src/crons.ts";
@@ -255,6 +255,171 @@ describe("crons", () => {
     expect(computeNextRun({ type: "cron", cron: "15 7 * * *" }, now)).toBe(
       Date.UTC(2026, 0, 1, 7, 15),
     );
+  });
+
+  test("cronJobs() 只接受根应用函数引用，组件引用按官方行为被拒绝", () => {
+    const crons = cronJobs();
+    crons.interval(
+      "every-minute-write",
+      { seconds: 30 },
+      (anyApi as any).messages.send,
+      {
+        room: "cron",
+      },
+    );
+
+    expect(readCronSpecs(crons)).toEqual([
+      {
+        identifier: "every-minute-write",
+        path: "messages:send",
+        args: { room: "cron" },
+        schedule: { type: "interval", seconds: 30 },
+      },
+    ]);
+
+    // 官方组件引用只带 toReferencePath，cronJobs() 的 getFunctionName()
+    // 会拒绝；根应用应通过 wrapper + ctx.scheduler 调度组件函数。
+    expect(() =>
+      crons.interval(
+        "invalid-component-reference",
+        { seconds: 30 },
+        (componentsGeneric() as any).counter.counter.add as never,
+        {},
+      ),
+    ).toThrow(/Expected function reference/);
+  });
+
+  test("静态 cron 只注册根应用任务，组件任务通过根 wrapper 调度", async () => {
+    const component = {
+      schema: defineSchema({
+        counters: defineTable({ value: v.number() }),
+      }),
+      modules: {
+        counter: {
+          increment: mutation({
+            args: { by: v.number() },
+            returns: v.number(),
+            handler: async (ctx: any, args: { by: number }) => {
+              const doc = await ctx.db.query("counters").first();
+              if (!doc) {
+                await ctx.db.insert("counters", { value: args.by });
+                return args.by;
+              }
+              const next = (doc.value as number) + args.by;
+              await ctx.db.patch(doc._id, { value: next });
+              return next;
+            },
+          }),
+          read: query({
+            args: {},
+            returns: v.number(),
+            handler: async (ctx: any) => {
+              const doc = await ctx.db.query("counters").first();
+              return (doc?.value as number | undefined) ?? 0;
+            },
+          }),
+        },
+      },
+      // 非官方字段：即使组件对象里出现自己的 crons，也不应被引擎注册。
+      crons: {
+        isCrons: true,
+        crons: {
+          componentOnly: {
+            name: "counter:increment",
+            args: [{ by: 9 }],
+            schedule: { type: "interval", seconds: 1 },
+          },
+        },
+      },
+    };
+    const originalWarn = console.warn;
+    const warnings: string[] = [];
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map((value) => String(value)).join(" "));
+    };
+    let testEngine: Awaited<ReturnType<typeof createTestEngine>> | undefined;
+    try {
+      testEngine = await createTestEngine({
+        modules: {
+          demo: {
+            triggerCounter: mutation({
+              args: {},
+              returns: v.string(),
+              handler: (ctx: any) =>
+                ctx.scheduler.runAfter(
+                  60_000,
+                  {
+                    __convexFunctionPath: "counter:increment",
+                    __componentPath: "counter",
+                  },
+                  { by: 1 },
+                ),
+            }),
+          },
+        },
+        components: { counter: component },
+        crons: {
+          isCrons: true,
+          crons: {
+            rootTick: {
+              name: "demo:triggerCounter",
+              args: [],
+              schedule: { type: "interval", seconds: 1 },
+            },
+            componentTick: {
+              name: "counter:increment",
+              args: [{ by: 99 }],
+              schedule: { type: "interval", seconds: 1 },
+            },
+          },
+        },
+      });
+      const { engine, database } = testEngine;
+      const rows = (await database
+        .prepare("SELECT name, path FROM _convex_crons ORDER BY name")
+        .all()) as Array<{ name: string; path: string }>;
+      // 只有根应用静态 cron；手写的组件路径和组件自带 crons 都被忽略。
+      expect(rows).toEqual([{ name: "rootTick", path: "demo:triggerCounter" }]);
+      expect(
+        warnings.some((warning) => warning.includes("counter:increment")),
+      ).toBe(true);
+
+      await database
+        .prepare("UPDATE _convex_crons SET next_run = ?")
+        .bind(Date.now() - 1)
+        .run();
+      await engine.runDueJobs();
+
+      const jobs = (await database
+        .prepare(
+          "SELECT path, component_path, status FROM _convex_jobs ORDER BY created_at",
+        )
+        .all()) as Array<{
+        path: string;
+        component_path: string;
+        status: string;
+      }>;
+      expect(jobs).toEqual([
+        {
+          path: "counter:increment",
+          component_path: "counter",
+          status: "pending",
+        },
+      ]);
+
+      // 把 wrapper 调度的组件任务拨到过去，执行后应更新组件命名空间的数据。
+      await database
+        .prepare("UPDATE _convex_jobs SET run_at = ? WHERE status = 'pending'")
+        .bind(Date.now() - 1)
+        .run();
+      await engine.runDueJobs();
+      expect(
+        await engine.runQuery("counter:read", {}, { componentPath: "counter" }),
+      ).toBe(1);
+    } finally {
+      console.warn = originalWarn;
+      testEngine?.close();
+    }
   });
 
   test("cron 声明会持久化、到期后执行，删除声明会清理旧任务", async () => {

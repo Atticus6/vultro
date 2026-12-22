@@ -10,6 +10,39 @@ import { mutation, query } from "../src/functions.ts";
 import { createTestEngine } from "./helpers.ts";
 
 describe("engine", () => {
+  test("onCommit 只通知成功提交，取消后不再触发", async () => {
+    const { engine, close } = await createTestEngine();
+    try {
+      const versions: number[] = [];
+      const unsubscribe = engine.onCommit((version) => {
+        versions.push(version);
+      });
+
+      // 回滚的事务不能通知订阅者。
+      await expect(
+        engine.runMutation("messages:failAfterInsert", {}),
+      ).rejects.toThrow("boom");
+      expect(versions).toEqual([]);
+
+      const committed = await engine.runMutation("messages:send", {
+        room: "commit",
+        author: "a",
+        body: "first",
+      });
+      expect(versions).toEqual([committed.version]);
+
+      unsubscribe();
+      await engine.runMutation("messages:send", {
+        room: "commit",
+        author: "a",
+        body: "second",
+      });
+      expect(versions).toEqual([committed.version]);
+    } finally {
+      close();
+    }
+  });
+
   test("mutation 写入后 query 能读到，版本递增", async () => {
     const { engine, close } = await createTestEngine();
     try {

@@ -150,7 +150,10 @@ export function createDevToolsHooks(options: VultroDevToolsOptions = {}): DevToo
        * directory lets the `/@fs` URL below reach Vite's own transform pipeline.
        */
       const allow = config.server?.fs?.allow;
-      if (Array.isArray(allow) && !allow.includes(MODULE_DIR)) allow.push(MODULE_DIR);
+      // Vite 在解析配置时已将 allow 条目规范化为正斜杠，并在每次请求时按正斜杠路径比较；
+      // Windows 的 MODULE_DIR 含反斜杠，补齐转换，避免 /@fs 资源被 403 拒绝。
+      const moduleDir = toPosixPath(MODULE_DIR);
+      if (Array.isArray(allow) && !allow.includes(moduleDir)) allow.push(moduleDir);
     },
     configureServer(server) {
       if (!active) return;

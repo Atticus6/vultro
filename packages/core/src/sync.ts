@@ -110,6 +110,8 @@ export class SyncEngine {
     this.adminToken = options.adminToken;
     this.authenticate = options.authenticate ?? this.engine.convexAuth?.verify;
     this.pingIntervalMs = options.pingIntervalMs ?? 20_000;
+    // 任何来源的成功写入（HTTP、直接调用 Engine、定时任务）都会触发这里，
+    // 与官方 Convex 一样把提交广播给所有已订阅连接，不只限于 WebSocket 发起的 mutation。
     this.unsubscribeCommit = this.engine.onCommit((version) => {
       // commit 监听器是旁路：刷新失败不能变成未处理的 Promise 拒绝。
       void this.notify(version).catch((error) => {
@@ -195,7 +197,14 @@ export class SyncEngine {
     return connection;
   }
 
-  /** 处理一条客户端消息；同一连接的消息严格串行。 */
+  /**
+   * 处理一条客户端消息；同一连接的消息严格按到达顺序串行。
+   *
+   * 与官方 WebSocket 连接语义一致：上一条消息（尤其是 mutation / action）
+   * 完成前不会开始处理下一条，避免 ModifyQuerySet、MutationResponse 与
+   * Transition 乱序或读到旧版本。处理异常时发送 FatalError 并断开连接，
+   * 队列本身保持可用。
+   */
   receive(connection: SyncConnection, raw: string): Promise<void> {
     const run = () =>
       this.handleMessage(connection, raw).catch((error) => {
@@ -238,7 +247,12 @@ export class SyncEngine {
     }
   }
 
-  /** 关闭全部连接并清理定时器。 */
+  /**
+   * 关闭全部连接、停止 Ping 并取消 Engine 的提交监听。
+   *
+   * 可重复调用；释放后即使 Engine 继续提交，也不会再触发本实例的通知，
+   * 避免 Nitro 热重载 / 测试重建时累积监听器和旧连接。
+   */
   close(): void {
     this.unsubscribeCommit();
     this.stopPing();

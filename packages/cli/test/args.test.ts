@@ -18,6 +18,16 @@ afterEach(() => {
 });
 
 describe("CLI 参数解析", () => {
+  test("create / init 默认生成独立项目依赖，显式开启后使用工作区依赖", () => {
+    for (const command of ["create", "init"]) {
+      expect(parseArgs([command]).workspace).toBe(false);
+      expect(parseArgs([command, "--workspace"]).workspace).toBe(true);
+      expect(parseArgs([command, "--workspace", "--no-workspace"]).workspace).toBe(
+        false,
+      );
+    }
+  });
+
   test("start 支持指定 runtime、端口和 host", () => {
     const options = parseArgs([
       "start",

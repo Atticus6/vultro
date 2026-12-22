@@ -1,7 +1,13 @@
 name: CI
 
 on:
+  push:
+    branches:
+      - dev
   pull_request:
+    branches:
+      - dev
+      - main
   workflow_call:
 
 permissions:
@@ -12,6 +18,9 @@ jobs:
     name: Format, typecheck, test and E2E
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
     env:
       CI: 'true'
     steps:
@@ -30,6 +39,13 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Set up Turborepo Remote Cache
+        # fork PR 没有 OIDC 令牌，跳过远程缓存以免阻断本地验证。
+        if: vars.TURBO_TEAM != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: vercel/setup-turborepo-remote-cache-action@v1.1.0
+        with:
+          team: ${{ vars.TURBO_TEAM }}
 
       - name: Install Playwright Chromium
         working-directory: plays/demo

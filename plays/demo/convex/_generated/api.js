@@ -36,6 +36,22 @@ export const internal = anyApi;
 
 /** Component function reference tree, matching Convex / @concavejs/cli codegen shape. */
 export const components = {
+  "counter": makeComponentReference("_reference/childComponent/counter", {
+    "counter": makeComponentReference("_reference/childComponent/counter/counter", {
+      "add": makeComponentReference("_reference/childComponent/counter/counter/add"),
+      "clear": makeComponentReference("_reference/childComponent/counter/counter/clear"),
+      "list": makeComponentReference("_reference/childComponent/counter/counter/list"),
+      "saveFile": makeComponentReference("_reference/childComponent/counter/counter/saveFile"),
+      "schedule": makeComponentReference("_reference/childComponent/counter/counter/schedule")
+    }),
+    "notes": makeComponentReference("_reference/childComponent/counter.notes", {
+      "notes": makeComponentReference("_reference/childComponent/counter.notes/notes", {
+        "add": makeComponentReference("_reference/childComponent/counter.notes/notes/add"),
+        "clear": makeComponentReference("_reference/childComponent/counter.notes/notes/clear"),
+        "list": makeComponentReference("_reference/childComponent/counter.notes/notes/list")
+      })
+    })
+  }),
   "workflow": makeComponentReference("_reference/childComponent/workflow", {
     "event": makeComponentReference("_reference/childComponent/workflow/event", {
       "create": makeComponentReference("_reference/childComponent/workflow/event/create"),
