@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -79,11 +80,52 @@ describe("createStorageKv", () => {
     expect(
       new TextDecoder().decode((await kv.getItemRaw?.(key)) as Uint8Array),
     ).toBe("new-write");
+    // EEXIST 成功分支不能遗留临时副本。
+    expect(readdirSync(directory)).toEqual([id]);
     const row = await database
       .prepare("SELECT key FROM _vultro_kv WHERE key = ?")
       .bind(key)
       .get();
     expect(row).toBeNull();
+  });
+
+  test("迁移遇到同名目录时保留旧 BLOB 并跳过", async () => {
+    const { directory, database } = createStore();
+    const id = "d".repeat(36);
+    const key = `storage/objects/${id}`;
+    const bytes = new TextEncoder().encode("legacy-dir-conflict");
+    await database.exec(
+      "CREATE TABLE _vultro_kv (key TEXT PRIMARY KEY, value BLOB NOT NULL)",
+    );
+    await database
+      .prepare("INSERT INTO _vultro_kv (key, value) VALUES (?, ?)")
+      .bind(key, bytes)
+      .run();
+    mkdirSync(join(directory, id));
+
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(" "));
+    };
+    let kv: Awaited<ReturnType<typeof createStorageKv>>;
+    try {
+      kv = await createStorageKv(database, directory);
+    } finally {
+      console.warn = originalWarn;
+    }
+
+    expect(readdirSync(directory)).toEqual([id]);
+    expect(warnings.some((line) => line.includes(id))).toBe(true);
+    const row = await database
+      .prepare("SELECT value FROM _vultro_kv WHERE key = ?")
+      .bind(key)
+      .get<{ value: Uint8Array }>();
+    expect(row).not.toBeNull();
+    expect(new TextDecoder().decode(row!.value)).toBe("legacy-dir-conflict");
+    expect(
+      new TextDecoder().decode((await kv!.getItemRaw?.(key)) as Uint8Array),
+    ).toBe("legacy-dir-conflict");
   });
 
   test("文件缺失时回退旧 BLOB，删除对象时同时清理数据库记录", async () => {

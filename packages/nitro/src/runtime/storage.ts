@@ -1,5 +1,7 @@
 /** 将 Convex 文件内容写入本地目录，文件元数据与上传凭据由 SQLite 保存。 */
+import { constants } from "node:fs";
 import {
+  access,
   link,
   mkdir,
   open,
@@ -7,7 +9,7 @@ import {
   readFile,
   rename,
   rm,
-  writeFile,
+  stat,
 } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { KeyValueStore, SqlDatabase } from "@vultro/core";
@@ -116,14 +118,33 @@ export async function createStorageKv(
     // 先写同目录的临时文件再发布，读取方不会看到只写了一部分的内容。
     const temporaryPath = `${path}.${crypto.randomUUID()}.tmp`;
     try {
-      await writeFile(temporaryPath, value, { flush: true });
+      // 显式写入并 fsync 临时文件；Node 与 Bun 的 fs.promises.writeFile 类型
+      // 对 flush 选项支持不一致，用 FileHandle.sync() 保证跨运行时兼容。
+      const handle = await open(temporaryPath, "w");
+      try {
+        await handle.writeFile(value);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
       if (options.overwrite === false) {
         try {
           // 旧 BLOB 迁移只在目标文件不存在时恢复，避免覆盖重载期间的新写入。
           await link(temporaryPath, path);
           await rm(temporaryPath, { force: true }).catch(() => undefined);
         } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === "EEXIST") return;
+          if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+            // 目标文件已存在时保留现有文件，但必须清理本次写入的临时副本。
+            await rm(temporaryPath, { force: true }).catch(() => undefined);
+            // 同名目录等非文件路径也会触发 EEXIST；只有普通可读文件才算迁移成功，
+            // 否则抛出错误让外层保留旧 BLOB，避免删除数据库副本后对象丢失。
+            const info = await stat(path);
+            if (!info.isFile()) {
+              throw new Error(`目标路径已存在但不是普通文件：${path}`);
+            }
+            await access(path, constants.R_OK);
+            return;
+          }
           throw error;
         }
       } else {
@@ -191,7 +212,7 @@ export async function createStorageKv(
       const path = objectPath(key);
       if (!path) return null;
       try {
-        return await readFile(path);
+        return new Uint8Array(await readFile(path));
       } catch (error) {
         // 文件迁移失败时旧 BLOB 仍在数据库里；读取失败时优先回退旧副本。
         const row = await read.bind(key).get<{ value: string | Uint8Array }>();

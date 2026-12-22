@@ -206,6 +206,8 @@ export function nitro(pluginConfig?: NitroPluginConfig): NitroVitePlugin[] {
       };
     },
     configResolved(config) {
+      // Nitro 在 `nitro:init` 的 config 钩子中执行模块 setup；Vite 会在所有
+      // config 钩子完成后才调用 configResolved，因此此时默认值已经写入环境变量。
       const fallback = process.env.VULTRO_CONVEX_URL_DEFAULT;
       if (!fallback) return;
       // config.env 已合并 .env 文件与进程环境，仅在用户未显式配置时补默认值。
