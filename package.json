@@ -25,8 +25,7 @@
   },
   "dependencies": {
     "convex": "^1.52.0",
-    "hono": "^5.0.1",
-    "jose": "^6.3.1"
+    "hono": "^5.0.1"
   },
   "peerDependencies": {
     "rolldown": "^1.5.1",
