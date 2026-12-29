@@ -1,5 +1,5 @@
 /**
- * hono 版 HTTP 路由：dashboard / 设置 / run_test_function / 404 隔离。
+ * HTTP 路由：dashboard / 设置 / run_test_function / 404 隔离。
  */
 
 import { describe, expect, test } from "bun:test";
@@ -29,7 +29,38 @@ function request(
   });
 }
 
-describe("http routes (hono)", () => {
+describe("http routes", () => {
+  test("HEAD 复用 GET 的路由与响应头，尾部通配符不吞掉相似前缀", async () => {
+    const { engine, close } = await createTestEngine({ prefix: "/convex" });
+    try {
+      const handler = createHttpHandler(engine);
+      // 普通路径字符可编码，并且路由匹配不读取查询参数。
+      const head = await handler(
+        request("/convex/%68ealth?check=1", {
+          method: "HEAD",
+        }),
+      );
+      expect(head.status).toBe(200);
+      expect(head.headers.get("content-type")).toContain("application/json");
+      expect(head.headers.get("access-control-allow-origin")).toBe("*");
+      expect(await head.text()).toBe("");
+
+      const wrongMethod = await handler(
+        request("/convex/health", { method: "POST" }),
+      );
+      expect(wrongMethod.status).toBe(404);
+      for (const path of ["/convex", "/convex/"]) {
+        const response = await handler(request(path));
+        expect(response.status).toBe(404);
+        expect(await response.json()).toMatchObject({ status: "error" });
+      }
+      const unrelated = await handler(request("/convex-other"));
+      expect(unrelated.status).toBe(404);
+      expect(await unrelated.text()).toBe("404 Not Found");
+    } finally {
+      close();
+    }
+  });
   test("jwks / query_ts 公开，query_at_ts 等价于普通 query", async () => {
     const { engine, close } = await createTestEngine();
     try {

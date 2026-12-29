@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import * as nodeModule from "node:module";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Plugin } from "rolldown";
+import type { Plugin } from "vite";
 
 /** Convex 的 WASM import 默认导出已编译模块，胶水代码负责提供实例的 imports。 */
 export function convexWasmModuleSource(file: string): string {
@@ -70,7 +70,7 @@ export function enableConvexWasmImports(): void {
   });
 }
 
-/** 在本地构建中把 WASM 作为模块交给 JS 胶水代码，而不是由 Nitro 自动链接 WASM imports。 */
+/** Vite 构建时把已编译的 WASM 模块交给 JS 胶水代码实例化。 */
 export function convexWasmPlugin(): Plugin {
   const prefix = "\0vultro:wasm:";
   return {
@@ -84,7 +84,7 @@ export function convexWasmPlugin(): Plugin {
           : importer && id.startsWith(".")
             ? resolve(dirname(importer), id)
             : undefined;
-        // 使用 JS 后缀，避免 Nitro 再把虚拟模块的源码当成 WASM 字节。
+        // 使用 JS 后缀，让 Vite 将虚拟模块识别为 JavaScript。
         return file ? prefix + file + ".js" : null;
       },
     },

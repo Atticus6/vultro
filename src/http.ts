@@ -1,9 +1,9 @@
 /**
  * ============================================================================
- * HTTP API（hono 实现）
+ * HTTP API
  * ============================================================================
  *
- * 与 vultro 的接口集合对齐，路由层用 hono 的 Web 标准实现（Request -> Response）：
+ * 路由层基于 Web 标准 Request / Response，提供以下兼容接口：
  *
  * - 客户端：`/api/query`、`/api/query_at_ts`、`/api/mutation`、`/api/action`、
  *   `/api/function`、`/api/run_test_function`；
@@ -20,8 +20,6 @@
  * 不经过 HTTP；公开这些路由反而会让它们从外网可达）。
  */
 
-import { type Context, Hono } from "hono";
-
 import {
   cacheHitPercentage,
   functionCallCountTopK,
@@ -35,6 +33,7 @@ import {
   udfTypeOf,
 } from "./app-metrics.ts";
 import { Engine, normalizePathPrefix } from "./engine.ts";
+import { HttpRouter, type HttpRouteContext } from "./http-router.ts";
 import { encodeU64 } from "./protocol.ts";
 import { schemaJson, shapesJson } from "./system.ts";
 import { convexToJson, jsonToConvex, serializeError } from "./values.ts";
@@ -63,19 +62,8 @@ export interface HttpRequestContext {
   local?: boolean;
 }
 
-/**
- * Hono 的 bindings。
- *
- * 平台适配层用 `app.request(request, undefined, { local })` 把「是否本机」
- * 传进来；不能用 Host / X-Forwarded-For 之类可伪造的请求头判断。
- */
-interface AppBindings {
-  /** 是否来自本机（平台根据真实 socket 地址判断，不能用 Host 头）。 */
-  local?: boolean;
-}
-
-/** 本模块内部统一使用的 Hono 上下文类型（`app.request` 注入的 bindings）。 */
-type AppContext = Context<{ Bindings: AppBindings }>;
+/** 路由上下文保留宿主已验证的本机访问标记。 */
+type AppContext = HttpRouteContext<HttpRequestContext>;
 
 interface ApiRequestBody {
   path?: unknown;
@@ -96,7 +84,7 @@ export function createHttpHandler(
   engine: Engine,
   options: HttpHandlerOptions = {},
 ): (request: Request, context?: HttpRequestContext) => Promise<Response> {
-  const app = new Hono<{ Bindings: AppBindings }>();
+  const app = new HttpRouter<HttpRequestContext>();
   const prefix = normalizePathPrefix(options.prefix ?? engine.prefix);
   const route = (path: string) => `${prefix}${path}`;
   const system = (c: AppContext): boolean =>
@@ -107,13 +95,13 @@ export function createHttpHandler(
   // --------------------------------------------------------------------------
 
   // 根 `/health` 保留给平台探针；带前缀的版本供 deployment URL 使用。
-  app.get("/health", (c) => c.json({ status: "ok", version: engine.version }));
+  app.get("/health", () => json({ status: "ok", version: engine.version }));
   if (prefix) {
-    app.get(route("/health"), (c) =>
-      c.json({ status: "ok", version: engine.version }),
+    app.get(route("/health"), () =>
+      json({ status: "ok", version: engine.version }),
     );
   }
-  app.get(route("/api/version"), (c) => c.json({ version: engine.version }));
+  app.get(route("/api/version"), () => json({ version: engine.version }));
   // 公开的签名公钥端点；flat 暂未实现 JWT 签发，返回空 key 集合。
   app.get(route("/.well-known/jwks.json"), () =>
     json(engine.convexAuth?.jwks ?? { keys: [] }, 200, {
@@ -225,8 +213,6 @@ export function createHttpHandler(
   // --------------------------------------------------------------------------
 
   app.all(route("/*"), (c) => handleHttpAction(engine, c, prefix));
-  // hono 的 `/*` 不匹配前缀自身（`/convex`），补一条让 404 形状保持一致。
-  if (prefix) app.all(prefix, (c) => handleHttpAction(engine, c, prefix));
 
   return async (
     request: Request,
@@ -245,7 +231,7 @@ export function createHttpHandler(
         },
       });
     }
-    const response = await app.request(request, undefined, {
+    const response = await app.fetch(request, {
       local: context.local === true,
     });
     // 用户 httpAction 可能直接返回 fetch() / Response.redirect() 的响应，

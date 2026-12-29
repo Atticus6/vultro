@@ -8,18 +8,9 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./server": "./src/server.ts",
-    "./config": "./src/config.ts",
-    "./protocol": "./src/protocol.ts",
+    "./test": "./src/test/index.ts",
     "./vite": "./src/vite/index.ts",
-    "./devtools": "./src/devtools/client.ts",
-    "./devtools/client": "./src/devtools/client.ts",
-    "./devtools/vite": "./src/devtools/vite.ts",
-    "./devtools/auto": "./src/devtools/auto.ts",
-    "./cloudflare": "./src/cloudflare/index.ts",
-    "./project": "./src/cli/project.ts",
-    "./codegen": "./src/cli/codegen.ts",
-    "./package.json": "./package.json"
+    "./cloudflare": "./src/cloudflare/index.ts"
   },
   "scripts": {
     "test": "bun test",
@@ -27,16 +18,12 @@
     "format": "bun fmt",
     "format:check": "bun fmt --check"
   },
-  "dependencies": {
-    "convex": "^1.52.0",
-    "hono": "^5.0.1"
-  },
   "peerDependencies": {
-    "rolldown": "^1.5.1",
+    "convex": "^1.52.0",
     "vite": "^8"
   },
   "peerDependenciesMeta": {
-    "rolldown": {
+    "convex": {
       "optional": true
     },
     "vite": {
@@ -45,7 +32,7 @@
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",
-    "rolldown": "^1.5.1",
+    "convex": "^1.52.0",
     "vite": "^8.4.6"
   }
 }

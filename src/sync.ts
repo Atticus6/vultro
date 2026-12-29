@@ -5,7 +5,7 @@
  *
  * 与 vultro / 官方 Convex 相同的思路：连接只暴露 `send` / `close`，
  * 真正的事务执行交给 `Engine`。这样平台差异只剩「谁来收 WebSocket 消息」，
- * 由平台适配层负责（Nitro 的 crossws、hono 的 `upgradeWebSocket` 等）。
+ * 由平台适配层负责，例如 Cloudflare Durable Object 的 WebSocketPair。
  *
  * 协议帧定义见 `protocol.ts`；这里维护每个连接的版本、订阅集与发送队列。
  */

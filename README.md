@@ -11,6 +11,8 @@ Vultro is a self-hosted, Convex-compatible backend packaged as a single reposito
 
 ## Usage
 
+`convex` 是可选 peer 依赖。运行后端或使用 `vultro codegen` 的项目需要自行安装官方 SDK（`bun add convex@^1.52.0`）。
+
 ```ts
 // vite.config.ts
 import { cloudflare } from "@cloudflare/vite-plugin";
@@ -71,8 +73,30 @@ Run `bunx vultro codegen` after changing files in `convex/`.
 
 - 设置默认位置和语言：`vultro({ devtools: { position: "top-left", locale: "zh" } })`。
 - 关闭自动注入：`vultro({ prefix: "/convex", devtools: false })`。
-- 仅接入前端：从 `vultro/devtools/vite` 导入 `vultroDevTools()`。
-- HTML 不经过 Vite 转换的 SSR 框架，可在仅限开发的客户端入口使用 `vultro/devtools/client` 的 `initDevTools()`，在 Convex 客户端建立连接前挂载。
+- SSR 页面如果不经过 Vite 的 HTML 转换，不会自动注入浮层。
+
+## 测试 Convex 函数
+
+使用 `vultro/test` 创建隔离的 Bun SQLite 测试后端，无需启动 Worker 或 HTTP 服务。测试项目需要安装官方 `convex` SDK。
+
+```ts
+import { expect, test } from "bun:test";
+import { createTestBackend } from "vultro/test";
+import schema from "../convex/schema";
+import * as todos from "../convex/todos";
+
+test("新增待办", async () => {
+  const backend = createTestBackend({ schema, modules: { todos } });
+  try {
+    await backend.mutation("todos:add", { text: "编写测试" });
+    expect(await backend.query("todos:list")).toHaveLength(1);
+  } finally {
+    await backend.close();
+  }
+});
+```
+
+`query`、`mutation` 和 `action` 可调用函数路径或 API 引用，包括 internal 函数。使用 `withIdentity(identity)` 切换测试身份，使用 `run(handler)` 在事务中准备测试数据。直接访问 `backend.runtime` 前先等待 `backend.ready`。
 
 ## Development
 

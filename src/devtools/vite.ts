@@ -10,7 +10,7 @@ import type { DevToolsLocale } from "./i18n.ts";
  * The overlay lives in `client.ts`: it patches `window.WebSocket` before the app
  * boots, decodes the sync protocol and renders the traffic in a shadow root. It
  * mounts itself only when the module URL carries `?position=`, so importing
- * `vultro/devtools/client` by hand never double-mounts.
+ * the client module without that query does not mount it.
  *
  * Delivery is pure frontend: `transformIndexHtml` prepends one
  * `<script type="module" src="/@fs/<path>/client.ts?position=…&v=…">` tag, and Vite's
@@ -23,7 +23,7 @@ import type { DevToolsLocale } from "./i18n.ts";
  * Nothing is injected outside `vite` + `development`, so a build contains zero
  * DevTools bytes. `vultro()` merges these hooks by default (see
  * `createDevToolsHooks`), so one entry in the `plugins` array is enough;
- * `vultroDevTools()` remains for projects that want the overlay on its own.
+ * 内部测试可通过 `vultroDevTools()` 单独验证这些钩子。
  */
 
 /** Where the overlay docks on screen. */
@@ -213,11 +213,7 @@ export function createDevToolsHooks(
 }
 
 /**
- * Standalone DevTools plugin (development only).
- *
- * Usually unnecessary: `vultro()` includes the overlay, so the only reason to call
- * this is a project that wants the overlay without the rest of the plugin (for
- * example a frontend-only app whose backend runs as a separate process).
+ * 单独组装开发模式的浮层插件，供内部测试验证 Vite 钩子。
  */
 export function vultroDevTools(options: VultroDevToolsOptions = {}): Plugin {
   const hooks = createDevToolsHooks(options);

@@ -3382,7 +3382,7 @@ export function initDevTools(
     list.append(
       el("div", "setting", [
         el("span", "setting-label", text.about),
-        el("span", "setting-hint", "Vultro DevTools · vultro/devtools"),
+        el("span", "setting-hint", "Vultro DevTools · vultro/vite"),
       ]),
     );
     // Time travel: save the current history and restore it later.
@@ -3661,7 +3661,7 @@ export function initDevTools(
  * Auto-mount when the module is loaded from the injected URL.
  *
  * The Vite plugin appends `?position=`, so a page load with that query mounts the
- * overlay; importing `vultro/devtools/client` (no query) only exposes the API.
+ * overlay; importing this module without a query only exposes the API.
  * Vite also loads the message catalog imported by this module.
  */
 const moduleUrl =
