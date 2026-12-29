@@ -2,6 +2,7 @@
 
 /** 允许连接本地部署的托管页面来源。 */
 export const devDashboardOrigin = "https://dashboard-embedded.vultro.app";
+const convexDashboardOrigin = "https://dashboard-embedded.convex.dev";
 
 function isLoopbackIP(address: string | undefined) {
   const ip = address?.toLowerCase().replace(/^::ffff:/, "");
@@ -23,10 +24,10 @@ function isLoopbackURL(url: URL | null) {
 export function isLocalDevRequest(
   request: Request,
   address: string | undefined,
+  development = (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env
+    ?.DEV === true,
 ) {
-  const isDev =
-    (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV === true;
-  if (!isDev || !isLoopbackIP(address)) return false;
+  if (!development || !isLoopbackIP(address)) return false;
   if (!isLoopbackURL(URL.parse(request.url))) return false;
 
   // 反向代理可能让后端看到回环地址。转发链可以收紧权限，不能作为可信来源授予权限。
@@ -35,7 +36,13 @@ export function isLocalDevRequest(
     return false;
 
   const origin = request.headers.get("origin");
-  if (origin)
-    return origin === devDashboardOrigin || isLoopbackURL(URL.parse(origin));
+  if (origin) {
+    // 官方嵌入面板同样需要通过 WebSocket 的 Admin 握手访问本地系统函数。
+    return (
+      origin === devDashboardOrigin ||
+      origin === convexDashboardOrigin ||
+      isLoopbackURL(URL.parse(origin))
+    );
+  }
   return request.headers.get("sec-fetch-site") !== "cross-site";
 }
