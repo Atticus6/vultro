@@ -98,9 +98,10 @@ export class VultroDurableObject {
       }
       const database = createDurableObjectSqlDatabase(storage);
       // 多实例共享一个 R2 bucket，但文件与上传令牌必须与 SQLite 一起隔离。
-      const storagePrefix = registry.namespace
-        ? `vultro/${this.state.id.toString()}/`
-        : "";
+      const storagePrefix =
+        hasPathParams || registry.namespace
+          ? `vultro/${this.state.id.toString()}/`
+          : "";
       const kv = new R2KeyValueStore(resolveR2(this.env), storagePrefix);
       const adminToken = readEnv(
         this.env,

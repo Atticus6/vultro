@@ -5,17 +5,9 @@ import { createServer } from "vite";
 import { fillPrefix, matchPrefix, objectName } from "../src/routing.ts";
 import { vultro } from "../src/vite/index.ts";
 
-test("参数化前缀必须设置 namespace", () => {
-  expect(() => {
-    // @ts-expect-error 带 :id 时必须显式配置 namespace。
-    vultro({ prefix: "/convex/:id" });
-  }).toThrow(/namespace/);
-  expect(vultro({ prefix: "/convex/:id", namespace: "todos" }).name).toBe(
-    "vultro",
-  );
-  expect(() =>
-    vultro({ prefix: "/convex/:id/:id", namespace: "todos" }),
-  ).toThrow(/segment/);
+test("路径参数直接充当 namespace，无需额外配置", () => {
+  expect(vultro({ prefix: "/convex/:id" }).name).toBe("vultro");
+  expect(() => vultro({ prefix: "/convex/:id/:id" })).toThrow(/segment/);
 });
 
 test("按完整路径段匹配并隔离实例，不改变静态默认实例名", () => {
@@ -33,6 +25,10 @@ test("按完整路径段匹配并隔离实例，不改变静态默认实例名",
   expect(objectName("todos", first!.params)).not.toBe(
     objectName("other", first!.params),
   );
+  expect(objectName(undefined, first!.params)).not.toBe(
+    objectName(undefined, other!.params),
+  );
+  expect(objectName(undefined, { id: "server" })).not.toBe("server");
   expect(objectName(undefined, {})).toBe("server");
   expect(
     fillPrefix("https://example.com:8443/convex/:id", { id: "one" }, ["id"]),
@@ -45,13 +41,18 @@ test("参数化虚拟配置生成地址，漏传路径参数时抛错", async ()
     configFile: false,
     logLevel: "silent",
     server: { middlewareMode: true, ws: false },
-    plugins: [vultro({ prefix: "/convex/:id", namespace: "todos" })],
+    plugins: [vultro({ prefix: "/convex/:id" })],
   });
   try {
     const config = await server.ssrLoadModule("virtual:vultro/config");
-    expect(config.namespace).toBe("todos");
-    expect(config.getConvexUrl({ id: "one" })).toBe("/convex/one");
-    expect(() => config.getConvexUrl({})).toThrow(/id/);
+    const getConvexUrl: typeof import("virtual:vultro/config").getConvexUrl =
+      config.getConvexUrl;
+    expect(config.namespace).toBeUndefined();
+    expect(getConvexUrl({ id: "one" })).toBe("/convex/one");
+    // @ts-expect-error 参数化 URL 不接受空调用。
+    expect(() => getConvexUrl()).toThrow(/id/);
+    // @ts-expect-error 参数对象不得为空。
+    expect(() => getConvexUrl({})).toThrow(/id/);
   } finally {
     await server.close();
   }

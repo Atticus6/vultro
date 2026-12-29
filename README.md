@@ -50,10 +50,10 @@ export default {
 ### 按路径选择 Durable Object
 
 ```ts
-vultro({ prefix: "/convex/:id", namespace: "todos" });
+vultro({ prefix: "/convex/:id" });
 ```
 
-路径参数必须占满一个 URL 段。配置参数化前缀时必须提供非空的 `namespace`；缺少它会在 TypeScript 检查和启动时失败。不同参数组合会进入不同的 DO，并隔离 SQLite、文件与上传令牌。静态前缀省略 `namespace` 时仍使用原来的单例和文件。
+`id` 就是实例命名空间，无需另配 `namespace`。路径参数必须占满一个 URL 段；不同参数组合会进入独立的 DO，并隔离 SQLite、文件与上传令牌。静态 `/convex` 仍使用原有单例和文件。旧项目如果已经用显式 `namespace` 写入数据，可保留原配置继续访问原实例。
 
 浏览器通过虚拟模块提供参数（例如来自已授权的应用路由）：
 
@@ -66,7 +66,7 @@ const deploymentUrl = new URL(
 );
 ```
 
-缺少参数或参数包含斜杠等非法字符会抛错。覆盖 `VITE_CONVEX_URL` 时，URL 的路径必须包含相同的参数名，如 `https://example.com/convex/:id`。开发时可将具体的部署地址（如 `http://localhost:5173/convex/team-a`）填入 Dashboard。路径仅用于实例路由；私有部署由宿主验证用户对该 ID 的访问权后再转发。
+`getConvexUrl()` 和 `getConvexUrl({})` 会产生类型错误；缺少模板要求的键或参数值不合法也会在运行时报错。覆盖 `VITE_CONVEX_URL` 时，URL 的路径必须包含相同的参数名，如 `https://example.com/convex/:id`。开发时可将具体的部署地址（如 `http://localhost:5173/convex/team-a`）填入 Dashboard。路径仅用于实例路由；私有部署由宿主验证用户对该 ID 的访问权后再转发。
 
 Cloudflare configuration must export the Durable Object and bind an R2 bucket:
 

@@ -33,21 +33,14 @@ function moduleSpecifier(filePath: string): string {
 }
 
 /** 插件配置项。 */
-interface VultroViteBaseOptions<Prefix extends string> {
+export interface VultroViteOptions {
   /** Convex 协议挂载前缀，默认 /convex。 */
-  prefix?: Prefix;
+  prefix?: string;
+  /** @deprecated 仅为旧版已命名的实例保留；新实例直接使用路径参数。 */
+  namespace?: string;
   /** 是否在开发时注入 DevTools，默认 true；可传入位置、语言，或用 false 关闭。 */
   devtools?: boolean | VultroDevToolsOptions;
 }
-
-/** 带路径参数时必须提供命名空间；动态字符串仍由运行时验证。 */
-export type VultroViteOptions<Prefix extends string = string> =
-  VultroViteBaseOptions<Prefix> &
-    ([Extract<NoInfer<Prefix>, `${string}/:${string}` | `:${string}`>] extends [
-      never,
-    ]
-      ? { namespace?: string }
-      : { namespace: string });
 
 /**
  * 创建 Vultro Vite 插件。
@@ -57,21 +50,16 @@ export type VultroViteOptions<Prefix extends string = string> =
  * - 在未显式设置时注入默认 VITE_CONVEX_URL；
  * - 监听 convex/ 新增或删除函数文件并刷新注册表。
  */
-export function vultro(): Plugin;
-export function vultro<const Prefix extends string>(
-  options: VultroViteOptions<Prefix>,
-): Plugin;
 export function vultro(options: VultroViteOptions = {}): Plugin {
   const prefix = normalizePathPrefix(options.prefix ?? "/convex");
   const params = parsePrefix(prefix);
   const namespace = options.namespace;
   if (
-    (namespace !== undefined &&
-      (typeof namespace !== "string" || !namespace.trim())) ||
-    (params.length > 0 && !namespace)
+    namespace !== undefined &&
+    (typeof namespace !== "string" || !namespace.trim())
   ) {
     throw new Error(
-      "Vultro requires a non-empty namespace when prefix has path parameters",
+      "Vultro namespace must be non-empty when explicitly configured",
     );
   }
   const devtoolsOptions = resolveDevToolsOptions(options.devtools);

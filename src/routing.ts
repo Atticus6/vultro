@@ -72,10 +72,12 @@ export function fillPrefix(
   );
 }
 
-/** 未配置 namespace 的静态部署沿用旧实例名；其他实例以结构化名称隔离。 */
+/** 路径参数就是实例命名空间；保留静态单例和旧版显式命名的实例。 */
 export function objectName(
   namespace: string | undefined,
   params: Record<string, string>,
 ): string {
-  return namespace ? JSON.stringify([namespace, params]) : "server";
+  if (namespace) return JSON.stringify([namespace, params]);
+  // 保留 server 给静态部署，避免 /convex/server 撞到旧实例。
+  return Object.keys(params).length === 0 ? "server" : JSON.stringify(params);
 }
