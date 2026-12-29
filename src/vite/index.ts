@@ -1,0 +1,74 @@
+/** Vultro Vite 插件：扫描 convex/ 项目并生成虚拟函数注册表，不依赖 Nitro。 */
+import { join, sep } from "node:path";
+import type { Plugin } from "vite";
+
+import { renderConvexRegistry } from "./registry.ts";
+
+const REGISTRY_ID = "virtual:vultro-convex-registry";
+const RESOLVED_REGISTRY_ID = "\0" + REGISTRY_ID;
+const MODULE_PREFIX = "virtual:vultro-convex-module?path=";
+
+/** 规范化挂载前缀，保证以 / 开头、不以 / 结尾；根路径返回空字符串。 */
+export function normalizePathPrefix(prefix: string): string {
+  const trimmed = prefix.trim().replaceAll(/^\/+|\/+$/g, "");
+  return trimmed ? "/" + trimmed : "";
+}
+
+/** 把源文件路径包装成虚拟模块说明符，由插件解析回真实文件。 */
+function moduleSpecifier(filePath: string): string {
+  return MODULE_PREFIX + encodeURIComponent(filePath);
+}
+
+/** 插件配置项。 */
+export interface VultroViteOptions {
+  /** Convex 协议挂载前缀，默认 /convex。 */
+  prefix?: string;
+}
+
+/**
+ * 创建 Vultro Vite 插件。
+ *
+ * 插件负责：
+ * - 生成虚拟函数注册表，供 Cloudflare Worker / Durable Object 运行时导入；
+ * - 在未显式设置时注入默认 VITE_CONVEX_URL；
+ * - 监听 convex/ 新增或删除函数文件并刷新注册表。
+ */
+export function vultro(options: VultroViteOptions = {}): Plugin {
+  const prefix = normalizePathPrefix(options.prefix ?? "/convex");
+  let root = process.cwd();
+  return {
+    name: "vultro",
+    configResolved(config) {
+      root = config.root;
+      if (!config.env.VITE_CONVEX_URL) {
+        config.env.VITE_CONVEX_URL = prefix || "/";
+      }
+    },
+    resolveId(id) {
+      if (id === REGISTRY_ID) return RESOLVED_REGISTRY_ID;
+      if (id.startsWith(MODULE_PREFIX)) {
+        return decodeURIComponent(id.slice(MODULE_PREFIX.length));
+      }
+    },
+    async load(id) {
+      if (id !== RESOLVED_REGISTRY_ID) return;
+      return await renderConvexRegistry(root, prefix, moduleSpecifier);
+    },
+    configureServer(server) {
+      const convexDir = join(root, "convex") + sep;
+      const refresh = (file: string) => {
+        if (!file.startsWith(convexDir)) return;
+        for (const environment of Object.values(server.environments)) {
+          const module =
+            environment.moduleGraph.getModuleById(RESOLVED_REGISTRY_ID);
+          if (module) environment.moduleGraph.invalidateModule(module);
+        }
+        server.ws.send({ type: "full-reload" });
+      };
+      server.watcher.on("add", refresh);
+      server.watcher.on("unlink", refresh);
+    },
+  };
+}
+
+export default vultro;
