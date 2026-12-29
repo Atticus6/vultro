@@ -5,6 +5,7 @@ import { loadProject, type ProjectComponent } from "../cli/project.ts";
 /** Vite 虚拟模块导出的 Convex 注册表结构。 */
 export interface VultroConvexRegistry {
   prefix: string;
+  namespace?: string;
   schema?: unknown;
   modules: Record<string, Record<string, unknown>>;
   components?: Record<string, ComponentDefinitionInput>;
@@ -18,6 +19,7 @@ export async function renderConvexRegistry(
   rootDir: string,
   prefix: string,
   moduleSpecifier: (filePath: string) => string = (filePath) => filePath,
+  namespace?: string,
 ): Promise<string> {
   // 用户项目还没有 convex/ 时，自动创建 todo-list 示例并生成 _generated。
   const scaffold = await ensureConvexScaffold(rootDir);
@@ -75,6 +77,7 @@ export async function renderConvexRegistry(
   );
   const code = `export default {
     prefix: ${JSON.stringify(prefix)},
+    namespace: ${JSON.stringify(namespace)},
     ...${registration(project, project.components)},
     httpRouters: [${exported(httpPath)}].filter(Boolean),
     crons: ${project.cronsPath ? `(Reflect.get(${importModule(project.cronsPath)}, "default") ?? Reflect.get(${importModule(project.cronsPath)}, "crons"))` : "undefined"},

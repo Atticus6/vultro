@@ -1,25 +1,28 @@
 /** 将 R2 bucket 适配为 Core 的 KeyValueStore（文件字节与元信息都存 R2）。 */
+import type { R2Bucket, R2ObjectBody } from "@cloudflare/workers-types";
 import type { KeyValueStore } from "../index.ts";
-import type { R2BucketLike, R2ObjectLike } from "./types.ts";
 
 /** customMetadata 里记录对象类型：json 或 raw。 */
 const KIND_KEY = "kind";
 
 /** 读取 R2 对象字节并规范成 Uint8Array。 */
-function bytesOf(object: R2ObjectLike): Promise<Uint8Array> {
+function bytesOf(object: R2ObjectBody): Promise<Uint8Array> {
   return object.arrayBuffer().then((buffer) => new Uint8Array(buffer));
 }
 
 /** 基于 R2 bucket 的 KeyValueStore 实现。 */
 export class R2KeyValueStore implements KeyValueStore {
-  private readonly bucket: R2BucketLike;
+  private readonly bucket: R2Bucket;
 
-  constructor(bucket: R2BucketLike) {
+  constructor(
+    bucket: R2Bucket,
+    private readonly prefix = "",
+  ) {
     this.bucket = bucket;
   }
 
   async getItem(key: string): Promise<unknown> {
-    const object = await this.bucket.get(key);
+    const object = await this.bucket.get(this.prefix + key);
     if (!object) return null;
     if (object.customMetadata?.[KIND_KEY] === "raw") {
       return bytesOf(object);
@@ -41,18 +44,18 @@ export class R2KeyValueStore implements KeyValueStore {
       await this.setItemRaw(key, new Uint8Array(value));
       return;
     }
-    await this.bucket.put(key, JSON.stringify(value ?? null), {
+    await this.bucket.put(this.prefix + key, JSON.stringify(value ?? null), {
       customMetadata: { [KIND_KEY]: "json" },
       httpMetadata: { contentType: "application/json" },
     });
   }
 
   async removeItem(key: string): Promise<void> {
-    await this.bucket.delete(key);
+    await this.bucket.delete(this.prefix + key);
   }
 
   async getItemRaw(key: string): Promise<Uint8Array | string | null> {
-    const object = await this.bucket.get(key);
+    const object = await this.bucket.get(this.prefix + key);
     if (!object) return null;
     if (object.customMetadata?.[KIND_KEY] === "json") {
       return object.text();
@@ -61,7 +64,7 @@ export class R2KeyValueStore implements KeyValueStore {
   }
 
   async setItemRaw(key: string, value: Uint8Array): Promise<void> {
-    await this.bucket.put(key, value, {
+    await this.bucket.put(this.prefix + key, value, {
       customMetadata: { [KIND_KEY]: "raw" },
       httpMetadata: { contentType: "application/octet-stream" },
     });
@@ -76,10 +79,11 @@ export class R2KeyValueStore implements KeyValueStore {
     let cursor: string | undefined;
     for (;;) {
       const page = await this.bucket.list({
-        ...(base ? { prefix: base } : {}),
+        prefix: this.prefix + base,
         ...(cursor ? { cursor } : {}),
       });
-      for (const object of page.objects) keys.push(object.key);
+      for (const object of page.objects)
+        keys.push(object.key.slice(this.prefix.length));
       if (!page.truncated || !page.cursor) break;
       cursor = page.cursor;
     }

@@ -32,23 +32,41 @@ export default defineConfig({
 
 ```ts
 // src/server.ts
-import { prefix } from "virtual:vultro/config";
-import { handleVultroRequest, VultroDurableObject } from "vultro/cloudflare";
+import { routeVultroRequest, VultroDurableObject } from "vultro/cloudflare";
 
 export { VultroDurableObject };
 
 export default {
   async fetch(request, env, ctx) {
-    const { pathname } = new URL(request.url);
-    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
-      return handleVultroRequest(request, ctx.exports.VultroDurableObject);
-    }
+    const convex = routeVultroRequest(request, ctx.exports.VultroDurableObject);
+    if (convex) return convex;
     return env.ASSETS.fetch(request);
   },
 };
 ```
 
 `virtual:vultro/config` 同时提供 `convexUrl` 给浏览器：用 `new URL(convexUrl, window.location.origin)` 解析。显式设置 `VITE_CONVEX_URL` 时只覆盖客户端连接地址，Worker 的 `prefix` 仍取插件配置。
+
+### 按路径选择 Durable Object
+
+```ts
+vultro({ prefix: "/convex/:id", namespace: "todos" });
+```
+
+路径参数必须占满一个 URL 段。配置参数化前缀时必须提供非空的 `namespace`；缺少它会在 TypeScript 检查和启动时失败。不同参数组合会进入不同的 DO，并隔离 SQLite、文件与上传令牌。静态前缀省略 `namespace` 时仍使用原来的单例和文件。
+
+浏览器通过虚拟模块提供参数（例如来自已授权的应用路由）：
+
+```ts
+import { getConvexUrl } from "virtual:vultro/config";
+
+const deploymentUrl = new URL(
+  getConvexUrl({ id: "team-a" }),
+  window.location.origin,
+);
+```
+
+缺少参数或参数包含斜杠等非法字符会抛错。覆盖 `VITE_CONVEX_URL` 时，URL 的路径必须包含相同的参数名，如 `https://example.com/convex/:id`。开发时可将具体的部署地址（如 `http://localhost:5173/convex/team-a`）填入 Dashboard。路径仅用于实例路由；私有部署由宿主验证用户对该 ID 的访问权后再转发。
 
 Cloudflare configuration must export the Durable Object and bind an R2 bucket:
 

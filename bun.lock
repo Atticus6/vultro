@@ -4,6 +4,9 @@
   "workspaces": {
     "": {
       "name": "vultro",
+      "dependencies": {
+        "@cloudflare/workers-types": "^5.20261217.1",
+      },
       "devDependencies": {
         "@types/bun": "^1.5.0",
         "convex": "^1.52.0",
@@ -20,6 +23,8 @@
     },
   },
   "packages": {
+    "@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261225.1", "https://registry.npmmirror.com/@cloudflare/workers-types/-/workers-types-5.20261225.1.tgz", {}, "sha512-3c/yTUEo8Th4aKwTkBikA+Q00JJKyvAT94K6Akj3dsopC+x0buwN1znORnK9MxG7DCCTHDugozhUjRa/ej1SJg=="],
+
     "@esbuild/aix-ppc64": ["@esbuild/aix-ppc64@0.27.0", "https://registry.npmmirror.com/@esbuild/aix-ppc64/-/aix-ppc64-0.27.0.tgz", { "os": "aix", "cpu": "ppc64" }, "sha512-KuZrd2hRjz01y5JK9mEBSD3Vj3mbCvemhT466rSuJYeE/hjuBrHfjjcjMdTm/sz7au+++sdbJZJmuBwQLuw68A=="],
 
     "@esbuild/android-arm": ["@esbuild/android-arm@0.27.0", "https://registry.npmmirror.com/@esbuild/android-arm/-/android-arm-0.27.0.tgz", { "os": "android", "cpu": "arm" }, "sha512-j67aezrPNYWJEOHUNLPj9maeJte7uSMM6gMoxfPC9hOg8N02JuQi/T7ewumf4tNvJadFkvLZMlAq73b9uwdMyQ=="],

@@ -13,6 +13,8 @@ const entrypoints = [
   manifest.bin.vultro,
   // 由开发服务器按文件 URL 加载，构建器无法从插件的导入图发现它。
   "src/devtools/client.ts",
+  // 虚拟配置通过文件路径导入，不能让构建器裁剪 URL 格式化导出。
+  "src/routing.ts",
 ];
 await mkdir(outDir, { recursive: true });
 const staging = await mkdtemp(join(outDir, ".pack-"));

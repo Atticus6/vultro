@@ -4,6 +4,15 @@
  * Cloudflare Durable Object 运行时：在单个 DO 内直接启动 Core Engine 与 SyncEngine，
  * 不依赖 Nitro。HTTP 与 WebSocket 请求都由 VultroDurableObject 处理。
  */
+import type {
+  DurableObjectNamespace,
+  DurableObjectState,
+  R2Bucket,
+  Request as WorkerRequest,
+  Response as WorkerResponse,
+  ResponseInit as WorkerResponseInit,
+  WebSocketPair as WorkerWebSocketPair,
+} from "@cloudflare/workers-types";
 import registry from "virtual:vultro-convex-registry";
 import {
   convexAuthOptions,
@@ -11,18 +20,17 @@ import {
   Engine,
   SyncEngine,
   type SyncConnection,
+  type SyncSocket,
 } from "../index.ts";
+import { matchPrefix, objectName, parsePrefix } from "../routing.ts";
 import { adaptConvexFunctions } from "./convex-functions.ts";
 import { isLocalDevRequest } from "./dev-access.ts";
 import { R2KeyValueStore } from "./r2.ts";
 import { createDurableObjectSqlDatabase } from "./sqlite.ts";
-import type {
-  CloudflareEnvLike,
-  DurableObjectNamespaceLike,
-  DurableObjectStateLike,
-  R2BucketLike,
-  SyncSocketLike,
-} from "./types.ts";
+import type { CloudflareEnvLike } from "./types.ts";
+
+const hasPathParams = parsePrefix(registry.prefix).length > 0;
+const PREFIX_STORAGE_KEY = "vultro:mount-prefix";
 
 interface VultroRuntime {
   engine: Engine;
@@ -40,7 +48,7 @@ function readEnv(
   return undefined;
 }
 
-function looksLikeR2(value: unknown): value is R2BucketLike {
+function looksLikeR2(value: unknown): value is R2Bucket {
   if (!value || typeof value !== "object") return false;
   const bucket = value as Record<string, unknown>;
   return (
@@ -50,7 +58,7 @@ function looksLikeR2(value: unknown): value is R2BucketLike {
   );
 }
 
-function resolveR2(env: CloudflareEnvLike): R2BucketLike {
+function resolveR2(env: CloudflareEnvLike): R2Bucket {
   const preferred = env.VULTRO_R2 ?? env.R2 ?? env.FILES;
   if (preferred) return preferred;
   for (const value of Object.values(env)) {
@@ -70,15 +78,30 @@ export class VultroDurableObject {
   >();
 
   constructor(
-    private readonly state: DurableObjectStateLike,
+    private readonly state: DurableObjectState,
     private readonly env: CloudflareEnvLike,
   ) {}
 
-  private createRuntime(): Promise<VultroRuntime> {
+  private createRuntime(requestPrefix?: string): Promise<VultroRuntime> {
     this.runtimePromise ??= (async () => {
       const storage = this.state.storage;
+      let prefix = registry.prefix;
+      if (hasPathParams) {
+        // Alarm 唤醒的实例没有请求 URL，必须先从 DO 存储恢复实际挂载路径。
+        const stored = await storage.get<string>(PREFIX_STORAGE_KEY);
+        if (stored === undefined && requestPrefix !== undefined) {
+          await storage.put(PREFIX_STORAGE_KEY, requestPrefix);
+        }
+        prefix = stored ?? requestPrefix ?? "";
+        if (!prefix)
+          throw new Error("Vultro instance has no resolved mount prefix");
+      }
       const database = createDurableObjectSqlDatabase(storage);
-      const kv = new R2KeyValueStore(resolveR2(this.env));
+      // 多实例共享一个 R2 bucket，但文件与上传令牌必须与 SQLite 一起隔离。
+      const storagePrefix = registry.namespace
+        ? `vultro/${this.state.id.toString()}/`
+        : "";
+      const kv = new R2KeyValueStore(resolveR2(this.env), storagePrefix);
       const adminToken = readEnv(
         this.env,
         "CONVEX_ADMIN_TOKEN",
@@ -91,7 +114,7 @@ export class VultroDurableObject {
       );
       const engine = await Engine.create({
         ...adaptConvexFunctions(registry),
-        prefix: registry.prefix,
+        prefix,
         database,
         kv,
         convexAuth: convexAuthOptions(
@@ -127,11 +150,16 @@ export class VultroDurableObject {
   }
 
   private handleWebSocket(request: Request, runtime: VultroRuntime): Response {
-    const pair = new WebSocketPair();
+    // 使用 workerd 的全局构造器，只导入类型以免污染浏览器的 DOM 全局声明。
+    const Pair = Reflect.get(
+      globalThis,
+      "WebSocketPair",
+    ) as typeof WorkerWebSocketPair;
+    const pair = new Pair();
     const client = pair[0];
     const server = pair[1];
     server.accept();
-    const socket: SyncSocketLike = {
+    const socket: SyncSocket = {
       send: (data) => server.send(data),
       close: (code, reason) => server.close(code, reason),
     };
@@ -148,11 +176,27 @@ export class VultroDurableObject {
     };
     server.addEventListener("close", detach);
     server.addEventListener("error", detach);
-    return new Response(null, { status: 101, webSocket: client });
+    const upgrade = {
+      status: 101,
+      webSocket: client,
+    } satisfies WorkerResponseInit;
+    // WebSocket 升级是 workerd 扩展，普通 DOM ResponseInit 不含这个字段。
+    const UpgradeResponse = Response as unknown as typeof WorkerResponse;
+    return new UpgradeResponse(null, upgrade) as unknown as Response;
   }
 
   async fetch(request: Request): Promise<Response> {
-    const runtime = await this.createRuntime();
+    const match = hasPathParams
+      ? matchPrefix(registry.prefix, new URL(request.url).pathname)
+      : undefined;
+    if (hasPathParams && !match)
+      return new Response("Invalid Vultro mount path", { status: 404 });
+    const runtime = await this.createRuntime(match?.prefix);
+    if (match && match.prefix !== runtime.engine.prefix) {
+      return new Response("Vultro instance does not match mount path", {
+        status: 404,
+      });
+    }
     if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
       return this.handleWebSocket(request, runtime);
     }
@@ -167,13 +211,29 @@ export class VultroDurableObject {
   }
 }
 
-/** 在 Worker 入口把 /convex 前缀请求转发到 Durable Object。 */
-export async function handleVultroRequest(
+/** 匹配并转发 Convex 请求；未匹配时返回 undefined，让宿主继续处理页面或其他 API。 */
+export function routeVultroRequest(
   request: Request,
-  namespace: DurableObjectNamespaceLike,
-): Promise<Response> {
-  const id = namespace.idFromName("server");
-  return namespace.get(id).fetch(request);
+  namespace: DurableObjectNamespace,
+): Promise<Response> | undefined {
+  const match = matchPrefix(registry.prefix, new URL(request.url).pathname);
+  if (!match) return undefined;
+  return namespace
+    .get(namespace.idFromName(objectName(registry.namespace, match.params)))
+    .fetch(request as unknown as WorkerRequest) as unknown as Promise<Response>;
 }
 
-export type { CloudflareEnvLike, DurableObjectStateLike };
+/** 转发已确定属于 Convex 的请求；如果路径未提供所需参数，返回 404。 */
+export async function handleVultroRequest(
+  request: Request,
+  namespace: DurableObjectNamespace,
+): Promise<Response> {
+  return (
+    routeVultroRequest(request, namespace) ??
+    new Response("Invalid Vultro mount path", { status: 404 })
+  );
+}
+
+export type { CloudflareEnvLike };
+/** 兼容旧入口名称，实际类型由 Cloudflare 提供。 */
+export type DurableObjectStateLike = DurableObjectState;
