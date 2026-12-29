@@ -51,6 +51,9 @@ export interface VultroDevToolsOptions {
  * package (built with `preserveModules`), so the neighbour file keeps the same name
  * with the compiled extension. Both are probed instead of hardcoding `.ts`.
  */
+/** TanStack Start 开发入口使用的浮层初始化模块 ID。 */
+export const START_BOOTSTRAP_ID = "virtual:vultro-devtools-bootstrap";
+
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const CLIENT_MODULE_PATH = existsSync(join(MODULE_DIR, "client.ts"))
   ? join(MODULE_DIR, "client.ts")
@@ -82,6 +85,10 @@ export interface DevToolsHooks {
   configResolved(config: DevToolsConfig): void;
   /** Inject the module script before the app's own scripts. */
   transformIndexHtml(): HtmlTag[];
+  /** SSR 框架自行生成 HTML；在应用客户端入口前同步注册 WebSocket 观察器。 */
+  transformStartClient(code: string, id: string): string | undefined;
+  /** 生成开发浮层初始化模块，包含插件选项。 */
+  loadStartBootstrap(id: string): string | undefined;
   /**
    * Watch the overlay module.
    *
@@ -175,6 +182,17 @@ export function createDevToolsHooks(
         server.moduleGraph?.invalidateAll();
         server.ws?.send({ type: "full-reload" });
       });
+    },
+    transformStartClient(code, id) {
+      // 将初始化作为首个依赖，保证它先于 TanStack Start 的应用入口执行。
+      if (!active || id !== "\0virtual:tanstack-start-dev-client-entry") return;
+      return `import ${JSON.stringify(START_BOOTSTRAP_ID)};\n${code}`;
+    },
+    loadStartBootstrap(id) {
+      if (!active || id !== "\0" + START_BOOTSTRAP_ID) return;
+      const client = JSON.stringify(toPosixPath(CLIENT_MODULE_PATH));
+      const options = JSON.stringify({ position, locale });
+      return `import { initDevTools } from ${client};\ninitDevTools(${options});`;
     },
     transformIndexHtml() {
       if (!active) return [];

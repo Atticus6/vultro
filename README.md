@@ -14,7 +14,7 @@ Vultro is a self-hosted, Convex-compatible backend packaged as a single reposito
 通过 GitHub Release 安装预编译的 ESM 包：
 
 ```bash
-bun add https://github.com/Atticus6/vultro/releases/download/v0.1.0/vultro-0.1.0.tgz
+bun add https://github.com/Atticus6/vultro/releases/latest/download/vultro.tgz
 ```
 
 `convex` 是可选 peer 依赖。运行后端或使用 `vultro codegen` 的项目需要自行安装官方 SDK（`bun add convex@^1.52.0`）。
@@ -75,7 +75,7 @@ Run `bunx vultro codegen` after changing files in `convex/`.
 
 ## DevTools
 
-`devtools` 和 `prefix` 在同一个 `vultro()` 配置里；省略 `devtools` 等价于 `true`。插件在 Vite 的 development 模式向经过 HTML 转换的页面注入 DevTools。浮层可以查看 Convex WebSocket 活动、订阅、性能和日志，记录只保存在当前页面内存中。点击浮动按钮或使用 **Ctrl/Cmd+Shift+D** 打开。
+`devtools` 和 `prefix` 在同一个 `vultro()` 配置里；省略 `devtools` 等价于 `true`。插件在 Vite 的 development 模式自动为标准 HTML 页面和 TanStack Start 客户端注入 DevTools，并在启动日志输出本地 Convex 对应的 Dashboard 链接。浮层可以查看 Convex WebSocket 活动、订阅、性能和日志，记录只保存在当前页面内存中。点击浮动按钮或使用 **Ctrl/Cmd+Shift+D** 打开。
 
 - 设置默认位置和语言：`vultro({ devtools: { position: "top-left", locale: "zh" } })`。
 - 关闭自动注入：`vultro({ prefix: "/convex", devtools: false })`。
@@ -113,4 +113,4 @@ bun test
 bun fmt --check
 ```
 
-`bun run pack:release` 使用 Vite 生成 `dist/vultro-<version>.tgz`。
+`bun run pack:release` 使用 Vite 生成 `dist/vultro.tgz`。发布时保留这个文件名，以便 `releases/latest/download/vultro.tgz` 始终指向最新正式版本。

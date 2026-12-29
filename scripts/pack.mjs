@@ -64,10 +64,14 @@ try {
       JSON.stringify(manifest, null, 2) + "\n",
     ),
   ]);
-  execFileSync("bun", ["pm", "pack", "--destination", outDir], {
-    cwd: staging,
-    stdio: "inherit",
-  });
+  execFileSync(
+    "bun",
+    ["pm", "pack", "--filename", join(outDir, "vultro.tgz")],
+    {
+      cwd: staging,
+      stdio: "inherit",
+    },
+  );
 } finally {
   await rm(staging, { recursive: true, force: true });
 }

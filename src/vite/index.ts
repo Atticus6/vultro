@@ -5,8 +5,10 @@ import type { Plugin } from "vite";
 import {
   createDevToolsHooks,
   resolveDevToolsOptions,
+  START_BOOTSTRAP_ID,
 } from "../devtools/vite.ts";
 import type { VultroDevToolsOptions } from "../devtools/vite.ts";
+import { printEmbeddedDashboard } from "./dashboard.ts";
 import { renderConvexRegistry } from "./registry.ts";
 
 const REGISTRY_ID = "virtual:vultro-convex-registry";
@@ -45,10 +47,12 @@ export function vultro(options: VultroViteOptions = {}): Plugin {
   const devtoolsOptions = resolveDevToolsOptions(options.devtools);
   const devtools = devtoolsOptions && createDevToolsHooks(devtoolsOptions);
   let root = process.cwd();
+  let development = false;
   return {
     name: "vultro",
     configResolved(config) {
       root = config.root;
+      development = config.command === "serve" && config.mode === "development";
       devtools && devtools.configResolved(config);
       if (!config.env.VITE_CONVEX_URL) {
         config.env.VITE_CONVEX_URL = prefix || "/";
@@ -57,18 +61,28 @@ export function vultro(options: VultroViteOptions = {}): Plugin {
     transformIndexHtml() {
       return devtools ? devtools.transformIndexHtml() : [];
     },
+    transform(code, id) {
+      if (this.environment.config.consumer === "client" && devtools) {
+        return devtools.transformStartClient(code, id);
+      }
+    },
     resolveId(id) {
+      if (development && devtools && id === START_BOOTSTRAP_ID)
+        return "\0" + id;
       if (id === REGISTRY_ID) return RESOLVED_REGISTRY_ID;
       if (id.startsWith(MODULE_PREFIX)) {
         return decodeURIComponent(id.slice(MODULE_PREFIX.length));
       }
     },
     async load(id) {
-      if (id !== RESOLVED_REGISTRY_ID) return;
+      if (id !== RESOLVED_REGISTRY_ID) {
+        return devtools ? devtools.loadStartBootstrap(id) : undefined;
+      }
       return await renderConvexRegistry(root, prefix, moduleSpecifier);
     },
     configureServer(server) {
       devtools && devtools.configureServer(server);
+      if (development) printEmbeddedDashboard(server, prefix);
       const convexDir = join(root, "convex") + sep;
       const refresh = (file: string) => {
         if (!file.startsWith(convexDir)) return;

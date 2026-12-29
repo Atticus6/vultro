@@ -600,6 +600,21 @@ describe("clampAnchor", () => {
 });
 
 describe("overlay delivery through Vite's pipeline", () => {
+  test("TanStack Start 开发入口先挂载浮层，生产构建不注入", () => {
+    const hooks = createDevToolsHooks({ locale: "zh" });
+    const entry = "\0virtual:tanstack-start-dev-client-entry";
+    const source = 'import "./app.tsx";';
+    hooks.configResolved({ command: "serve", mode: "development" });
+    expect(hooks.transformStartClient(source, entry)).toBe(
+      'import "virtual:vultro-devtools-bootstrap";\n' + source,
+    );
+    expect(
+      hooks.loadStartBootstrap("\0virtual:vultro-devtools-bootstrap"),
+    ).toContain('initDevTools({"position":"bottom-right","locale":"zh"})');
+    expect(hooks.transformStartClient(source, "/app.tsx")).toBeUndefined();
+    hooks.configResolved({ command: "build", mode: "production" });
+    expect(hooks.transformStartClient(source, entry)).toBeUndefined();
+  });
   test("主插件默认注入 DevTools，并尊重关闭选项和构建模式", () => {
     const development = { command: "serve", mode: "development", env: {} };
     const plugin = vultro();
