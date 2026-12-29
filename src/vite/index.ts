@@ -1,3 +1,4 @@
+/// <reference path="./config.d.ts" />
 /** Vultro Vite 插件：扫描 convex/ 项目并生成虚拟函数注册表，不依赖 Nitro。 */
 import { join, sep } from "node:path";
 import type { Plugin } from "vite";
@@ -11,6 +12,8 @@ import type { VultroDevToolsOptions } from "../devtools/vite.ts";
 import { printEmbeddedDashboard } from "./dashboard.ts";
 import { renderConvexRegistry } from "./registry.ts";
 
+const CONFIG_ID = "virtual:vultro/config";
+const RESOLVED_CONFIG_ID = "\0" + CONFIG_ID;
 const REGISTRY_ID = "virtual:vultro-convex-registry";
 const RESOLVED_REGISTRY_ID = "\0" + REGISTRY_ID;
 const MODULE_PREFIX = "virtual:vultro-convex-module?path=";
@@ -47,6 +50,7 @@ export function vultro(options: VultroViteOptions = {}): Plugin {
   const devtoolsOptions = resolveDevToolsOptions(options.devtools);
   const devtools = devtoolsOptions && createDevToolsHooks(devtoolsOptions);
   let root = process.cwd();
+  let convexUrl = prefix || "/";
   let development = false;
   return {
     name: "vultro",
@@ -61,8 +65,13 @@ export function vultro(options: VultroViteOptions = {}): Plugin {
       root = config.root;
       development = config.command === "serve" && config.mode === "development";
       devtools && devtools.configResolved(config);
-      if (!config.env.VITE_CONVEX_URL) {
-        config.env.VITE_CONVEX_URL = prefix || "/";
+      // 旧客户端仍可读取 VITE_CONVEX_URL；虚拟模块使用同一个最终地址。
+      const configuredUrl = config.env.VITE_CONVEX_URL;
+      if (typeof configuredUrl === "string" && configuredUrl) {
+        convexUrl = configuredUrl;
+      } else {
+        convexUrl = prefix || "/";
+        config.env.VITE_CONVEX_URL = convexUrl;
       }
     },
     transformIndexHtml() {
@@ -76,12 +85,17 @@ export function vultro(options: VultroViteOptions = {}): Plugin {
     resolveId(id) {
       if (development && devtools && id === START_BOOTSTRAP_ID)
         return "\0" + id;
+      if (id === CONFIG_ID) return RESOLVED_CONFIG_ID;
       if (id === REGISTRY_ID) return RESOLVED_REGISTRY_ID;
       if (id.startsWith(MODULE_PREFIX)) {
         return decodeURIComponent(id.slice(MODULE_PREFIX.length));
       }
     },
     async load(id) {
+      if (id === RESOLVED_CONFIG_ID) {
+        return `export const prefix = ${JSON.stringify(prefix)};
+export const convexUrl = ${JSON.stringify(convexUrl)};`;
+      }
       if (id !== RESOLVED_REGISTRY_ID) {
         return devtools ? devtools.loadStartBootstrap(id) : undefined;
       }

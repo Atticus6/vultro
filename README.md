@@ -32,6 +32,7 @@ export default defineConfig({
 
 ```ts
 // src/server.ts
+import { prefix } from "virtual:vultro/config";
 import { handleVultroRequest, VultroDurableObject } from "vultro/cloudflare";
 
 export { VultroDurableObject };
@@ -39,13 +40,15 @@ export { VultroDurableObject };
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
-    if (pathname === "/convex" || pathname.startsWith("/convex/")) {
+    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
       return handleVultroRequest(request, ctx.exports.VultroDurableObject);
     }
     return env.ASSETS.fetch(request);
   },
 };
 ```
+
+`virtual:vultro/config` 同时提供 `convexUrl` 给浏览器：用 `new URL(convexUrl, window.location.origin)` 解析。显式设置 `VITE_CONVEX_URL` 时只覆盖客户端连接地址，Worker 的 `prefix` 仍取插件配置。
 
 Cloudflare configuration must export the Durable Object and bind an R2 bucket:
 

@@ -1,4 +1,5 @@
 /// <reference path="./virtual.d.ts" />
+/// <reference path="../vite/config.d.ts" />
 /**
  * Cloudflare Durable Object 运行时：在单个 DO 内直接启动 Core Engine 与 SyncEngine，
  * 不依赖 Nitro。HTTP 与 WebSocket 请求都由 VultroDurableObject 处理。
