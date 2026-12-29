@@ -5,6 +5,7 @@
  * 不依赖 Nitro。HTTP 与 WebSocket 请求都由 VultroDurableObject 处理。
  */
 import type {
+  DurableObjectId,
   DurableObjectNamespace,
   DurableObjectState,
   R2Bucket,
@@ -13,6 +14,7 @@ import type {
   ResponseInit as WorkerResponseInit,
   WebSocketPair as WorkerWebSocketPair,
 } from "@cloudflare/workers-types";
+import { DurableObject } from "cloudflare:workers";
 import { ConvexHttpClient } from "convex/browser";
 import registry from "virtual:vultro-convex-registry";
 import {
@@ -38,6 +40,7 @@ import type { CloudflareEnvLike } from "./types.ts";
 const pathParams = parsePrefix(registry.prefix);
 const hasPathParams = pathParams.length > 0;
 const PREFIX_STORAGE_KEY = "vultro:mount-prefix";
+const RESET_STORAGE_KEY = "vultro:reset-pending";
 
 interface VultroRuntime {
   engine: Engine;
@@ -77,21 +80,36 @@ function resolveR2(env: CloudflareEnvLike): R2Bucket {
 }
 
 /** Cloudflare 环境中基于 Durable Object SQLite 与 R2 的 Convex 兼容后端。 */
-export class VultroDurableObject {
+export class VultroDurableObject extends DurableObject<CloudflareEnvLike> {
+  private readonly inFlight = new Set<Promise<unknown>>();
+  private reset: Promise<void> | undefined;
   private runtimePromise: Promise<VultroRuntime> | undefined;
   private readonly connections = new WeakMap<
     object,
     { sync: SyncEngine; connection: SyncConnection }
   >();
 
-  constructor(
-    private readonly state: DurableObjectState,
-    private readonly env: CloudflareEnvLike,
-  ) {}
+  private track<T>(task: Promise<T>): Promise<T> {
+    this.inFlight.add(task);
+    return task.finally(() => this.inFlight.delete(task));
+  }
+
+  private fileStore(): R2KeyValueStore {
+    const prefix =
+      hasPathParams || registry.namespace
+        ? `vultro/${this.ctx.id.toString()}/`
+        : "";
+    return new R2KeyValueStore(resolveR2(this.env), prefix);
+  }
 
   private createRuntime(requestPrefix?: string): Promise<VultroRuntime> {
     this.runtimePromise ??= (async () => {
-      const storage = this.state.storage;
+      const storage = this.ctx.storage;
+      if (await storage.get<boolean>(RESET_STORAGE_KEY)) {
+        throw new Error(
+          "Vultro instance reset is incomplete; call destroy() again",
+        );
+      }
       let prefix = registry.prefix;
       if (hasPathParams) {
         // Alarm 唤醒的实例没有请求 URL，必须先从 DO 存储恢复实际挂载路径。
@@ -104,12 +122,7 @@ export class VultroDurableObject {
           throw new Error("Vultro instance has no resolved mount prefix");
       }
       const database = createDurableObjectSqlDatabase(storage);
-      // 多实例共享一个 R2 bucket，但文件与上传令牌必须与 SQLite 一起隔离。
-      const storagePrefix =
-        hasPathParams || registry.namespace
-          ? `vultro/${this.state.id.toString()}/`
-          : "";
-      const kv = new R2KeyValueStore(resolveR2(this.env), storagePrefix);
+      const kv = this.fileStore();
       const adminToken = readEnv(
         this.env,
         "CONVEX_ADMIN_TOKEN",
@@ -176,7 +189,11 @@ export class VultroDurableObject {
     const state = { sync: runtime.sync, connection };
     this.connections.set(server, state);
     server.addEventListener("message", (event) => {
-      void runtime.sync.receive(connection, String(event.data ?? ""));
+      if (!this.reset) {
+        void this.track(
+          runtime.sync.receive(connection, String(event.data ?? "")),
+        );
+      }
     });
     const detach = () => {
       state.sync.detach(state.connection);
@@ -193,7 +210,23 @@ export class VultroDurableObject {
     return new UpgradeResponse(null, upgrade) as unknown as Response;
   }
 
-  async fetch(request: Request): Promise<Response> {
+  /** 响应 Worker 转发的 Convex HTTP 请求和 WebSocket 升级。 */
+  override fetch(
+    request: Request | WorkerRequest,
+  ): Promise<Response & WorkerResponse> {
+    if (this.reset) {
+      return Promise.resolve(
+        new Response("Vultro instance is being reset", {
+          status: 503,
+        }) as unknown as Response & WorkerResponse,
+      );
+    }
+    return this.track(
+      this.handleFetch(request as unknown as Request),
+    ) as unknown as Promise<Response & WorkerResponse>;
+  }
+
+  private async handleFetch(request: Request): Promise<Response> {
     const match = hasPathParams
       ? matchPrefix(registry.prefix, new URL(request.url).pathname)
       : undefined;
@@ -213,17 +246,58 @@ export class VultroDurableObject {
     });
   }
 
-  async alarm(): Promise<void> {
-    const runtime = await this.createRuntime();
-    await runtime.engine.runDueJobs();
+  /** 在实例活跃时继续处理持久化任务，清理期间不启动新任务。 */
+  override async alarm(): Promise<void> {
+    if (this.reset) return;
+    await this.track(
+      (async () => {
+        if (await this.ctx.storage.get<boolean>(RESET_STORAGE_KEY)) return;
+        const runtime = await this.createRuntime();
+        await runtime.engine.runDueJobs();
+      })(),
+    );
+  }
+
+  /** 仅通过受信任的 Worker DO 绑定调用；删除实例数据，下次访问时重新初始化。 */
+  async destroy(): Promise<void> {
+    if (this.reset) return this.reset;
+    this.reset = this.clearInstance();
+    try {
+      await this.reset;
+    } finally {
+      this.reset = undefined;
+    }
+  }
+
+  private async clearInstance(): Promise<void> {
+    // 清理期间拒绝新调用，先等待已接收的 HTTP、WebSocket 消息和 Alarm 结束。
+    await Promise.allSettled(this.inFlight);
+    const storage = this.ctx.storage;
+    const runtime = await this.runtimePromise?.catch(() => undefined);
+    await storage.put(RESET_STORAGE_KEY, true);
+    runtime?.sync.close();
+    runtime?.engine.close();
+    this.runtimePromise = undefined;
+    // 若 R2 清理失败，保留标记与数据库，禁止实例继续写入；重复调用可完成清理。
+    await storage.deleteAlarm();
+    await this.fileStore().clearInstance();
+    await storage.deleteAll();
   }
 }
+
+/** 兼容 Cloudflare 生成声明与独立 workers-types 的绑定；两者的 Fetcher 类型不同。 */
+type VultroNamespace = Pick<DurableObjectNamespace, "idFromName"> & {
+  get(id: DurableObjectId): object;
+};
 
 /** Worker 可使用的类型化 Convex 调用接口。 */
 export type EngineProxy = Pick<
   ConvexHttpClient,
   "query" | "mutation" | "action"
->;
+> & {
+  /** 永久删除这个实例的持久化数据；调用前须由宿主检查管理权限。 */
+  destroy(): Promise<void>;
+};
 
 /**
  * 创建指向既有 Durable Object 的调用代理。静态挂载可省略实例参数；
@@ -231,7 +305,7 @@ export type EngineProxy = Pick<
  * 缺少必填参数或值非法时同步抛错。代理只执行公开函数，宿主应先校验实例访问权。
  */
 export function getEngine(
-  namespace: DurableObjectNamespace,
+  namespace: VultroNamespace,
   instance?: string | Record<string, string>,
 ): EngineProxy {
   if (
@@ -269,15 +343,16 @@ export function getEngine(
     query: client.query.bind(client),
     mutation: client.mutation.bind(client),
     action: client.action.bind(client),
+    destroy: () => stub.destroy(),
   };
 }
 
 /** HTTP 转发与 Engine 代理必须选中完全相同的实例。 */
 function getVultroStub(
-  namespace: DurableObjectNamespace,
+  namespace: VultroNamespace,
   params: Record<string, string>,
 ) {
-  return namespace.get(
+  return (namespace as DurableObjectNamespace<VultroDurableObject>).get(
     namespace.idFromName(objectName(registry.namespace, params)),
   );
 }
@@ -285,7 +360,7 @@ function getVultroStub(
 /** 匹配并转发 Convex 请求；未匹配时返回 undefined，让宿主继续处理页面或其他 API。 */
 export function routeVultroRequest(
   request: Request,
-  namespace: DurableObjectNamespace,
+  namespace: VultroNamespace,
 ): Promise<Response> | undefined {
   const match = matchPrefix(registry.prefix, new URL(request.url).pathname);
   if (!match) return undefined;
@@ -297,7 +372,7 @@ export function routeVultroRequest(
 /** 转发已确定属于 Convex 的请求；如果路径未提供所需参数，返回 404。 */
 export async function handleVultroRequest(
   request: Request,
-  namespace: DurableObjectNamespace,
+  namespace: VultroNamespace,
 ): Promise<Response> {
   return (
     routeVultroRequest(request, namespace) ??

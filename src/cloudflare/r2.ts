@@ -70,6 +70,19 @@ export class R2KeyValueStore implements KeyValueStore {
     });
   }
 
+  /** 分页删除当前实例的存储键。旧单例只占用 storage/，不能清空整个 bucket。 */
+  async clearInstance(): Promise<void> {
+    const prefix = this.prefix || "storage/";
+    let cursor: string | undefined;
+    do {
+      const page = await this.bucket.list({ prefix, limit: 1000, cursor });
+      if (page.objects.length > 0) {
+        await this.bucket.delete(page.objects.map((object) => object.key));
+      }
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+  }
+
   async getItems(keys: string[]): Promise<unknown[]> {
     return Promise.all(keys.map((key) => this.getItem(key)));
   }

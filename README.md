@@ -80,6 +80,8 @@ const todos = await engine.query(api.todos.list);
 ```
 
 `engine.query`、`engine.mutation` 和 `engine.action` 从生成的 `api` 推导参数与返回值，并通过绑定直接调用对应的 DO。静态挂载使用 `getEngine(ctx.exports.VultroDurableObject)`；参数化挂载必须传入实例参数，可传入 `{ id: "team-a" }`，多段模板则提供所有同名键。缺少参数或值非法会在创建代理时抛错。代理按匿名客户端权限调用公开函数，不会携带当前 Worker 请求的用户身份。
+
+如果应用已验证调用方拥有实例管理权限，可以在 Worker 中执行 `await engine.destroy()`。它通过 DO RPC 清空对应实例的 SQLite、KV、Alarm 和 R2 文件，并断开实时连接。同一实例下次访问会重新初始化。R2 清理失败时，实例会拒绝新调用，直到再次调用 `destroy()` 完成清理。
 Cloudflare configuration must export the Durable Object and bind an R2 bucket:
 
 ```ts

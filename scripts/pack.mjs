@@ -37,7 +37,7 @@ try {
       lib: { entry: entrypoints, formats: ["es"] },
       rolldownOptions: {
         // 官方 SDK 由宿主提供，Worker 注册表也必须由宿主插件生成。
-        external: [/^(?:node|bun):/, /^convex(?:\/|$)/, /^virtual:/],
+        external: [/^(?:node|bun|cloudflare):/, /^convex(?:\/|$)/, /^virtual:/],
         output: {
           // DevTools 依赖与插件相邻的 client.js，保留目录结构。
           preserveModules: true,
