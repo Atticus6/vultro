@@ -1,6 +1,6 @@
 {
   "name": "vultro",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Self-hosted Convex-compatible backend with a Vite plugin and Cloudflare Durable Objects runtime",
   "type": "module",
   "bin": {

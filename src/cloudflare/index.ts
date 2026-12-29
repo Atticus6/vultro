@@ -13,6 +13,7 @@ import type {
   ResponseInit as WorkerResponseInit,
   WebSocketPair as WorkerWebSocketPair,
 } from "@cloudflare/workers-types";
+import { ConvexHttpClient } from "convex/browser";
 import registry from "virtual:vultro-convex-registry";
 import {
   convexAuthOptions,
@@ -22,14 +23,20 @@ import {
   type SyncConnection,
   type SyncSocket,
 } from "../index.ts";
-import { matchPrefix, objectName, parsePrefix } from "../routing.ts";
+import {
+  fillPrefix,
+  matchPrefix,
+  objectName,
+  parsePrefix,
+} from "../routing.ts";
 import { adaptConvexFunctions } from "./convex-functions.ts";
 import { isLocalDevRequest } from "./dev-access.ts";
 import { R2KeyValueStore } from "./r2.ts";
 import { createDurableObjectSqlDatabase } from "./sqlite.ts";
 import type { CloudflareEnvLike } from "./types.ts";
 
-const hasPathParams = parsePrefix(registry.prefix).length > 0;
+const pathParams = parsePrefix(registry.prefix);
+const hasPathParams = pathParams.length > 0;
 const PREFIX_STORAGE_KEY = "vultro:mount-prefix";
 
 interface VultroRuntime {
@@ -212,6 +219,69 @@ export class VultroDurableObject {
   }
 }
 
+/** Worker 可使用的类型化 Convex 调用接口。 */
+export type EngineProxy = Pick<
+  ConvexHttpClient,
+  "query" | "mutation" | "action"
+>;
+
+/**
+ * 创建指向既有 Durable Object 的调用代理。静态挂载可省略实例参数；
+ * `/convex/:id` 可传入 ID 字符串或 `{ id }`，其他模板传入同名参数对象。
+ * 缺少必填参数或值非法时同步抛错。代理只执行公开函数，宿主应先校验实例访问权。
+ */
+export function getEngine(
+  namespace: DurableObjectNamespace,
+  instance?: string | Record<string, string>,
+): EngineProxy {
+  if (
+    typeof instance === "string" &&
+    (pathParams.length !== 1 || pathParams[0] !== "id")
+  ) {
+    throw new Error(
+      "A string Vultro instance ID requires exactly one :id path parameter",
+    );
+  }
+  if (!hasPathParams && instance !== undefined) {
+    throw new Error(
+      "A static Vultro mount does not accept instance parameters",
+    );
+  }
+  const params =
+    typeof instance === "string" ? { id: instance } : (instance ?? {});
+  const prefix = fillPrefix(registry.prefix, params, pathParams);
+  const match = matchPrefix(registry.prefix, prefix);
+  if (!match) throw new Error("Invalid Vultro mount path");
+  const stub = getVultroStub(namespace, match.params);
+  const client = new ConvexHttpClient(`https://vultro.internal${prefix}`, {
+    skipConvexDeploymentUrlCheck: true,
+    logger: false,
+    // URL 只供 Convex SDK 组装协议路径，不对外发起网络请求，也不触发本地免密管理权限。
+    fetch: Object.assign(
+      (input: string | URL | Request, init?: RequestInit) =>
+        stub.fetch(
+          new Request(input, init) as unknown as WorkerRequest,
+        ) as unknown as Promise<Response>,
+      { preconnect() {} },
+    ),
+  });
+  return {
+    query: client.query.bind(client),
+    mutation: client.mutation.bind(client),
+    action: client.action.bind(client),
+  };
+}
+
+/** HTTP 转发与 Engine 代理必须选中完全相同的实例。 */
+function getVultroStub(
+  namespace: DurableObjectNamespace,
+  params: Record<string, string>,
+) {
+  return namespace.get(
+    namespace.idFromName(objectName(registry.namespace, params)),
+  );
+}
+
 /** 匹配并转发 Convex 请求；未匹配时返回 undefined，让宿主继续处理页面或其他 API。 */
 export function routeVultroRequest(
   request: Request,
@@ -219,9 +289,9 @@ export function routeVultroRequest(
 ): Promise<Response> | undefined {
   const match = matchPrefix(registry.prefix, new URL(request.url).pathname);
   if (!match) return undefined;
-  return namespace
-    .get(namespace.idFromName(objectName(registry.namespace, match.params)))
-    .fetch(request as unknown as WorkerRequest) as unknown as Promise<Response>;
+  return getVultroStub(namespace, match.params).fetch(
+    request as unknown as WorkerRequest,
+  ) as unknown as Promise<Response>;
 }
 
 /** 转发已确定属于 Convex 的请求；如果路径未提供所需参数，返回 404。 */

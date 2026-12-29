@@ -3,7 +3,7 @@
 import { parseArgs, UsageError } from "./args.ts";
 import { runCodegen } from "./codegen.ts";
 
-const VERSION = "0.2.1";
+const VERSION = "0.2.2";
 
 const HELP = `vultro ${VERSION}
 

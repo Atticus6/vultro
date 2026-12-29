@@ -68,6 +68,18 @@ const deploymentUrl = new URL(
 
 `getConvexUrl()` 和 `getConvexUrl({})` 会产生类型错误；缺少模板要求的键或参数值不合法也会在运行时报错。覆盖 `VITE_CONVEX_URL` 时，URL 的路径必须包含相同的参数名，如 `https://example.com/convex/:id`。开发时可将具体的部署地址（如 `http://localhost:5173/convex/team-a`）填入 Dashboard。路径仅用于实例路由；私有部署由宿主验证用户对该 ID 的访问权后再转发。
 
+### Worker 内部调用 Engine 代理
+
+```ts
+import { getEngine } from "vultro/cloudflare";
+import { api } from "./convex/_generated/api.js";
+
+// 参数化挂载（/convex/:id）：先在应用层检查当前用户能访问该 ID。
+const engine = getEngine(ctx.exports.VultroDurableObject, "team-a");
+const todos = await engine.query(api.todos.list);
+```
+
+`engine.query`、`engine.mutation` 和 `engine.action` 从生成的 `api` 推导参数与返回值，并通过绑定直接调用对应的 DO。静态挂载使用 `getEngine(ctx.exports.VultroDurableObject)`；参数化挂载必须传入实例参数，可传入 `{ id: "team-a" }`，多段模板则提供所有同名键。缺少参数或值非法会在创建代理时抛错。代理按匿名客户端权限调用公开函数，不会携带当前 Worker 请求的用户身份。
 Cloudflare configuration must export the Durable Object and bind an R2 bucket:
 
 ```ts
