@@ -2,6 +2,11 @@
 import { join, sep } from "node:path";
 import type { Plugin } from "vite";
 
+import {
+  createDevToolsHooks,
+  resolveDevToolsOptions,
+} from "../devtools/vite.ts";
+import type { VultroDevToolsOptions } from "../devtools/vite.ts";
 import { renderConvexRegistry } from "./registry.ts";
 
 const REGISTRY_ID = "virtual:vultro-convex-registry";
@@ -23,6 +28,8 @@ function moduleSpecifier(filePath: string): string {
 export interface VultroViteOptions {
   /** Convex 协议挂载前缀，默认 /convex。 */
   prefix?: string;
+  /** 是否在开发时注入 DevTools，默认 true；可传入位置、语言，或用 false 关闭。 */
+  devtools?: boolean | VultroDevToolsOptions;
 }
 
 /**
@@ -35,14 +42,20 @@ export interface VultroViteOptions {
  */
 export function vultro(options: VultroViteOptions = {}): Plugin {
   const prefix = normalizePathPrefix(options.prefix ?? "/convex");
+  const devtoolsOptions = resolveDevToolsOptions(options.devtools);
+  const devtools = devtoolsOptions && createDevToolsHooks(devtoolsOptions);
   let root = process.cwd();
   return {
     name: "vultro",
     configResolved(config) {
       root = config.root;
+      devtools && devtools.configResolved(config);
       if (!config.env.VITE_CONVEX_URL) {
         config.env.VITE_CONVEX_URL = prefix || "/";
       }
+    },
+    transformIndexHtml() {
+      return devtools ? devtools.transformIndexHtml() : [];
     },
     resolveId(id) {
       if (id === REGISTRY_ID) return RESOLVED_REGISTRY_ID;
@@ -55,6 +68,7 @@ export function vultro(options: VultroViteOptions = {}): Plugin {
       return await renderConvexRegistry(root, prefix, moduleSpecifier);
     },
     configureServer(server) {
+      devtools && devtools.configureServer(server);
       const convexDir = join(root, "convex") + sep;
       const refresh = (file: string) => {
         if (!file.startsWith(convexDir)) return;
