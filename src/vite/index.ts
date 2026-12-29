@@ -50,6 +50,13 @@ export function vultro(options: VultroViteOptions = {}): Plugin {
   let development = false;
   return {
     name: "vultro",
+    config(config, { command, mode }) {
+      if (command !== "serve" || mode !== "development") return;
+      const cors = config.server?.cors;
+      if (cors === false) return;
+      // Vite 默认会截获 OPTIONS；继续交给 Worker，由它返回 Convex 的 CORS 和本地网络许可。
+      return { server: { cors: { preflightContinue: true } } };
+    },
     configResolved(config) {
       root = config.root;
       development = config.command === "serve" && config.mode === "development";
