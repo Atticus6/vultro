@@ -11,6 +11,12 @@ Vultro is a self-hosted, Convex-compatible backend packaged as a single reposito
 
 ## Usage
 
+通过 GitHub Release 安装预编译的 ESM 包：
+
+```bash
+bun add https://github.com/Atticus6/vultro/releases/download/v0.1.0/vultro-0.1.0.tgz
+```
+
 `convex` 是可选 peer 依赖。运行后端或使用 `vultro codegen` 的项目需要自行安装官方 SDK（`bun add convex@^1.52.0`）。
 
 ```ts
@@ -106,3 +112,5 @@ bun check
 bun test
 bun fmt --check
 ```
+
+`bun run pack:release` 使用 Vite 生成 `dist/vultro-<version>.tgz`。

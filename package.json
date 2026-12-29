@@ -13,6 +13,7 @@
     "./cloudflare": "./src/cloudflare/index.ts"
   },
   "scripts": {
+    "pack:release": "node scripts/pack.mjs",
     "test": "bun test",
     "typecheck": "bun check",
     "format": "bun fmt",
